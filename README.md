@@ -1,7 +1,66 @@
-# BRcode - Bus Reinforced Development
+# 🚌 BRcode
+### Bus Reinforced Development
 
-BRcode is a native implementation of Visual Studio Code for Android, designed for high performance using React Native (New Architecture) and JSI. It decouples the VS Code core logic from Electron to run efficiently on mobile ARM64 devices.
+> **"Development reinforced by the reality of metropolitan commuting."**
 
-**Mission:** To democratize access to a robust IDE for developers on the move, specifically targeting the "Bus Reinforced" reality of metropolitan commuting.
+---
 
-**License:** BSL 1.1 (Business Source License).
+### 🇬🇧 English Description
+The **BRcode** project (*BUS Reinforced development*) literally stands for "development reinforced by bus travel". This nomenclature reflects the critical mission of improving the mobile software development experience for people who are constantly commuting in large metropolises.
+
+The central objective is to democratize access to the robustness of a modern IDE on mobile devices—which already possess full hardware capacity to offer an excellent development experience—to everyone who needs it, for whatever reason.
+
+### 🇧🇷 Descrição em Português
+O projeto **BRcode** (*Bus Reinforced development*) significa, literalmente, "Desenvolvimento reforçado por ônibus". Esta nomenclatura reflete a missão crítica de melhorar a experiência de desenvolvimento de software em ambiente mobile para pessoas que estão, constantemente, em deslocamento em grandes metrópoles.
+
+O objetivo central é democratizar o acesso à robustez de uma IDE moderna em dispositivos móveis — que já possuem plena capacidade de hardware para oferecer uma excelente experiência de desenvolvimento — a todos que dela precisem, por quaisquer razões que sejam.
+
+---
+
+## 📄 Documentation
+For a deep dive into the engineering decisions and architecture:
+👉 **[Read the full Technical Design Document (PDF)](./docs/BRcode-TDD.pdf)**
+
+---
+
+## 🏗️ Technical Architecture
+BRcode utilizes a **Headless Core Architecture** to overcome the limitations of mobile environments, decoupling the VS Code logic from Electron.
+
+
+
+* **🧠 Core Layer:** The VS Code business logic runs in a background thread.
+* **📱 UI Layer:** A Native Android interface built with **React Native (Fabric)**.
+* **⚡ JSI Bridge:** High-performance synchronous communication between logic and native modules.
+
+---
+
+## 🗺️ Project Roadmap & Status
+Current development progress:
+
+- [x] 📝 Technical Design Document (TDD) completed
+- [x] ⚖️ Governance and AI Coding Instructions established
+- [x] 🛠️ Repository structure and CI/CD pipelines initialized
+- [ ] 🧪 **Phase 1:** Headless Host Proof of Concept (PoC)
+- [ ] 💾 **Phase 2:** Android Storage Access Framework (SAF) Bridge
+- [ ] 💻 **Phase 3:** Native PTY Terminal Integration
+- [ ] 🎨 **Phase 4:** Fabric-based UI Shell implementation
+
+---
+
+## 📜 Licensing (BSL 1.1)
+BRcode is licensed under the **Business Source License 1.1 (BSL 1.1)**.
+
+* ✅ **Free for Non-Production:** Students, hobbyists, and personal use.
+* ✅ **Free for Small Business:** Entities with **< $5M USD** annual revenue.
+* 💰 **Commercial License Required:** Entities with **> $5M USD** annual revenue.
+* 🔓 **Future Open Source:** Converts to **Apache 2.0** after 4 years.
+
+### Source Code Header
+Every new file in this repository must include the following header:
+
+```typescript
+/*
+ * Copyright (c) 2025 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file for details.
+ */
