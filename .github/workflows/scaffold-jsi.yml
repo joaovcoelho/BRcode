@@ -1,4 +1,4 @@
-name: Scaffold JSI Module (Safe Mode)
+name: Scaffold JSI Module (Refactored)
 
 on: workflow_dispatch
 
@@ -18,42 +18,31 @@ jobs:
           node-version: '20'
 
       - name: 🏗️ Generate JSI Module
+        env:
+          CI: true # Forces non-interactive mode for many CLI tools
         run: |
-          # 1. Using only the absolute essential flags
-          # --local: marks it as a local module
-          # --no-example: skip the prompt for an example app
+          # 1. Execute the command based on confirmed arguments
+          # We use BRCore as the name and keep the --local and --no-example flags.
           npx create-expo-module@latest BRCore --local --no-example
 
-          # 2. Auto-Discovery Logic
-          # We look for 'BRCore' anywhere in the current directory tree
-          GENERATED_PATH=$(find . -maxdepth 3 -type d -name "BRCore" | grep -v "node_modules" | head -n 1)
-
-          if [ -z "$GENERATED_PATH" ]; then
-            echo "❌ CRITICAL ERROR: BRCore directory not found after generation."
+          # 2. Architectual Relocation (TDD Section 3.1)
+          # The tool creates 'modules/BRCore'. We move it to 'src/bridge/BRCore'.
+          mkdir -p src/bridge
+          
+          if [ -d "modules/BRCore" ]; then
+            # Clean target if it exists, then move
+            rm -rf src/bridge/BRCore
+            mv modules/BRCore src/bridge/BRCore
+            rm -rf modules
+            echo "✅ Successfully moved BRCore to src/bridge/"
+          else
+            echo "❌ Error: modules/BRCore was not found."
             ls -R
             exit 1
           fi
 
-          echo "Found generated module at: $GENERATED_PATH"
-
-          # 3. Align with TDD Architecture (Section 3.1)
-          DEST="src/bridge/BRCore"
-          mkdir -p src/bridge
-          rm -rf "$DEST"
-
-          # 4. Relocate
-          echo "Relocating $GENERATED_PATH to $DEST..."
-          mv "$GENERATED_PATH" "$DEST"
-
-          # 5. Clean up the default 'modules' wrapper if it exists
-          if [ -d "modules" ] && [ -z "$(ls -A modules)" ]; then
-            rm -rf modules
-          fi
-
-          echo "✅ JSI Module successfully scaffolded at $DEST"
-
-      - name: 💾 Persist Changes to Repository
+      - name: 💾 Persist Changes
         uses: stefanzweifel/git-auto-commit-action@v5
         with:
-          commit_message: "feat: initialize JSI bridge infrastructure (Safe Mode)"
+          commit_message: "feat: scaffold JSI bridge infrastructure [CI Skip]"
           branch: ${{ github.ref }}
