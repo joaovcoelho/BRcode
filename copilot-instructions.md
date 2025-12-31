@@ -19,6 +19,12 @@ This is NOT a standard React Native app. It is a "Headless Core" architecture.
 - **ALWAYS** use the **Adapter Pattern** and **Dependency Injection** in `src/services/` to alter VS Code behavior.
 - If a native module is needed, check `src/bridge/` first.
 
+### JSI/TurboModules Enforcement (Phase 1+)
+- **FORBIDDEN:** Do NOT suggest or implement Standard Expo Functions (`AsyncFunction`, `Function`, `Constant`, `View`, `Prop`) for native modules in `src/bridge/`.
+- **REQUIRED:** All native bridge functionality MUST use the **New Architecture** (JSI/TurboModules) via C++.
+- Native modules should contain only the bare minimum `ModuleDefinition` for registration. Actual logic goes in C++ JSI bindings.
+- This project is a pure JSI host - we are NOT building a standard Expo module.
+
 ---
 
 ## 2. Tech Stack & Standards
@@ -26,6 +32,18 @@ This is NOT a standard React Native app. It is a "Headless Core" architecture.
 - **Language:** TypeScript (Strict Mode). No `any`. Define proper Interfaces.
 - **State Management:** Zustand or Signals (Avoid Redux/Context for high-freq editor updates).
 - **Styling:** StyleSheet.create (Performance critical) or NativeWind.
+
+### Versioning (Hybrid Format)
+- **Format:** `v{VSCODE_VERSION}.{PATCH}-r{REVISION}`
+- **Example:** `v1.107.1-r1` means VS Code 1.107, patch 1, revision 1
+- **ALWAYS** use this format in:
+  - `app.json` (expo.version)
+  - Root `package.json` (version)
+  - All module `package.json` files (e.g., `src/bridge/BRCore/package.json`)
+- **Components:**
+  - `VSCODE_VERSION`: Current VS Code version (e.g., 1.107)
+  - `PATCH`: Incremental patch number for this VS Code version
+  - `REVISION`: Build/release revision number
 
 ---
 
