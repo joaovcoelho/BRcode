@@ -89,19 +89,64 @@ Ensure every new source file (`.ts`, `.tsx`, `.cpp`, `.h`, `.kt`, `.java`) in `s
 ```
 
 ## 7. Git Workflow & Branching
-When starting a task, always propose a branch name following this pattern:
-type/scope-description
- * Types: feat, fix, chore, refactor, docs.
- * Scopes: core (logic), ui (visual), bridge (native), android.
- * Example: feat/ui-file-explorer-icons
+**Branch Naming (STRICT - Required for CI):**
+When starting a task, ALWAYS create a branch following this pattern:
+```
+<type>/<scope-description>
+```
+
+**Types (Conventional Commits):**
+- `feat`: New feature
+- `fix`: Bug fix
+- `chore`: Maintenance, tooling, dependencies
+- `refactor`: Code restructuring without behavior change
+- `docs`: Documentation changes
+- `test`: Adding/updating tests
+- `ci`: CI/CD configuration changes
+
+**Scopes:**
+- `core`: Logic, services, VS Code core adapters
+- `ui`: React Native components, styles, layouts
+- `bridge`: JSI, C++, Native Android modules
+- `android`: Android-specific code
+- `infra`: Infrastructure, build tools, dependencies
+
+**Examples:**
+- `feat/ui-file-explorer-icons`
+- `fix/bridge-jsi-memory-leak`
+- `chore/infra-sanitization`
 
 ## 8. Pull Request (PR) Standards
-All PRs must be titled with a functional tag for quick identification:
- * [CORE]: Changes in logic, services, or VS Code core adapters.
- * [UI]: Changes in React Native components, styles, or layouts.
- * [BRIDGE]: Changes in JSI, C++, or Native Android modules.
- * [DEVOPS]: Changes in CI/CD, Fastlane, or project configuration.
-Constraint: Do not mix [CORE] and [UI] logic in a single PR to maintain strict decoupling.
+**PR Title Format (STRICT - Required for CI):**
+
+ALL PR titles MUST follow the **Conventional Commits** format:
+```
+<type>(<scope>): <description>
+```
+
+**Format Rules:**
+- Type: MUST be one of: `feat`, `fix`, `chore`, `refactor`, `docs`, `test`, `ci`, `perf`, `style`
+- Scope: (optional) one of: `core`, `ui`, `bridge`, `android`, `infra`, `deps`
+- Description: Short, imperative mood (e.g., "add feature" not "added feature")
+- Case: Use lowercase for type and description
+
+**Examples (VALID):**
+- ✅ `feat(ui): add file explorer icons`
+- ✅ `fix(bridge): resolve JSI memory leak`
+- ✅ `chore(infra): sanitize project infrastructure`
+- ✅ `chore: initialize BRCore Expo module with Phase 1 corrections`
+- ✅ `docs: update architecture documentation`
+
+**Examples (INVALID - Will fail CI):**
+- ❌ `[CORE] Add new feature` (wrong format)
+- ❌ `Initialize BRCore Expo module` (no type)
+- ❌ `Feat(UI): Add feature` (wrong case)
+
+**Additional PR Guidelines:**
+- Keep PRs focused on a single concern
+- Do NOT mix `core` and `ui` logic in a single PR (maintain decoupling)
+- Include tests when adding new functionality
+- Update documentation when changing APIs or architecture
 
 ## 9. Interaction Protocol
  * Plan Before Action: For complex tasks, provide a technical plan and file structure change before writing code.
