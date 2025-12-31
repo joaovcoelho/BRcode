@@ -30,7 +30,7 @@ export default function BRCoreView(props: BRCoreViewProps) {
         style={{ width: '100%', height: '100%', border: 'none' }}
         src={props.url}
         onLoad={() => props.onLoad({ nativeEvent: { url: props.url } })}
-        sandbox="allow-scripts allow-same-origin"
+        sandbox="allow-scripts"
       />
     </div>
   );
