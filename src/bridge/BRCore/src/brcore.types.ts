@@ -4,22 +4,5 @@
  * See LICENSE file for details.
  */
 
-import type { StyleProp, ViewStyle } from 'react-native';
-
-export type OnLoadEventPayload = {
-  url: string;
-};
-
-export type BRCoreEvents = {
-  onChange: (params: ChangeEventPayload) => void;
-};
-
-export type ChangeEventPayload = {
-  value: string;
-};
-
-export type BRCoreViewProps = {
-  url: string;
-  onLoad: (event: { nativeEvent: OnLoadEventPayload }) => void;
-  style?: StyleProp<ViewStyle>;
-};
+// Minimal type definitions for BRCore JSI bridge.
+// Actual functionality will be implemented via C++ JSI bindings.

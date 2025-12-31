@@ -7,5 +7,4 @@
 // Reexport the native module. On web, it will be resolved to BRCore.web.ts
 // and on native platforms to BRCore.ts
 export { default } from './BRCore';
-export { default as BRCoreView } from './BRCoreView';
 export * from './brcore.types';

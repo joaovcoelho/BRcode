@@ -6,10 +6,7 @@
 
 import { registerWebModule, NativeModule } from 'expo';
 
-import { BRCoreEvents } from './brcore.types';
-
-class BRCore extends NativeModule<BRCoreEvents> {
-  // Web fallback stub: all real bridge functionality is provided via JSI/C++ on native platforms.
-}
+// Web fallback stub: all real bridge functionality is provided via JSI/C++ on native platforms.
+class BRCore extends NativeModule {}
 
 export default registerWebModule(BRCore, 'BRCore');

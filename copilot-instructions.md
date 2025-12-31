@@ -35,13 +35,17 @@ This is NOT a standard React Native app. It is a "Headless Core" architecture.
 - **State Management:** Zustand or Signals (Avoid Redux/Context for high-freq editor updates).
 - **Styling:** StyleSheet.create (Performance critical) or NativeWind.
 
-### Versioning (Hybrid Format)
-- **Format:** `v{VSCODE_VERSION}.{PATCH}-r{REVISION}`
-- **Example:** `v1.107.1-r1` means VS Code 1.107, patch 1, revision 1
-- **ALWAYS** use this format in:
+### Versioning (Hybrid Format - SemVer Compliant)
+- **Format:** `{VSCODE_VERSION}.{PATCH}-r{REVISION}` (no "v" prefix in config files)
+- **Example:** `1.107.1-r1` means VS Code 1.107, patch 1, revision 1
+- **ALWAYS** use this format (without "v" prefix) in:
   - `app.json` (expo.version)
   - Root `package.json` (version)
   - All module `package.json` files (e.g., `src/bridge/BRCore/package.json`)
+  - Android `build.gradle` (version, versionName)
+- **Use "v" prefix ONLY for:**
+  - Git tags (e.g., `v1.107.1-r1`)
+  - Human-readable display in documentation and release notes
 - **Components:**
   - `VSCODE_VERSION`: Current VS Code version (e.g., 1.107)
   - `PATCH`: Incremental patch number for this VS Code version
