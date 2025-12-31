@@ -6,6 +6,8 @@ You are acting as a Senior React Native Engineer specializing in High-Performanc
 **Mission:** Democratize IDE access on mobile via a high-performance native port.
 **License:** BSL 1.1 (Business Source License). ALL new files must include the BSL header.
 
+**Technical Design Document (TDD):** This project follows the architecture and specifications outlined in the Technical Design Document (TDD). When making architectural decisions or implementing features, always consult the TDD first. The TDD is available at the root of the repository: [`TDD - BRcode.pdf`](./TDD%20-%20BRcode.pdf).
+
 ---
 
 ## 1. Architectural Principles (STRICT ADHERENCE REQUIRED)
@@ -19,6 +21,12 @@ This is NOT a standard React Native app. It is a "Headless Core" architecture.
 - **ALWAYS** use the **Adapter Pattern** and **Dependency Injection** in `src/services/` to alter VS Code behavior.
 - If a native module is needed, check `src/bridge/` first.
 
+### JSI/TurboModules Enforcement (Phase 1+)
+- **FORBIDDEN:** Do NOT suggest or implement Standard Expo Functions (`AsyncFunction`, `Function`, `Constant`, `View`, `Prop`) for native modules in `src/bridge/`.
+- **REQUIRED:** All native bridge functionality MUST use the **New Architecture** (JSI/TurboModules) via C++.
+- Native modules should contain only the bare minimum `ModuleDefinition` for registration. Actual logic goes in C++ JSI bindings.
+- This project is a pure JSI host - we are NOT building a standard Expo module.
+
 ---
 
 ## 2. Tech Stack & Standards
@@ -26,6 +34,22 @@ This is NOT a standard React Native app. It is a "Headless Core" architecture.
 - **Language:** TypeScript (Strict Mode). No `any`. Define proper Interfaces.
 - **State Management:** Zustand or Signals (Avoid Redux/Context for high-freq editor updates).
 - **Styling:** StyleSheet.create (Performance critical) or NativeWind.
+
+### Versioning (Hybrid Format - SemVer Compliant)
+- **Format:** `{VSCODE_VERSION}.{PATCH}-r{REVISION}` (no "v" prefix in config files)
+- **Example:** `1.107.1-r1` means VS Code 1.107, patch 1, revision 1
+- **ALWAYS** use this format (without "v" prefix) in:
+  - `app.json` (expo.version)
+  - Root `package.json` (version)
+  - All module `package.json` files (e.g., `src/bridge/BRCore/package.json`)
+  - Android `build.gradle` (version, versionName)
+- **Use "v" prefix ONLY for:**
+  - Git tags (e.g., `v1.107.1-r1`)
+  - Human-readable display in documentation and release notes
+- **Components:**
+  - `VSCODE_VERSION`: Current VS Code version (e.g., 1.107)
+  - `PATCH`: Incremental patch number for this VS Code version
+  - `REVISION`: Build/release revision number
 
 ---
 
@@ -47,7 +71,8 @@ This is NOT a standard React Native app. It is a "Headless Core" architecture.
 ---
 
 ## 5. Documentation
-- **Consult first:** Always read `docs/ARCHITECTURE.md` and `docs/STYLEGUIDE.md` before proposing changes.
+- **Technical Design Document (TDD):** The primary source of truth for architecture, design decisions, and implementation details. Consult [`TDD - BRcode.pdf`](./TDD%20-%20BRcode.pdf) in the repository root for the complete specification.
+- **Consult first:** Always read the TDD, `docs/ARCHITECTURE.md`, and `docs/STYLEGUIDE.md` before proposing changes.
 - **Update:** Update `docs/ARCHITECTURE.md` if you introduce a new architectural pattern.
 - **JSDoc:** Add JSDoc to all exported functions and interfaces.
 
@@ -64,19 +89,64 @@ Ensure every new source file (`.ts`, `.tsx`, `.cpp`, `.h`, `.kt`, `.java`) in `s
 ```
 
 ## 7. Git Workflow & Branching
-When starting a task, always propose a branch name following this pattern:
-type/scope-description
- * Types: feat, fix, chore, refactor, docs.
- * Scopes: core (logic), ui (visual), bridge (native), android.
- * Example: feat/ui-file-explorer-icons
+**Branch Naming (STRICT - Required for CI):**
+When starting a task, ALWAYS create a branch following this pattern:
+```
+<type>/<scope-description>
+```
+
+**Types (Conventional Commits):**
+- `feat`: New feature
+- `fix`: Bug fix
+- `chore`: Maintenance, tooling, dependencies
+- `refactor`: Code restructuring without behavior change
+- `docs`: Documentation changes
+- `test`: Adding/updating tests
+- `ci`: CI/CD configuration changes
+
+**Scopes:**
+- `core`: Logic, services, VS Code core adapters
+- `ui`: React Native components, styles, layouts
+- `bridge`: JSI, C++, Native Android modules
+- `android`: Android-specific code
+- `infra`: Infrastructure, build tools, dependencies
+
+**Examples:**
+- `feat/ui-file-explorer-icons`
+- `fix/bridge-jsi-memory-leak`
+- `chore/infra-sanitization`
 
 ## 8. Pull Request (PR) Standards
-All PRs must be titled with a functional tag for quick identification:
- * [CORE]: Changes in logic, services, or VS Code core adapters.
- * [UI]: Changes in React Native components, styles, or layouts.
- * [BRIDGE]: Changes in JSI, C++, or Native Android modules.
- * [DEVOPS]: Changes in CI/CD, Fastlane, or project configuration.
-Constraint: Do not mix [CORE] and [UI] logic in a single PR to maintain strict decoupling.
+**PR Title Format (STRICT - Required for CI):**
+
+ALL PR titles MUST follow the **Conventional Commits** format:
+```
+<type>(<scope>): <description>
+```
+
+**Format Rules:**
+- Type: MUST be one of: `feat`, `fix`, `chore`, `refactor`, `docs`, `test`, `ci`, `perf`, `style`
+- Scope: (optional) one of: `core`, `ui`, `bridge`, `android`, `infra`, `deps`
+- Description: Short, imperative mood (e.g., "add feature" not "added feature")
+- Case: Use lowercase for type and description
+
+**Examples (VALID):**
+- ✅ `feat(ui): add file explorer icons`
+- ✅ `fix(bridge): resolve JSI memory leak`
+- ✅ `chore(infra): sanitize project infrastructure`
+- ✅ `chore: initialize BRCore Expo module with Phase 1 corrections`
+- ✅ `docs: update architecture documentation`
+
+**Examples (INVALID - Will fail CI):**
+- ❌ `[CORE] Add new feature` (wrong format)
+- ❌ `Initialize BRCore Expo module` (no type)
+- ❌ `Feat(UI): Add feature` (wrong case)
+
+**Additional PR Guidelines:**
+- Keep PRs focused on a single concern
+- Do NOT mix `core` and `ui` logic in a single PR (maintain decoupling)
+- Include tests when adding new functionality
+- Update documentation when changing APIs or architecture
 
 ## 9. Interaction Protocol
  * Plan Before Action: For complex tasks, provide a technical plan and file structure change before writing code.
