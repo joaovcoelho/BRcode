@@ -1,4 +1,4 @@
-name: Scaffold JSI Module (Final)
+name: Scaffold JSI Module (Final Fix)
 
 on: workflow_dispatch
 
@@ -17,11 +17,13 @@ jobs:
         with:
           node-version: '20'
 
-      - name: 🏗️ Generate Module (Silent Mode)
+      - name: 🏗️ Generate Module
         run: |
-          # 1. Generate using the confirmed flags
-          # This will likely create './modules/BRCore'
-          npx create-expo-module@latest BRCore --local --no-example --no-git-init
+          # 1. Generate using ONLY valid flags
+          # --local: Tells it to create inside an existing project (skips git init automatically)
+          # --no-example: Skips the example app (critical for non-interactive mode)
+          # --no-install: Skips npm install (speeds up the action)
+          npx create-expo-module@latest BRCore --local --no-example --no-install
 
           # 2. Define Source and Destination
           # We check both possible locations where the tool might drop the folder
@@ -31,22 +33,23 @@ jobs:
             SOURCE="BRCore"
           else
             echo "❌ Error: BRCore module was not generated in expected paths."
+            ls -R # Debug: List files to see where it went if it fails
             exit 1
           fi
           
           DEST="src/bridge/BRCore"
 
-          # 3. Safe Cleanup of Destination
-          # We use -f (force) which silences the error if the directory doesn't exist
-          # This ensures we have a clean slate for the move
+          # 3. Ensure destination parent exists
+          mkdir -p src/bridge
+
+          # 4. Safe Cleanup of Destination (Idempotent)
           rm -rf "$DEST"
 
-          # 4. Move to Architectural Path
+          # 5. Move to Architectural Path
           echo "Moving $SOURCE to $DEST..."
           mv "$SOURCE" "$DEST"
 
-          # 5. Cleanup Residuals
-          # Remove the 'modules' folder only if it's empty or was created by the tool
+          # 6. Cleanup Residuals
           rm -rf modules
 
           echo "✅ JSI Module successfully scaffolded at src/bridge/BRCore"
