@@ -12,3 +12,16 @@ declare class BRCore extends NativeModule {}
 
 // This call loads the native module object from the JSI.
 export default requireNativeModule<BRCore>('brcore');
+
+// HeadlessHost interface - installed globally via JSI
+export interface HeadlessHost {
+  start(): void;
+}
+
+// Access the global HeadlessHost object installed by JSI
+declare global {
+  var HeadlessHost: HeadlessHost;
+}
+
+// Export HeadlessHost from the global scope
+export const HeadlessHost: HeadlessHost = (global as any).HeadlessHost;
