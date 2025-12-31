@@ -6,7 +6,7 @@ You are acting as a Senior React Native Engineer specializing in High-Performanc
 **Mission:** Democratize IDE access on mobile via a high-performance native port.
 **License:** BSL 1.1 (Business Source License). ALL new files must include the BSL header.
 
-**Technical Design Document (TDD):** This project follows the architecture and specifications outlined in the Technical Design Document (TDD). When making architectural decisions or implementing features, always consult the TDD first. The TDD is located at the root of the repository: `TDD-BRcode.pdf` (or referenced in the GitHub issue if not yet added to the repository).
+**Technical Design Document (TDD):** This project follows the architecture and specifications outlined in the Technical Design Document (TDD). When making architectural decisions or implementing features, always consult the TDD first. The TDD is available at the root of the repository: [`TDD - BRcode.pdf`](./TDD%20-%20BRcode.pdf).
 
 ---
 
@@ -67,7 +67,7 @@ This is NOT a standard React Native app. It is a "Headless Core" architecture.
 ---
 
 ## 5. Documentation
-- **Technical Design Document (TDD):** The primary source of truth for architecture, design decisions, and implementation details. Consult `TDD-BRcode.pdf` (in repository root) or the original GitHub issue for the complete specification.
+- **Technical Design Document (TDD):** The primary source of truth for architecture, design decisions, and implementation details. Consult [`TDD - BRcode.pdf`](./TDD%20-%20BRcode.pdf) in the repository root for the complete specification.
 - **Consult first:** Always read the TDD, `docs/ARCHITECTURE.md`, and `docs/STYLEGUIDE.md` before proposing changes.
 - **Update:** Update `docs/ARCHITECTURE.md` if you introduce a new architectural pattern.
 - **JSDoc:** Add JSDoc to all exported functions and interfaces.
