@@ -24,4 +24,4 @@ declare global {
 }
 
 // Export HeadlessHost from the global scope
-export const HeadlessHost: HeadlessHost = (global as any).HeadlessHost;
+export const HeadlessHost: HeadlessHost = (globalThis as any).HeadlessHost;
