@@ -1,6 +1,6 @@
 name: Scaffold JSI Module
 
-on: workflow_dispatch # You trigger this manually from the GitHub App
+on: workflow_dispatch
 
 permissions:
   contents: write
@@ -17,13 +17,12 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Generate JSI Module (Headless Host)
+      - name: Generate JSI Module
         run: |
-          # Creates the folder structure for C++ bindings automatically
-          npx create-expo-module@latest src/bridge/BRCore --local --yes
+          npx create-expo-module@latest src/bridge/BRCore --local
 
       - name: Commit & Push Changes
         uses: stefanzweifel/git-auto-commit-action@v5
         with:
-          commit_message: "feat: scaffold JSI native module via Cloud Agent"
+          commit_message: "feat: scaffold JSI native module"
           branch: ${{ github.ref }}
