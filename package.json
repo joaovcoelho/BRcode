@@ -1,6 +1,6 @@
 {
   "name": "brcode",
-  "version": "v1.107.1-r1",
+  "version": "1.107.1-r1",
   "private": true,
   "description": "High-performance native Android port of VS Code using React Native and JSI.",
   "license": "BSL-1.1",
@@ -15,6 +15,7 @@
     "postinstall": "patch-package"
   },
   "dependencies": {
+    "expo": "^50.0.17",
     "react": "18.3.1",
     "react-native": "0.76.0",
     "patch-package": "^8.0.0",
