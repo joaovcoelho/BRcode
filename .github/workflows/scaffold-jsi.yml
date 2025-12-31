@@ -23,7 +23,7 @@ jobs:
         run: |
           # 1. Execute the command based on confirmed arguments
           # We use BRCore as the name and keep the --local and --no-example flags.
-          npx create-expo-module@latest BRCore --local --no-example
+          npx create-expo-module@latest BRCore --local --no-example --non-interactive 
 
           # 2. Architectual Relocation (TDD Section 3.1)
           # The tool creates 'modules/BRCore'. We move it to 'src/bridge/BRCore'.
