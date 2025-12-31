@@ -9,7 +9,7 @@ BRCore is a local Expo module that provides the native bridge layer for BRcode. 
 ## Package Information
 
 - **Package Name**: `brcore`
-- **Version**: v1.107.1-r1
+- **Version**: 1.107.1-r1
 - **Android Package**: `com.brcode.bridge`
 - **License**: BSL 1.1
 
