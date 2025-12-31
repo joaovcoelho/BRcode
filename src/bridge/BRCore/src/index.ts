@@ -8,4 +8,4 @@
 // and on native platforms to BRCore.ts
 export { default } from './BRCore';
 export { default as BRCoreView } from './BRCoreView';
-export * from  './brcore.types';
+export * from './brcore.types';
