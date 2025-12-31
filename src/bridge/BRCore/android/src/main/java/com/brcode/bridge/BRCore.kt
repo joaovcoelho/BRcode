@@ -16,5 +16,10 @@ class BRCore : Module() {
     // Sets the name of the module that JavaScript code will use to refer to the module.
     // The module will be accessible from `requireNativeModule('brcore')` in JavaScript.
     Name("brcore")
+    
+    // The "OnCreate" hook is where we load our C++ library.
+    OnCreate {
+      System.loadLibrary("brcore")
+    }
   }
 }

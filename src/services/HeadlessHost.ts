@@ -4,36 +4,43 @@
  * See LICENSE file for details.
  */
 
+// Importing core types from the VS Code submodule via the mapped path
+import { IExtensionHostMain } from 'vs/workbench/services/extensions/common/extensionHostMain';
 import { requireNativeModule } from 'expo-modules-core';
 
-// 1. Define the Shape of our JSI Object
-// (In the future this goes to a .d.ts file)
-interface JSIBridge {
+/**
+ * Interface representing the JSI object injected by our C++ layer.
+ */
+interface BRCoreJSI {
   getArchitecture(): string;
 }
 
-// 2. Get the Native Module
-// We access the global object injected by C++
-const globalBridge = global as unknown as { BRCore: JSIBridge };
+// We still call this to ensure the Native Module (and its OnCreate/loadLibrary) is triggered.
+requireNativeModule('brcore');
 
 export class HeadlessHost {
-  static async start(): Promise<boolean> {
-    console.log('[BRcode] HeadlessHost: Booting...');
+  /**
+   * Initializes the VS Code Extension Host process.
+   * Proves that TS logic can talk to the JSI bridge.
+   */
+  public static async boot(): Promise<void> {
+    console.log('[BRcode] Phase 1: Initiating Headless Host...');
 
     try {
-      // 3. The Smoke Test
-      // We check if the C++ injection happened
-      if (globalBridge.BRCore) {
-        const arch = globalBridge.BRCore.getArchitecture();
-        console.log(`[BRcode] JSI Connection Successful! Arch: ${arch}`);
-        return true;
+      // Access the object injected into the global scope by C++
+      const jsi = (global as any).BRCore as BRCoreJSI;
+
+      if (jsi && typeof jsi.getArchitecture === 'function') {
+        const arch = jsi.getArchitecture();
+        console.log(`[BRcode] JSI Connection Successful! Native Arch: ${arch}`);
+        
+        // This is where we will later instantiate IExtensionHostMain
+        console.log('[BRcode] Extension Host logic ready for core injection.');
       } else {
-        console.error('[BRcode] Critical: BRCore JSI Object not found in global scope.');
-        return false;
+        throw new Error('JSI Object "BRCore" not found in global scope.');
       }
-    } catch (e) {
-      console.error('[BRcode] Bridge Error:', e);
-      return false;
+    } catch (error) {
+      console.error('[BRcode] Headless Host Boot Failed:', error);
     }
   }
 }
