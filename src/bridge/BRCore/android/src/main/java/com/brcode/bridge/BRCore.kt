@@ -16,5 +16,11 @@ class BRCore : Module() {
     // Sets the name of the module that JavaScript code will use to refer to the module.
     // The module will be accessible from `requireNativeModule('brcore')` in JavaScript.
     Name("brcore")
+    
+    // Loads the C++ shared library (.so) compiled by CMake.
+    // This allows the JNI_OnLoad logic to inject JSI bindings.
+    OnCreate {
+      System.loadLibrary("brcore")
+    }
   }
 }
