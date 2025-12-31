@@ -9,13 +9,7 @@ import { registerWebModule, NativeModule } from 'expo';
 import { BRCoreEvents } from './brcore.types';
 
 class BRCore extends NativeModule<BRCoreEvents> {
-  PI = Math.PI;
-  async setValueAsync(value: string): Promise<void> {
-    this.emit('onChange', { value });
-  }
-  hello() {
-    return 'Hello world! 👋';
-  }
+  // Web fallback stub: all real bridge functionality is provided via JSI/C++ on native platforms.
 }
 
 export default registerWebModule(BRCore, 'BRCore');
