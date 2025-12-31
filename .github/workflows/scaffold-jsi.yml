@@ -1,4 +1,4 @@
-name: Scaffold JSI Module (Refactored)
+name: Scaffold JSI Module (Manual Template)
 
 on: workflow_dispatch
 
@@ -6,43 +6,45 @@ permissions:
   contents: write
 
 jobs:
-  scaffold:
+  scaffold-template:
     runs-on: ubuntu-latest
     steps:
-      - name: 📥 Source Checkout
+      - name: 📥 Checkout BRcode Source
         uses: actions/checkout@v4
 
-      - name: 🟢 Initialize Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: 🏗️ Generate JSI Module
-        env:
-          CI: true # Forces non-interactive mode for many CLI tools
+      - name: 🏗️ Clone JSI Template
         run: |
-          # 1. Execute the command based on confirmed arguments
-          # We use BRCore as the name and keep the --local and --no-example flags.
-          CI=1 npx create-expo-module@latest BRCore
+          # 1. Clone the official Expo Module Template
+          git clone --depth 1 https://github.com/expo/expo-module-template.git temp_bridge
 
-          # 2. Architectual Relocation (TDD Section 3.1)
-          # The tool creates 'modules/BRCore'. We move it to 'src/bridge/BRCore'.
-          mkdir -p src/bridge
+          # 2. Cleanup non-essential template data
+          rm -rf temp_bridge/.git
+          rm -rf temp_bridge/example
           
-          if [ -d "modules/BRCore" ]; then
-            # Clean target if it exists, then move
-            rm -rf src/bridge/BRCore
-            mv modules/BRCore src/bridge/BRCore
-            rm -rf modules
-            echo "✅ Successfully moved BRCore to src/bridge/"
-          else
-            echo "❌ Error: modules/BRCore was not found."
-            ls -R
-            exit 1
-          fi
+          # 3. Create the architectural directory per TDD 3.1
+          mkdir -p src/bridge
 
-      - name: 💾 Persist Changes
+          # 4. Move to target location and rename
+          rm -rf src/bridge/BRCore
+          mv temp_bridge src/bridge/BRCore
+
+          echo "✅ Template cloned and positioned at src/bridge/BRCore"
+
+      - name: ⚙️ Rebrand & Configure
+        run: |
+          # Inject the BRcode identity into the module config
+          echo '{
+            "name": "BRCore",
+            "platforms": ["android"],
+            "android": {
+              "package": "com.brcode.bridge"
+            }
+          }' > src/bridge/BRCore/expo-module.config.json
+          
+          echo "✅ Configured expo-module.config.json for BRcode bridge"
+
+      - name: 💾 Commit & Push to Repository
         uses: stefanzweifel/git-auto-commit-action@v5
         with:
-          commit_message: "feat: scaffold JSI bridge infrastructure [CI Skip]"
+          commit_message: "feat: initialize JSI bridge from official template [BSL 1.1]"
           branch: ${{ github.ref }}
