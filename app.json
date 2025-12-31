@@ -2,7 +2,7 @@
   "expo": {
     "name": "BRcode",
     "slug": "brcode",
-    "version": "0.1.0",
+    "version": "1.107.1-r1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -40,4 +40,3 @@
     ]
   }
 }
-{}

@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android", "web"],
+  "apple": {
+    "modules": ["BRCore"]
+  },
+  "android": {
+    "modules": ["com.brcode.bridge.BRCore"]
+  }
+}
