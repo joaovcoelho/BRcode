@@ -1,7 +1,7 @@
 apply plugin: 'com.android.library'
 
 group = 'com.brcode.bridge'
-version = '0.1.0'
+version = '1.107.1-r1'
 
 def expoModulesCorePlugin = new File(project(":expo-modules-core").projectDir.absolutePath, "ExpoModulesCorePlugin.gradle")
 apply from: expoModulesCorePlugin
@@ -35,7 +35,7 @@ android {
   namespace "com.brcode.bridge"
   defaultConfig {
     versionCode 1
-    versionName "0.1.0"
+    versionName "1.107.1-r1"
   }
   lintOptions {
     abortOnError false

@@ -6,6 +6,6 @@
 
 module.exports = {
   root: true,
-  extends: ['universe/native', 'universe/web'],
+  extends: ['universe/native', 'universe/web', 'plugin:prettier/recommended'],
   ignorePatterns: ['build'],
 };

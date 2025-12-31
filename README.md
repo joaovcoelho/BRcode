@@ -19,7 +19,7 @@ O objetivo central é democratizar o acesso à robustez de uma IDE moderna em di
 
 ## 📄 Documentation
 For a deep dive into the engineering decisions and architecture:
-👉 **[Read the full Technical Design Document (PDF)](./docs/BRcode-TDD.pdf)**
+👉 **[Read the full Technical Design Document (PDF)](./TDD%20-%20BRcode.pdf)**
 
 ---
 

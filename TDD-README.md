@@ -1,8 +1,7 @@
 # Technical Design Document (TDD)
 
-The Technical Design Document for BRcode is referenced in the original GitHub issue:
-- **Issue**: BRCore - Expo module creation
-- **Attachment**: `TDD.-.BRcode_2025-12-30_004610.pdf`
+The Technical Design Document for BRcode is now available in the repository at:
+**[`TDD - BRcode.pdf`](./TDD%20-%20BRcode.pdf)**
 
 ## About the TDD
 
@@ -11,14 +10,30 @@ The TDD outlines:
 - Headless Core architecture specifications
 - Phase 1 (Headless Host PoC) implementation details
 - JSI bridge requirements and specifications
-- Versioning strategy (Hybrid Format)
+- Versioning strategy (Hybrid Format: `v{VSCODE_VERSION}.{PATCH}-r{REVISION}`)
 - Integration with VS Code vendor code
+- Native bridge architecture and C++ JSI bindings
 
-## Location
+## Why PDF Format?
 
-If you have access to the TDD PDF, please place it in the repository root as `TDD-BRcode.pdf` for easy reference.
+The TDD is maintained as a PDF to:
+1. **Preserve formatting and visual hierarchy** - Complex architecture diagrams, tables, and layouts remain intact
+2. **Maintain formality** - Professional document presentation for stakeholders
+3. **Ensure consistency** - PDF guarantees the same viewing experience across all platforms
+4. **Enhance readability** - Optimized typography and layout for human consumption
+5. **Simplify distribution** - Single file that can be easily shared and reviewed offline
 
-Until the PDF is added to the repository, refer to:
-1. The GitHub issue attachment
-2. `docs/ARCHITECTURE.md` for architectural guidelines
-3. `copilot-instructions.md` for development guidelines
+## Usage
+
+When making architectural decisions or implementing features:
+1. **Consult the TDD first** - It is the primary source of truth
+2. Refer to `docs/ARCHITECTURE.md` for implementation-specific guidelines
+3. Follow `copilot-instructions.md` for development standards
+
+## Updating the TDD
+
+When the TDD needs updates:
+1. Update the source document (maintain professional formatting)
+2. Export as PDF with filename: `TDD - BRcode.pdf`
+3. Replace the file in the repository root
+4. Document changes in commit message

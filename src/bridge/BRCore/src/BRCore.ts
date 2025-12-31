@@ -4,15 +4,11 @@
  * See LICENSE file for details.
  */
 
-import { NativeModule, requireNativeModule } from 'expo';
+import { NativeModule, requireNativeModule } from 'expo-modules-core';
 
-import { BRCoreEvents } from './brcore.types';
-
-declare class BRCore extends NativeModule<BRCoreEvents> {
-  PI: number;
-  hello(): string;
-  setValueAsync(value: string): Promise<void>;
-}
+// Minimal BRCore native module interface.
+// Actual functionality will be implemented via C++ JSI bindings.
+declare class BRCore extends NativeModule {}
 
 // This call loads the native module object from the JSI.
 export default requireNativeModule<BRCore>('brcore');
