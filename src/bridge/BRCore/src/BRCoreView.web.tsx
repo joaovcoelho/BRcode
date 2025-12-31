@@ -1,0 +1,21 @@
+/*
+ * Copyright (c) 2025 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file for details.
+ */
+
+import * as React from 'react';
+
+import { BRCoreViewProps } from './brcore.types';
+
+export default function BRCoreView(props: BRCoreViewProps) {
+  return (
+    <div>
+      <iframe
+        style={{ flex: 1 }}
+        src={props.url}
+        onLoad={() => props.onLoad({ nativeEvent: { url: props.url } })}
+      />
+    </div>
+  );
+}
