@@ -27,6 +27,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0 # Ensures all history is available for versioning
+          submodules: recursive # Make sure submodules are utilized during build
 
       - name: ☕ Initialize Java Environment (JDK 17)
         uses: actions/setup-java@v4
