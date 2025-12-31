@@ -1,4 +1,4 @@
-name: Scaffold JSI Module (Final Fix)
+name: Scaffold JSI Module (Safe Mode)
 
 on: workflow_dispatch
 
@@ -9,53 +9,51 @@ jobs:
   scaffold:
     runs-on: ubuntu-latest
     steps:
-      - name: 📥 Checkout Code
+      - name: 📥 Source Checkout
         uses: actions/checkout@v4
 
-      - name: 🟢 Setup Node
+      - name: 🟢 Initialize Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '20'
 
-      - name: 🏗️ Generate Module
+      - name: 🏗️ Generate JSI Module
         run: |
-          # 1. Generate using ONLY valid flags
-          # --local: Tells it to create inside an existing project (skips git init automatically)
-          # --no-example: Skips the example app (critical for non-interactive mode)
-          # --no-install: Skips npm install (speeds up the action)
-          npx create-expo-module@latest BRCore --local --no-example --no-install
+          # 1. Using only the absolute essential flags
+          # --local: marks it as a local module
+          # --no-example: skip the prompt for an example app
+          npx create-expo-module@latest BRCore --local --no-example
 
-          # 2. Define Source and Destination
-          # We check both possible locations where the tool might drop the folder
-          if [ -d "modules/BRCore" ]; then
-            SOURCE="modules/BRCore"
-          elif [ -d "BRCore" ]; then
-            SOURCE="BRCore"
-          else
-            echo "❌ Error: BRCore module was not generated in expected paths."
-            ls -R # Debug: List files to see where it went if it fails
+          # 2. Auto-Discovery Logic
+          # We look for 'BRCore' anywhere in the current directory tree
+          GENERATED_PATH=$(find . -maxdepth 3 -type d -name "BRCore" | grep -v "node_modules" | head -n 1)
+
+          if [ -z "$GENERATED_PATH" ]; then
+            echo "❌ CRITICAL ERROR: BRCore directory not found after generation."
+            ls -R
             exit 1
           fi
-          
+
+          echo "Found generated module at: $GENERATED_PATH"
+
+          # 3. Align with TDD Architecture (Section 3.1)
           DEST="src/bridge/BRCore"
-
-          # 3. Ensure destination parent exists
           mkdir -p src/bridge
-
-          # 4. Safe Cleanup of Destination (Idempotent)
           rm -rf "$DEST"
 
-          # 5. Move to Architectural Path
-          echo "Moving $SOURCE to $DEST..."
-          mv "$SOURCE" "$DEST"
+          # 4. Relocate
+          echo "Relocating $GENERATED_PATH to $DEST..."
+          mv "$GENERATED_PATH" "$DEST"
 
-          # 6. Cleanup Residuals
-          rm -rf modules
+          # 5. Clean up the default 'modules' wrapper if it exists
+          if [ -d "modules" ] && [ -z "$(ls -A modules)" ]; then
+            rm -rf modules
+          fi
 
-          echo "✅ JSI Module successfully scaffolded at src/bridge/BRCore"
+          echo "✅ JSI Module successfully scaffolded at $DEST"
 
-      - name: 💾 Commit & Push Changes
+      - name: 💾 Persist Changes to Repository
         uses: stefanzweifel/git-auto-commit-action@v5
         with:
-          commit_message: "feat: scaffold JSI bridge infrastructure"
+          commit_message: "feat: initialize JSI bridge infrastructure (Safe Mode)"
           branch: ${{ github.ref }}
