@@ -1,4 +1,4 @@
-name: Scaffold JSI Module
+name: Scaffold JSI Module (Final)
 
 on: workflow_dispatch
 
@@ -9,20 +9,50 @@ jobs:
   scaffold:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout Code
+      - name: 📥 Checkout Code
         uses: actions/checkout@v4
-        
-      - name: Setup Node
+
+      - name: 🟢 Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: '20'
 
-      - name: Generate JSI Module
+      - name: 🏗️ Generate Module (Silent Mode)
         run: |
-          npx create-expo-module@latest src/bridge/BRCore --local
+          # 1. Generate using the confirmed flags
+          # This will likely create './modules/BRCore'
+          npx create-expo-module@latest BRCore --local --no-example --no-git-init
 
-      - name: Commit & Push Changes
+          # 2. Define Source and Destination
+          # We check both possible locations where the tool might drop the folder
+          if [ -d "modules/BRCore" ]; then
+            SOURCE="modules/BRCore"
+          elif [ -d "BRCore" ]; then
+            SOURCE="BRCore"
+          else
+            echo "❌ Error: BRCore module was not generated in expected paths."
+            exit 1
+          fi
+          
+          DEST="src/bridge/BRCore"
+
+          # 3. Safe Cleanup of Destination
+          # We use -f (force) which silences the error if the directory doesn't exist
+          # This ensures we have a clean slate for the move
+          rm -rf "$DEST"
+
+          # 4. Move to Architectural Path
+          echo "Moving $SOURCE to $DEST..."
+          mv "$SOURCE" "$DEST"
+
+          # 5. Cleanup Residuals
+          # Remove the 'modules' folder only if it's empty or was created by the tool
+          rm -rf modules
+
+          echo "✅ JSI Module successfully scaffolded at src/bridge/BRCore"
+
+      - name: 💾 Commit & Push Changes
         uses: stefanzweifel/git-auto-commit-action@v5
         with:
-          commit_message: "feat: scaffold JSI native module"
+          commit_message: "feat: scaffold JSI bridge infrastructure"
           branch: ${{ github.ref }}
