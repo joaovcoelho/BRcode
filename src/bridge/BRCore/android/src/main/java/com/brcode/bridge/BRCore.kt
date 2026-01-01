@@ -47,6 +47,9 @@ class BRCore : Module() {
       } catch (e: Exception) {
         android.util.Log.e("BRCore", "Failed to install JSI bindings: ${e.message}")
       }
+    // The "OnCreate" hook is where we load our C++ library.
+    OnCreate {
+      System.loadLibrary("brcore")
     }
   }
 }
