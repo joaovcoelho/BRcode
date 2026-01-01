@@ -24,24 +24,35 @@ void install(Runtime& runtime) {
     LOGI("Installing BRCore JSI bindings...");
     
     try {
-        // Create a HeadlessHost object with a start() method
-        auto headlessHost = Object(runtime);
+        // Create a BRCore object with getArchitecture() method
+        auto brcoreObject = Object(runtime);
         
-        // Define the start() function
-        auto startFunction = Function::createFromHostFunction(
+        // Define the getArchitecture() function
+        auto getArchitectureFunction = Function::createFromHostFunction(
             runtime,
-            PropNameID::forAscii(runtime, "start"),
+            PropNameID::forAscii(runtime, "getArchitecture"),
             0,
             [](Runtime& rt, const Value& thisValue, const Value* args, size_t count) -> Value {
-                LOGI("JSI Connection Successful - HeadlessHost.start() called");
-                return Value::undefined();
+                LOGI("getArchitecture() called from JSI");
+                // Return the Android architecture (typically arm64-v8a or armeabi-v7a)
+                #if defined(__aarch64__)
+                    return String::createFromAscii(rt, "arm64-v8a");
+                #elif defined(__arm__)
+                    return String::createFromAscii(rt, "armeabi-v7a");
+                #elif defined(__x86_64__)
+                    return String::createFromAscii(rt, "x86_64");
+                #elif defined(__i386__)
+                    return String::createFromAscii(rt, "x86");
+                #else
+                    return String::createFromAscii(rt, "unknown");
+                #endif
             }
         );
         
-        headlessHost.setProperty(runtime, "start", std::move(startFunction));
+        brcoreObject.setProperty(runtime, "getArchitecture", std::move(getArchitectureFunction));
         
-        // Install HeadlessHost to global object
-        runtime.global().setProperty(runtime, "HeadlessHost", std::move(headlessHost));
+        // Install BRCore to global object
+        runtime.global().setProperty(runtime, "BRCore", std::move(brcoreObject));
         
         LOGI("BRCore JSI bindings installed successfully");
         LOGI("JSI Connection Successful");

@@ -4,8 +4,6 @@
  * See LICENSE file for details.
  */
 
-// Importing core types from the VS Code submodule via the mapped path
-import { IExtensionHostMain } from 'vs/workbench/services/extensions/common/extensionHostMain';
 import { requireNativeModule } from 'expo-modules-core';
 
 /**
@@ -28,7 +26,7 @@ export class HeadlessHost {
 
     try {
       // Access the object injected into the global scope by C++
-      const jsi = (global as any).BRCore as BRCoreJSI;
+      const jsi = (globalThis as any).BRCore as BRCoreJSI;
 
       if (jsi && typeof jsi.getArchitecture === 'function') {
         const arch = jsi.getArchitecture();

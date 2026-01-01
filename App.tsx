@@ -6,18 +6,22 @@
 
 import React, { useEffect } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { HeadlessHost } from './src/bridge/BRCore/src';
+import { HeadlessHost } from './src/services/HeadlessHost';
 
 export default function App() {
   useEffect(() => {
     // Start HeadlessHost immediately on launch
-    try {
-      console.log('Calling HeadlessHost.start()...');
-      HeadlessHost.start();
-      console.log('HeadlessHost.start() called successfully');
-    } catch (error) {
-      console.error('Failed to start HeadlessHost:', error);
-    }
+    const initializeHost = async () => {
+      try {
+        console.log('Calling HeadlessHost.boot()...');
+        await HeadlessHost.boot();
+        console.log('HeadlessHost.boot() completed successfully');
+      } catch (error) {
+        console.error('Failed to boot HeadlessHost:', error);
+      }
+    };
+    
+    initializeHost();
   }, []);
 
   return (
