@@ -6,5 +6,3 @@
 
 // Reexport the native module
 export { default } from './BRCore';
-export { HeadlessHost } from './BRCore';
-export type { HeadlessHost as HeadlessHostType } from './BRCore';

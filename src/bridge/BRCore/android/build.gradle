@@ -36,18 +36,6 @@ android {
   defaultConfig {
     versionCode 1
     versionName "1.107.1-r1"
-    externalNativeBuild {
-      cmake {
-        cppFlags "-std=c++17 -fexceptions -frtti -DANDROID_STL=c++_shared"
-        arguments "-DANDROID_STL=c++_shared"
-      }
-    }
-  }
-  externalNativeBuild {
-    cmake {
-      path "CMakeLists.txt"
-      version "3.18.1"
-    }
   }
   lintOptions {
     abortOnError false
