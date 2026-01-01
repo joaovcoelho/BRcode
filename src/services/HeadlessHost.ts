@@ -4,8 +4,6 @@
  * See LICENSE file for details.
  */
 
-// Importing core types from the VS Code submodule via the mapped path
-import { IExtensionHostMain } from 'vs/workbench/services/extensions/common/extensionHostMain';
 import { requireNativeModule } from 'expo-modules-core';
 
 /**

@@ -24,6 +24,12 @@ namespace brcode {
 /**
  * JNI method to install JSI bindings.
  * Called from Kotlin/Java when the JS Runtime is available.
+ * 
+ * @param jsiRuntimePointer Pointer to the JSI Runtime
+ * @param jsCallInvokerPointer Pointer to the CallInvoker (reserved for future use)
+ *                             Currently unused but kept for API compatibility and
+ *                             future enhancements (e.g., asynchronous callbacks from
+ *                             native threads to JS via CallInvoker).
  */
 extern "C" JNIEXPORT void JNICALL
 Java_com_brcode_bridge_BRCore_nativeInstall(
@@ -34,8 +40,17 @@ Java_com_brcode_bridge_BRCore_nativeInstall(
 ) {
     LOGI("nativeInstall called from JNI");
     
+    // jsCallInvokerPointer is intentionally unused in Phase 1.
+    // It is reserved for passing a CallInvoker from the Java/Kotlin layer
+    // into C++ when asynchronous callbacks are implemented.
+    (void) jsCallInvokerPointer;
+    
     if (jsiRuntimePointer == 0) {
-        LOGE("JSI Runtime pointer is null");
+        LOGE(
+            "JSI Runtime pointer is null (jsiRuntimePointer=%lld, jsCallInvokerPointer=%lld)",
+            static_cast<long long>(jsiRuntimePointer),
+            static_cast<long long>(jsCallInvokerPointer)
+        );
         return;
     }
     
