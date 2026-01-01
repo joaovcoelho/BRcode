@@ -5,7 +5,7 @@
  */
 
 import React, { useEffect } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, Alert } from 'react-native';
 import { HeadlessHost } from './src/services/HeadlessHost';
 
 export default function App() {
@@ -16,8 +16,16 @@ export default function App() {
         console.log('Calling HeadlessHost.boot()...');
         await HeadlessHost.boot();
         console.log('HeadlessHost.boot() completed successfully');
+        
+        // Visual verification: Show architecture in an alert
+        const jsi = (globalThis as any).BRCore;
+        if (jsi && typeof jsi.getArchitecture === 'function') {
+          const arch = jsi.getArchitecture();
+          Alert.alert('System Check', `JSI Architecture: ${arch}`);
+        }
       } catch (error) {
         console.error('Failed to boot HeadlessHost:', error);
+        Alert.alert('System Check', 'Failed to initialize JSI bridge');
       }
     };
     
