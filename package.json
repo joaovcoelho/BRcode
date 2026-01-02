@@ -1,5 +1,5 @@
 {
-  "name": "brcode",
+  "name": "BRcode",
   "version": "1.107.1-r1",
   "private": true,
   "description": "High-performance native Android port of VS Code using React Native and JSI.",
