@@ -19,7 +19,7 @@ add_library(BRCore SHARED
 # Link Libraries
 target_link_libraries(BRCore
     ReactAndroid::jsi
-    ReactAndroid::react_ndk_modules_headers
+    ReactAndroid::react_native_module_core
     android
     log
 )
