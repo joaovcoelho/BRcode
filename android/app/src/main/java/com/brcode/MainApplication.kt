@@ -1,4 +1,4 @@
-package com.temphost
+package com.brcode
 
 import android.app.Application
 import com.facebook.react.PackageList
