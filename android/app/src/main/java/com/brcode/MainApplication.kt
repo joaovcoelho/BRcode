@@ -1,6 +1,7 @@
 package com.brcode
 
 import android.app.Application
+import com.brcode.BuildConfig
 import com.facebook.react.PackageList
 import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
