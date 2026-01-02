@@ -6,47 +6,56 @@
 
 package com.brcode.bridge
 
-import expo.modules.kotlin.modules.Module
-import expo.modules.kotlin.modules.ModuleDefinition
+import android.util.Log
+import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.ReactContextBaseJavaModule
+import com.facebook.react.bridge.ReactMethod
+import com.facebook.soloader.SoLoader
 
-class BRCore : Module() {
-  // Load the native library
-  companion object {
-    init {
-      try {
-        System.loadLibrary("brcore")
-      } catch (e: Exception) {
-        android.util.Log.e("BRCore", "Failed to load native library: ${e.message}")
-      }
-    }
-  }
+class BRCore(reactContext: ReactApplicationContext) : ReactContextBaseJavaModule(reactContext) {
 
-  // Native method to install JSI bindings
-  private external fun nativeInstall(jsiRuntimePointer: Long, jsCallInvokerPointer: Long)
-
-  // Bare minimum module definition for JSI bridge registration.
-  // Actual functionality will be implemented via C++ JSI bindings.
-  override fun definition() = ModuleDefinition {
-    // Sets the name of the module that JavaScript code will use to refer to the module.
-    // The module will be accessible from `requireNativeModule('brcore')` in JavaScript.
-    Name("brcore")
-    
-    // The "OnCreate" hook is where we install JSI bindings.
-    OnCreate {
-      try {
-        // Get JSI runtime pointer and install the native bindings
-        val jsiRuntimePointer = appContext.jsiInterop?.jsiRuntimePointer ?: 0L
-        val jsCallInvokerPointer = appContext.jsiInterop?.jsCallInvokerHolder?.callInvokerPointer ?: 0L
-        
-        if (jsiRuntimePointer != 0L) {
-          nativeInstall(jsiRuntimePointer, jsCallInvokerPointer)
-          android.util.Log.i("BRCore", "JSI bindings installed successfully")
-        } else {
-          android.util.Log.e("BRCore", "JSI Runtime not available")
+    companion object {
+        init {
+            try {
+                // Load the C++ library. 
+                // Note: Ensure your CMakeLists.txt outputs 'libBRCore.so' (or change this string to "brcore")
+                SoLoader.loadLibrary("BRCore")
+            } catch (e: Exception) {
+                Log.e("BRCore", "Failed to load C++ library: " + e.message)
+            }
         }
-      } catch (e: Exception) {
-        android.util.Log.e("BRCore", "Failed to install JSI bindings: ${e.message}")
-      }
+
+        // Native method to install JSI bindings (implemented in C++)
+        @JvmStatic
+        external fun nativeInstall(jsiPtr: Long, callInvokerPtr: Long)
     }
-  }
+
+    override fun getName(): String {
+        return "BRCore"
+    }
+
+    // This method replaces the 'OnCreate' hook.
+    // Call 'BRCore.install()' from JavaScript to trigger the binding.
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    fun install(): Boolean {
+        try {
+            val context = reactApplicationContext
+            if (context.javaScriptContextHolder != null) {
+                // 1. Get the pointer to the C++ JSI Runtime
+                val jsiPtr = context.javaScriptContextHolder!!.get()
+                
+                // 2. Pass 0L for the CallInvoker for now (Phase 1)
+                // This matches the signature expected by JNI_OnLoad
+                nativeInstall(jsiPtr, 0L)
+                
+                Log.i("BRCore", "JSI Bindings Installed via Standard Bridge!")
+                return true
+            } else {
+                Log.e("BRCore", "JSI Runtime not available (ContextHolder is null)")
+            }
+        } catch (e: Exception) {
+            Log.e("BRCore", "Failed to install JSI bindings: " + e.message)
+        }
+        return false
+    }
 }
