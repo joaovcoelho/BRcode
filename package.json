@@ -5,13 +5,7 @@
   "description": "High-performance native Android port of VS Code using React Native and JSI.",
   "license": "BSL-1.1",
   "author": "João Vitor Coelho",
-  "react-native": {
-    "project": {
-      "android": {
-        "packageName": "com.brcode"
-      }
-    }
-  },
+
   "scripts": {
     "android": "react-native run-android",
     "ios": "react-native run-ios",
@@ -33,6 +27,8 @@
     "@babel/core": "^7.25.2",
     "@babel/preset-env": "^7.25.3",
     "@babel/runtime": "^7.25.0",
+    "@react-native-community/cli": "^15.0.0",
+    "@react-native-community/cli-platform-android": "^15.0.0",
     "@react-native-community/eslint-config": "^3.2.0",
     "@tsconfig/react-native": "^3.0.5",
     "@types/jest": "^29.5.12",
