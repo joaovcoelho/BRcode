@@ -5,7 +5,9 @@
 name: Manual Android Build
 
 on:
-  workflow_dispatch:
+  push:
+    branches:
+      - '**'
 
 jobs:
   build-android:
