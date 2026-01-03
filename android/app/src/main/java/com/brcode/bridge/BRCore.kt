@@ -10,20 +10,12 @@ import android.util.Log
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
-import com.facebook.soloader.SoLoader
 
 class BRCore(reactContext: ReactApplicationContext) : ReactContextBaseJavaModule(reactContext) {
 
     companion object {
-        init {
-            try {
-                // Load the C++ library. 
-                // Note: Ensure your CMakeLists.txt outputs 'libBRCore.so' (or change this string to "brcore")
-                SoLoader.loadLibrary("BRCore")
-            } catch (e: Exception) {
-                Log.e("BRCore", "Failed to load C++ library: " + e.message)
-            }
-        }
+        // We removed the 'init' block because MainApplication.kt now handles 
+        // library loading safely with a user-visible error trap.
 
         // Native method to install JSI bindings (implemented in C++)
         @JvmStatic
@@ -31,7 +23,8 @@ class BRCore(reactContext: ReactApplicationContext) : ReactContextBaseJavaModule
     }
 
     override fun getName(): String {
-        return "BRCore"
+        // CHANGED: Lowercase "brcore" to match TypeScript requireNativeModule('brcore')
+        return "brcore"
     }
 
     // This method replaces the 'OnCreate' hook.
@@ -43,11 +36,10 @@ class BRCore(reactContext: ReactApplicationContext) : ReactContextBaseJavaModule
             if (context.javaScriptContextHolder != null) {
                 // 1. Get the pointer to the C++ JSI Runtime
                 val jsiPtr = context.javaScriptContextHolder!!.get()
-                
-                // 2. Pass 0L for the CallInvoker for now (Phase 1)
-                // This matches the signature expected by JNI_OnLoad
+
+                // 2. Pass 0L for the CallInvoker for Phase 1
                 nativeInstall(jsiPtr, 0L)
-                
+
                 Log.i("BRCore", "JSI Bindings Installed via Standard Bridge!")
                 return true
             } else {
