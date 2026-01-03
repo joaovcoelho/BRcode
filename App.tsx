@@ -5,8 +5,9 @@
  */
 
 import React, { useEffect } from 'react';
-import { View, Text, StyleSheet, Alert } from 'react-native';
+import { View, Text, StyleSheet, Alert, AppRegistry } from 'react-native'; // <--- 1. Import AppRegistry
 import { HeadlessHost } from './src/services/HeadlessHost';
+import { name as appName } from './app.json'; // <--- 2. Optional: Import name from app.json if you have it, or use string "BRcode"
 
 export default function App() {
   useEffect(() => {
@@ -64,3 +65,7 @@ const styles = StyleSheet.create({
     color: '#4CAF50',
   },
 });
+
+
+// This tells React Native that this component is the root of the application.
+AppRegistry.registerComponent('BRcode', () => App); 
