@@ -49,6 +49,10 @@ class MainApplication : Application(), ReactApplication {
     super.onCreate()
     // FIX: Use standard loading (false) instead of MergedSoMapping
     SoLoader.init(this, false)
+
+    // Loads BRCore custom C++ library
+    // This matches the "add_library(BRCore ...)" name in CMakeLists.txt
+    SoLoader.loadLibrary("BRCore")
     if (BuildConfig.IS_NEW_ARCHITECTURE_ENABLED) {
       // If you opted-in for the New Architecture, we load the native entry point for this app.
       load()
