@@ -47,12 +47,28 @@ class MainApplication : Application(), ReactApplication {
 
   override fun onCreate() {
     super.onCreate()
-    // FIX: Use standard loading (false) instead of MergedSoMapping
-    SoLoader.init(this, false)
+    
+    try {
+        // 1. Initialize the loader (Standard mode)
+        SoLoader.init(this, false)
 
-    // Loads BRCore custom C++ library
-    // This matches the "add_library(BRCore ...)" name in CMakeLists.txt
-    SoLoader.loadLibrary("BRCore")
+        // 2. Try to load  C++ library
+        // If this fails, the catch block below will show the error on the screen.
+        SoLoader.loadLibrary("BRCore")
+        
+    } catch (e: Exception) {
+        // Displays the exact crash reason on the phone screen - workaround for debugging
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            android.widget.Toast.makeText(
+                applicationContext, 
+                "CRASH: " + e.message, 
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+        }
+        // Also log it for safety
+        android.util.Log.e("BRcode", "Native Load Error", e)
+    }
+
     if (BuildConfig.IS_NEW_ARCHITECTURE_ENABLED) {
       // If you opted-in for the New Architecture, we load the native entry point for this app.
       load()
