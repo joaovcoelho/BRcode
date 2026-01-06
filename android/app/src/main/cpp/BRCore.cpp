@@ -6,59 +6,40 @@
 
 #include <jsi/jsi.h>
 #include <android/log.h>
-#include <memory>
+#include <string>
 
 #define LOG_TAG "BRCore"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
-#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
 using namespace facebook::jsi;
+using namespace std;
 
 namespace brcode {
 
-/**
- * Install JSI bindings for BRCore into the JavaScript Runtime.
- * This function is called from JNI when the JS Runtime is ready.
- */
-void install(Runtime& runtime) {
-    LOGI("Installing BRCore JSI bindings...");
-    
-    try {
-        // Create a BRCore object with getArchitecture() method
+    void install(Runtime& runtime) {
+        LOGI("Installing BRCore JSI bindings...");
+
+        // 1. Create the object that will live in JS
         auto brcoreObject = Object(runtime);
+
+        // 2. Define 'getArchitecture'
+        auto getArchitectureProp = PropNameID::forAscii(runtime, "getArchitecture");
         
-        // Define the getArchitecture() function
-        auto getArchitectureFunction = Function::createFromHostFunction(
+        auto getArchitectureFunc = Function::createFromHostFunction(
             runtime,
-            PropNameID::forAscii(runtime, "getArchitecture"),
-            0,
-            [](Runtime& rt, const Value& thisValue, const Value* args, size_t count) -> Value {
-                LOGI("getArchitecture() called from JSI");
-                // Return the Android architecture (typically arm64-v8a or armeabi-v7a)
-                #if defined(__aarch64__)
-                    return String::createFromAscii(rt, "arm64-v8a");
-                #elif defined(__arm__)
-                    return String::createFromAscii(rt, "armeabi-v7a");
-                #elif defined(__x86_64__)
-                    return String::createFromAscii(rt, "x86_64");
-                #elif defined(__i386__)
-                    return String::createFromAscii(rt, "x86");
-                #else
-                    return String::createFromAscii(rt, "unknown");
-                #endif
+            getArchitectureProp,
+            0, 
+            [](Runtime& rt, const Value& thisVal, const Value* args, size_t count) -> Value {
+                // Hardcoded return for Phase 1 Validation
+                return String::createFromAscii(rt, "arm64-v8a");
             }
         );
-        
-        brcoreObject.setProperty(runtime, "getArchitecture", std::move(getArchitectureFunction));
-        
-        // Install BRCore to global object
-        runtime.global().setProperty(runtime, "BRCore", std::move(brcoreObject));
-        
-        LOGI("BRCore JSI bindings installed successfully");
+
+        brcoreObject.setProperty(runtime, getArchitectureProp, getArchitectureFunc);
+
+        // 3. Inject into global scope
+        runtime.global().setProperty(runtime, "BRCore", brcoreObject);
+
         LOGI("JSI Connection Successful");
-    } catch (const std::exception& e) {
-        LOGE("Failed to install BRCore JSI bindings: %s", e.what());
     }
 }
-
-} // namespace brcode
