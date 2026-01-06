@@ -15,17 +15,9 @@ import com.facebook.soloader.SoLoader
 class BRCore(reactContext: ReactApplicationContext) : ReactContextBaseJavaModule(reactContext) {
 
     companion object {
-        // LOAD: This runs only when the Java Module is instantiated by React Native.
-        // At this point, "libreactnative.so" is already loaded, so it is safe!
-        init {
-            try {
-                SoLoader.loadLibrary("BRCore")
-                Log.i("BRCore", "C++ Library loaded successfully via Module Init")
-            } catch (e: Exception) {
-                Log.e("BRCore", "CRITICAL: Failed to load libBRCore.so", e)
-            }
-        }
-
+        // REMOVED init {} block. 
+        // We will load the library strictly on demand.
+        
         @JvmStatic
         external fun nativeInstall(jsiPtr: Long, callInvokerPtr: Long)
     }
@@ -37,7 +29,13 @@ class BRCore(reactContext: ReactApplicationContext) : ReactContextBaseJavaModule
     @ReactMethod(isBlockingSynchronousMethod = true)
     fun install(): Boolean {
         try {
-            Log.i("BRCore", "install() called")
+            Log.i("BRCore", "install() called - Loading C++ Library now...")
+            
+            // --- THE FIX: SUPER LAZY LOADING ---
+            // We load the library ONLY when JS asks for it.
+            // At this point, React Native is 100% ready.
+            SoLoader.loadLibrary("BRCore")
+
             val context = reactApplicationContext
             if (context.javaScriptContextHolder != null) {
                 val jsiPtr = context.javaScriptContextHolder!!.get()
