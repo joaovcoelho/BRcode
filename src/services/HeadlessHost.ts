@@ -4,41 +4,44 @@
  * See LICENSE file for details.
  */
 
-import { requireNativeModule } from 'expo-modules-core';
+import { NativeModules, Alert } from 'react-native';
 
-/**
- * Interface representing the JSI object injected by our C++ layer.
- */
 interface BRCoreJSI {
   getArchitecture(): string;
 }
 
-// We still call this to ensure the Native Module (and its OnCreate/loadLibrary) is triggered.
-requireNativeModule('brcore');
+// Access the Java module we just defined
+const { BRCore } = NativeModules;
 
 export class HeadlessHost {
-  /**
-   * Initializes the VS Code Extension Host process.
-   * Proves that TS logic can talk to the JSI bridge.
-   */
   public static async boot(): Promise<void> {
     console.log('[BRcode] Phase 1: Initiating Headless Host...');
 
     try {
-      // Access the object injected into the global scope by C++
+      // 1. Trigger the installation
+      if (BRCore && typeof BRCore.install === 'function') {
+         console.log('[BRcode] Calling NativeModules.BRCore.install()...');
+         BRCore.install(); 
+      } else {
+         console.warn('[BRcode] Native Module "BRCore" not found.');
+      }
+
+      // 2. Access the Global JSI Object
       const jsi = (globalThis as any).BRCore as BRCoreJSI;
 
       if (jsi && typeof jsi.getArchitecture === 'function') {
         const arch = jsi.getArchitecture();
-        console.log(`[BRcode] JSI Connection Successful! Native Arch: ${arch}`);
+        console.log(`[BRcode] Success! Architecture: ${arch}`);
         
-        // This is where we will later instantiate IExtensionHostMain
-        console.log('[BRcode] Extension Host logic ready for core injection.');
+        // --- SUCCESS ALERT ---
+        Alert.alert('System Check', `JSI Architecture: ${arch}`);
+        
       } else {
         throw new Error('JSI Object "BRCore" not found in global scope.');
       }
     } catch (error) {
-      console.error('[BRcode] Headless Host Boot Failed:', error);
+      console.error('[BRcode] Boot Failed:', error);
+      Alert.alert('System Check', 'Failed: ' + (error as Error).message);
     }
   }
 }
