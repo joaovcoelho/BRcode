@@ -17,8 +17,6 @@ import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.load
 import com.facebook.react.defaults.DefaultReactHost.getDefaultReactHost
 import com.facebook.react.defaults.DefaultReactNativeHost
 import com.facebook.soloader.SoLoader
-
-// Import the new package wrapper
 import com.brcode.bridge.BRCorePackage
 
 class MainApplication : Application(), ReactApplication {
@@ -27,10 +25,6 @@ class MainApplication : Application(), ReactApplication {
       object : DefaultReactNativeHost(this) {
         override fun getPackages(): List<ReactPackage> =
             PackageList(this).packages.apply {
-              // Packages that cannot be autolinked yet can be added manually here, for example:
-              // add(MyReactNativePackage())
-              
-              // LINKING BRCODE BRIDGE
               add(BRCorePackage())
             }
 
@@ -47,30 +41,13 @@ class MainApplication : Application(), ReactApplication {
 
   override fun onCreate() {
     super.onCreate()
+    // 1. Initialize standard SoLoader
+    SoLoader.init(this, false)
     
-    try {
-        // 1. Initialize the loader (Standard mode)
-        SoLoader.init(this, false)
-
-        // 2. Try to load  C++ library
-        // If this fails, the catch block below will show the error on the screen.
-        SoLoader.loadLibrary("BRCore")
-        
-    } catch (e: Exception) {
-        // Displays the exact crash reason on the phone screen - workaround for debugging
-        android.os.Handler(android.os.Looper.getMainLooper()).post {
-            android.widget.Toast.makeText(
-                applicationContext, 
-                "CRASH: " + e.message, 
-                android.widget.Toast.LENGTH_LONG
-            ).show()
-        }
-        // Also log it for safety
-        android.util.Log.e("BRcode", "Native Load Error", e)
-    }
+    // REMOVED: SoLoader.loadLibrary("BRCore") 
+    // We removed the manual load to prevent crashing before dependencies are ready.
 
     if (BuildConfig.IS_NEW_ARCHITECTURE_ENABLED) {
-      // If you opted-in for the New Architecture, we load the native entry point for this app.
       load()
     }
   }
