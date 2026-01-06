@@ -7,18 +7,16 @@
 #include <jni.h>
 #include <jsi/jsi.h>
 #include <android/log.h>
-#include <ReactCommon/CallInvokerHolder.h>
 #include <string>
 
 #define LOG_TAG "BRCore-JNI"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
-#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
 using namespace facebook::jsi;
-using namespace facebook::react;
 
+// Declare the installer function from BRCore.cpp
 namespace brcode {
-    extern void install(Runtime& runtime);
+    void install(Runtime& runtime);
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -29,23 +27,21 @@ Java_com_brcode_bridge_BRCore_nativeInstall(
     jlong jsCallInvokerPointer
 ) {
     LOGI("nativeInstall called from JNI");
-    (void) jsCallInvokerPointer; // Unused in Phase 1
-
+    
+    // Safety check for null pointer
     if (jsiRuntimePointer == 0) {
-        LOGE("JSI Runtime pointer is null");
         return;
     }
 
-    try {
-        auto runtime = reinterpret_cast<Runtime*>(jsiRuntimePointer);
-        brcode::install(*runtime);
-        LOGI("BRCore JSI bindings installed via JNI");
-    } catch (const std::exception& e) {
-        LOGE("Exception in nativeInstall: %s", e.what());
-    }
+    // Cast the raw pointer to a JSI Runtime
+    auto runtime = reinterpret_cast<Runtime*>(jsiRuntimePointer);
+
+    // Call the installation logic
+    brcode::install(*runtime);
+    
+    LOGI("BRCore bindings installed successfully.");
 }
 
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* reserved) {
-    LOGI("BRCore native library loaded - JNI_OnLoad called");
     return JNI_VERSION_1_6;
 }
