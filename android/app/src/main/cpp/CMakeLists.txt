@@ -10,9 +10,6 @@ message(STATUS "Configuring BRCore with C++17 Standard")
 # Load React Native Prefab
 find_package(ReactAndroid REQUIRED CONFIG)
 
-# Load FBJNI Prefab explicitly
-find_package(fbjni REQUIRED CONFIG)
-
 # Define Library
 add_library(BRCore SHARED
     BRCore.cpp
@@ -20,10 +17,10 @@ add_library(BRCore SHARED
 )
 
 # Link Libraries
+# NOTE: Removed fbjni for Phase 1 stability.
 target_link_libraries(BRCore
     ReactAndroid::jsi
     ReactAndroid::reactnative
-    fbjni::fbjni
     android
     log
 )
