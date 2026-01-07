@@ -41,14 +41,29 @@ class MainApplication : Application(), ReactApplication {
 
   override fun onCreate() {
     super.onCreate()
-    // 1. Initialize standard SoLoader
-    SoLoader.init(this, false)
     
-    // REMOVED: SoLoader.loadLibrary("BRCore") 
-    // We removed the manual load to prevent crashing before dependencies are ready.
-
-    if (BuildConfig.IS_NEW_ARCHITECTURE_ENABLED) {
-      load()
+    try {
+      // 1. Initialize standard SoLoader
+      SoLoader.init(this, false)
+      
+      // NOTE: BRCore library is loaded in BRCore.kt companion object init block
+      // This ensures the library is loaded before module instance creation
+      
+      // 2. Load New Architecture if enabled
+      if (BuildConfig.IS_NEW_ARCHITECTURE_ENABLED) {
+        load()
+      }
+    } catch (e: Exception) {
+      // Safety net: Show crash details for debugging
+      android.util.Log.e("BRcode", "Startup Error", e)
+      android.os.Handler(android.os.Looper.getMainLooper()).post {
+        android.widget.Toast.makeText(
+          applicationContext,
+          "Startup Error: ${e.message}",
+          android.widget.Toast.LENGTH_LONG
+        ).show()
+      }
+      throw e // Rethrow to ensure the app doesn't continue in a broken state
     }
   }
 }
