@@ -17,16 +17,15 @@ class BRCore(reactContext: ReactApplicationContext) : ReactContextBaseJavaModule
     companion object {
         init {
             try {
-                // Load native library when class is loaded (before module instance creation)
-                // This prevents crashes when BRCorePackage creates the module
+                // Load the C++ library. 
+                // Note: Ensure your CMakeLists.txt outputs 'libBRCore.so' (or change this string to "brcore")
                 SoLoader.loadLibrary("BRCore")
-                Log.i("BRCore", "Native library loaded successfully in init block")
             } catch (e: Exception) {
-                Log.e("BRCore", "Failed to load native library in init: ${e.message}", e)
-                // Don't rethrow - let install() method handle the error gracefully
+                Log.e("BRCore", "Failed to load C++ library: " + e.message)
             }
         }
-        
+
+        // Native method to install JSI bindings (implemented in C++)
         @JvmStatic
         external fun nativeInstall(jsiPtr: Long, callInvokerPtr: Long)
     }
@@ -35,22 +34,27 @@ class BRCore(reactContext: ReactApplicationContext) : ReactContextBaseJavaModule
         return "BRCore"
     }
 
+    // This method replaces the 'OnCreate' hook.
+    // Call 'BRCore.install()' from JavaScript to trigger the binding.
     @ReactMethod(isBlockingSynchronousMethod = true)
     fun install(): Boolean {
         try {
-            Log.i("BRCore", "install() called - installing JSI bindings...")
-            
             val context = reactApplicationContext
             if (context.javaScriptContextHolder != null) {
+                // 1. Get the pointer to the C++ JSI Runtime
                 val jsiPtr = context.javaScriptContextHolder!!.get()
+                
+                // 2. Pass 0L for the CallInvoker for now (Phase 1)
+                // This matches the signature expected by JNI_OnLoad
                 nativeInstall(jsiPtr, 0L)
-                Log.i("BRCore", "JSI bindings installed successfully!")
+                
+                Log.i("BRCore", "JSI Bindings Installed via Standard Bridge!")
                 return true
             } else {
                 Log.e("BRCore", "JSI Runtime not available (ContextHolder is null)")
             }
         } catch (e: Exception) {
-            Log.e("BRCore", "Install failed: ${e.message}", e)
+            Log.e("BRCore", "Failed to install JSI bindings: " + e.message)
         }
         return false
     }
