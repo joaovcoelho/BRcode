@@ -4,14 +4,24 @@
  * See LICENSE file in the project root for details.
  */
 
-import {useCallback, useRef, useState} from 'react';
-import {Alert, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {useCallback, useMemo, useRef, useState} from 'react';
+import {
+  Alert,
+  PanResponder,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import {createFileService} from '../services/HeadlessHost';
 import {useWorkspaceStore} from '../services/workspaceStore';
 import type {FileEntry} from '../services/vscode-types';
 import {EmptyWorkspace} from './EmptyWorkspace';
 import {FileTree} from './FileTree';
 import {MonacoEditor, type MonacoHandle} from './MonacoEditor';
+import {clampTreeWidth, TREE_DEFAULT} from './treeSplit';
 
 export function EditorShell() {
   const monaco = useRef<MonacoHandle>(null);
@@ -25,22 +35,49 @@ export function EditorShell() {
   const workspaceUri = useWorkspaceStore(s => s.workspaceUri);
   const selectedUri = useWorkspaceStore(s => s.selectedUri);
   const dirty = useWorkspaceStore(s => s.dirty);
+  const expanded = useWorkspaceStore(s => s.expanded);
   const setWorkspaceUri = useWorkspaceStore(s => s.setWorkspaceUri);
   const setSelectedUri = useWorkspaceStore(s => s.setSelectedUri);
   const setDirty = useWorkspaceStore(s => s.setDirty);
+  const setExpanded = useWorkspaceStore(s => s.setExpanded);
   const reset = useWorkspaceStore(s => s.reset);
   const [entries, setEntries] = useState<Array<FileEntry>>([]);
+  const [childrenByUri, setChildrenByUri] = useState<Record<string, Array<FileEntry>>>({});
   const [error, setError] = useState<string | null>(null);
   const [saveArmed, setSaveArmed] = useState(false);
   const [status, setStatus] = useState('');
+  const maxTree = Math.round(useWindowDimensions().width * 0.45);
+  const maxTreeRef = useRef(maxTree);
+  maxTreeRef.current = maxTree;
+  const treeStart = useRef(TREE_DEFAULT);
+  const [treeW, setTreeW] = useState(TREE_DEFAULT);
 
-  const refresh = useCallback(
-    async (tree: string) => {
-      const listed = await files().list(tree, tree);
-      setEntries(listed);
-    },
+  const pan = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: () => true,
+        onPanResponderMove: (_, g) => {
+          setTreeW(clampTreeWidth(treeStart.current, g.dx, maxTreeRef.current));
+        },
+        onPanResponderRelease: (_, g) => {
+          const next = clampTreeWidth(treeStart.current, g.dx, maxTreeRef.current);
+          treeStart.current = next;
+          setTreeW(next);
+        },
+        onPanResponderTerminate: (_, g) => {
+          const next = clampTreeWidth(treeStart.current, g.dx, maxTreeRef.current);
+          treeStart.current = next;
+          setTreeW(next);
+        },
+      }),
     [],
   );
+
+  const refresh = useCallback(async (tree: string) => {
+    const listed = await files().list(tree, tree);
+    setEntries(listed);
+  }, []);
 
   const openFolder = async () => {
     try {
@@ -81,6 +118,24 @@ export function EditorShell() {
       return;
     }
     void loadFile(entry);
+  };
+
+  const onOpenDir = async (entry: FileEntry) => {
+    if (!workspaceUri) {
+      return;
+    }
+    if (expanded[entry.uri]) {
+      setExpanded(entry.uri, false);
+      return;
+    }
+    try {
+      const kids = await files().list(workspaceUri, entry.uri);
+      setChildrenByUri(prev => ({...prev, [entry.uri]: kids}));
+      setExpanded(entry.uri, true);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
   };
 
   const onSave = () => {
@@ -131,9 +186,27 @@ export function EditorShell() {
       {error ? <Text style={styles.err}>{error}</Text> : null}
       {status ? <Text style={styles.status}>{status}</Text> : null}
       <View style={styles.body}>
-        <ScrollView style={styles.tree}>
-          <FileTree entries={entries} onOpenFile={onOpenFile} onOpenDir={() => undefined} />
-        </ScrollView>
+        {treeW === 0 ? (
+          <Pressable
+            onPress={() => {
+              treeStart.current = TREE_DEFAULT;
+              setTreeW(TREE_DEFAULT);
+            }}
+            style={styles.expandTab}>
+            <Text style={styles.expandLabel}>›</Text>
+          </Pressable>
+        ) : (
+          <ScrollView style={[styles.tree, {width: treeW}]}>
+            <FileTree
+              entries={entries}
+              expanded={expanded}
+              childrenByUri={childrenByUri}
+              onOpenFile={onOpenFile}
+              onOpenDir={entry => void onOpenDir(entry)}
+            />
+          </ScrollView>
+        )}
+        <View style={styles.gutter} {...pan.panHandlers} />
         <View style={styles.editor}>
           <MonacoEditor
             ref={monaco}
@@ -158,6 +231,9 @@ const styles = StyleSheet.create({
   err: {color: '#f66', paddingHorizontal: 12},
   status: {color: '#9f9', paddingHorizontal: 12},
   body: {flex: 1, flexDirection: 'row'},
-  tree: {width: 180, borderRightWidth: 1, borderRightColor: '#333'},
-  editor: {flex: 1},
+  tree: {flexGrow: 0, flexShrink: 0},
+  gutter: {width: 10, backgroundColor: '#2a2a2a'},
+  expandTab: {width: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: '#2a2a2a'},
+  expandLabel: {color: '#eee', fontSize: 16},
+  editor: {flex: 1, minWidth: 0},
 });

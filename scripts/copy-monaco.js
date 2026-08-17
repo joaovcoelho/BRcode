@@ -29,7 +29,8 @@ const html = `<!doctype html>
 <html>
 <head>
 <meta charset="utf-8"/>
-<style>html,body,#ed{height:100%;margin:0;background:#1e1e1e}</style>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"/>
+<style>html,body,#ed{height:100%;margin:0;background:#1e1e1e;overflow:hidden}</style>
 </head>
 <body>
 <div id="ed"></div>
@@ -50,9 +51,12 @@ require(['vs/editor/editor.main'], function () {
   var model = monaco.editor.createModel('', 'plaintext');
   var editor = monaco.editor.create(document.getElementById('ed'), {
     model: model,
+    theme: 'vs-dark',
     automaticLayout: true,
     minimap: { enabled: false },
-    fontSize: 14
+    fontSize: 12,
+    lineHeight: 18,
+    mouseWheelZoom: false
   });
   function post(msg) {
     window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify(msg));
@@ -60,10 +64,12 @@ require(['vs/editor/editor.main'], function () {
   editor.onDidChangeModelContent(function () {
     post({ type: 'dirty', dirty: true });
   });
+  document.getElementById('ed').addEventListener('click', function () { editor.focus(); });
   function onHost(raw) {
     var msg = JSON.parse(raw);
     if (msg.type === 'load') {
       model.setValue(String(msg.text || ''));
+      editor.focus();
       post({ type: 'dirty', dirty: false });
     } else if (msg.type === 'saveRequest') {
       post({ type: 'text', text: model.getValue() });
