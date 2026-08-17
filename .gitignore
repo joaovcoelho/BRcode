@@ -147,6 +147,7 @@ android/.idea/
 android/app/build/
 *.apk
 *.aab
+android/app/src/main/assets/index.android.bundle
 *.keystore
 android/app/debug.keystore
 android/app/src/main/assets/monaco/
