@@ -81,6 +81,10 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
       allowFileAccess
       allowingReadAccessToURL="file:///android_asset/"
       mixedContentMode="never"
+      nestedScrollEnabled
+      hideKeyboardAccessoryView
+      keyboardDisplayRequiresUserAction={false}
+      textZoom={100}
       source={{uri: 'file:///android_asset/monaco/index.html'}}
       onMessage={onMessage}
     />
