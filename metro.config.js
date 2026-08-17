@@ -8,7 +8,7 @@ const {getDefaultConfig, mergeConfig} = require('@react-native/metro-config');
  */
 const config = {
   resolver: {
-    blockList: [/vendor\/vscode\/.*/],
+    blockList: [/vendor\/vscode\/.*/, /node_modules\/monaco-editor\/.*/],
   },
 };
 

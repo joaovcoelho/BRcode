@@ -8,10 +8,9 @@
  * @format
  */
 
-import {useEffect, useState} from 'react';
-import {StyleSheet, Text, View} from 'react-native';
 import {SafeAreaProvider, useSafeAreaInsets} from 'react-native-safe-area-context';
-import {boot} from './src/services/HeadlessHost';
+import {StyleSheet, View} from 'react-native';
+import {EditorShell} from './src/ui/EditorShell';
 
 function App() {
   return (
@@ -22,42 +21,16 @@ function App() {
 }
 
 function AppContent() {
-  const safeAreaInsets = useSafeAreaInsets();
-  const [status, setStatus] = useState('booting…');
-
-  useEffect(() => {
-    const result = boot();
-    if (result.ok) {
-      setStatus(`native ping: ${result.architecture}`);
-    } else {
-      setStatus(`native ping failed: ${result.error}`);
-    }
-  }, []);
-
+  const insets = useSafeAreaInsets();
   return (
-    <View style={[styles.container, {paddingTop: safeAreaInsets.top}]}>
-      <Text style={styles.title}>BRcode</Text>
-      <Text style={styles.status}>{status}</Text>
+    <View style={[styles.root, {paddingTop: insets.top}]}>
+      <EditorShell />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#111',
-    paddingHorizontal: 16,
-  },
-  title: {
-    color: '#fff',
-    fontSize: 24,
-    fontWeight: '600',
-  },
-  status: {
-    color: '#9f9',
-    marginTop: 12,
-    fontSize: 16,
-  },
+  root: {flex: 1, backgroundColor: '#111'},
 });
 
 export default App;
