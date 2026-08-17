@@ -9,7 +9,6 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
-import androidx.documentfile.provider.DocumentFile
 import com.brcode.specs.NativeBRCoreFSSpec
 import com.facebook.react.bridge.ActivityEventListener
 import com.facebook.react.bridge.Arguments
@@ -69,6 +68,15 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
       promise.reject("CANCELLED", "picker cancelled")
       return
     }
+    try {
+      reactApplicationContext.contentResolver.takePersistableUriPermission(
+        uri,
+        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+      )
+    } catch (err: SecurityException) {
+      promise.reject("PERSIST_FAILED", err.message, err)
+      return
+    }
     promise.resolve(uri.toString())
   }
 
@@ -101,14 +109,39 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
 
   override fun listChildren(treeUri: String, dirUri: String, promise: Promise) {
     try {
-      val dir = requireChild(treeUri, dirUri)
+      val tree = Uri.parse(treeUri)
+      val dir = Uri.parse(dirUri)
+      if (!isUnderTree(tree, dir)) {
+        throw SecurityException("foreign uri")
+      }
+      val dirId = documentIdOf(dir) ?: throw SecurityException("foreign uri")
+      val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, dirId)
       val rows = Arguments.createArray()
-      dir.listFiles().forEach { child ->
-        val row = Arguments.createMap()
-        row.putString("name", child.name ?: "")
-        row.putString("uri", child.uri.toString())
-        row.putBoolean("isDirectory", child.isDirectory)
-        rows.pushMap(row)
+      val cursor =
+        reactApplicationContext.contentResolver.query(
+          childrenUri,
+          arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+          ),
+          null,
+          null,
+          null,
+        ) ?: throw SecurityException("unreadable")
+      cursor.use {
+        val idIdx = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+        val nameIdx = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+        val mimeIdx = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
+        while (it.moveToNext()) {
+          val id = it.getString(idIdx)
+          val mime = it.getString(mimeIdx)
+          val row = Arguments.createMap()
+          row.putString("name", it.getString(nameIdx) ?: "")
+          row.putString("uri", DocumentsContract.buildDocumentUriUsingTree(tree, id).toString())
+          row.putBoolean("isDirectory", mime == DocumentsContract.Document.MIME_TYPE_DIR)
+          rows.pushMap(row)
+        }
       }
       promise.resolve(rows)
     } catch (err: Exception) {
@@ -118,13 +151,9 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
 
   override fun readFile(treeUri: String, fileUri: String, promise: Promise) {
     try {
-      val file = requireChild(treeUri, fileUri)
-      if (file.length() > MAX_BYTES) {
-        promise.reject("OVERSIZE", "file larger than 2 MiB")
-        return
-      }
+      val uri = requireTreeDoc(treeUri, fileUri)
       val stream =
-        reactApplicationContext.contentResolver.openInputStream(file.uri)
+        reactApplicationContext.contentResolver.openInputStream(uri)
           ?: run {
             promise.reject("READ_FAILED", "unopenable")
             return
@@ -149,9 +178,9 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
 
   override fun writeFile(treeUri: String, fileUri: String, contents: String, promise: Promise) {
     try {
-      val file = requireChild(treeUri, fileUri)
+      val uri = requireTreeDoc(treeUri, fileUri)
       val stream =
-        reactApplicationContext.contentResolver.openOutputStream(file.uri, "wt")
+        reactApplicationContext.contentResolver.openOutputStream(uri, "wt")
           ?: run {
             promise.reject("WRITE_FAILED", "unopenable")
             return
@@ -166,20 +195,14 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
     }
   }
 
-  private fun requireChild(treeUri: String, docUri: String): DocumentFile {
+  private fun requireTreeDoc(treeUri: String, docUri: String): Uri {
     val tree = Uri.parse(treeUri)
     val doc = Uri.parse(docUri)
     if (!isUnderTree(tree, doc)) {
       throw SecurityException("foreign uri")
     }
-    val treeId = DocumentsContract.getTreeDocumentId(tree)
-    val docId = DocumentsContract.getDocumentId(doc)
-    if (docId == treeId) {
-      return DocumentFile.fromTreeUri(reactApplicationContext, tree)
-        ?: throw IllegalStateException("missing tree")
-    }
-    return DocumentFile.fromSingleUri(reactApplicationContext, doc)
-      ?: throw IllegalStateException("missing document")
+    val docId = documentIdOf(doc) ?: throw SecurityException("foreign uri")
+    return DocumentsContract.buildDocumentUriUsingTree(tree, docId)
   }
 
   companion object {
@@ -187,14 +210,29 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
     private const val REQ_TREE = 41931
     private const val MAX_BYTES = 2 * 1024 * 1024
 
+    fun treeIdOf(uri: Uri): String? {
+      val segs = uri.pathSegments
+      return if (segs.size >= 2 && segs[0] == "tree") segs[1] else null
+    }
+
+    fun documentIdOf(uri: Uri): String? {
+      val segs = uri.pathSegments
+      val docAt = segs.indexOf("document")
+      if (docAt >= 0 && docAt + 1 < segs.size) {
+        return segs[docAt + 1]
+      }
+      if (segs.size >= 2 && segs[0] == "tree") {
+        return segs[1]
+      }
+      return null
+    }
+
     fun isUnderTree(tree: Uri, doc: Uri): Boolean {
-      val treeId = DocumentsContract.getTreeDocumentId(tree)
-      val docId =
-        try {
-          DocumentsContract.getDocumentId(doc)
-        } catch (_: Exception) {
-          return false
-        }
+      if (tree.authority != doc.authority) {
+        return false
+      }
+      val treeId = treeIdOf(tree) ?: return false
+      val docId = documentIdOf(doc) ?: return false
       return docId == treeId || docId.startsWith("$treeId/")
     }
   }
