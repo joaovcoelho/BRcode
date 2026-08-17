@@ -147,6 +147,9 @@ android/.idea/
 android/app/build/
 *.apk
 *.aab
+*.keystore
+android/app/debug.keystore
+.kotlin/
 
 # --- VS Code Submodule & Build ---
 # Ignore everything in vendor/vscode EXCEPT the git submodule link itself
