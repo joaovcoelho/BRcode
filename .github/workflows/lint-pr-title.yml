@@ -2,19 +2,25 @@ name: "Lint PR Title"
 
 on:
   pull_request:
-    types: [opened, edited, synchronized]
+    types: [opened, edited, synchronize]
 
 jobs:
   validate-title:
-    name: Validate PR Tag
+    name: Validate PR Title
     runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
     steps:
       - uses: amannn/action-semantic-pull-request@v5
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          # Regex to validate [TAG]
-          title_format: "^(\\[CORE\\]|\\[UI\\]|\\[BRIDGE\\]|\\[DEVOPS\\]|\\[HYBRID\\]) .+$"
-          error_message: |
-            ❌ PR title out of BRcode's standards!
-            Use one of the tags: [CORE], [UI], [BRIDGE] or [DEVOPS] in the beginning.
+          types: |
+            feat
+            fix
+            docs
+            chore
+            refactor
+            test
+            ci
+          requireScope: false

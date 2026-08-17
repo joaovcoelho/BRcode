@@ -149,7 +149,7 @@ android/app/build/
 *.aab
 *.keystore
 android/app/debug.keystore
-.kotlin/
+android/app/src/main/assets/monaco/
 
 # --- VS Code Submodule & Build ---
 # Ignore everything in vendor/vscode EXCEPT the git submodule link itself
