@@ -5,6 +5,12 @@
  */
 
 import NativeBRCore from '../../specs/NativeBRCore';
+import {AndroidFileService, type NativeFS} from './AndroidFileService';
+
+export function createFileService(native?: NativeFS): AndroidFileService {
+  const impl = native ?? require('../../specs/NativeBRCoreFS').default;
+  return new AndroidFileService(impl);
+}
 
 export type BootResult =
   | {ok: true; architecture: string}
