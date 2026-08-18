@@ -18,12 +18,12 @@ export function createDecorator<T>(serviceId: string): ServiceIdentifier<T> {
   return id;
 }
 
-type VendorCollection = {
+type ServiceCollection = {
   set(id: ServiceIdentifier<unknown>, instance: unknown): unknown;
   get(id: ServiceIdentifier<unknown>): unknown;
 };
 
-type VendorIS = {
+type LocatorInner = {
   invokeFunction<R>(fn: (accessor: {get<T>(id: ServiceIdentifier<T>): T}) => R): R;
   dispose(): void;
 };
@@ -32,8 +32,8 @@ export class InstantiationService {
   readonly source = 'vs/platform/instantiation' as const;
 
   constructor(
-    private readonly collection: VendorCollection,
-    private readonly inner: VendorIS,
+    private readonly collection: ServiceCollection,
+    private readonly inner: LocatorInner,
   ) {}
 
   get<T>(id: ServiceIdentifier<T>): T {
@@ -93,28 +93,35 @@ class EmptyCommandService implements ICommandService {
   }
 }
 
-let services: InstantiationService | null = null;
+// ponytail: Map locator. Metro cannot transform vendor InstantiationService (`declare` fields + vs/base graph). Re-wrap vendor when a Node/EH path owns it.
+class ServiceMap implements ServiceCollection, LocatorInner {
+  private readonly bag = new Map<ServiceIdentifier<unknown>, unknown>();
 
-function loadVendor(): {
-  InstantiationService: new (services: object, strict?: boolean) => VendorIS;
-  ServiceCollection: new () => VendorCollection;
-} {
-  // ponytail: tsc excludes vendor/; Metro/Jest follow require() + .js→.ts
-  const instantiationService =
-    require('../../vendor/vscode/src/vs/platform/instantiation/common/instantiationService');
-  const serviceCollection =
-    require('../../vendor/vscode/src/vs/platform/instantiation/common/serviceCollection');
-  return {
-    InstantiationService: instantiationService.InstantiationService,
-    ServiceCollection: serviceCollection.ServiceCollection,
-  };
+  set(id: ServiceIdentifier<unknown>, instance: unknown): this {
+    this.bag.set(id, instance);
+    return this;
+  }
+
+  get(id: ServiceIdentifier<unknown>): unknown {
+    return this.bag.get(id);
+  }
+
+  invokeFunction<R>(fn: (accessor: {get<T>(id: ServiceIdentifier<T>): T}) => R): R {
+    return fn({
+      get: <T>(id: ServiceIdentifier<T>) => this.get(id) as T,
+    });
+  }
+
+  dispose(): void {
+    this.bag.clear();
+  }
 }
 
+let services: InstantiationService | null = null;
+
 export function bootServices(): InstantiationService {
-  const vendor = loadVendor();
-  const collection = new vendor.ServiceCollection();
-  const inner = new vendor.InstantiationService(collection, true);
-  const locator = new InstantiationService(collection, inner);
+  const bag = new ServiceMap();
+  const locator = new InstantiationService(bag, bag);
   locator.register(ILogService, new NullLogService());
   locator.register(ICommandService, new EmptyCommandService());
   locator.register(ITelemetryService, new NullTelemetryService());
