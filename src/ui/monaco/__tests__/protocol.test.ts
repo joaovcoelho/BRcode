@@ -60,4 +60,57 @@ describe('monaco protocol', () => {
     expect(font.includes('https://')).toBe(false);
     expect(JSON.parse(encodeHostMessage({type: 'replace'})).type).toBe('replace');
   });
+
+  test('v2 host messages encode diagnostics completions breakpoints', () => {
+    const marker = {
+      severity: 'error' as const,
+      line: 1,
+      column: 1,
+      endLine: 1,
+      endColumn: 5,
+      message: 'oops',
+      source: 'ts',
+    };
+    const diagnostics = encodeHostMessage({type: 'diagnostics', items: [marker]});
+    expect(JSON.parse(diagnostics)).toEqual({type: 'diagnostics', items: [marker]});
+    const completion = {label: 'foo', insertText: 'foo', kind: 'function', detail: 'd'};
+    const completions = encodeHostMessage({type: 'completions', items: [completion], requestId: 7});
+    expect(JSON.parse(completions)).toEqual({type: 'completions', items: [completion], requestId: 7});
+    const breakpoints = encodeHostMessage({type: 'breakpoints', lines: [3, 9]});
+    expect(JSON.parse(breakpoints)).toEqual({type: 'breakpoints', lines: [3, 9]});
+    expect(diagnostics.includes('https://')).toBe(false);
+  });
+
+  test('v2 web messages parse complete and toggleBreakpoint', () => {
+    expect(
+      parseWebMessage(
+        JSON.stringify({type: 'complete', requestId: 2, position: {line: 4, column: 8}, extra: true}),
+      ),
+    ).toEqual({type: 'complete', requestId: 2, position: {line: 4, column: 8}});
+    expect(parseWebMessage(JSON.stringify({type: 'toggleBreakpoint', line: 3, foo: 1}))).toEqual({
+      type: 'toggleBreakpoint',
+      line: 3,
+    });
+  });
+
+  test('unknown web message types are ignored', () => {
+    expect(parseWebMessage(JSON.stringify({type: 'hover'}))).toBeNull();
+    expect(parseWebMessage(JSON.stringify({type: 'complete', requestId: 1}))).toBeNull();
+    expect(parseWebMessage(JSON.stringify({type: 'toggleBreakpoint'}))).toBeNull();
+  });
+
+  test('existing load cursor dirty still parse', () => {
+    expect(parseWebMessage(JSON.stringify({type: 'ready'}))).toEqual({type: 'ready'});
+    expect(parseWebMessage(JSON.stringify({type: 'dirty', dirty: true}))).toEqual({
+      type: 'dirty',
+      dirty: true,
+    });
+    const load = encodeHostMessage({type: 'load', text: 'abc'});
+    expect(JSON.parse(load)).toEqual({type: 'load', text: 'abc'});
+    expect(parseWebMessage(JSON.stringify({type: 'cursor', line: 1, column: 1}))).toEqual({
+      type: 'cursor',
+      line: 1,
+      column: 1,
+    });
+  });
 });

@@ -4,24 +4,21 @@
  * See LICENSE file in the project root for details.
  */
 
+import type {CommandDTO} from '../host/commands';
+import {listCommands} from '../host/commands';
 import type {FileEntry} from '../services/vscode-types';
 
-export type Command = {id: string; title: string};
+export type Command = CommandDTO;
 
+/** Tiny boot set before bootHost(). After boot, palette uses listCommands(). */
 export const EDITOR_COMMANDS: Array<Command> = [
-  {id: 'save', title: 'Save'},
-  {id: 'newFile', title: 'New File'},
-  {id: 'find', title: 'Find'},
-  {id: 'replace', title: 'Replace'},
-  {id: 'gotoLine', title: 'Go to Line'},
-  {id: 'searchFiles', title: 'Search in Files'},
-  {id: 'quickOpen', title: 'Go to File'},
-  {id: 'wordWrap', title: 'Toggle Word Wrap'},
-  {id: 'fontUp', title: 'Increase Font Size'},
-  {id: 'fontDown', title: 'Decrease Font Size'},
-  {id: 'terminal', title: 'Toggle Terminal'},
-  {id: 'closeFolder', title: 'Close Folder'},
+  {id: 'workbench.action.files.save', title: 'Save'},
 ];
+
+export function paletteCommands(): Array<Command> {
+  const listed = listCommands();
+  return listed.length > 0 ? listed : EDITOR_COMMANDS;
+}
 
 export function filterCommands(query: string, commands: Array<Command>): Array<Command> {
   const q = query.trim().toLowerCase();

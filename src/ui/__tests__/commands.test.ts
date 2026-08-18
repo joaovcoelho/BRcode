@@ -8,19 +8,34 @@ import {EDITOR_COMMANDS, filterCommands, filterFiles} from '../commands';
 import type {FileEntry} from '../../services/vscode-types';
 
 describe('commands', () => {
+  const sample: Array<{id: string; title: string}> = [
+    {id: 'workbench.action.files.save', title: 'Save'},
+    {id: 'workbench.action.quickOpen', title: 'Go to File'},
+    {id: 'workbench.action.findInFiles', title: 'Search in Files'},
+    {id: 'workbench.action.gotoLine', title: 'Go to Line'},
+    {id: 'editor.action.startFindReplaceAction', title: 'Replace'},
+    {id: 'editor.action.toggleWordWrap', title: 'Toggle Word Wrap'},
+    {id: 'editor.action.fontZoomIn', title: 'Increase Font Size'},
+    {id: 'editor.action.fontZoomOut', title: 'Decrease Font Size'},
+  ];
+
   test('empty query returns every command', () => {
-    expect(filterCommands('', EDITOR_COMMANDS)).toEqual(EDITOR_COMMANDS);
+    expect(filterCommands('', sample)).toEqual(sample);
   });
 
   test('filter matches title case-insensitively', () => {
-    expect(filterCommands('go TO file', EDITOR_COMMANDS).map(c => c.id)).toEqual(['quickOpen']);
+    expect(filterCommands('go TO file', sample).map(c => c.id)).toEqual([
+      'workbench.action.quickOpen',
+    ]);
   });
 
-  test('palette lists wrap and search commands', () => {
-    expect(EDITOR_COMMANDS.map(c => c.id)).toEqual(
-      expect.arrayContaining(['searchFiles', 'gotoLine', 'replace', 'wordWrap', 'fontUp', 'fontDown']),
-    );
-    expect(filterCommands('wrap', EDITOR_COMMANDS).map(c => c.id)).toEqual(['wordWrap']);
+  test('filter matches wrap and search titles', () => {
+    expect(filterCommands('wrap', sample).map(c => c.id)).toEqual([
+      'editor.action.toggleWordWrap',
+    ]);
+    expect(filterCommands('search', sample).map(c => c.id)).toEqual([
+      'workbench.action.findInFiles',
+    ]);
   });
 
   test('file filter matches basename; empty query returns all', () => {
@@ -30,5 +45,9 @@ describe('commands', () => {
     ];
     expect(filterFiles('', files)).toEqual(files);
     expect(filterFiles('APP', files).map(f => f.name)).toEqual(['App.tsx']);
+  });
+
+  test('boot set is Save only', () => {
+    expect(EDITOR_COMMANDS).toEqual([{id: 'workbench.action.files.save', title: 'Save'}]);
   });
 });
