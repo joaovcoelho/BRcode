@@ -45,6 +45,15 @@ export function bindCommand(id: string, handler: CommandHandler): void {
   handlers.set(id, handler);
 }
 
+export function contributeCommand(cmd: CommandDTO, handler?: CommandHandler): void {
+  if (!commands.some(row => row.id === cmd.id)) {
+    commands.push({...cmd});
+  }
+  if (handler) {
+    handlers.set(cmd.id, handler);
+  }
+}
+
 export function listCommands(): Array<CommandDTO> {
   return commands.map(cmd => ({...cmd}));
 }

@@ -6,6 +6,7 @@
 
 import {getServices} from '../core/instantiation';
 import {
+  contributeConfigurationDefaults as contributeCoreDefaults,
   IConfigurationService,
   type ConfigScope,
   type Json,
@@ -36,6 +37,12 @@ export function storageSet(
   scope: StorageScope,
 ): Promise<void> {
   return getServices().get(IConfigurationService).storageSet(key, value, scope);
+}
+
+export function contributeConfigurationDefaults(properties: {
+  [key: string]: {default?: Json};
+}): void {
+  contributeCoreDefaults(properties);
 }
 
 export function toFontMessage(size: number): {type: 'font'; size: number} {

@@ -51,6 +51,19 @@ describe('G-CMD', () => {
       'editor.action.fontZoomOut',
       'workbench.action.terminal.toggleTerminal',
       'workbench.action.closeFolder',
+      'editor.action.showHover',
+      'editor.action.revealDefinition',
+      'editor.action.formatDocument',
+      'workbench.actions.view.problems',
+      'workbench.action.output.show',
+      'workbench.action.output.clear',
+      'git.refresh',
+      'git.init',
+      'workbench.action.debug.start',
+      'workbench.action.debug.continue',
+      'workbench.action.debug.stop',
+      'workbench.extensions.action.installVSIX',
+      'workbench.extensions.action.refresh',
     ]);
   });
 
