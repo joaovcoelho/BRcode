@@ -22,3 +22,7 @@ The overlay runs `sh -c` in the app files directory with a timeout. It is a prob
 ## Version
 
 App version `1.133.0-r1` (VS Code 1.133.0, BRcode revision 1).
+
+## Full-IDE program
+
+The shipped host is Wave 0 of `docs/plans/BRcode_e2e/master-plan.md`. Later waves boot VS Code's InstantiationService, a POSIX mirror of the SAF folder, a Node Extension Host sidecar, and portrait workbench parts. Leaf plans under `docs/plans/BRcode_e2e/` are the dispatch units. UI still must not import `vs/*`.
