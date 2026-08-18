@@ -6,6 +6,7 @@
 package com.brcode.app
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -107,6 +108,21 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
     }
   }
 
+  override fun getLastTreeUri(): String {
+    return prefs().getString(KEY_LAST_TREE, "") ?: ""
+  }
+
+  override fun setLastTreeUri(uri: String) {
+    prefs().edit().putString(KEY_LAST_TREE, uri).apply()
+  }
+
+  override fun clearLastTreeUri() {
+    prefs().edit().remove(KEY_LAST_TREE).apply()
+  }
+
+  private fun prefs() =
+    reactApplicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
   override fun listChildren(treeUri: String, dirUri: String, promise: Promise) {
     try {
       val tree = Uri.parse(treeUri)
@@ -195,6 +211,134 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
     }
   }
 
+  override fun createFile(treeUri: String, dirUri: String, name: String, promise: Promise) {
+    try {
+      val created =
+        DocumentsContract.createDocument(
+          reactApplicationContext.contentResolver,
+          requireTreeDoc(treeUri, dirUri),
+          "application/octet-stream",
+          name,
+        ) ?: throw IllegalStateException("create failed")
+      promise.resolve(childMap(displayNameOf(created) ?: name, created.toString(), false))
+    } catch (err: Exception) {
+      promise.reject("CREATE_FAILED", err.message, err)
+    }
+  }
+
+  override fun renameEntry(treeUri: String, uri: String, newName: String, promise: Promise) {
+    try {
+      val renamed =
+        DocumentsContract.renameDocument(
+          reactApplicationContext.contentResolver,
+          requireTreeDoc(treeUri, uri),
+          newName,
+        ) ?: throw IllegalStateException("rename failed")
+      promise.resolve(renamed.toString())
+    } catch (err: Exception) {
+      promise.reject("RENAME_FAILED", err.message, err)
+    }
+  }
+
+  override fun deleteEntry(treeUri: String, uri: String, promise: Promise) {
+    try {
+      val ok =
+        DocumentsContract.deleteDocument(
+          reactApplicationContext.contentResolver,
+          requireTreeDoc(treeUri, uri),
+        )
+      if (!ok) {
+        throw IllegalStateException("delete failed")
+      }
+      promise.resolve(null)
+    } catch (err: Exception) {
+      promise.reject("DELETE_FAILED", err.message, err)
+    }
+  }
+
+  override fun copyFile(
+    treeUri: String,
+    fileUri: String,
+    destDirUri: String,
+    newName: String,
+    promise: Promise,
+  ) {
+    try {
+      val bytes =
+        reactApplicationContext.contentResolver.openInputStream(requireTreeDoc(treeUri, fileUri))
+          ?.use { it.readBytes() } ?: throw IllegalStateException("unopenable")
+      if (bytes.size > MAX_BYTES) {
+        promise.reject("OVERSIZE", "file larger than 2 MiB")
+        return
+      }
+      val created =
+        DocumentsContract.createDocument(
+          reactApplicationContext.contentResolver,
+          requireTreeDoc(treeUri, destDirUri),
+          "application/octet-stream",
+          newName,
+        ) ?: throw IllegalStateException("copy failed")
+      reactApplicationContext.contentResolver.openOutputStream(created, "wt")?.use { out ->
+        out.write(bytes)
+        out.flush()
+      } ?: throw IllegalStateException("unopenable")
+      promise.resolve(childMap(displayNameOf(created) ?: newName, created.toString(), false))
+    } catch (err: Exception) {
+      promise.reject("COPY_FAILED", err.message, err)
+    }
+  }
+
+  override fun runCommand(command: String, promise: Promise) {
+    if (command.isBlank()) {
+      promise.reject("EMPTY", "empty command")
+      return
+    }
+    Thread {
+      try {
+        val proc =
+          ProcessBuilder("sh", "-c", command)
+            .directory(reactApplicationContext.filesDir)
+            .start()
+        val done = proc.waitFor(8, java.util.concurrent.TimeUnit.SECONDS)
+        if (!done) {
+          proc.destroyForcibly()
+          promise.reject("TIMEOUT", "command timed out")
+          return@Thread
+        }
+        val stdout = proc.inputStream.bufferedReader().readText()
+        val stderr = proc.errorStream.bufferedReader().readText()
+        val row = Arguments.createMap()
+        row.putString("stdout", stdout)
+        row.putString("stderr", stderr)
+        row.putInt("exitCode", proc.exitValue())
+        promise.resolve(row)
+      } catch (err: Exception) {
+        promise.reject("EXEC_FAILED", err.message, err)
+      }
+    }.start()
+  }
+
+  private fun childMap(name: String, uri: String, isDir: Boolean) =
+    Arguments.createMap().apply {
+      putString("name", name)
+      putString("uri", uri)
+      putBoolean("isDirectory", isDir)
+    }
+
+  private fun displayNameOf(uri: Uri): String? {
+    val cursor =
+      reactApplicationContext.contentResolver.query(
+        uri,
+        arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+        null,
+        null,
+        null,
+      ) ?: return null
+    cursor.use {
+      return if (it.moveToFirst()) it.getString(0) else null
+    }
+  }
+
   private fun requireTreeDoc(treeUri: String, docUri: String): Uri {
     val tree = Uri.parse(treeUri)
     val doc = Uri.parse(docUri)
@@ -209,6 +353,8 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
     const val NAME = NativeBRCoreFSSpec.NAME
     private const val REQ_TREE = 41931
     private const val MAX_BYTES = 2 * 1024 * 1024
+    private const val PREFS = "brcode"
+    private const val KEY_LAST_TREE = "last_tree_uri"
 
     fun treeIdOf(uri: Uri): String? {
       val segs = uri.pathSegments

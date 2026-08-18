@@ -13,6 +13,12 @@ export type ChildEntry = {
   isDirectory: boolean;
 };
 
+export type CommandResult = {
+  stdout: string;
+  stderr: string;
+  exitCode: number;
+};
+
 export interface Spec extends TurboModule {
   openDocumentTree(): Promise<string>;
   takePersistablePermission(uri: string): void;
@@ -21,6 +27,19 @@ export interface Spec extends TurboModule {
   listChildren(treeUri: string, dirUri: string): Promise<Array<ChildEntry>>;
   readFile(treeUri: string, fileUri: string): Promise<string>;
   writeFile(treeUri: string, fileUri: string, contents: string): Promise<void>;
+  createFile(treeUri: string, dirUri: string, name: string): Promise<ChildEntry>;
+  renameEntry(treeUri: string, uri: string, newName: string): Promise<string>;
+  deleteEntry(treeUri: string, uri: string): Promise<void>;
+  copyFile(
+    treeUri: string,
+    fileUri: string,
+    destDirUri: string,
+    newName: string,
+  ): Promise<ChildEntry>;
+  runCommand(command: string): Promise<CommandResult>;
+  getLastTreeUri(): string;
+  setLastTreeUri(uri: string): void;
+  clearLastTreeUri(): void;
 }
 
 export default TurboModuleRegistry.getEnforcing<Spec>('NativeBRCoreFS');
