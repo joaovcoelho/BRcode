@@ -1,0 +1,109 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file in the project root for details.
+ */
+
+import { bootServices, disposeServices, getServices } from '../../core';
+import { FileError, IFileService, memoryPosix, registerFiles } from '../../core/files';
+import { registerWorkspace } from '../../core/workspace';
+import { registerWorkingCopy } from '../../core/workingCopy';
+import { closeFolder, openFolder } from '../workspace';
+import { isDirty, isUntitled, markDirty, openUntitled, saveActive } from '../workingCopy';
+
+const GRANT = 'content://com.android.externalstorage.documents/tree/primary%3AProj';
+const POSIX = '/data/user/0/com.brcode.app/files';
+const NOTE = `${GRANT}/document/primary%3AProj%2Fnote.md`;
+
+jest.mock('../../../specs/NativeBRCoreFS', () => ({
+  __esModule: true,
+  default: {
+    getLastTreeUri: jest.fn(() => ''),
+    hasPersistedPermission: jest.fn(() => false),
+    posixRoot: jest.fn(() => '/data/user/0/com.brcode.app/files'),
+  },
+}));
+
+function fakeSaf() {
+  const files = new Map<string, string>([[NOTE, 'hello']]);
+  const dirs = new Map<string, Array<{ name: string; uri: string; isDirectory: boolean }>>([
+    [GRANT, [{ name: 'note.md', uri: NOTE, isDirectory: false }]],
+  ]);
+  return {
+    listChildren: async (_tree: string, dir: string) => dirs.get(dir) ?? [],
+    readFile: async (_tree: string, fileUri: string) => {
+      const text = files.get(fileUri);
+      if (text == null) {
+        throw new Error('missing');
+      }
+      return text;
+    },
+    writeFile: async (_tree: string, fileUri: string, contents: string) => {
+      files.set(fileUri, contents);
+    },
+    createFile: async (_t: string, dir: string, name: string) => {
+      const uri = `${dir}/document/${name}`;
+      files.set(uri, '');
+      const kids = dirs.get(dir) ?? [];
+      kids.push({ name, uri, isDirectory: false });
+      dirs.set(dir, kids);
+      return { name, uri, isDirectory: false };
+    },
+    deleteEntry: async (_t: string, uri: string) => {
+      files.delete(uri);
+    },
+  };
+}
+
+describe('working copy', () => {
+  beforeEach(async () => {
+    await closeFolder();
+    disposeServices();
+    bootServices();
+    registerWorkspace();
+    registerFiles({ saf: fakeSaf(), posix: memoryPosix(POSIX) });
+    registerWorkingCopy();
+    await openFolder(GRANT);
+  });
+
+  afterEach(async () => {
+    jest.restoreAllMocks();
+    await closeFolder();
+    disposeServices();
+  });
+
+  test('dirty then save calls write with WriteRequestDTO', async () => {
+    const uri = `file://${POSIX}/a.txt`;
+    const spy = jest.spyOn(getServices().get(IFileService), 'write');
+    markDirty(uri, true);
+    expect(isDirty(uri)).toBe(true);
+    await expect(saveActive({ uri, text: 'hello' })).resolves.toEqual({ ok: true });
+    expect(spy).toHaveBeenCalledWith({ uri, text: 'hello', encoding: 'utf8' });
+    expect(isDirty(uri)).toBe(false);
+  });
+
+  test('failed write stays dirty', async () => {
+    const uri = `file://${POSIX}/a.txt`;
+    jest
+      .spyOn(getServices().get(IFileService), 'write')
+      .mockRejectedValue(new FileError('IO', 'flush failed', uri));
+    markDirty(uri, true);
+    await expect(saveActive({ uri, text: 'nope' })).rejects.toMatchObject({ code: 'IO' });
+    expect(isDirty(uri)).toBe(true);
+  });
+
+  test('untitled: uri scheme skips write', async () => {
+    const spy = jest.spyOn(getServices().get(IFileService), 'write');
+    const buf = openUntitled();
+    expect(isUntitled(buf.uri)).toBe(true);
+    expect(buf.uri.startsWith('untitled:')).toBe(true);
+    expect(buf.uri).toMatch(/^untitled:Untitled-\d+$/);
+    markDirty(buf.uri, true);
+    await expect(saveActive({ uri: buf.uri, text: 'draft' })).resolves.toEqual({
+      ok: false,
+      untitled: true,
+    });
+    expect(spy).not.toHaveBeenCalled();
+    expect(isDirty(buf.uri)).toBe(true);
+  });
+});
