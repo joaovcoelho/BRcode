@@ -40,7 +40,12 @@ Current development progress:
 - [x] 📝 Technical Design Document (TDD) completed
 - [x] ⚖️ Governance and AI Coding Instructions established
 - [x] 🛠️ Repository structure and CI/CD pipelines initialized
-- [x] 🧪 **MVP:** Bare RN 0.87 host, C++ TurboModule ping, SAF folder, Monaco edit/save (Android)
+- [x] 🧪 **MVP host:** Bare RN 0.87, C++ TurboModule ping, SAF folder, Monaco edit/save (Android)
+- [x] **Portrait chrome:** burger file tree, syntax highlighting, command menu, in-app terminal probe
+- [x] **Mobile IDE slice:** resume last folder, tabs, command palette, quick open, find, status bar
+- [x] **Editor power tools:** search in files, go to line, replace, word wrap, font size
+- [x] Palette / quick open / search dismiss on outside tap, Escape, and back
+- [ ] Git, debugger, Extension Host, Termux/PTY, iOS — later
 
 ---
 
@@ -54,7 +59,7 @@ Current development progress:
 
 Debug APK: `cd android && ./gradlew :app:assembleDebug` → `android/app/build/outputs/apk/debug/app-debug.apk`
 
-The VS Code Extension Host, terminal, and iOS shipping are out of this MVP.
+Out of current shipping: VS Code Extension Host, native PTY/Termux, iOS. The in-app terminal is a `sh -c` probe, not Termux.
 
 ---
 
