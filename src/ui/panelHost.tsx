@@ -5,6 +5,7 @@
  */
 
 import {Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
+import type {MarkerDTO} from './monaco/protocol';
 
 export const PANEL_TABS = ['terminal', 'problems', 'output', 'debug'] as const;
 export type PanelTabId = (typeof PANEL_TABS)[number];
@@ -34,8 +35,36 @@ export function PanelHost(props: {
   termLog: string;
   onTermCmd: (cmd: string) => void;
   onRun: () => void;
+  termPlaceholder?: string;
+  showRestart?: boolean;
+  onRestart?: () => void;
+  markers?: MarkerDTO[];
+  markersAvailable?: boolean;
+  onProblemPress?: (marker: MarkerDTO) => void;
+  outputName?: string;
+  outputText?: string;
+  outputAvailable?: boolean;
+  debugText?: string;
 }) {
-  const {activeTab, onSelectTab, onClose, termCmd, termLog, onTermCmd, onRun} = props;
+  const {
+    activeTab,
+    onSelectTab,
+    onClose,
+    termCmd,
+    termLog,
+    onTermCmd,
+    onRun,
+    termPlaceholder = '',
+    showRestart = false,
+    onRestart,
+    markers = [],
+    markersAvailable = true,
+    onProblemPress,
+    outputName = '',
+    outputText = '',
+    outputAvailable = true,
+    debugText = '',
+  } = props;
   return (
     <View testID="part-panel-body" style={styles.body}>
       <View style={styles.bar}>
@@ -60,9 +89,7 @@ export function PanelHost(props: {
       {activeTab === 'terminal' ? (
         <View testID="panel-terminal" style={styles.term}>
           <ScrollView style={styles.termLog}>
-            <Text style={styles.termText}>
-              {termLog || 'In-app probe. Cwd is the app files dir.'}
-            </Text>
+            <Text style={styles.termText}>{termLog || termPlaceholder}</Text>
           </ScrollView>
           <View style={styles.termInputRow}>
             <TextInput
@@ -78,7 +105,60 @@ export function PanelHost(props: {
             <Pressable onPress={onRun} style={styles.run}>
               <Text style={styles.runLabel}>Run</Text>
             </Pressable>
+            {showRestart ? (
+              <Pressable
+                testID="panel-terminal-restart"
+                onPress={onRestart}
+                style={styles.restart}
+                accessibilityLabel="Restart terminal"
+              >
+                <Text style={styles.runLabel}>Restart</Text>
+              </Pressable>
+            ) : null}
           </View>
+        </View>
+      ) : activeTab === 'problems' ? (
+        <View testID="panel-problems" style={styles.list}>
+          {!markersAvailable ? (
+            <Text style={styles.empty}>Problems unavailable</Text>
+          ) : markers.length === 0 ? (
+            <Text style={styles.empty}>No problems</Text>
+          ) : (
+            markers.map((marker, i) => (
+              <Pressable
+                key={`${marker.line}:${marker.column}:${i}`}
+                testID={`panel-problem-${i}`}
+                onPress={() => onProblemPress?.(marker)}
+                style={styles.row}
+                accessibilityLabel={`${marker.severity} line ${marker.line} ${marker.message}`}
+              >
+                <Text style={styles.rowText}>
+                  {marker.severity} · {marker.line} · {marker.message}
+                </Text>
+              </Pressable>
+            ))
+          )}
+        </View>
+      ) : activeTab === 'output' ? (
+        <View testID="panel-output" style={styles.list}>
+          {!outputAvailable ? (
+            <Text style={styles.empty}>Output unavailable</Text>
+          ) : (
+            <>
+              <Text testID="panel-output-name" style={styles.channel}>
+                {outputName || 'output'}
+              </Text>
+              <ScrollView style={styles.termLog}>
+                <Text testID="panel-output-text" style={styles.termText}>
+                  {outputText}
+                </Text>
+              </ScrollView>
+            </>
+          )}
+        </View>
+      ) : activeTab === 'debug' ? (
+        <View testID="panel-debug" style={styles.list}>
+          <Text style={styles.empty}>{debugText || 'Debug console'}</Text>
         </View>
       ) : (
         <View testID={`panel-placeholder-${activeTab}`} style={styles.placeholder}>
@@ -119,6 +199,25 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   runLabel: {color: '#fff', fontWeight: '700'},
+  restart: {
+    backgroundColor: '#444',
+    borderRadius: 4,
+    minHeight: 44,
+    minWidth: 44,
+    paddingHorizontal: 12,
+    justifyContent: 'center',
+  },
   placeholder: {flex: 1, paddingHorizontal: 16, paddingTop: 8},
   placeholderText: {color: '#888', fontSize: 15},
+  list: {flex: 1},
+  row: {minHeight: 44, paddingHorizontal: 12, justifyContent: 'center'},
+  rowText: {color: '#ccc', fontSize: 13},
+  empty: {color: '#888', fontSize: 15, paddingHorizontal: 16, paddingTop: 8},
+  channel: {
+    color: '#007acc',
+    fontSize: 13,
+    minHeight: 44,
+    paddingHorizontal: 12,
+    textAlignVertical: 'center',
+  },
 });

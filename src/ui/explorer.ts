@@ -1,0 +1,34 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file in the project root for details.
+ */
+
+import {FileError, list, type FileEntryDTO} from '../host/files';
+import {getWorkspaceIdentity, type WorkspaceIdentity} from '../host/workspace';
+
+export function explorerRootUri(identity: WorkspaceIdentity): string {
+  // ponytail: brcode-saf: folder uri is display; C-FILE list needs the grant or posix
+  return identity.safTreeUri ?? identity.folders[0]?.uri ?? identity.posixRoot;
+}
+
+export function listExplorerRoot(
+  identity?: WorkspaceIdentity | null,
+): Promise<FileEntryDTO[]> {
+  const id = identity ?? getWorkspaceIdentity();
+  if (!id) {
+    return Promise.reject(new FileError('PERM', 'no workspace'));
+  }
+  return list(explorerRootUri(id));
+}
+
+export function editorTab(entry: {uri: string; name: string}): {uri: string; name: string} {
+  return {uri: entry.uri, name: entry.name};
+}
+
+export function formatFileError(err: unknown): string {
+  if (err instanceof FileError) {
+    return `${err.code}: ${err.message}`;
+  }
+  return err instanceof Error ? err.message : String(err);
+}
