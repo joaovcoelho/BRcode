@@ -1,0 +1,83 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file in the project root for details.
+ */
+
+import {bootServices, disposeServices} from '../../core';
+import {registerWorkspace} from '../../core/workspace';
+import {closeFolder, openFolder} from '../workspace';
+
+jest.mock('../../../specs/NativeBRCoreFS', () => ({
+  __esModule: true,
+  default: {
+    getLastTreeUri: jest.fn(() => ''),
+    hasPersistedPermission: jest.fn(() => false),
+    posixRoot: jest.fn(() => '/data/user/0/com.brcode.app/files'),
+  },
+}));
+
+jest.mock('../../../specs/NativeBRCorePty', () => ({
+  __esModule: true,
+  default: {
+    spawn: jest.fn(),
+    write: jest.fn(),
+    resize: jest.fn(),
+    kill: jest.fn(),
+    read: jest.fn(),
+  },
+}));
+
+import NativeBRCorePty from '../../../specs/NativeBRCorePty';
+import {kill, read, spawn, write} from '../pty';
+
+const GRANT = 'content://com.android.externalstorage.documents/tree/primary%3AProj';
+const POSIX = 'file:///data/user/0/com.brcode.app/files';
+
+const pty = NativeBRCorePty as unknown as {
+  spawn: jest.Mock;
+  write: jest.Mock;
+  resize: jest.Mock;
+  kill: jest.Mock;
+  read: jest.Mock;
+};
+
+describe('G-PTY', () => {
+  beforeEach(async () => {
+    await closeFolder();
+    disposeServices();
+    bootServices();
+    registerWorkspace();
+    pty.spawn.mockReset().mockResolvedValue('sess-1');
+    pty.write.mockReset().mockResolvedValue(undefined);
+    pty.resize.mockReset().mockResolvedValue(undefined);
+    pty.kill.mockReset().mockResolvedValue(undefined);
+    pty.read.mockReset().mockResolvedValue('hi');
+    await openFolder(GRANT);
+  });
+
+  afterEach(async () => {
+    await closeFolder();
+    disposeServices();
+  });
+
+  test('spawn uses posixRoot and echo hi returns data', async () => {
+    const session = await spawn();
+    expect(session).toEqual({id: 'sess-1', title: 'sh', cwd: POSIX});
+    expect(pty.spawn).toHaveBeenCalledWith(POSIX, 80, 24, {}, '/system/bin/sh');
+    await write(session.id, 'echo hi\n');
+    expect(pty.write).toHaveBeenCalledWith('sess-1', 'echo hi\n');
+    await expect(read(session.id)).resolves.toEqual({type: 'data', bytes: 'hi'});
+    await expect(kill(session.id)).resolves.toEqual({type: 'exit', code: 0});
+  });
+
+  test('env is forwarded on spawn', async () => {
+    await spawn({env: {FOO: 'bar'}});
+    expect(pty.spawn).toHaveBeenCalledWith(POSIX, 80, 24, {FOO: 'bar'}, '/system/bin/sh');
+  });
+
+  test('FOREIGN cwd is rejected', async () => {
+    await expect(spawn({cwd: 'file:///etc'})).rejects.toMatchObject({code: 'FOREIGN'});
+    expect(pty.spawn).not.toHaveBeenCalled();
+  });
+});
