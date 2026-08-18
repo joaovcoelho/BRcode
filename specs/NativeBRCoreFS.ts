@@ -40,6 +40,8 @@ export interface Spec extends TurboModule {
   getLastTreeUri(): string;
   setLastTreeUri(uri: string): void;
   clearLastTreeUri(): void;
+  posixRoot(): string;
+  mirrorSync(): Promise<void>;
 }
 
 export default TurboModuleRegistry.getEnforcing<Spec>('NativeBRCoreFS');
