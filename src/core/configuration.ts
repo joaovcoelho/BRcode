@@ -162,6 +162,16 @@ export class ConfigurationService implements IConfigurationService {
   }
 }
 
+export function contributeConfigurationDefaults(properties: {
+  [key: string]: {default?: Json};
+}): void {
+  for (const [key, spec] of Object.entries(properties)) {
+    if (spec && spec.default !== undefined) {
+      setPath(DEFAULTS, key, spec.default);
+    }
+  }
+}
+
 export function registerConfiguration(init?: ConfigurationInit): void {
   const locator = getServices();
   const paths = init ?? nativePaths();

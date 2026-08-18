@@ -37,12 +37,46 @@ import {
   resumeFolder,
 } from '../host/workspace';
 import { isUntitled, openUntitled, saveActive } from '../host/workingCopy';
+import { getConfiguration, updateConfiguration } from '../host/configuration';
+import {
+  contributedLanguage,
+  contributedViews,
+  listExtensions,
+  setEnablement,
+  subscribeExtensions,
+  type ExtensionDTO,
+  customEditorPatterns,
+} from '../host/extensions';
+import {
+  createWebview,
+  customEditorHtml,
+  disposeWebview,
+  matchesCustomEditor,
+  type WebviewDTO,
+} from '../host/webview';
+import {
+  continueDebug,
+  getBreakpoints,
+  getStopped,
+  launch as launchDebug,
+  stopDebug,
+  subscribeDebug,
+  toggleBreakpoint,
+} from '../host/debug';
+import { startExtHost } from '../host/extHost';
 import { completeItems, definitionAt, formatText, hoverAt } from '../host/languageFeatures';
 import {
   listMarkers,
   markersAvailable,
   subscribeMarkers,
 } from '../host/markers';
+import {
+  getScmState,
+  initScm,
+  refreshScm,
+  subscribeScm,
+  type ScmStateDTO,
+} from '../host/scm';
 import {
   clearOutput,
   getOutput,
@@ -52,6 +86,7 @@ import {
 import type { MarkerDTO } from './monaco/protocol';
 import { filterCommands, filterFiles, paletteCommands } from './commands';
 import { HoverOverlay } from './hover';
+import { ExtWebView } from './ExtWebView';
 import { EmptyWorkspace } from './EmptyWorkspace';
 import { editorTab, formatFileError, listExplorerRoot } from './explorer';
 import { FileTree } from './FileTree';
@@ -85,6 +120,18 @@ type NameKind = 'new' | 'rename' | 'copy' | 'goto' | null;
 type Tab = { uri: string; name: string };
 const MIN_FONT = 10;
 const MAX_FONT = 22;
+
+function editorFontFromConfig(): number {
+  try {
+    const size = getConfiguration('editor.fontSize');
+    if (typeof size !== 'number' || !Number.isFinite(size)) {
+      return 14;
+    }
+    return Math.min(MAX_FONT, Math.max(MIN_FONT, Math.round(size)));
+  } catch {
+    return 14;
+  }
+}
 const ACTIVITY_GLYPH: Record<ActivityId, string> = {
   explorer: '☰',
   search: '⌕',
@@ -157,8 +204,13 @@ export function EditorShell() {
   const [searchHits, setSearchHits] = useState<Array<SearchHit>>([]);
   const [searchNote, setSearchNote] = useState('');
   const [wrapOn, setWrapOn] = useState(false);
-  const [fontSize, setFontSize] = useState(12);
+  const [fontSize, setFontSize] = useState(editorFontFromConfig);
   const [hover, setHover] = useState<string | null>(null);
+  const [scm, setScm] = useState<ScmStateDTO>(getScmState());
+  const [debugStopped, setDebugStopped] = useState(getStopped());
+  const [breakLines, setBreakLines] = useState<number[]>([]);
+  const [extensions, setExtensions] = useState<ExtensionDTO[]>([]);
+  const [activeWebview, setActiveWebview] = useState<WebviewDTO | null>(null);
   const lineRef = useRef(1);
   const colRef = useRef(1);
   const selectedUriRef = useRef(selectedUri);
@@ -185,6 +237,7 @@ export function EditorShell() {
         }
         setWorkspaceUri(last);
         await syncFromSaf().catch(() => {});
+        await startExtHost().catch(() => {});
         await refresh(last).catch((err) => {
           setError(formatFileError(err));
         });
@@ -262,6 +315,38 @@ export function EditorShell() {
     return subscribeOutput(pullOutput);
   }, [pullOutput]);
 
+  const pullScm = useCallback(() => {
+    setScm(getScmState());
+  }, []);
+
+  useEffect(() => subscribeScm(pullScm), [pullScm]);
+
+  useEffect(() => {
+    if (activeActivity === 'scm' && workspaceUri) {
+      void refreshScm();
+    }
+  }, [activeActivity, workspaceUri]);
+
+  const pullDebug = useCallback(() => {
+    setDebugStopped(getStopped());
+    if (selectedUriRef.current) {
+      const lines = getBreakpoints(selectedUriRef.current);
+      setBreakLines(lines);
+      monaco.current?.breakpoints(lines);
+    }
+  }, []);
+
+  useEffect(() => subscribeDebug(pullDebug), [pullDebug]);
+
+  useEffect(() => {
+    setExtensions(listExtensions());
+    return subscribeExtensions(() => setExtensions(listExtensions()));
+  }, []);
+
+  useEffect(() => {
+    monaco.current?.font(fontSize);
+  }, [fontSize]);
+
   useEffect(() => {
     monaco.current?.diagnostics(markers);
   }, [markers]);
@@ -271,6 +356,7 @@ export function EditorShell() {
       const uri = await files().pickTree();
       await publishFolder(uri);
       await syncFromSaf().catch(() => {});
+      await startExtHost().catch(() => {});
       setWorkspaceUri(uri);
       setTabs([]);
       await refresh(uri);
@@ -287,13 +373,32 @@ export function EditorShell() {
   const loadFile = async (entry: { uri: string; name: string }, line?: number) => {
     try {
       const loaded = await read(entry.uri);
-      const nextLang = languageOf(entry.name);
+      const nextLang = contributedLanguage(entry.name) ?? languageOf(entry.name);
+      if (matchesCustomEditor(entry.name, customEditorPatterns())) {
+        const wv = createWebview(entry.name, customEditorHtml(entry.uri));
+        setActiveWebview(wv);
+        setLang(nextLang);
+        setSelectedUri(entry.uri);
+        setDirty(false);
+        setSidebarOpen(false);
+        setQuickOpen(false);
+        setSearchOpen(false);
+        setTabs((prev) =>
+          prev.some((t) => t.uri === entry.uri) ? prev : [...prev, editorTab(entry)],
+        );
+        setError(null);
+        return;
+      }
+      setActiveWebview(null);
       monaco.current?.load(loaded.text, nextLang);
       if (line && line > 0) {
         monaco.current?.goto(line);
       }
       setLang(nextLang);
       setSelectedUri(entry.uri);
+      const lines = getBreakpoints(entry.uri);
+      setBreakLines(lines);
+      monaco.current?.breakpoints(lines);
       setDirty(false);
       setSidebarOpen(false);
       setQuickOpen(false);
@@ -319,6 +424,10 @@ export function EditorShell() {
   };
 
   const closeTab = (uri: string) => {
+    if (activeWebview) {
+      disposeWebview(activeWebview.id);
+      setActiveWebview(null);
+    }
     const next = tabs.filter((t) => t.uri !== uri);
     setTabs(next);
     if (selectedUri !== uri) {
@@ -379,6 +488,7 @@ export function EditorShell() {
       if (workspaceUri) {
         await refresh(workspaceUri);
       }
+      void refreshScm();
     } catch (err) {
       setError(formatFileError(err));
     }
@@ -578,6 +688,7 @@ export function EditorShell() {
     const next = Math.min(MAX_FONT, Math.max(MIN_FONT, fontSize + delta));
     setFontSize(next);
     monaco.current?.font(next);
+    void updateConfiguration('editor.fontSize', next, 'user');
   };
 
   const closePalette = () => {
@@ -628,6 +739,44 @@ export function EditorShell() {
     }
     monaco.current?.load(text, langRef.current);
     return text;
+  };
+
+  const startDebug = async () => {
+    const identity = getWorkspaceIdentity();
+    if (!identity) {
+      setStatus('Debug unavailable');
+      return undefined;
+    }
+    const program = selectedUriRef.current ?? undefined;
+    const result = await launchDebug({
+      type: 'fixture',
+      request: 'launch',
+      program,
+      cwd: identity.posixRoot,
+    });
+    if (!result) {
+      setStatus('Launch failed');
+      return undefined;
+    }
+    if (result.uri && result.uri !== selectedUriRef.current) {
+      const name = result.uri.split('/').pop() ?? result.uri;
+      await loadFile({uri: result.uri, name}, result.line);
+    } else {
+      monaco.current?.goto(result.line);
+    }
+    setActiveActivity('debug');
+    setSidebarOpen(true);
+    return result;
+  };
+
+  const onToggleBreakpoint = (nextLine: number) => {
+    const uri = selectedUriRef.current;
+    if (!uri) {
+      return;
+    }
+    const lines = toggleBreakpoint(uri, nextLine);
+    setBreakLines(lines);
+    monaco.current?.breakpoints(lines);
   };
 
   const dispatchCommand = (id: string) => {
@@ -681,6 +830,19 @@ export function EditorShell() {
       clearOutput();
       pullOutput();
       return Promise.resolve('');
+    } else if (id === 'git.refresh') {
+      return refreshScm();
+    } else if (id === 'git.init') {
+      return initScm();
+    } else if (id === 'workbench.action.debug.start') {
+      return startDebug();
+    } else if (id === 'workbench.action.debug.continue') {
+      continueDebug();
+    } else if (id === 'workbench.action.debug.stop') {
+      stopDebug();
+    } else if (id === 'workbench.extensions.action.refresh') {
+      setExtensions(listExtensions());
+      return listExtensions();
     }
   };
   dispatchRef.current = dispatchCommand;
@@ -809,21 +971,26 @@ export function EditorShell() {
       {error ? <Text style={styles.err}>{error}</Text> : null}
       {status ? <Text style={styles.status}>{status}</Text> : null}
       <View style={styles.editor}>
-        <MonacoEditor
-          ref={monaco}
-          saveArmed={saveArmed}
-          onDirty={setDirty}
-          onText={(text) => void onText(text)}
-          onCursor={(nextLine, nextCol) => {
-            setLine(nextLine);
-            setCol(nextCol);
-          }}
-          onComplete={(requestId, position) => {
-            void completeItems(position).then((items) => {
-              monaco.current?.completions(items, requestId);
-            });
-          }}
-        />
+        {activeWebview ? (
+          <ExtWebView dto={activeWebview} />
+        ) : (
+          <MonacoEditor
+            ref={monaco}
+            saveArmed={saveArmed}
+            onDirty={setDirty}
+            onText={(text) => void onText(text)}
+            onCursor={(nextLine, nextCol) => {
+              setLine(nextLine);
+              setCol(nextCol);
+            }}
+            onComplete={(requestId, position) => {
+              void completeItems(position).then((items) => {
+                monaco.current?.completions(items, requestId);
+              });
+            }}
+            onToggleBreakpoint={onToggleBreakpoint}
+          />
+        )}
       </View>
     </View>
   );
@@ -851,6 +1018,13 @@ export function EditorShell() {
         outputName={outputName}
         outputText={outputText}
         outputAvailable={outputOk}
+        debugText={
+          debugStopped
+            ? `${debugStopped.reason} · ${debugStopped.line}`
+            : breakLines.length
+              ? `${breakLines.length} breakpoint(s)`
+              : ''
+        }
       />
     </View>
   );
@@ -864,6 +1038,7 @@ export function EditorShell() {
       <Text style={styles.statusText}>{wrapOn ? 'Wrap' : 'No wrap'}</Text>
       <Text style={styles.statusText}>{fontSize}px</Text>
       <Text style={styles.statusText}>{languageLabel(lang)}</Text>
+      {scm.branch ? <Text style={styles.statusText}>{scm.branch}</Text> : null}
     </View>
   );
 
@@ -932,6 +1107,93 @@ export function EditorShell() {
             onOpenFile={onOpenFile}
             onOpenDir={(entry) => void onOpenDir(entry)}
           />
+        </ScrollView>
+      ) : activeActivity === 'scm' ? (
+        <ScrollView testID="activity-scm" style={styles.placeholderBox}>
+          <Text style={styles.placeholderText}>
+            {scm.error ?? (scm.branch ? scm.branch : 'no repository')}
+          </Text>
+          <Pressable onPress={() => void refreshScm()} style={styles.menuRow} accessibilityLabel="Git: Refresh">
+            <Text style={styles.menuLabel}>Refresh</Text>
+          </Pressable>
+          <Pressable onPress={() => void initScm()} style={styles.menuRow} accessibilityLabel="Git: Initialize Repository">
+            <Text style={styles.menuLabel}>Initialize Repository</Text>
+          </Pressable>
+          {scm.changes.map((change) => (
+            <Pressable
+              key={change.uri}
+              testID={`scm-change-${change.uri}`}
+              onPress={() =>
+                void onOpenFile({
+                  uri: change.uri,
+                  name: change.uri.split('/').pop() ?? change.uri,
+                  type: 'file',
+                })
+              }
+              style={styles.menuRow}
+              accessibilityLabel={`${change.status} ${change.uri}`}
+            >
+              <Text style={styles.menuLabel}>
+                {change.status} {change.uri.split('/').pop()}
+              </Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      ) : activeActivity === 'debug' ? (
+        <ScrollView testID="activity-debug" style={styles.placeholderBox}>
+          <Text style={styles.placeholderText}>
+            {debugStopped
+              ? `${debugStopped.reason} · line ${debugStopped.line}`
+              : 'Not stopped'}
+          </Text>
+          <Pressable
+            onPress={() => void startDebug()}
+            style={styles.menuRow}
+            accessibilityLabel="Start Debugging"
+          >
+            <Text style={styles.menuLabel}>Start</Text>
+          </Pressable>
+          <Pressable onPress={() => continueDebug()} style={styles.menuRow} accessibilityLabel="Continue">
+            <Text style={styles.menuLabel}>Continue</Text>
+          </Pressable>
+          <Pressable onPress={() => stopDebug()} style={styles.menuRow} accessibilityLabel="Stop">
+            <Text style={styles.menuLabel}>Stop</Text>
+          </Pressable>
+          {breakLines.map((bp) => (
+            <Text key={bp} style={styles.placeholderText}>
+              ● {bp}
+            </Text>
+          ))}
+        </ScrollView>
+      ) : activeActivity === 'extensions' ? (
+        <ScrollView testID="activity-extensions" style={styles.placeholderBox}>
+          {extensions.length === 0 ? (
+            <Text style={styles.placeholderText}>No extensions</Text>
+          ) : (
+            extensions.map((ext) => (
+              <Pressable
+                key={ext.id}
+                testID={`extension-${ext.id}`}
+                onPress={() =>
+                  void setEnablement(
+                    ext.id,
+                    ext.enablement === 'enabled' ? 'disabled' : 'enabled',
+                  )
+                }
+                style={styles.menuRow}
+                accessibilityLabel={`${ext.name} ${ext.version}`}
+              >
+                <Text style={styles.menuLabel}>
+                  {ext.name} {ext.version} · {ext.enablement}
+                </Text>
+              </Pressable>
+            ))
+          )}
+          {contributedViews().map((view) => (
+            <Text key={view.id} style={styles.placeholderText}>
+              {view.name}
+            </Text>
+          ))}
         </ScrollView>
       ) : (
         <View testID={`activity-placeholder-${activeActivity}`} style={styles.placeholderBox}>

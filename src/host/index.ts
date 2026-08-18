@@ -7,8 +7,19 @@
 import {bootServices, disposeServices} from '../core';
 import {registerCommands} from '../core/commands';
 import {registerConfiguration} from '../core/configuration';
+import {registerExtHost} from '../core/extHost';
 import {registerFiles} from '../core/files';
+import {registerMarkers} from '../core/markers';
+import {registerSearch} from '../core/search';
+import {registerWorkingCopy} from '../core/workingCopy';
 import {registerWorkspace} from '../core/workspace';
+import {registerDebug} from './debug';
+import {registerExtensions} from './extensions';
+import {wireExtHostSidecar} from './extHost';
+import {registerLanguageFeatures} from './languageFeatures';
+import {registerOutput} from './output';
+import {registerScm} from './scm';
+import {registerWebviews} from './webview';
 import NativeBRCore from '../../specs/NativeBRCore';
 
 export type HostHandle = {
@@ -40,6 +51,17 @@ function startHost(): HostHandle {
     registerFiles();
     registerCommands();
     registerConfiguration();
+    registerWorkingCopy();
+    registerSearch();
+    registerExtHost();
+    registerLanguageFeatures();
+    registerMarkers();
+    registerOutput();
+    wireExtHostSidecar();
+    registerScm();
+    registerDebug();
+    registerExtensions();
+    registerWebviews();
     handle = {ready: true, vscodeVersion: VSCODE_VERSION, revision: REVISION};
     return handle;
   } catch (err) {

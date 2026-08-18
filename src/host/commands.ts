@@ -10,6 +10,7 @@ import {
   type Json,
   SAVE_FILE_COMMAND_ID,
   bindCommand,
+  contributeCommand,
   getContext as getCoreContext,
   listCommands as listCoreCommands,
   setContext as setCoreContext,
@@ -17,10 +18,48 @@ import {
 } from '../core/commands';
 
 export type {CommandDTO, Json};
-export {SAVE_FILE_COMMAND_ID, bindCommand, setSaveBridge};
+export {SAVE_FILE_COMMAND_ID, bindCommand, contributeCommand, setSaveBridge};
+
+const LANGUAGE_COMMANDS: Array<CommandDTO> = [
+  {id: 'editor.action.showHover', title: 'Show Hover'},
+  {id: 'editor.action.revealDefinition', title: 'Go to Definition'},
+  {id: 'editor.action.formatDocument', title: 'Format Document'},
+];
+
+const PANEL_COMMANDS: Array<CommandDTO> = [
+  {id: 'workbench.actions.view.problems', title: 'Problems'},
+  {id: 'workbench.action.output.show', title: 'Show Output'},
+  {id: 'workbench.action.output.clear', title: 'Clear Output'},
+];
+
+const SCM_COMMANDS: Array<CommandDTO> = [
+  {id: 'git.refresh', title: 'Git: Refresh'},
+  {id: 'git.init', title: 'Git: Initialize Repository'},
+];
+
+const DEBUG_COMMANDS: Array<CommandDTO> = [
+  {id: 'workbench.action.debug.start', title: 'Start Debugging'},
+  {id: 'workbench.action.debug.continue', title: 'Continue'},
+  {id: 'workbench.action.debug.stop', title: 'Stop'},
+];
+
+const EXT_COMMANDS: Array<CommandDTO> = [
+  {id: 'workbench.extensions.action.installVSIX', title: 'Install from VSIX'},
+  {id: 'workbench.extensions.action.refresh', title: 'Refresh Extensions'},
+];
 
 export function listCommands(): Array<CommandDTO> {
-  return listCoreCommands();
+  const listed = listCoreCommands();
+  const have = new Set(listed.map(cmd => cmd.id));
+  return listed.concat(
+    [
+      ...LANGUAGE_COMMANDS,
+      ...PANEL_COMMANDS,
+      ...SCM_COMMANDS,
+      ...DEBUG_COMMANDS,
+      ...EXT_COMMANDS,
+    ].filter(cmd => !have.has(cmd.id)),
+  );
 }
 
 export async function executeCommand(id: string, args?: Json[]): Promise<Json | void> {
