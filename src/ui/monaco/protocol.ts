@@ -5,14 +5,20 @@
  */
 
 export type HostToWeb =
-  | {type: 'load'; text: string}
+  | {type: 'load'; text: string; language?: string}
   | {type: 'saveRequest'}
-  | {type: 'saveResult'; ok: boolean; error?: string};
+  | {type: 'saveResult'; ok: boolean; error?: string}
+  | {type: 'find'}
+  | {type: 'replace'}
+  | {type: 'goto'; line: number}
+  | {type: 'wrap'; enabled: boolean}
+  | {type: 'font'; size: number};
 
 export type WebToHost =
   | {type: 'ready'}
   | {type: 'dirty'; dirty: boolean}
-  | {type: 'text'; text: string};
+  | {type: 'text'; text: string}
+  | {type: 'cursor'; line: number; column: number};
 
 export function parseWebMessage(raw: string): WebToHost | null {
   try {
@@ -20,7 +26,14 @@ export function parseWebMessage(raw: string): WebToHost | null {
     if (!parsed || typeof parsed !== 'object' || !('type' in parsed)) {
       return null;
     }
-    const msg = parsed as {type: string; dirty?: boolean; text?: string; uri?: string};
+    const msg = parsed as {
+      type: string;
+      dirty?: boolean;
+      text?: string;
+      uri?: string;
+      line?: number;
+      column?: number;
+    };
     if (msg.type === 'ready') {
       return {type: 'ready'};
     }
@@ -29,6 +42,9 @@ export function parseWebMessage(raw: string): WebToHost | null {
     }
     if (msg.type === 'text' && typeof msg.text === 'string') {
       return {type: 'text', text: msg.text};
+    }
+    if (msg.type === 'cursor' && typeof msg.line === 'number' && typeof msg.column === 'number') {
+      return {type: 'cursor', line: msg.line, column: msg.column};
     }
     return null;
   } catch {
