@@ -38,6 +38,7 @@ export function PanelHost(props: {
   onTermCmd: (cmd: string) => void;
   onRun: () => void;
   termPlaceholder?: string;
+  termCwd?: string;
   showRestart?: boolean;
   onRestart?: () => void;
   markers?: MarkerDTO[];
@@ -62,6 +63,7 @@ export function PanelHost(props: {
     onTermCmd,
     onRun,
     termPlaceholder = '',
+    termCwd = '',
     showRestart = false,
     onRestart,
     markers = [],
@@ -100,6 +102,11 @@ export function PanelHost(props: {
       </View>
       {activeTab === 'terminal' ? (
         <View testID="panel-terminal" style={styles.term}>
+          {termCwd ? (
+            <Text testID="term-cwd" style={styles.cwd} numberOfLines={1}>
+              {termCwd}
+            </Text>
+          ) : null}
           <ScrollView style={styles.termLog}>
             <Text style={styles.termText}>{termLog || termPlaceholder}</Text>
           </ScrollView>
@@ -224,6 +231,7 @@ const styles = StyleSheet.create({
   iconBtn: {minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center'},
   icon: {color: '#ccc', fontSize: 18},
   term: {flex: 1},
+  cwd: {color: '#888', fontSize: 12, paddingHorizontal: 12, paddingTop: 4},
   termLog: {flex: 1, paddingHorizontal: 12},
   termText: {color: '#ccc', fontFamily: 'monospace', fontSize: 13},
   termInputRow: {flexDirection: 'row', gap: 8, padding: 8, alignItems: 'center'},

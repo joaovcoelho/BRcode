@@ -7,6 +7,10 @@
 import {Pressable, StyleSheet, Text, View} from 'react-native';
 import type {FileEntryDTO} from '../host/files';
 
+export function treePad(depth: number): number {
+  return 12 + depth * 12;
+}
+
 type Props = {
   entries: Array<FileEntryDTO>;
   expanded: Record<string, boolean>;
@@ -32,9 +36,9 @@ export function FileTree({
           <View key={entry.uri}>
             <Pressable
               onPress={() => (entry.type === 'directory' ? onOpenDir(entry) : onOpenFile(entry))}
-              style={[styles.row, {paddingLeft: 12 + depth * 12}]}>
+              style={[styles.row, {paddingLeft: treePad(depth)}]}>
               <Text style={styles.label}>
-                {entry.type === 'directory' ? (open ? '▾ ' : '▸ ') : '  '}
+                {entry.type === 'directory' ? (open ? '▾ 📁 ' : '▸ 📁 ') : '  📄 '}
                 {entry.name}
               </Text>
             </Pressable>
@@ -57,5 +61,5 @@ export function FileTree({
 
 const styles = StyleSheet.create({
   row: {paddingVertical: 8, paddingHorizontal: 12},
-  label: {color: '#ccc', fontSize: 15},
+  label: {color: '#ccc', fontSize: 16},
 });

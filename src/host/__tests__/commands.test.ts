@@ -22,6 +22,17 @@ jest.mock('../../../specs/NativeBRCore', () => ({
   },
 }));
 
+jest.mock('../../../specs/NativeBRCorePty', () => ({
+  __esModule: true,
+  default: {
+    spawn: jest.fn(),
+    write: jest.fn(),
+    resize: jest.fn(),
+    kill: jest.fn(),
+    read: jest.fn(),
+  },
+}));
+
 describe('G-CMD', () => {
   beforeEach(async () => {
     setSaveBridge(null);
@@ -59,6 +70,7 @@ describe('G-CMD', () => {
       'workbench.action.output.clear',
       'git.refresh',
       'git.init',
+      'workbench.action.debug.run',
       'workbench.action.debug.start',
       'workbench.action.debug.continue',
       'workbench.action.debug.stop',

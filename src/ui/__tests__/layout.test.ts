@@ -5,14 +5,19 @@
  */
 
 import {
+  ACTIVITY_GLYPH,
   ACTIVITY_IDS,
   DEFAULT_PANEL_HEIGHT,
+  ICON_FONT_SIZE,
   PANEL_MIN_HEIGHT,
   PART_IDS,
   SIDEBAR_LANDSCAPE_MAX_FRACTION,
+  WRAP_DEFAULT_ON,
   asActivityId,
   clampPanelHeight,
+  dismissSidebarAfterPick,
   openExplorer,
+  openSearchActivity,
   orientationOf,
   sidebarWidthPx,
   toLayoutDTO,
@@ -78,5 +83,33 @@ describe('layout', () => {
     );
     expect(next.activeActivity).toBe('explorer');
     expect(next.sidebarOpen).toBe(true);
+  });
+
+  test('search activity helper opens search', () => {
+    const next = openSearchActivity(
+      toLayoutDTO({
+        width: 360,
+        height: 800,
+        sidebarOpen: false,
+        panelOpen: false,
+        panelHeight: DEFAULT_PANEL_HEIGHT,
+        activeActivity: 'explorer',
+      }),
+    );
+    expect(next.activeActivity).toBe('search');
+    expect(next.sidebarOpen).toBe(true);
+  });
+
+  test('portrait pick dismisses sidebar; landscape keeps it', () => {
+    expect(dismissSidebarAfterPick('portrait', true)).toBe(false);
+    expect(dismissSidebarAfterPick('landscape', true)).toBe(true);
+  });
+
+  test('activity glyphs are distinct and larger than punctuation-only chrome', () => {
+    const glyphs = ACTIVITY_IDS.map(id => ACTIVITY_GLYPH[id]);
+    expect(new Set(glyphs).size).toBe(5);
+    expect(ICON_FONT_SIZE).toBeGreaterThanOrEqual(24);
+    expect(WRAP_DEFAULT_ON).toBe(true);
+    expect(glyphs).not.toEqual(['☰', '⌕', '⎇', '▷', '▦']);
   });
 });

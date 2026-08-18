@@ -7,6 +7,12 @@
 import {FileError, list, type FileEntryDTO} from '../host/files';
 import {getWorkspaceIdentity, type WorkspaceIdentity} from '../host/workspace';
 
+export const EXPLORER_HEADER = {
+  newFile: 'explorer-new-file',
+  newFolder: 'explorer-new-folder',
+  collapse: 'explorer-collapse',
+} as const;
+
 export function explorerRootUri(identity: WorkspaceIdentity): string {
   // ponytail: brcode-saf: folder uri is display; C-FILE list needs the grant or posix
   return identity.safTreeUri ?? identity.folders[0]?.uri ?? identity.posixRoot;

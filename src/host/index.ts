@@ -14,6 +14,7 @@ import {registerSearch} from '../core/search';
 import {registerWorkingCopy} from '../core/workingCopy';
 import {registerWorkspace} from '../core/workspace';
 import {registerDebug} from './debug';
+import {registerRun} from './run';
 import {registerExtensions} from './extensions';
 import {wireExtHostSidecar} from './extHost';
 import {registerLanguageFeatures} from './languageFeatures';
@@ -62,6 +63,7 @@ function startHost(): HostHandle {
     wireExtHostSidecar();
     registerScm();
     registerDebug();
+    registerRun();
     registerExtensions();
     registerWebviews();
     registerTasks();

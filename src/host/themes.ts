@@ -4,9 +4,21 @@
  * See LICENSE file in the project root for details.
  */
 
-export type ChromeTokens = {bg: string; accent: string};
+export type ChromeTokens = {
+  bg: string;
+  accent: string;
+  sidebar: string;
+  activity: string;
+  status: string;
+};
 
-const DARK: ChromeTokens = {bg: '#1e1e1e', accent: '#007acc'};
+const DARK: ChromeTokens = {
+  bg: '#1e1e1e',
+  accent: '#007acc',
+  sidebar: '#252526',
+  activity: '#333333',
+  status: '#007acc',
+};
 
 const BY_ID: {[id: string]: ChromeTokens} = {
   'Default Dark Modern': DARK,

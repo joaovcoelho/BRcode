@@ -264,6 +264,29 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
     }
   }
 
+  override fun createDirectory(treeUri: String, dirUri: String, name: String, promise: Promise) {
+    try {
+      posixOf(dirUri)?.let { dir ->
+        val created = File(dir, name)
+        if (!created.mkdirs() && !created.isDirectory) {
+          throw IllegalStateException("create dir failed")
+        }
+        promise.resolve(childMap(name, "file://${created.absolutePath}", true))
+        return
+      }
+      val created =
+        DocumentsContract.createDocument(
+          reactApplicationContext.contentResolver,
+          requireTreeDoc(treeUri, dirUri),
+          DocumentsContract.Document.MIME_TYPE_DIR,
+          name,
+        ) ?: throw IllegalStateException("create dir failed")
+      promise.resolve(childMap(displayNameOf(created) ?: name, created.toString(), true))
+    } catch (err: Exception) {
+      promise.reject("CREATE_FAILED", err.message, err)
+    }
+  }
+
   override fun renameEntry(treeUri: String, uri: String, newName: String, promise: Promise) {
     try {
       val renamed =

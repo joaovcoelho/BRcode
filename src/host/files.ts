@@ -40,3 +40,15 @@ export async function write(req: WriteRequestDTO): Promise<void> {
   await getServices().get(IFileService).write(req);
   markMirrorDirty();
 }
+
+export async function create(dirUri: string, name: string) {
+  const entry = await getServices().get(IFileService).create(dirUri, name);
+  markMirrorDirty();
+  return entry;
+}
+
+export async function mkdir(dirUri: string, name: string) {
+  const entry = await getServices().get(IFileService).mkdir(dirUri, name);
+  markMirrorDirty();
+  return entry;
+}

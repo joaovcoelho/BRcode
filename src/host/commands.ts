@@ -38,6 +38,7 @@ const SCM_COMMANDS: Array<CommandDTO> = [
 ];
 
 const DEBUG_COMMANDS: Array<CommandDTO> = [
+  {id: 'workbench.action.debug.run', title: 'Run'},
   {id: 'workbench.action.debug.start', title: 'Start Debugging'},
   {id: 'workbench.action.debug.continue', title: 'Continue'},
   {id: 'workbench.action.debug.stop', title: 'Stop'},

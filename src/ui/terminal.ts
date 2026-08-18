@@ -16,7 +16,8 @@ import {
 } from '../host/pty';
 import {getWorkspaceIdentity} from '../host/workspace';
 
-export const PROBE_LABEL = 'In-app probe. Cwd is the app files dir, not the workspace.';
+export const PROBE_LABEL =
+  'PTY fallback. Spawn failed; cwd is the app files dir, not the workspace.';
 
 const COL_PX = 8;
 const ROW_PX = 16;
@@ -188,6 +189,9 @@ export async function restartTerm(
 }
 
 export function attachTerm(bind: TermBind, session: TerminalSessionDTO): void {
+  if (bind.session && bind.session.id !== session.id) {
+    void kill(bind.session.id).catch(() => {});
+  }
   bind.session = session;
   bind.mode = 'pty';
 }

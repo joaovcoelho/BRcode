@@ -13,6 +13,17 @@ jest.mock('../../../specs/NativeBRCore', () => ({
   },
 }));
 
+jest.mock('../../../specs/NativeBRCorePty', () => ({
+  __esModule: true,
+  default: {
+    spawn: jest.fn(),
+    write: jest.fn(),
+    resize: jest.fn(),
+    kill: jest.fn(),
+    read: jest.fn(),
+  },
+}));
+
 import NativeBRCore from '../../../specs/NativeBRCore';
 import {bootHost, disposeHost} from '..';
 
