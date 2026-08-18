@@ -1,0 +1,113 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file in the project root for details.
+ */
+
+import {ICommandService, ILogService, getServices} from '../../core';
+import {bootHost, disposeHost} from '..';
+import {
+  SAVE_FILE_COMMAND_ID,
+  executeCommand,
+  getContext,
+  listCommands,
+  setContext,
+  setSaveBridge,
+} from '../commands';
+
+jest.mock('../../../specs/NativeBRCore', () => ({
+  __esModule: true,
+  default: {
+    getArchitecture: jest.fn(() => 'arm64-v8a'),
+  },
+}));
+
+jest.mock('../../../specs/NativeBRCorePty', () => ({
+  __esModule: true,
+  default: {
+    spawn: jest.fn(),
+    write: jest.fn(),
+    resize: jest.fn(),
+    kill: jest.fn(),
+    read: jest.fn(),
+  },
+}));
+
+describe('G-CMD', () => {
+  beforeEach(async () => {
+    setSaveBridge(null);
+    await disposeHost();
+    await bootHost();
+  });
+
+  afterEach(async () => {
+    setSaveBridge(null);
+    await disposeHost();
+  });
+
+  test('listCommands includes Save titled Save', () => {
+    expect(listCommands()).toEqual(
+      expect.arrayContaining([{id: SAVE_FILE_COMMAND_ID, title: 'Save'}]),
+    );
+    expect(listCommands().map(c => c.id)).toEqual([
+      'workbench.action.files.save',
+      'workbench.action.files.newFile',
+      'actions.find',
+      'editor.action.startFindReplaceAction',
+      'workbench.action.gotoLine',
+      'workbench.action.findInFiles',
+      'workbench.action.quickOpen',
+      'editor.action.toggleWordWrap',
+      'editor.action.fontZoomIn',
+      'editor.action.fontZoomOut',
+      'workbench.action.terminal.toggleTerminal',
+      'workbench.action.closeFolder',
+      'editor.action.showHover',
+      'editor.action.revealDefinition',
+      'editor.action.formatDocument',
+      'workbench.actions.view.problems',
+      'workbench.action.output.show',
+      'workbench.action.output.clear',
+      'git.refresh',
+      'git.init',
+      'workbench.action.debug.run',
+      'workbench.action.debug.start',
+      'workbench.action.debug.continue',
+      'workbench.action.debug.stop',
+      'workbench.extensions.action.installVSIX',
+      'workbench.extensions.action.refresh',
+      'workbench.action.tasks.runTask',
+      'workbench.view.testing',
+      'testing.refreshTests',
+      'testing.runAll',
+      'workbench.action.openSettings',
+      'workbench.action.selectTheme',
+      'copyFilePath',
+    ]);
+  });
+
+  test('executeCommand save invokes the AndroidFileService write bridge', async () => {
+    const write = jest.fn(async (_tree: string, _uri: string, _text: string) => {});
+    setSaveBridge(async () => {
+      await write('tree', 'file:///a.txt', 'hello');
+    });
+    await executeCommand(SAVE_FILE_COMMAND_ID);
+    expect(write).toHaveBeenCalledWith('tree', 'file:///a.txt', 'hello');
+    await expect(
+      getServices().get(ICommandService).executeCommand(SAVE_FILE_COMMAND_ID),
+    ).resolves.toBeUndefined();
+    expect(write).toHaveBeenCalledTimes(2);
+  });
+
+  test('unknown id fails closed', async () => {
+    const error = jest.spyOn(getServices().get(ILogService), 'error');
+    await expect(executeCommand('not.a.command')).resolves.toBeUndefined();
+    expect(error).toHaveBeenCalledWith('unknown command not.a.command');
+  });
+
+  test('setContext then getContext round-trips JSON', () => {
+    setContext('editorDirty', true);
+    expect(getContext('editorDirty')).toBe(true);
+    expect(getContext('missing')).toBeNull();
+  });
+});

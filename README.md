@@ -40,10 +40,26 @@ Current development progress:
 - [x] 📝 Technical Design Document (TDD) completed
 - [x] ⚖️ Governance and AI Coding Instructions established
 - [x] 🛠️ Repository structure and CI/CD pipelines initialized
-- [ ] 🧪 **Phase 1:** Headless Host Proof of Concept (PoC)
-- [ ] 💾 **Phase 2:** Android Storage Access Framework (SAF) Bridge
-- [ ] 💻 **Phase 3:** Native PTY Terminal Integration
-- [ ] 🎨 **Phase 4:** Fabric-based UI Shell implementation
+- [x] 🧪 **MVP host:** Bare RN 0.87, C++ TurboModule ping, SAF folder, Monaco edit/save (Android)
+- [x] **Portrait chrome:** burger file tree, syntax highlighting, command menu, in-app terminal probe
+- [x] **Mobile IDE slice:** resume last folder, tabs, command palette, quick open, find, status bar
+- [x] **Editor power tools:** search in files, go to line, replace, word wrap, font size
+- [x] Palette / quick open / search dismiss on outside tap, Escape, and back
+- [ ] Git, debugger, Extension Host, Termux/PTY, iOS — later
+
+---
+
+## Developer setup (macOS)
+
+1. Node.js `>= 22.13.0`
+2. JDK 17 (`brew install openjdk@17`) and `JAVA_HOME`
+3. Android Studio or command-line SDK: platform 37, build-tools 37, NDK `27.1.12297006`, CMake `3.30.5`, emulator API 34+
+4. `ANDROID_HOME` pointing at the SDK
+5. `npm install && npm run copy-monaco && npm run android`
+
+Debug APK: `cd android && ./gradlew :app:assembleDebug` → `android/app/build/outputs/apk/debug/app-debug.apk`
+
+Out of current shipping: VS Code Extension Host, native PTY/Termux, iOS. The in-app terminal is a `sh -c` probe, not Termux.
 
 ---
 

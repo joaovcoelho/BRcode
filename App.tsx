@@ -1,0 +1,54 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file in the project root for details.
+ */
+
+/**
+ * @format
+ */
+
+import {useEffect, useState} from 'react';
+import {SafeAreaProvider, useSafeAreaInsets} from 'react-native-safe-area-context';
+import {StyleSheet, View} from 'react-native';
+import {bootHost} from './src/host';
+import {EditorShell} from './src/ui/EditorShell';
+
+function App() {
+  return (
+    <SafeAreaProvider>
+      <AppContent />
+    </SafeAreaProvider>
+  );
+}
+
+function AppContent() {
+  const insets = useSafeAreaInsets();
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    bootHost()
+      .then(handle => {
+        if (alive && handle.ready) {
+          setReady(true);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  return (
+    <View style={[styles.root, {paddingTop: insets.top, paddingBottom: insets.bottom}]}>
+      {ready ? <EditorShell /> : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {flex: 1, backgroundColor: '#1e1e1e'},
+});
+
+export default App;

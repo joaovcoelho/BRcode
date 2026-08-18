@@ -1,0 +1,214 @@
+const fs = require('fs');
+const path = require('path');
+
+const src = path.join(__dirname, '..', 'node_modules', 'monaco-editor', 'min', 'vs');
+const dest = path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'assets', 'monaco', 'vs');
+
+function copyDir(from, to) {
+  fs.mkdirSync(to, {recursive: true});
+  for (const entry of fs.readdirSync(from, {withFileTypes: true})) {
+    const nextFrom = path.join(from, entry.name);
+    const nextTo = path.join(to, entry.name);
+    if (entry.isDirectory()) {
+      copyDir(nextFrom, nextTo);
+    } else {
+      fs.copyFileSync(nextFrom, nextTo);
+    }
+  }
+}
+
+if (!fs.existsSync(src)) {
+  console.warn('monaco-editor min/vs missing; skip copy');
+  process.exit(0);
+}
+
+fs.rmSync(path.dirname(dest), {recursive: true, force: true});
+copyDir(src, dest);
+
+const html = `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"/>
+<style>
+html,body,#ed{height:100%;margin:0;background:#1e1e1e;overflow:hidden}
+/* ponytail: Monaco's 1x1 .inputarea is invisible to Android IME; cover the editor so typing works. Ceiling: composition/IME quirks on some OEM keyboards — upgrade: dedicated mobile input overlay. */
+.monaco-editor textarea.inputarea{
+  position:absolute!important;inset:0!important;width:100%!important;height:100%!important;
+  opacity:0!important;font-size:16px!important;z-index:5!important;
+}
+.brcode-breakpoint{background:#e51400;border-radius:50%;width:10px!important;height:10px!important;margin-left:6px;margin-top:6px}
+</style>
+</head>
+<body>
+<div id="ed"></div>
+<script>
+self.MonacoEnvironment = {
+  getWorkerUrl: function () {
+    return URL.createObjectURL(new Blob([
+      "self.MonacoEnvironment={baseUrl:'file:///android_asset/monaco/'};",
+      "importScripts('file:///android_asset/monaco/vs/base/worker/workerMain.js');"
+    ], {type:'text/javascript'}));
+  }
+};
+</script>
+<script src="file:///android_asset/monaco/vs/loader.js"></script>
+<script>
+require.config({ paths: { vs: 'file:///android_asset/monaco/vs' } });
+require(['vs/editor/editor.main'], function () {
+  var model = monaco.editor.createModel('', 'plaintext');
+  var editor = monaco.editor.create(document.getElementById('ed'), {
+    model: model,
+    theme: 'vs-dark',
+    automaticLayout: true,
+    minimap: { enabled: false },
+    fontSize: 12,
+    lineHeight: 18,
+    lineNumbers: 'on',
+    glyphMargin: true,
+    mouseWheelZoom: false
+  });
+  var completeRequestId = 0;
+  var pendingCompletions = null;
+  var breakpointDecorations = [];
+  var completionKinds = {
+    function: monaco.languages.CompletionItemKind.Function,
+    method: monaco.languages.CompletionItemKind.Method,
+    variable: monaco.languages.CompletionItemKind.Variable,
+    class: monaco.languages.CompletionItemKind.Class,
+    keyword: monaco.languages.CompletionItemKind.Keyword
+  };
+  monaco.languages.registerCompletionItemProvider('*', {
+    triggerCharacters: [],
+    provideCompletionItems: function (modelRef, position) {
+      if (!pendingCompletions || modelRef !== model) {
+        return { suggestions: [] };
+      }
+      var items = pendingCompletions.items;
+      var requestId = pendingCompletions.requestId;
+      pendingCompletions = null;
+      var suggestions = items.map(function (item) {
+        return {
+          label: item.label,
+          kind: completionKinds[item.kind] || monaco.languages.CompletionItemKind.Text,
+          insertText: item.insertText,
+          detail: item.detail,
+          range: {
+            startLineNumber: position.lineNumber,
+            startColumn: position.column,
+            endLineNumber: position.lineNumber,
+            endColumn: position.column
+          }
+        };
+      });
+      return { suggestions: suggestions, incomplete: false };
+    }
+  });
+  function post(msg) {
+    window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify(msg));
+  }
+  editor.onDidChangeModelContent(function () {
+    post({ type: 'dirty', dirty: true });
+  });
+  editor.onDidChangeCursorPosition(function (e) {
+    post({ type: 'cursor', line: e.position.lineNumber, column: e.position.column });
+  });
+  document.getElementById('ed').addEventListener('click', function () { editor.focus(); });
+  editor.onMouseDown(function (e) {
+    if (e.target.type === monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN && e.target.position) {
+      post({ type: 'toggleBreakpoint', line: e.target.position.lineNumber });
+    }
+  });
+  editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Space, function () {
+    var pos = editor.getPosition();
+    if (!pos) { return; }
+    var reqId = ++completeRequestId;
+    post({
+      type: 'complete',
+      requestId: reqId,
+      position: { line: pos.lineNumber, column: pos.column }
+    });
+  });
+  function markerSeverity(sev) {
+    if (sev === 'warning') { return monaco.MarkerSeverity.Warning; }
+    if (sev === 'info') { return monaco.MarkerSeverity.Info; }
+    if (sev === 'hint') { return monaco.MarkerSeverity.Hint; }
+    return monaco.MarkerSeverity.Error;
+  }
+  function updateBreakpointDecorations(lines) {
+    breakpointDecorations = editor.deltaDecorations(breakpointDecorations, lines.map(function (line) {
+      return {
+        range: new monaco.Range(line, 1, line, 1),
+        options: {
+          isWholeLine: true,
+          glyphMarginClassName: 'brcode-breakpoint',
+          glyphMarginHoverMessage: { value: 'Breakpoint' }
+        }
+      };
+    }));
+  }
+  function onHost(raw) {
+    var msg;
+    try {
+      msg = JSON.parse(raw);
+    } catch (e) {
+      return;
+    }
+    if (!msg || typeof msg.type !== 'string') {
+      return;
+    }
+    if (msg.type === 'load') {
+      var lang = msg.language || 'plaintext';
+      monaco.editor.setModelLanguage(model, lang);
+      model.setValue(String(msg.text || ''));
+      editor.focus();
+      post({ type: 'dirty', dirty: false });
+    } else if (msg.type === 'saveRequest') {
+      post({ type: 'text', text: model.getValue() });
+    } else if (msg.type === 'saveResult' && msg.ok) {
+      post({ type: 'dirty', dirty: false });
+    } else if (msg.type === 'find') {
+      var action = editor.getAction('actions.find');
+      if (action) { action.run(); }
+    } else if (msg.type === 'replace') {
+      var replace = editor.getAction('editor.action.startFindReplaceAction');
+      if (replace) { replace.run(); }
+    } else if (msg.type === 'goto' && msg.line > 0) {
+      editor.setPosition({ lineNumber: msg.line, column: 1 });
+      editor.revealLineInCenter(msg.line);
+      editor.focus();
+    } else if (msg.type === 'wrap') {
+      editor.updateOptions({ wordWrap: msg.enabled ? 'on' : 'off' });
+    } else if (msg.type === 'font' && msg.size) {
+      editor.updateOptions({ fontSize: msg.size, lineHeight: Math.round(msg.size * 1.5) });
+    } else if (msg.type === 'diagnostics' && Array.isArray(msg.items)) {
+      var markers = msg.items.map(function (item) {
+        return {
+          startLineNumber: item.line,
+          startColumn: item.column,
+          endLineNumber: item.endLine,
+          endColumn: item.endColumn,
+          message: String(item.message || ''),
+          source: item.source,
+          severity: markerSeverity(item.severity)
+        };
+      });
+      monaco.editor.setModelMarkers(model, 'brcode', markers);
+    } else if (msg.type === 'completions' && typeof msg.requestId === 'number' && Array.isArray(msg.items)) {
+      pendingCompletions = { requestId: msg.requestId, items: msg.items };
+      editor.trigger('brcode', 'editor.action.triggerSuggest', {});
+    } else if (msg.type === 'breakpoints' && Array.isArray(msg.lines)) {
+      updateBreakpointDecorations(msg.lines.filter(function (line) { return typeof line === 'number'; }));
+    }
+  }
+  document.addEventListener('message', function (e) { onHost(e.data); });
+  window.addEventListener('message', function (e) { onHost(e.data); });
+  post({ type: 'ready' });
+});
+</script>
+</body>
+</html>
+`;
+
+fs.writeFileSync(path.join(path.dirname(dest), 'index.html'), html);
+console.log('copied monaco assets');

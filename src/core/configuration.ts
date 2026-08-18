@@ -1,0 +1,285 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file in the project root for details.
+ */
+
+import {createDecorator, getServices, ILogService} from './instantiation';
+
+export type ConfigScope = 'default' | 'user' | 'workspace';
+export type StorageScope = 'app' | 'workspace';
+export type Json =
+  | null
+  | boolean
+  | number
+  | string
+  | Json[]
+  | {[key: string]: Json};
+
+export type ConfigFs = {
+  read(path: string): string | null;
+  write(path: string, contents: string): void;
+  mkdir(path: string): void;
+};
+
+export type ConfigurationInit = {
+  fs?: ConfigFs;
+  userDataPath?: string;
+  posixRoot?: string;
+};
+
+export interface IConfigurationService {
+  getConfiguration(section?: string, scope?: ConfigScope): Json;
+  updateConfiguration(key: string, value: Json, scope: ConfigScope): Promise<void>;
+  storageGet(key: string, scope: StorageScope): Json | null;
+  storageSet(key: string, value: Json, scope: StorageScope): Promise<void>;
+}
+
+export const IConfigurationService =
+  createDecorator<IConfigurationService>('configurationService');
+
+const DEFAULTS: {[key: string]: Json} = {
+  editor: {fontSize: 14},
+  telemetry: {telemetryLevel: 'off'},
+  workbench: {colorTheme: 'Default Dark Modern'},
+};
+
+// ponytail: memory map in RN; C-FILE posix adapter when Core/03 lands
+export function memoryFs(files: Map<string, string> = new Map()): ConfigFs {
+  return {
+    read: path => files.get(path) ?? null,
+    write: (path, contents) => {
+      files.set(path, contents);
+    },
+    mkdir: () => {},
+  };
+}
+
+export class ConfigurationService implements IConfigurationService {
+  private readonly fs: ConfigFs;
+  private readonly userDataPath: string;
+  private readonly posixRoot: string;
+  private readonly log: ILogService;
+
+  constructor(init: ConfigurationInit, log: ILogService) {
+    this.fs = init.fs ?? memoryFs();
+    this.userDataPath = init.userDataPath ?? '';
+    this.posixRoot = toPosix(init.posixRoot ?? '');
+    this.log = log;
+  }
+
+  getConfiguration(section?: string, scope?: ConfigScope): Json {
+    const tree =
+      scope === 'default'
+        ? clone(DEFAULTS)
+        : scope === 'user'
+          ? this.readObject(this.userSettingsPath())
+          : scope === 'workspace'
+            ? this.readObject(this.workspaceSettingsPath())
+            : merge(
+                merge(clone(DEFAULTS), this.readObject(this.userSettingsPath())),
+                this.readObject(this.workspaceSettingsPath()),
+              );
+    return getPath(tree, section);
+  }
+
+  async updateConfiguration(
+    key: string,
+    value: Json,
+    scope: ConfigScope,
+  ): Promise<void> {
+    if (scope === 'default') {
+      throw new Error('cannot update default scope');
+    }
+    const file =
+      scope === 'user' ? this.userSettingsPath() : this.workspaceSettingsPath();
+    if (!file) {
+      this.log.warn('skip configuration write: no path for scope');
+      return;
+    }
+    const layer = this.readObject(file);
+    setPath(layer, key, value);
+    this.writeJson(file, layer);
+  }
+
+  storageGet(key: string, scope: StorageScope): Json | null {
+    const file = this.storagePath(scope);
+    if (!file) {
+      return null;
+    }
+    const bag = this.readObject(file);
+    return key in bag ? bag[key] : null;
+  }
+
+  async storageSet(key: string, value: Json, scope: StorageScope): Promise<void> {
+    const file = this.storagePath(scope);
+    if (!file) {
+      this.log.warn('skip storage write: no path for scope');
+      return;
+    }
+    const bag = this.readObject(file);
+    bag[key] = value;
+    this.writeJson(file, bag);
+  }
+
+  private userSettingsPath(): string {
+    return this.userDataPath ? join(this.userDataPath, 'user-settings.json') : '';
+  }
+
+  private workspaceSettingsPath(): string {
+    return this.posixRoot ? join(this.posixRoot, '.brcode', 'settings.json') : '';
+  }
+
+  private storagePath(scope: StorageScope): string {
+    if (scope === 'app') {
+      return this.userDataPath ? join(this.userDataPath, 'storage.json') : '';
+    }
+    return this.posixRoot ? join(this.posixRoot, '.brcode', 'storage.json') : '';
+  }
+
+  private readObject(file: string): {[key: string]: Json} {
+    if (!file) {
+      return {};
+    }
+    const raw = this.fs.read(file);
+    if (raw == null || raw.trim() === '') {
+      return {};
+    }
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (!isObj(parsed)) {
+        this.log.warn(`malformed JSON ${file}`);
+        return {};
+      }
+      return parsed;
+    } catch {
+      this.log.warn(`malformed JSON ${file}`);
+      return {};
+    }
+  }
+
+  private writeJson(file: string, value: {[key: string]: Json}): void {
+    this.fs.mkdir(dirname(file));
+    this.fs.write(file, JSON.stringify(value, null, 2));
+  }
+}
+
+export function contributeConfigurationDefaults(properties: {
+  [key: string]: {default?: Json};
+}): void {
+  for (const [key, spec] of Object.entries(properties)) {
+    if (spec && spec.default !== undefined) {
+      setPath(DEFAULTS, key, spec.default);
+    }
+  }
+}
+
+export function registerConfiguration(init?: ConfigurationInit): void {
+  const locator = getServices();
+  const paths = init ?? nativePaths();
+  locator.register(
+    IConfigurationService,
+    new ConfigurationService(
+      {
+        fs: paths.fs ?? memoryFs(),
+        userDataPath: paths.userDataPath ?? nativeUserDataPath(),
+        posixRoot: paths.posixRoot ?? nativePosixRoot(),
+      },
+      locator.get(ILogService),
+    ),
+  );
+}
+
+function nativePaths(): ConfigurationInit {
+  return {
+    userDataPath: nativeUserDataPath(),
+    posixRoot: nativePosixRoot(),
+  };
+}
+
+function nativeUserDataPath(): string {
+  try {
+    const NativeBRCoreApp = require('../../specs/NativeBRCoreApp').default;
+    const dirs = NativeBRCoreApp.appDirs();
+    return typeof dirs?.userDataPath === 'string' ? dirs.userDataPath : '';
+  } catch {
+    return '';
+  }
+}
+
+function nativePosixRoot(): string {
+  try {
+    const NativeBRCoreFS = require('../../specs/NativeBRCoreFS').default;
+    const root = NativeBRCoreFS.posixRoot();
+    return typeof root === 'string' ? root : '';
+  } catch {
+    return '';
+  }
+}
+
+function toPosix(root: string): string {
+  return root.replace(/^file:\/\//, '');
+}
+
+function join(...parts: string[]): string {
+  return parts
+    .filter(p => p.length > 0)
+    .map((p, i) => (i === 0 ? p.replace(/\/$/, '') : p.replace(/^\//, '')))
+    .join('/');
+}
+
+function dirname(file: string): string {
+  const i = file.lastIndexOf('/');
+  return i <= 0 ? file : file.slice(0, i);
+}
+
+function isObj(v: unknown): v is {[key: string]: Json} {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+function clone(obj: {[key: string]: Json}): {[key: string]: Json} {
+  return JSON.parse(JSON.stringify(obj)) as {[key: string]: Json};
+}
+
+function merge(base: {[key: string]: Json}, over: {[key: string]: Json}): {
+  [key: string]: Json;
+} {
+  const out: {[key: string]: Json} = {...base};
+  for (const key of Object.keys(over)) {
+    const a = out[key];
+    const b = over[key];
+    out[key] = isObj(a) && isObj(b) ? merge(a, b) : b;
+  }
+  return out;
+}
+
+function getPath(tree: {[key: string]: Json}, section?: string): Json {
+  if (!section) {
+    return tree;
+  }
+  if (section in tree) {
+    return tree[section];
+  }
+  let cur: Json = tree;
+  for (const part of section.split('.')) {
+    if (!isObj(cur) || !(part in cur)) {
+      return null;
+    }
+    cur = cur[part];
+  }
+  return cur;
+}
+
+function setPath(tree: {[key: string]: Json}, key: string, value: Json): void {
+  const parts = key.split('.');
+  let cur: {[key: string]: Json} = tree;
+  for (let i = 0; i < parts.length - 1; i++) {
+    const part = parts[i];
+    const next = cur[part];
+    if (!isObj(next)) {
+      cur[part] = {};
+    }
+    cur = cur[part] as {[key: string]: Json};
+  }
+  cur[parts[parts.length - 1]] = value;
+}

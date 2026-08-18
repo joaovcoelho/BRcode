@@ -72,7 +72,7 @@ This is NOT a standard React Native app. It is a "Headless Core" architecture.
 
 ## 5. Documentation
 - **Technical Design Document (TDD):** The primary source of truth for architecture, design decisions, and implementation details. Consult [`TDD - BRcode.pdf`](./TDD%20-%20BRcode.pdf) in the repository root for the complete specification.
-- **Consult first:** Always read the TDD, `docs/ARCHITECTURE.md`, and `docs/STYLEGUIDE.md` before proposing changes.
+- **Consult first:** Always read the TDD, `docs/ARCHITECTURE.md`, and `docs/STYLESGUIDE.md` before proposing changes.
 - **Update:** Update `docs/ARCHITECTURE.md` if you introduce a new architectural pattern.
 - **JSDoc:** Add JSDoc to all exported functions and interfaces.
 

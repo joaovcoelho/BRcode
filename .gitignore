@@ -147,6 +147,13 @@ android/.idea/
 android/app/build/
 *.apk
 *.aab
+android/app/src/main/assets/index.android.bundle
+*.keystore
+android/app/debug.keystore
+android/app/src/main/assets/monaco/
+android/app/src/main/assets/node/
+android/app/src/main/assets/eh-bootstrap.js
+android/app/src/main/assets/vsix-unpack.js
 
 # --- VS Code Submodule & Build ---
 # Ignore everything in vendor/vscode EXCEPT the git submodule link itself

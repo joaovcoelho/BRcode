@@ -1,0 +1,25 @@
+const fs = require('fs');
+const path = require('path');
+
+const destDir = path.join(
+  __dirname,
+  '..',
+  'android',
+  'app',
+  'src',
+  'main',
+  'assets',
+);
+
+function copyAsset(name) {
+  const src = path.join(__dirname, '..', 'src', 'host', name);
+  if (!fs.existsSync(src)) {
+    console.warn(name + ' missing; skip copy');
+    return;
+  }
+  fs.mkdirSync(destDir, {recursive: true});
+  fs.copyFileSync(src, path.join(destDir, name));
+}
+
+copyAsset('eh-bootstrap.js');
+copyAsset('vsix-unpack.js');
