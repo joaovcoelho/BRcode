@@ -8,8 +8,10 @@
  * @format
  */
 
+import {useEffect, useState} from 'react';
 import {SafeAreaProvider, useSafeAreaInsets} from 'react-native-safe-area-context';
 import {StyleSheet, View} from 'react-native';
+import {bootHost} from './src/host';
 import {EditorShell} from './src/ui/EditorShell';
 
 function App() {
@@ -22,9 +24,25 @@ function App() {
 
 function AppContent() {
   const insets = useSafeAreaInsets();
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    bootHost()
+      .then(handle => {
+        if (alive && handle.ready) {
+          setReady(true);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   return (
     <View style={[styles.root, {paddingTop: insets.top, paddingBottom: insets.bottom}]}>
-      <EditorShell />
+      {ready ? <EditorShell /> : null}
     </View>
   );
 }

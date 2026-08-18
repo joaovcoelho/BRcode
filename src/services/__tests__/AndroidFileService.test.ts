@@ -37,6 +37,8 @@ function fakeNative(overrides: Partial<NativeFS> = {}): NativeFS & {logs: string
     getLastTreeUri: () => '',
     setLastTreeUri: () => {},
     clearLastTreeUri: () => {},
+    posixRoot: () => '/data/user/0/com.brcode.app/files',
+    mirrorSync: async () => {},
     ...overrides,
   };
   native.logs = logs;
@@ -210,5 +212,15 @@ describe('AndroidFileService', () => {
       stderr: '',
       exitCode: 0,
     });
+  });
+
+  test('posixRoot and mirrorSync forward to native', async () => {
+    const sync = jest.fn(async () => {});
+    const service = new AndroidFileService(
+      fakeNative({posixRoot: () => '/tmp/posix', mirrorSync: sync}),
+    );
+    expect(service.posixRoot()).toBe('/tmp/posix');
+    await service.mirrorSync();
+    expect(sync).toHaveBeenCalledTimes(1);
   });
 });

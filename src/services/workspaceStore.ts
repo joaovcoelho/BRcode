@@ -5,13 +5,16 @@
  */
 
 import {create} from 'zustand';
+import type {WorkspaceIdentity} from '../core/workspace';
 
 export type WorkspaceState = {
   workspaceUri: string | null;
+  identity: WorkspaceIdentity | null;
   expanded: Record<string, boolean>;
   selectedUri: string | null;
   dirty: boolean;
   setWorkspaceUri: (uri: string | null) => void;
+  setIdentity: (identity: WorkspaceIdentity | null) => void;
   setExpanded: (uri: string, open: boolean) => void;
   setSelectedUri: (uri: string | null) => void;
   setDirty: (dirty: boolean) => void;
@@ -20,14 +23,22 @@ export type WorkspaceState = {
 
 export const useWorkspaceStore = create<WorkspaceState>(set => ({
   workspaceUri: null,
+  identity: null,
   expanded: {},
   selectedUri: null,
   dirty: false,
   setWorkspaceUri: uri => set({workspaceUri: uri}),
+  setIdentity: identity => set({identity}),
   setExpanded: (uri, open) =>
     set(state => ({expanded: {...state.expanded, [uri]: open}})),
   setSelectedUri: uri => set({selectedUri: uri}),
   setDirty: dirty => set({dirty}),
   reset: () =>
-    set({workspaceUri: null, expanded: {}, selectedUri: null, dirty: false}),
+    set({
+      workspaceUri: null,
+      identity: null,
+      expanded: {},
+      selectedUri: null,
+      dirty: false,
+    }),
 }));
