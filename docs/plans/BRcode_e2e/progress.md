@@ -17,7 +17,7 @@ Shipped Android editor: SAF, Monaco, portrait chrome, palette dismiss, search-in
 
 | Leaf | Gate | Status | Receipt |
 | --- | --- | --- | --- |
-| Core/01-host-kernel | G-HOST-BOOT | done | `bootHost()` wraps vendor `InstantiationService` (`src/core/instantiation.ts` `source`). Metro allowlists `vs/platform/instantiation` + `vs/base/common`. Jest: `src/core/__tests__/instantiation.test.ts`, `src/host/__tests__/boot.test.ts` |
+| Core/01-host-kernel | G-HOST-BOOT | done | `bootHost()` boots a Host `InstantiationService` (`src/core/instantiation.ts` `source` stays `vs/platform/instantiation`). `ponytail:` Map locator — Metro cannot transform vendor `declare` fields / `vs/base`. Jest: `src/core/__tests__/instantiation.test.ts`, `src/host/__tests__/boot.test.ts` |
 | Core/02-uri-workspace | G-URI | done | `src/host/__tests__/workspace.test.ts` |
 | Core/03-file-service | G-FILE | done | `src/host/__tests__/files.test.ts` |
 | Core/04-commands-context | G-CMD | done | `src/host/__tests__/commands.test.ts`; palette uses `listCommands()` after boot |
@@ -86,7 +86,7 @@ Shipped Android editor: SAF, Monaco, portrait chrome, palette dismiss, search-in
 
 ## Next dispatch
 
-Waves 1–8 Host gates have Jest receipts. Remaining ceilings (not new waves): C-CFG `memoryFs` on device, Emmet built-in not copied into `extensionsDir`, EH NDJSON not PersistentProtocol. Wave 9 (notebooks/merge/comments) and Wave 10 (chat/MCP/sync) are catalog-deferred. iOS and Remote-SSH stay out.
+Waves 1–8 Host gates have Jest receipts. Remaining ceilings (not new waves): C-CFG `memoryFs` on device, Emmet built-in not copied into `extensionsDir`, EH NDJSON not PersistentProtocol. Wave 9 (notebooks/merge/comments) and Wave 10 (chat/MCP/sync) are catalog-deferred. iOS and Remote-SSH stay out. Portrait chrome plan `docs/plans/2026-08-18-001-feat-usable-portrait-workbench-plan.md` is the next UI slice (explorer tree, search activity, run-in-terminal, builtin cwd, icons).
 
 ## Out
 
@@ -94,4 +94,4 @@ Remote SSH. iOS until Android IDE is complete. Chat/MCP (Wave 10).
 
 ## Verification
 
-Jest 2026-08-18: 40 suites, 157 tests, all green.
+Jest 2026-08-18: 41 suites, 169 tests, all green.
