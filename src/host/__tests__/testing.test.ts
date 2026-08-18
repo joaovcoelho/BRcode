@@ -75,8 +75,18 @@ function mockTestSpawn() {
           return;
         }
         if (msg.type === 'rpc' && msg.name === 'runTest') {
+          const testId =
+            msg.args && typeof msg.args === 'object' && typeof msg.args.id === 'string'
+              ? msg.args.id
+              : '';
           queueMicrotask(() =>
-            req.onStdout(JSON.stringify({type: 'rpcResult', id: msg.id, result: 'pass'})),
+            req.onStdout(
+              JSON.stringify({
+                type: 'rpcResult',
+                id: msg.id,
+                result: testId === 'fixture/bad' ? 'fail' : 'pass',
+              }),
+            ),
           );
           return;
         }
@@ -129,6 +139,13 @@ describe('G-TEST', () => {
     ]);
     await expect(runTest('fixture/one')).resolves.toBe('pass');
     expect(getTestOutcome('fixture/one')).toBe('pass');
+  });
+
+  test('runTest reports fail for fixture/bad', async () => {
+    mockTestSpawn();
+    await startExtHost({posixRoot: POSIX, execPath: EXEC});
+    await expect(runTest('fixture/bad')).resolves.toBe('fail');
+    expect(getTestOutcome('fixture/bad')).toBe('fail');
   });
 
   test('crashed or not-ready EH lists none with an error', async () => {

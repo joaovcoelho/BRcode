@@ -15,6 +15,8 @@ const BY_ID: {[id: string]: ChromeTokens} = {
 
 export const DEFAULT_COLOR_THEME = 'Default Dark Modern';
 
+export const COLOR_THEME_IDS = Object.keys(BY_ID);
+
 export function chromeTokens(id?: string): ChromeTokens {
   return (id && BY_ID[id]) || DARK;
 }

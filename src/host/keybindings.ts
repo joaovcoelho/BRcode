@@ -40,3 +40,38 @@ export function commandIdForKey(key: string, bindings: Keybinding[] = DEFAULT_KE
   const hit = bindings.find(row => row.key.toLowerCase() === want);
   return hit?.command;
 }
+
+export function chordFromNativeEvent(event: {
+  key?: string;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  altKey?: boolean;
+  shiftKey?: boolean;
+}): string {
+  const key = (event.key ?? '').trim().toLowerCase();
+  if (!key || key === 'control' || key === 'ctrl' || key === 'shift' || key === 'alt' || key === 'meta') {
+    return '';
+  }
+  const parts: string[] = [];
+  if (event.ctrlKey || event.metaKey) {
+    parts.push('ctrl');
+  }
+  if (event.shiftKey) {
+    parts.push('shift');
+  }
+  if (event.altKey) {
+    parts.push('alt');
+  }
+  parts.push(key === ' ' ? 'space' : key);
+  return parts.join('+');
+}
+
+export function mergeKeybindings(...layers: Keybinding[][]): Keybinding[] {
+  const map = new Map<string, string>();
+  for (const layer of layers) {
+    for (const row of layer) {
+      map.set(row.key.toLowerCase(), row.command);
+    }
+  }
+  return [...map.entries()].map(([key, command]) => ({key, command}));
+}

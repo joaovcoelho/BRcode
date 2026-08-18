@@ -1,6 +1,6 @@
 # BRcode E2E plans
 
-Full-IDE dispatch tree. **Read `master-plan.md` first.**
+Full-IDE dispatch tree. **Read `master-plan.md` first.** Track gate status in [`progress.md`](./progress.md).
 
 | Path | Role |
 | --- | --- |
