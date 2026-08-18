@@ -4,8 +4,6 @@
  * See LICENSE file in the project root for details.
  */
 
-// ponytail: Metro blocks vendor; upgrade is allowlist + real InstantiationService later
-
 export type ServiceIdentifier<T> = {
   (...args: unknown[]): void;
   readonly type: T;
@@ -20,28 +18,27 @@ export function createDecorator<T>(serviceId: string): ServiceIdentifier<T> {
   return id;
 }
 
-export class ServiceCollection {
-  private readonly entries = new Map<string, unknown>();
+type VendorCollection = {
+  set(id: ServiceIdentifier<unknown>, instance: unknown): unknown;
+  get(id: ServiceIdentifier<unknown>): unknown;
+};
 
-  set<T>(id: ServiceIdentifier<T>, instance: T): void {
-    this.entries.set(String(id), instance);
-  }
-
-  get<T>(id: ServiceIdentifier<T>): T | undefined {
-    return this.entries.get(String(id)) as T | undefined;
-  }
-
-  has(id: ServiceIdentifier<unknown>): boolean {
-    return this.entries.has(String(id));
-  }
-}
+type VendorIS = {
+  invokeFunction<R>(fn: (accessor: {get<T>(id: ServiceIdentifier<T>): T}) => R): R;
+  dispose(): void;
+};
 
 export class InstantiationService {
-  constructor(private readonly collection: ServiceCollection) {}
+  readonly source = 'vs/platform/instantiation' as const;
+
+  constructor(
+    private readonly collection: VendorCollection,
+    private readonly inner: VendorIS,
+  ) {}
 
   get<T>(id: ServiceIdentifier<T>): T {
-    const instance = this.collection.get(id);
-    if (instance === undefined) {
+    const instance = this.inner.invokeFunction(accessor => accessor.get(id));
+    if (instance === undefined || instance === null) {
       throw new Error(`Unknown service ${String(id)}`);
     }
     return instance;
@@ -49,6 +46,10 @@ export class InstantiationService {
 
   register<T>(id: ServiceIdentifier<T>, instance: T): void {
     this.collection.set(id, instance);
+  }
+
+  dispose(): void {
+    this.inner.dispose();
   }
 }
 
@@ -84,9 +85,26 @@ class EmptyCommandService implements ICommandService {
 
 let services: InstantiationService | null = null;
 
+function loadVendor(): {
+  InstantiationService: new (services: object, strict?: boolean) => VendorIS;
+  ServiceCollection: new () => VendorCollection;
+} {
+  // ponytail: tsc excludes vendor/; Metro/Jest follow require() + .js→.ts
+  const instantiationService =
+    require('../../vendor/vscode/src/vs/platform/instantiation/common/instantiationService');
+  const serviceCollection =
+    require('../../vendor/vscode/src/vs/platform/instantiation/common/serviceCollection');
+  return {
+    InstantiationService: instantiationService.InstantiationService,
+    ServiceCollection: serviceCollection.ServiceCollection,
+  };
+}
+
 export function bootServices(): InstantiationService {
-  const collection = new ServiceCollection();
-  const locator = new InstantiationService(collection);
+  const vendor = loadVendor();
+  const collection = new vendor.ServiceCollection();
+  const inner = new vendor.InstantiationService(collection, true);
+  const locator = new InstantiationService(collection, inner);
   locator.register(ILogService, new NullLogService());
   locator.register(ICommandService, new EmptyCommandService());
   services = locator;
@@ -94,6 +112,7 @@ export function bootServices(): InstantiationService {
 }
 
 export function disposeServices(): void {
+  services?.dispose();
   services = null;
 }
 
