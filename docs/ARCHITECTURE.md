@@ -6,7 +6,7 @@ BRcode is a native Android editor. Shipping stack is a bare React Native 0.87 ho
 
 - Fabric chrome in `src/ui`: start screen (create/open folder), burger file tree, command menu, tabs, command palette, quick open, search in files, status bar, in-app terminal overlay. Palette, quick open, search, and name prompts dismiss on outside tap, hardware Escape, and Android back.
 - Hermes HeadlessHost in `src/services` (vscode-shaped file adapters)
-- Chromium WebView for monaco-editor 0.55.1 (ITextModel stays in the WebView). Host messages cover load/save, find/replace, go-to-line, word wrap, and font size. The hidden Monaco textarea is stretched over the editor so Android IME can type.
+- Chromium WebView for monaco-editor 0.55.1 (ITextModel stays in the WebView). Host messages cover load/save, find/replace, go-to-line, word wrap, and font size. Completions, hover, go-to-definition, and format document use a Host fixture adapter until Extension Host RPC exists. The hidden Monaco textarea is stretched over the editor so Android IME can type.
 - Native: C++ TurboModule `NativeBRCore` (architecture ping) and Kotlin TurboModule `NativeBRCoreFS` (SAF + `sh -c` probe + last-workspace prefs)
 
 `vendor/vscode` is pinned at 1.133.0 for types. The Extension Host is deferred. `src/ui` must not import `vs/*`.
@@ -17,7 +17,7 @@ Android Storage Access Framework (`OPEN_DOCUMENT_TREE`) with persistable permiss
 
 ## Terminal
 
-The overlay runs `sh -c` in the app files directory with a timeout. It is a probe, not Termux and not a PTY.
+Product terminal is a C-PTY session in the panel Terminal tab (`cwd = posixRoot`); the `sh -c` probe is fallback only. Problems lists Host `MarkerDTO`s; Output shows a named utf8 channel buffer.
 
 ## Version
 
