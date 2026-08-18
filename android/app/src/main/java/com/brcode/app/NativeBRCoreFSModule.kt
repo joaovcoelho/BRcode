@@ -15,6 +15,7 @@ import com.facebook.react.bridge.ActivityEventListener
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
+import java.io.File
 import java.nio.charset.StandardCharsets
 
 class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
@@ -125,6 +126,14 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
 
   override fun listChildren(treeUri: String, dirUri: String, promise: Promise) {
     try {
+      posixOf(dirUri)?.let { dir ->
+        val rows = Arguments.createArray()
+        dir.listFiles()?.forEach { child ->
+          rows.pushMap(childMap(child.name, "file://${child.absolutePath}", child.isDirectory))
+        }
+        promise.resolve(rows)
+        return
+      }
       val tree = Uri.parse(treeUri)
       val dir = Uri.parse(dirUri)
       if (!isUnderTree(tree, dir)) {
@@ -167,6 +176,20 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
 
   override fun readFile(treeUri: String, fileUri: String, promise: Promise) {
     try {
+      posixOf(fileUri)?.let { file ->
+        val bytes = file.readBytes()
+        if (bytes.size > MAX_BYTES) {
+          promise.reject("OVERSIZE", "file larger than 2 MiB")
+          return
+        }
+        val decoded = String(bytes, StandardCharsets.UTF_8)
+        if (!bytes.contentEquals(decoded.toByteArray(StandardCharsets.UTF_8))) {
+          promise.reject("BINARY", "non-utf8")
+          return
+        }
+        promise.resolve(decoded)
+        return
+      }
       val uri = requireTreeDoc(treeUri, fileUri)
       val stream =
         reactApplicationContext.contentResolver.openInputStream(uri)
@@ -194,6 +217,12 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
 
   override fun writeFile(treeUri: String, fileUri: String, contents: String, promise: Promise) {
     try {
+      posixOf(fileUri)?.let { file ->
+        file.parentFile?.mkdirs()
+        file.writeText(contents, StandardCharsets.UTF_8)
+        promise.resolve(null)
+        return
+      }
       val uri = requireTreeDoc(treeUri, fileUri)
       val stream =
         reactApplicationContext.contentResolver.openOutputStream(uri, "wt")
@@ -213,6 +242,15 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
 
   override fun createFile(treeUri: String, dirUri: String, name: String, promise: Promise) {
     try {
+      posixOf(dirUri)?.let { dir ->
+        val created = File(dir, name)
+        dir.mkdirs()
+        if (!created.exists() && !created.createNewFile()) {
+          throw IllegalStateException("create failed")
+        }
+        promise.resolve(childMap(name, "file://${created.absolutePath}", false))
+        return
+      }
       val created =
         DocumentsContract.createDocument(
           reactApplicationContext.contentResolver,
@@ -242,6 +280,13 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
 
   override fun deleteEntry(treeUri: String, uri: String, promise: Promise) {
     try {
+      posixOf(uri)?.let { file ->
+        if (!file.deleteRecursively()) {
+          throw IllegalStateException("delete failed")
+        }
+        promise.resolve(null)
+        return
+      }
       val ok =
         DocumentsContract.deleteDocument(
           reactApplicationContext.contentResolver,
@@ -316,6 +361,29 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
         promise.reject("EXEC_FAILED", err.message, err)
       }
     }.start()
+  }
+
+  override fun posixRoot(): String {
+    return reactApplicationContext.filesDir?.absolutePath ?: ""
+  }
+
+  override fun mirrorSync(promise: Promise) {
+    promise.resolve(null)
+  }
+
+  private fun posixOf(uri: String): File? {
+    val path =
+      when {
+        uri.startsWith("file://") -> uri.removePrefix("file://")
+        uri.startsWith("/") -> uri
+        else -> return null
+      }
+    val root = reactApplicationContext.filesDir?.canonicalFile ?: return null
+    val file = File(path).canonicalFile
+    if (file != root && !file.path.startsWith("${root.path}/")) {
+      throw SecurityException("foreign uri")
+    }
+    return file
   }
 
   private fun childMap(name: String, uri: String, isDir: Boolean) =

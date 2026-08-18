@@ -20,6 +20,9 @@ class MainApplication : Application(), ReactApplication {
       packageList =
         PackageList(this).packages.apply {
           add(BRCoreFSPackage())
+          add(BRCorePtyPackage())
+          add(BRCoreProcPackage())
+          add(BRCoreAppPackage())
         },
     )
   }
