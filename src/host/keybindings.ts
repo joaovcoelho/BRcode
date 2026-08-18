@@ -1,0 +1,42 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file in the project root for details.
+ */
+
+export type Keybinding = {key: string; command: string};
+
+export const DEFAULT_KEYBINDINGS: Keybinding[] = [
+  {key: 'ctrl+s', command: 'workbench.action.files.save'},
+  {key: 'ctrl+p', command: 'workbench.action.quickOpen'},
+  {key: 'ctrl+shift+p', command: 'workbench.action.showCommands'},
+];
+
+export function parseKeybindings(raw: string): Keybinding[] {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    const out: Keybinding[] = [];
+    for (const row of parsed) {
+      if (
+        row &&
+        typeof row === 'object' &&
+        typeof (row as Keybinding).key === 'string' &&
+        typeof (row as Keybinding).command === 'string'
+      ) {
+        out.push({key: (row as Keybinding).key, command: (row as Keybinding).command});
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export function commandIdForKey(key: string, bindings: Keybinding[] = DEFAULT_KEYBINDINGS): string | undefined {
+  const want = key.trim().toLowerCase();
+  const hit = bindings.find(row => row.key.toLowerCase() === want);
+  return hit?.command;
+}

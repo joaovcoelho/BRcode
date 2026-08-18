@@ -40,6 +40,8 @@ export const IConfigurationService =
 
 const DEFAULTS: {[key: string]: Json} = {
   editor: {fontSize: 14},
+  telemetry: {telemetryLevel: 'off'},
+  workbench: {colorTheme: 'Default Dark Modern'},
 };
 
 // ponytail: memory map in RN; C-FILE posix adapter when Core/03 lands

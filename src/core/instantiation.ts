@@ -69,6 +69,16 @@ export interface ICommandService {
 
 export const ICommandService = createDecorator<ICommandService>('commandService');
 
+export interface ITelemetryService {
+  readonly telemetryLevel: 'NONE';
+}
+
+export const ITelemetryService = createDecorator<ITelemetryService>('telemetryService');
+
+export class NullTelemetryService implements ITelemetryService {
+  readonly telemetryLevel = 'NONE' as const;
+}
+
 class NullLogService implements ILogService {
   trace(): void {}
   debug(): void {}
@@ -107,6 +117,7 @@ export function bootServices(): InstantiationService {
   const locator = new InstantiationService(collection, inner);
   locator.register(ILogService, new NullLogService());
   locator.register(ICommandService, new EmptyCommandService());
+  locator.register(ITelemetryService, new NullTelemetryService());
   services = locator;
   return locator;
 }

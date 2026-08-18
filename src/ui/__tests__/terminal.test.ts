@@ -31,6 +31,7 @@ import {
   resizeTerm,
   restartTerm,
   submitTerm,
+  attachTerm,
 } from '../terminal';
 
 const POSIX = 'file:///data/user/0/com.brcode.app/files/ws';
@@ -119,5 +120,12 @@ describe('G-PTY from UI', () => {
     expect(kill).toHaveBeenCalledWith('sess-2');
     expect(note).toBe('');
     expect(bind.session?.id).toBe('sess-2');
+  });
+
+  test('attachTerm reuses a C-TERM session as the panel bind', () => {
+    const bind = createTermBind();
+    attachTerm(bind, {id: 'sess-task', title: 'echo', cwd: POSIX});
+    expect(bind.mode).toBe('pty');
+    expect(bind.session?.title).toBe('echo');
   });
 });

@@ -7,6 +7,7 @@
 import {
   ICommandService,
   ILogService,
+  ITelemetryService,
   bootServices,
   createDecorator,
   disposeServices,
@@ -25,6 +26,7 @@ describe('G-HOST-BOOT InstantiationService', () => {
     expect(locator.source).toBe('vs/platform/instantiation');
     expect(locator.get(ILogService)).toBeDefined();
     expect(locator.get(ICommandService)).toBeDefined();
+    expect(locator.get(ITelemetryService).telemetryLevel).toBe('NONE');
     expect(getServices()).toBe(locator);
   });
 
