@@ -37,6 +37,7 @@ html,body,#ed{height:100%;margin:0;background:#1e1e1e;overflow:hidden}
   position:absolute!important;inset:0!important;width:100%!important;height:100%!important;
   opacity:0!important;font-size:16px!important;z-index:5!important;
 }
+.brcode-breakpoint{background:#e51400;border-radius:50%;width:10px!important;height:10px!important;margin-left:6px;margin-top:6px}
 </style>
 </head>
 <body>
@@ -64,7 +65,44 @@ require(['vs/editor/editor.main'], function () {
     fontSize: 12,
     lineHeight: 18,
     lineNumbers: 'on',
+    glyphMargin: true,
     mouseWheelZoom: false
+  });
+  var completeRequestId = 0;
+  var pendingCompletions = null;
+  var breakpointDecorations = [];
+  var completionKinds = {
+    function: monaco.languages.CompletionItemKind.Function,
+    method: monaco.languages.CompletionItemKind.Method,
+    variable: monaco.languages.CompletionItemKind.Variable,
+    class: monaco.languages.CompletionItemKind.Class,
+    keyword: monaco.languages.CompletionItemKind.Keyword
+  };
+  monaco.languages.registerCompletionItemProvider('*', {
+    triggerCharacters: [],
+    provideCompletionItems: function (modelRef, position) {
+      if (!pendingCompletions || modelRef !== model) {
+        return { suggestions: [] };
+      }
+      var items = pendingCompletions.items;
+      var requestId = pendingCompletions.requestId;
+      pendingCompletions = null;
+      var suggestions = items.map(function (item) {
+        return {
+          label: item.label,
+          kind: completionKinds[item.kind] || monaco.languages.CompletionItemKind.Text,
+          insertText: item.insertText,
+          detail: item.detail,
+          range: {
+            startLineNumber: position.lineNumber,
+            startColumn: position.column,
+            endLineNumber: position.lineNumber,
+            endColumn: position.column
+          }
+        };
+      });
+      return { suggestions: suggestions, incomplete: false };
+    }
   });
   function post(msg) {
     window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify(msg));
@@ -76,8 +114,49 @@ require(['vs/editor/editor.main'], function () {
     post({ type: 'cursor', line: e.position.lineNumber, column: e.position.column });
   });
   document.getElementById('ed').addEventListener('click', function () { editor.focus(); });
+  editor.onMouseDown(function (e) {
+    if (e.target.type === monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN && e.target.position) {
+      post({ type: 'toggleBreakpoint', line: e.target.position.lineNumber });
+    }
+  });
+  editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Space, function () {
+    var pos = editor.getPosition();
+    if (!pos) { return; }
+    var reqId = ++completeRequestId;
+    post({
+      type: 'complete',
+      requestId: reqId,
+      position: { line: pos.lineNumber, column: pos.column }
+    });
+  });
+  function markerSeverity(sev) {
+    if (sev === 'warning') { return monaco.MarkerSeverity.Warning; }
+    if (sev === 'info') { return monaco.MarkerSeverity.Info; }
+    if (sev === 'hint') { return monaco.MarkerSeverity.Hint; }
+    return monaco.MarkerSeverity.Error;
+  }
+  function updateBreakpointDecorations(lines) {
+    breakpointDecorations = editor.deltaDecorations(breakpointDecorations, lines.map(function (line) {
+      return {
+        range: new monaco.Range(line, 1, line, 1),
+        options: {
+          isWholeLine: true,
+          glyphMarginClassName: 'brcode-breakpoint',
+          glyphMarginHoverMessage: { value: 'Breakpoint' }
+        }
+      };
+    }));
+  }
   function onHost(raw) {
-    var msg = JSON.parse(raw);
+    var msg;
+    try {
+      msg = JSON.parse(raw);
+    } catch (e) {
+      return;
+    }
+    if (!msg || typeof msg.type !== 'string') {
+      return;
+    }
     if (msg.type === 'load') {
       var lang = msg.language || 'plaintext';
       monaco.editor.setModelLanguage(model, lang);
@@ -102,6 +181,24 @@ require(['vs/editor/editor.main'], function () {
       editor.updateOptions({ wordWrap: msg.enabled ? 'on' : 'off' });
     } else if (msg.type === 'font' && msg.size) {
       editor.updateOptions({ fontSize: msg.size, lineHeight: Math.round(msg.size * 1.5) });
+    } else if (msg.type === 'diagnostics' && Array.isArray(msg.items)) {
+      var markers = msg.items.map(function (item) {
+        return {
+          startLineNumber: item.line,
+          startColumn: item.column,
+          endLineNumber: item.endLine,
+          endColumn: item.endColumn,
+          message: String(item.message || ''),
+          source: item.source,
+          severity: markerSeverity(item.severity)
+        };
+      });
+      monaco.editor.setModelMarkers(model, 'brcode', markers);
+    } else if (msg.type === 'completions' && typeof msg.requestId === 'number' && Array.isArray(msg.items)) {
+      pendingCompletions = { requestId: msg.requestId, items: msg.items };
+      editor.trigger('brcode', 'editor.action.triggerSuggest', {});
+    } else if (msg.type === 'breakpoints' && Array.isArray(msg.lines)) {
+      updateBreakpointDecorations(msg.lines.filter(function (line) { return typeof line === 'number'; }));
     }
   }
   document.addEventListener('message', function (e) { onHost(e.data); });
