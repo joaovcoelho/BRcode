@@ -1,0 +1,20 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file in the project root for details.
+ */
+
+export type ChromeTokens = {bg: string; accent: string};
+
+const DARK: ChromeTokens = {bg: '#1e1e1e', accent: '#007acc'};
+
+const BY_ID: {[id: string]: ChromeTokens} = {
+  'Default Dark Modern': DARK,
+  'Default Dark+': DARK,
+};
+
+export const DEFAULT_COLOR_THEME = 'Default Dark Modern';
+
+export function chromeTokens(id?: string): ChromeTokens {
+  return (id && BY_ID[id]) || DARK;
+}

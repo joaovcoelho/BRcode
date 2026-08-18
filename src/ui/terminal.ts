@@ -187,6 +187,11 @@ export async function restartTerm(
   return openTerm(bind, size);
 }
 
+export function attachTerm(bind: TermBind, session: TerminalSessionDTO): void {
+  bind.session = session;
+  bind.mode = 'pty';
+}
+
 function formatBindError(err: unknown): string {
   if (err instanceof FileError) {
     return `${err.code}: ${err.message}`;

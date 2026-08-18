@@ -78,6 +78,19 @@ import {
   type ScmStateDTO,
 } from '../host/scm';
 import {
+  lastTaskError,
+  listTasks,
+  runTask,
+  type TaskDTO,
+} from '../host/tasks';
+import {
+  lastTestingError,
+  listTests,
+  runTest,
+  type TestItemDTO,
+} from '../host/testing';
+import { chromeTokens, DEFAULT_COLOR_THEME } from '../host/themes';
+import {
   clearOutput,
   getOutput,
   outputAvailable,
@@ -113,6 +126,7 @@ import {
   restartTerm,
   startPump,
   submitTerm,
+  attachTerm,
   type TermMode,
 } from './terminal';
 
@@ -130,6 +144,15 @@ function editorFontFromConfig(): number {
     return Math.min(MAX_FONT, Math.max(MIN_FONT, Math.round(size)));
   } catch {
     return 14;
+  }
+}
+
+function themeFromConfig(): string {
+  try {
+    const id = getConfiguration('workbench.colorTheme');
+    return typeof id === 'string' && id ? id : DEFAULT_COLOR_THEME;
+  } catch {
+    return DEFAULT_COLOR_THEME;
   }
 }
 const ACTIVITY_GLYPH: Record<ActivityId, string> = {
@@ -205,6 +228,14 @@ export function EditorShell() {
   const [searchNote, setSearchNote] = useState('');
   const [wrapOn, setWrapOn] = useState(false);
   const [fontSize, setFontSize] = useState(editorFontFromConfig);
+  const [themeId, setThemeId] = useState(themeFromConfig);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsError, setSettingsError] = useState('');
+  const [taskOpen, setTaskOpen] = useState(false);
+  const [taskChoices, setTaskChoices] = useState<TaskDTO[]>([]);
+  const [tests, setTests] = useState<TestItemDTO[]>([]);
+  const [testError, setTestError] = useState<string | undefined>();
+  const [testOutcomes, setTestOutcomes] = useState<{[id: string]: string}>({});
   const [hover, setHover] = useState<string | null>(null);
   const [scm, setScm] = useState<ScmStateDTO>(getScmState());
   const [debugStopped, setDebugStopped] = useState(getStopped());
@@ -688,7 +719,67 @@ export function EditorShell() {
     const next = Math.min(MAX_FONT, Math.max(MIN_FONT, fontSize + delta));
     setFontSize(next);
     monaco.current?.font(next);
-    void updateConfiguration('editor.fontSize', next, 'user');
+    void updateConfiguration('editor.fontSize', next, 'user').catch((err: unknown) => {
+      setSettingsError(err instanceof Error ? err.message : String(err));
+    });
+  };
+
+  const startWorkspaceTask = async (id: string) => {
+    setTaskOpen(false);
+    const session = await runTask(id);
+    if (!session) {
+      setError(lastTaskError() || 'No tasks');
+      return;
+    }
+    attachTerm(term.current, session);
+    syncTermChrome();
+    setPanelOpen(true);
+    setPanelTab('terminal');
+  };
+
+  const onRunTask = async () => {
+    const rows = await listTasks();
+    const err = lastTaskError();
+    if (err) {
+      setError(err);
+      return;
+    }
+    if (rows.length === 0) {
+      setStatus('No tasks');
+      return;
+    }
+    if (rows.length === 1) {
+      await startWorkspaceTask(rows[0].id);
+      return;
+    }
+    setTaskChoices(rows);
+    setTaskOpen(true);
+  };
+
+  const refreshTests = async () => {
+    const items = await listTests();
+    setTests(items);
+    setTestError(lastTestingError());
+    return items;
+  };
+
+  const onRunOneTest = async (id: string) => {
+    const outcome = await runTest(id);
+    if (outcome) {
+      setTestOutcomes((prev) => ({...prev, [id]: outcome}));
+    } else {
+      setTestError(lastTestingError());
+    }
+  };
+
+  const applyTheme = async (id: string) => {
+    try {
+      await updateConfiguration('workbench.colorTheme', id, 'user');
+      setThemeId(id);
+      setSettingsError('');
+    } catch (err) {
+      setSettingsError(err instanceof Error ? err.message : String(err));
+    }
   };
 
   const closePalette = () => {
@@ -843,6 +934,28 @@ export function EditorShell() {
     } else if (id === 'workbench.extensions.action.refresh') {
       setExtensions(listExtensions());
       return listExtensions();
+    } else if (id === 'workbench.action.tasks.runTask') {
+      return onRunTask();
+    } else if (id === 'workbench.view.testing') {
+      setPanelOpen(true);
+      setPanelTab('testing');
+      return refreshTests();
+    } else if (id === 'testing.refreshTests') {
+      setPanelOpen(true);
+      setPanelTab('testing');
+      return refreshTests();
+    } else if (id === 'testing.runAll') {
+      setPanelOpen(true);
+      setPanelTab('testing');
+      return refreshTests().then(async (items) => {
+        const first = items[0];
+        if (first) {
+          await onRunOneTest(first.id);
+        }
+      });
+    } else if (id === 'workbench.action.openSettings' || id === 'workbench.action.selectTheme') {
+      setSettingsError('');
+      setSettingsOpen(true);
     }
   };
   dispatchRef.current = dispatchCommand;
@@ -869,13 +982,15 @@ export function EditorShell() {
     void executeCommand(id);
   };
 
+  const tokens = chromeTokens(themeId);
+
   if (!bootDone) {
-    return <View style={styles.root} />;
+    return <View style={[styles.root, {backgroundColor: tokens.bg}]} />;
   }
 
   if (!workspaceUri) {
     return (
-      <View style={styles.root}>
+      <View style={[styles.root, {backgroundColor: tokens.bg}]}>
         {error ? <Text style={styles.err}>{error}</Text> : null}
         <EmptyWorkspace
           onCreateFolder={() => void openFolder()}
@@ -1025,6 +1140,15 @@ export function EditorShell() {
               ? `${breakLines.length} breakpoint(s)`
               : ''
         }
+        tests={tests}
+        testError={testError}
+        testOutcomes={testOutcomes}
+        onRunTest={(id) => void onRunOneTest(id)}
+        onTestPress={(item) => {
+          if (item.range?.line) {
+            monaco.current?.goto(item.range.line);
+          }
+        }}
       />
     </View>
   );
@@ -1214,7 +1338,7 @@ export function EditorShell() {
   );
 
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, {backgroundColor: tokens.bg}]}>
       {landscape ? (
         <View style={styles.landscapeRow}>
           {activityPart}
@@ -1277,6 +1401,7 @@ export function EditorShell() {
                 },
               ],
               ['Go to File', () => void openQuickOpen()],
+              ['Settings', () => setSettingsOpen(true)],
               [
                 'Go to Line',
                 () => {
@@ -1441,6 +1566,62 @@ export function EditorShell() {
           </Pressable>
         </Pressable>
       </Modal>
+
+      <Modal visible={settingsOpen} animationType="fade" transparent onRequestClose={() => setSettingsOpen(false)}>
+        <Pressable style={styles.centerScrim} onPress={() => setSettingsOpen(false)}>
+          <Pressable style={styles.card} onPress={() => undefined}>
+            <Text style={styles.cardTitle}>Settings</Text>
+            {settingsError ? <Text style={styles.err}>{settingsError}</Text> : null}
+            <Text style={styles.menuLabel}>editor.fontSize · {fontSize}px</Text>
+            <View style={styles.cardRow}>
+              <Pressable
+                onPress={() => bumpFont(-1)}
+                style={styles.cardBtn}
+                accessibilityLabel="Decrease Font Size"
+              >
+                <Text style={styles.menuLabel}>−</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => bumpFont(1)}
+                style={styles.cardBtn}
+                accessibilityLabel="Increase Font Size"
+              >
+                <Text style={styles.menuLabel}>+</Text>
+              </Pressable>
+            </View>
+            <Text style={styles.menuLabel}>Color Theme</Text>
+            <Pressable
+              onPress={() => void applyTheme(DEFAULT_COLOR_THEME)}
+              style={styles.menuRow}
+              accessibilityLabel={DEFAULT_COLOR_THEME}
+            >
+              <Text style={styles.menuLabel}>
+                {DEFAULT_COLOR_THEME}
+                {themeId === DEFAULT_COLOR_THEME ? ' · on' : ''}
+              </Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      <Modal visible={taskOpen} animationType="fade" transparent onRequestClose={() => setTaskOpen(false)}>
+        <Pressable style={styles.centerScrim} onPress={() => setTaskOpen(false)}>
+          <Pressable style={styles.card} onPress={() => undefined}>
+            <Text style={styles.cardTitle}>Run Task</Text>
+            {taskChoices.map((task) => (
+              <Pressable
+                key={task.id}
+                style={styles.menuRow}
+                onPress={() => void startWorkspaceTask(task.id)}
+                accessibilityLabel={task.label}
+              >
+                <Text style={styles.menuLabel}>{task.label}</Text>
+              </Pressable>
+            ))}
+          </Pressable>
+        </Pressable>
+      </Modal>
+
       <HoverOverlay text={hover} onClose={() => setHover(null)} />
     </View>
   );

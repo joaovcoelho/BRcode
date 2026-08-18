@@ -19,6 +19,8 @@ import {wireExtHostSidecar} from './extHost';
 import {registerLanguageFeatures} from './languageFeatures';
 import {registerOutput} from './output';
 import {registerScm} from './scm';
+import {registerTasks} from './tasks';
+import {registerTesting} from './testing';
 import {registerWebviews} from './webview';
 import NativeBRCore from '../../specs/NativeBRCore';
 
@@ -62,6 +64,8 @@ function startHost(): HostHandle {
     registerDebug();
     registerExtensions();
     registerWebviews();
+    registerTasks();
+    registerTesting();
     handle = {ready: true, vscodeVersion: VSCODE_VERSION, revision: REVISION};
     return handle;
   } catch (err) {

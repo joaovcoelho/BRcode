@@ -64,6 +64,12 @@ describe('G-CMD', () => {
       'workbench.action.debug.stop',
       'workbench.extensions.action.installVSIX',
       'workbench.extensions.action.refresh',
+      'workbench.action.tasks.runTask',
+      'workbench.view.testing',
+      'testing.refreshTests',
+      'testing.runAll',
+      'workbench.action.openSettings',
+      'workbench.action.selectTheme',
     ]);
   });
 

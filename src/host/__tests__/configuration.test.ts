@@ -76,6 +76,7 @@ describe('G-CFG', () => {
   test('getConfiguration editor.fontSize with no files is registry default', () => {
     expect(getConfiguration('editor.fontSize')).toBe(14);
     expect(getConfiguration('editor')).toEqual({fontSize: 14});
+    expect(getConfiguration('telemetry.telemetryLevel')).toBe('off');
   });
 
   test('workspace update writes .brcode/settings.json and maps to font message', async () => {

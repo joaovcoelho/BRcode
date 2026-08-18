@@ -48,6 +48,21 @@ const EXT_COMMANDS: Array<CommandDTO> = [
   {id: 'workbench.extensions.action.refresh', title: 'Refresh Extensions'},
 ];
 
+const TASK_COMMANDS: Array<CommandDTO> = [
+  {id: 'workbench.action.tasks.runTask', title: 'Run Task'},
+];
+
+const TEST_COMMANDS: Array<CommandDTO> = [
+  {id: 'workbench.view.testing', title: 'Testing'},
+  {id: 'testing.refreshTests', title: 'Refresh Tests'},
+  {id: 'testing.runAll', title: 'Run Tests'},
+];
+
+const PREF_COMMANDS: Array<CommandDTO> = [
+  {id: 'workbench.action.openSettings', title: 'Settings'},
+  {id: 'workbench.action.selectTheme', title: 'Color Theme'},
+];
+
 export function listCommands(): Array<CommandDTO> {
   const listed = listCoreCommands();
   const have = new Set(listed.map(cmd => cmd.id));
@@ -58,6 +73,9 @@ export function listCommands(): Array<CommandDTO> {
       ...SCM_COMMANDS,
       ...DEBUG_COMMANDS,
       ...EXT_COMMANDS,
+      ...TASK_COMMANDS,
+      ...TEST_COMMANDS,
+      ...PREF_COMMANDS,
     ].filter(cmd => !have.has(cmd.id)),
   );
 }

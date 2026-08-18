@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-import {ICommandService, ILogService, getServices} from '../../core';
+import {ICommandService, ILogService, ITelemetryService, getServices} from '../../core';
 
 jest.mock('../../../specs/NativeBRCore', () => ({
   __esModule: true,
@@ -31,6 +31,7 @@ describe('G-HOST-BOOT', () => {
     expect(getArchitecture).toHaveBeenCalled();
     expect(getServices().get(ILogService)).toBeDefined();
     expect(getServices().get(ICommandService)).toBeDefined();
+    expect(getServices().get(ITelemetryService).telemetryLevel).toBe('NONE');
     await disposeHost();
     await expect(bootHost()).resolves.toEqual(handle);
   });

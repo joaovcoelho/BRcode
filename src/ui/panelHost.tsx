@@ -5,9 +5,10 @@
  */
 
 import {Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
+import type {TestItemDTO} from '../host/testing';
 import type {MarkerDTO} from './monaco/protocol';
 
-export const PANEL_TABS = ['terminal', 'problems', 'output', 'debug'] as const;
+export const PANEL_TABS = ['terminal', 'problems', 'output', 'debug', 'testing'] as const;
 export type PanelTabId = (typeof PANEL_TABS)[number];
 
 export const PANEL_TAB_LABEL: Record<PanelTabId, string> = {
@@ -15,6 +16,7 @@ export const PANEL_TAB_LABEL: Record<PanelTabId, string> = {
   problems: 'Problems',
   output: 'Output',
   debug: 'Debug Console',
+  testing: 'Testing',
 };
 
 export function toggleTerminalPanel(
@@ -45,6 +47,11 @@ export function PanelHost(props: {
   outputText?: string;
   outputAvailable?: boolean;
   debugText?: string;
+  tests?: TestItemDTO[];
+  testError?: string;
+  testOutcomes?: {[id: string]: string};
+  onRunTest?: (id: string) => void;
+  onTestPress?: (item: TestItemDTO) => void;
 }) {
   const {
     activeTab,
@@ -64,6 +71,11 @@ export function PanelHost(props: {
     outputText = '',
     outputAvailable = true,
     debugText = '',
+    tests = [],
+    testError,
+    testOutcomes = {},
+    onRunTest,
+    onTestPress,
   } = props;
   return (
     <View testID="part-panel-body" style={styles.body}>
@@ -160,6 +172,38 @@ export function PanelHost(props: {
         <View testID="panel-debug" style={styles.list}>
           <Text style={styles.empty}>{debugText || 'Debug console'}</Text>
         </View>
+      ) : activeTab === 'testing' ? (
+        <View testID="panel-testing" style={styles.list}>
+          {testError ? (
+            <Text style={styles.empty}>{testError}</Text>
+          ) : tests.length === 0 ? (
+            <Text style={styles.empty}>No tests</Text>
+          ) : (
+            tests.map(item => (
+              <View key={item.id} style={styles.testRow}>
+                <Pressable
+                  testID={`panel-test-${item.id}`}
+                  onPress={() => onTestPress?.(item)}
+                  style={styles.testHit}
+                  accessibilityLabel={item.label}
+                >
+                  <Text style={styles.rowText}>
+                    {item.label}
+                    {testOutcomes[item.id] ? ` · ${testOutcomes[item.id]}` : ''}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  testID={`panel-test-run-${item.id}`}
+                  onPress={() => onRunTest?.(item.id)}
+                  style={styles.run}
+                  accessibilityLabel={`Run ${item.label}`}
+                >
+                  <Text style={styles.runLabel}>Run</Text>
+                </Pressable>
+              </View>
+            ))
+          )}
+        </View>
       ) : (
         <View testID={`panel-placeholder-${activeTab}`} style={styles.placeholder}>
           <Text style={styles.placeholderText}>{PANEL_TAB_LABEL[activeTab]}</Text>
@@ -212,6 +256,8 @@ const styles = StyleSheet.create({
   list: {flex: 1},
   row: {minHeight: 44, paddingHorizontal: 12, justifyContent: 'center'},
   rowText: {color: '#ccc', fontSize: 13},
+  testRow: {flexDirection: 'row', alignItems: 'center', paddingRight: 8, gap: 8},
+  testHit: {flex: 1, minHeight: 44, paddingHorizontal: 12, justifyContent: 'center'},
   empty: {color: '#888', fontSize: 15, paddingHorizontal: 16, paddingTop: 8},
   channel: {
     color: '#007acc',

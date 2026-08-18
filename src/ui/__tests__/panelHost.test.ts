@@ -18,7 +18,7 @@ const FIXTURE: MarkerDTO = {
 };
 
 test('panel tabs are chrome labels only', () => {
-  expect(PANEL_TABS).toEqual(['terminal', 'problems', 'output', 'debug']);
+  expect(PANEL_TABS).toEqual(['terminal', 'problems', 'output', 'debug', 'testing']);
 });
 
 test('>_ toggles terminal sheet without a second overlay', () => {

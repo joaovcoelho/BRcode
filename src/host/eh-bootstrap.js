@@ -21,6 +21,8 @@ const hovers = [];
 const definitions = [];
 const formatters = [];
 const contribCmds = new Map();
+const taskProviders = [];
+const testItems = [];
 const pending = [];
 let disabledIds = [];
 const vscode = makeVscode();
@@ -110,6 +112,31 @@ function runProvider(name, args) {
       return fn();
     }
     return undefined;
+  }
+  if (name === 'listContributedTasks') {
+    return Promise.all(
+      taskProviders.map(p => (p && typeof p.provideTasks === 'function' ? p.provideTasks() : [])),
+    ).then(chunks =>
+      chunks.flat().map(t => ({
+        id: t && t.id ? t.id : 'extension:' + (t && (t.label || t.name) ? t.label || t.name : 'task'),
+        label: t && (t.label || t.name) ? t.label || t.name : '',
+        type: t && t.definition && t.definition.type ? t.definition.type : 'shell',
+        source: t && t.source ? t.source : 'extension',
+        command: t && t.command,
+        args: t && t.args,
+      })),
+    );
+  }
+  if (name === 'listTests') {
+    return testItems.map(item => ({
+      id: item.id,
+      label: item.label,
+      uri: item.uri != null ? String(item.uri) : undefined,
+      range: item.range,
+    }));
+  }
+  if (name === 'runTest') {
+    return 'pass';
   }
   const err = new Error(`NotImplemented: ${name}`);
   err.name = 'NotImplemented';
@@ -420,6 +447,29 @@ function makeVscode() {
             postMessage(payload) {
               emit({type: 'webviewMessage', title, payload});
             },
+          },
+        };
+      },
+    },
+    tasks: {
+      registerTaskProvider(_type, provider) {
+        taskProviders.push(provider);
+        return {dispose() {}};
+      },
+    },
+    tests: {
+      createTestController(_id, _label) {
+        return {
+          createTestItem(itemId, itemLabel, uri) {
+            return {id: itemId, label: itemLabel, uri, range: undefined};
+          },
+          items: {
+            add(item) {
+              testItems.push(item);
+            },
+          },
+          createRunProfile() {
+            return {dispose() {}};
           },
         };
       },
