@@ -21,7 +21,7 @@ describe('G-HOST-BOOT InstantiationService', () => {
     disposeServices();
   });
 
-  test('bootServices wraps vendor InstantiationService', () => {
+  test('bootServices registers log, command, and telemetry locators', () => {
     const locator = bootServices();
     expect(locator.source).toBe('vs/platform/instantiation');
     expect(locator.get(ILogService)).toBeDefined();
