@@ -18,7 +18,6 @@ import {
   View,
 } from 'react-native';
 import { createFileService } from '../services/HeadlessHost';
-import { FileAccessError } from '../services/AndroidFileService';
 import { useWorkspaceStore } from '../services/workspaceStore';
 import type { FileEntry } from '../services/vscode-types';
 import {
@@ -28,14 +27,33 @@ import {
   listCommands,
   setSaveBridge,
 } from '../host/commands';
-import {syncFromSaf} from '../host/mirror';
+import { list, read, type FileEntryDTO } from '../host/files';
+import { syncFromSaf } from '../host/mirror';
+import { searchFiles } from '../host/search';
 import {
   closeFolder as unpublishFolder,
+  getWorkspaceIdentity,
   openFolder as publishFolder,
   resumeFolder,
 } from '../host/workspace';
+import { isUntitled, openUntitled, saveActive } from '../host/workingCopy';
+import { completeItems, definitionAt, formatText, hoverAt } from '../host/languageFeatures';
+import {
+  listMarkers,
+  markersAvailable,
+  subscribeMarkers,
+} from '../host/markers';
+import {
+  clearOutput,
+  getOutput,
+  outputAvailable,
+  subscribeOutput,
+} from '../host/output';
+import type { MarkerDTO } from './monaco/protocol';
 import { filterCommands, filterFiles, paletteCommands } from './commands';
+import { HoverOverlay } from './hover';
 import { EmptyWorkspace } from './EmptyWorkspace';
+import { editorTab, formatFileError, listExplorerRoot } from './explorer';
 import { FileTree } from './FileTree';
 import { languageLabel, languageOf } from './languageOf';
 import {
@@ -43,12 +61,25 @@ import {
   ACTIVITY_LABEL,
   DEFAULT_PANEL_HEIGHT,
   type ActivityId,
+  clampPanelHeight,
   openExplorer,
   toLayoutDTO,
 } from './layout';
 import { MonacoEditor, type MonacoHandle } from './MonacoEditor';
 import { PanelHost, toggleTerminalPanel, type PanelTabId } from './panelHost';
-import { MAX_SEARCH_HITS, searchInText, takeHits, type SearchHit } from './searchHits';
+import { MAX_SEARCH_HITS, type SearchHit } from './searchHits';
+import {
+  PROBE_LABEL,
+  createTermBind,
+  formatPtyEvent,
+  onPanelMetrics,
+  openTerm,
+  ptySize,
+  restartTerm,
+  startPump,
+  submitTerm,
+  type TermMode,
+} from './terminal';
 
 type NameKind = 'new' | 'rename' | 'copy' | 'goto' | null;
 type Tab = { uri: string; name: string };
@@ -64,7 +95,7 @@ const ACTIVITY_GLYPH: Record<ActivityId, string> = {
 
 export function EditorShell() {
   const monaco = useRef<MonacoHandle>(null);
-  const dispatchRef = useRef<(id: string) => void>(() => {});
+  const dispatchRef = useRef<(id: string) => void | Promise<unknown>>(() => {});
   const filesRef = useRef<ReturnType<typeof createFileService> | null>(null);
   const files = () => {
     if (!filesRef.current) {
@@ -81,8 +112,8 @@ export function EditorShell() {
   const setDirty = useWorkspaceStore((s) => s.setDirty);
   const setExpanded = useWorkspaceStore((s) => s.setExpanded);
   const reset = useWorkspaceStore((s) => s.reset);
-  const [entries, setEntries] = useState<Array<FileEntry>>([]);
-  const [childrenByUri, setChildrenByUri] = useState<Record<string, Array<FileEntry>>>({});
+  const [entries, setEntries] = useState<Array<FileEntryDTO>>([]);
+  const [childrenByUri, setChildrenByUri] = useState<Record<string, Array<FileEntryDTO>>>({});
   const [error, setError] = useState<string | null>(null);
   const [saveArmed, setSaveArmed] = useState(false);
   const [status, setStatus] = useState('');
@@ -92,8 +123,23 @@ export function EditorShell() {
   const { width, height } = useWindowDimensions();
   const [menuOpen, setMenuOpen] = useState(false);
   const [panelTab, setPanelTab] = useState<PanelTabId>('terminal');
+  const [markers, setMarkers] = useState<MarkerDTO[]>([]);
+  const [markersOk, setMarkersOk] = useState(true);
+  const [outputName, setOutputName] = useState('');
+  const [outputText, setOutputText] = useState('');
+  const [outputOk, setOutputOk] = useState(true);
   const [termCmd, setTermCmd] = useState('');
   const [termLog, setTermLog] = useState('');
+  const [termMode, setTermMode] = useState<TermMode>('idle');
+  const [termSessionId, setTermSessionId] = useState<string | null>(null);
+  const term = useRef(createTermBind());
+  const syncTermChrome = () => {
+    setTermMode(term.current.mode);
+    setTermSessionId(term.current.session?.id ?? null);
+    if (term.current.mode === 'probe') {
+      setStatus(PROBE_LABEL);
+    }
+  };
   const [nameKind, setNameKind] = useState<NameKind>(null);
   const [nameValue, setNameValue] = useState('');
   const [lang, setLang] = useState('plaintext');
@@ -112,13 +158,21 @@ export function EditorShell() {
   const [searchNote, setSearchNote] = useState('');
   const [wrapOn, setWrapOn] = useState(false);
   const [fontSize, setFontSize] = useState(12);
+  const [hover, setHover] = useState<string | null>(null);
+  const lineRef = useRef(1);
+  const colRef = useRef(1);
+  const selectedUriRef = useRef(selectedUri);
+  const langRef = useRef(lang);
+  lineRef.current = line;
+  colRef.current = col;
+  selectedUriRef.current = selectedUri;
+  langRef.current = lang;
   const selectedName =
     entries.concat(Object.values(childrenByUri).flat()).find((e) => e.uri === selectedUri)?.name ??
     tabs.find((t) => t.uri === selectedUri)?.name;
 
-  const refresh = useCallback(async (tree: string) => {
-    const listed = await files().list(tree, tree);
-    setEntries(listed);
+  const refresh = useCallback(async (_tree?: string) => {
+    setEntries(await listExplorerRoot(getWorkspaceIdentity()));
   }, []);
 
   useEffect(() => {
@@ -131,8 +185,8 @@ export function EditorShell() {
         }
         setWorkspaceUri(last);
         await syncFromSaf().catch(() => {});
-        await refresh(last).catch(err => {
-          setError(err instanceof Error ? err.message : String(err));
+        await refresh(last).catch((err) => {
+          setError(formatFileError(err));
         });
       }
       setBootDone(true);
@@ -149,6 +203,68 @@ export function EditorShell() {
     });
     return () => sub.remove();
   }, [panelOpen]);
+
+  useEffect(() => {
+    if (!panelOpen || panelTab !== 'terminal') {
+      return;
+    }
+    void (async () => {
+      try {
+        const note = await openTerm(term.current, ptySize(width, DEFAULT_PANEL_HEIGHT));
+        if (note) {
+          setTermLog((prev) => `${prev}${note}`);
+        }
+        syncTermChrome();
+      } catch (err) {
+        setTermLog((prev) => `${prev}${err instanceof Error ? err.message : String(err)}\n${PROBE_LABEL}\n`);
+        syncTermChrome();
+      }
+    })();
+  }, [panelOpen, panelTab, workspaceUri, width]);
+
+  useEffect(() => {
+    if (!panelOpen || panelTab !== 'terminal' || termMode !== 'pty' || !termSessionId) {
+      return;
+    }
+    return startPump(term.current, (event) => {
+      setTermLog((prev) => `${prev}${formatPtyEvent(event)}`);
+      setTermMode(term.current.mode);
+      setTermSessionId(term.current.session?.id ?? null);
+    });
+  }, [panelOpen, panelTab, termMode, termSessionId]);
+
+  useEffect(() => {
+    if (!panelOpen || panelTab !== 'terminal') {
+      return;
+    }
+    void onPanelMetrics(term.current, width, clampPanelHeight(DEFAULT_PANEL_HEIGHT, height));
+  }, [panelOpen, panelTab, width, height]);
+
+  const pullMarkers = useCallback(() => {
+    setMarkersOk(markersAvailable());
+    setMarkers(listMarkers());
+  }, []);
+
+  const pullOutput = useCallback(() => {
+    setOutputOk(outputAvailable());
+    const next = getOutput();
+    setOutputName(next.name);
+    setOutputText(next.text);
+  }, []);
+
+  useEffect(() => {
+    pullMarkers();
+    return subscribeMarkers(pullMarkers);
+  }, [pullMarkers]);
+
+  useEffect(() => {
+    pullOutput();
+    return subscribeOutput(pullOutput);
+  }, [pullOutput]);
+
+  useEffect(() => {
+    monaco.current?.diagnostics(markers);
+  }, [markers]);
 
   const openFolder = async () => {
     try {
@@ -168,14 +284,11 @@ export function EditorShell() {
     }
   };
 
-  const loadFile = async (entry: FileEntry, line?: number) => {
-    if (!workspaceUri) {
-      return;
-    }
+  const loadFile = async (entry: { uri: string; name: string }, line?: number) => {
     try {
-      const text = await files().read(workspaceUri, entry.uri);
+      const loaded = await read(entry.uri);
       const nextLang = languageOf(entry.name);
-      monaco.current?.load(text, nextLang);
+      monaco.current?.load(loaded.text, nextLang);
       if (line && line > 0) {
         monaco.current?.goto(line);
       }
@@ -186,17 +299,15 @@ export function EditorShell() {
       setQuickOpen(false);
       setSearchOpen(false);
       setTabs((prev) =>
-        prev.some((t) => t.uri === entry.uri)
-          ? prev
-          : [...prev, { uri: entry.uri, name: entry.name }],
+        prev.some((t) => t.uri === entry.uri) ? prev : [...prev, editorTab(entry)],
       );
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(formatFileError(err));
     }
   };
 
-  const onOpenFile = (entry: FileEntry) => {
+  const onOpenFile = (entry: FileEntryDTO) => {
     if (dirty) {
       Alert.alert('Discard changes?', 'Unsaved edits will be lost.', [
         { text: 'Cancel', style: 'cancel' },
@@ -215,7 +326,7 @@ export function EditorShell() {
     }
     const fallback = next[next.length - 1];
     if (fallback) {
-      void loadFile({ ...fallback, type: 'file' });
+      void loadFile(fallback);
       return;
     }
     setSelectedUri(null);
@@ -224,25 +335,27 @@ export function EditorShell() {
     setDirty(false);
   };
 
-  const onOpenDir = async (entry: FileEntry) => {
-    if (!workspaceUri) {
-      return;
-    }
+  const onOpenDir = async (entry: FileEntryDTO) => {
     if (expanded[entry.uri]) {
       setExpanded(entry.uri, false);
       return;
     }
     try {
-      const kids = await files().list(workspaceUri, entry.uri);
+      const kids = await list(entry.uri);
       setChildrenByUri((prev) => ({ ...prev, [entry.uri]: kids }));
       setExpanded(entry.uri, true);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(formatFileError(err));
     }
   };
 
   const onSave = () => {
+    if (selectedUri && isUntitled(selectedUri)) {
+      setNameKind('new');
+      setNameValue('untitled.txt');
+      return;
+    }
     if (!dirty) {
       return;
     }
@@ -252,18 +365,22 @@ export function EditorShell() {
 
   const onText = async (text: string) => {
     setSaveArmed(false);
-    if (!workspaceUri || !selectedUri) {
+    if (!selectedUri) {
       return;
     }
     try {
-      await files().write(workspaceUri, selectedUri, text);
-      await syncFromSaf().catch(() => {});
-      setDirty(false);
+      const result = await saveActive({ uri: selectedUri, text });
+      if ('untitled' in result && result.untitled) {
+        setNameKind('new');
+        setNameValue('untitled.txt');
+        return;
+      }
       setStatus('Saved');
-      await refresh(workspaceUri);
+      if (workspaceUri) {
+        await refresh(workspaceUri);
+      }
     } catch (err) {
-      setDirty(true);
-      setError(err instanceof Error ? err.message : String(err));
+      setError(formatFileError(err));
     }
   };
 
@@ -276,6 +393,19 @@ export function EditorShell() {
       { text: 'Cancel', style: 'cancel' },
       { text: 'Discard', style: 'destructive', onPress: action },
     ]);
+  };
+
+  const onNewUntitled = () => {
+    confirmIfDirty(() => {
+      const buf = openUntitled();
+      monaco.current?.load('', languageOf(buf.name));
+      setSelectedUri(buf.uri);
+      setLang(languageOf(buf.name));
+      setTabs((prev) =>
+        prev.some((t) => t.uri === buf.uri) ? prev : [...prev, { uri: buf.uri, name: buf.name }],
+      );
+      setDirty(false);
+    });
   };
 
   const closeFolder = () => {
@@ -313,8 +443,17 @@ export function EditorShell() {
     try {
       if (kind === 'new') {
         const created = await files().create(workspaceUri, workspaceUri, name);
+        if (selectedUri && isUntitled(selectedUri)) {
+          const old = selectedUri;
+          setSelectedUri(created.uri);
+          setLang(languageOf(name));
+          setTabs((prev) => prev.map((t) => (t.uri === old ? { uri: created.uri, name } : t)));
+          setSaveArmed(true);
+          monaco.current?.requestSave();
+        } else {
+          await loadFile(created);
+        }
         await refresh(workspaceUri);
-        await loadFile(created);
       } else if (kind === 'rename' && selectedUri) {
         const next = await files().rename(workspaceUri, selectedUri, name);
         setSelectedUri(next);
@@ -360,15 +499,34 @@ export function EditorShell() {
   };
 
   const runTerm = async () => {
+    const cmd = termCmd;
+    setTermCmd('');
     try {
-      const result = await files().runCommand(termCmd);
-      const extra = result.stderr ? `\n${result.stderr}` : '';
-      setTermLog((prev) => `${prev}$ ${termCmd}\n${result.stdout}${extra}\n`);
+      const extra = await submitTerm(term.current, cmd, {
+        size: ptySize(width, DEFAULT_PANEL_HEIGHT),
+        probe: (probeCmd) => files().runCommand(probeCmd),
+      });
+      if (extra) {
+        setTermLog((prev) => `${prev}${extra}`);
+      }
+      syncTermChrome();
       setError(null);
     } catch (err) {
       setTermLog(
-        (prev) => `${prev}$ ${termCmd}\n${err instanceof Error ? err.message : String(err)}\n`,
+        (prev) => `${prev}${err instanceof Error ? err.message : String(err)}\n`,
       );
+      syncTermChrome();
+    }
+  };
+
+  const onRestartTerm = async () => {
+    try {
+      const note = await restartTerm(term.current, ptySize(width, DEFAULT_PANEL_HEIGHT));
+      setTermLog(note);
+      syncTermChrome();
+    } catch (err) {
+      setTermLog(err instanceof Error ? err.message : String(err));
+      syncTermChrome();
     }
   };
 
@@ -396,23 +554,20 @@ export function EditorShell() {
       return;
     }
     try {
-      const listed = await files().walkFiles(workspaceUri, workspaceUri);
-      let hits: Array<SearchHit> = [];
-      for (const file of listed) {
-        if (hits.length >= MAX_SEARCH_HITS) {
-          break;
-        }
-        try {
-          const text = await files().read(workspaceUri, file.uri);
-          hits = takeHits(hits, searchInText(text, q, file));
-        } catch (err) {
-          if (err instanceof FileAccessError && err.code === 'OVERSIZE') {
-            continue;
-          }
-          throw err;
-        }
-      }
-      setSearchHits(hits);
+      const hits = await searchFiles({
+        pattern: q,
+        isRegex: false,
+        isCaseSensitive: false,
+        maxResults: MAX_SEARCH_HITS,
+      });
+      setSearchHits(
+        hits.map((hit) => ({
+          uri: hit.uri,
+          name: hit.name,
+          line: hit.line,
+          preview: hit.preview,
+        })),
+      );
       setSearchNote(hits.length ? `${hits.length} hits` : 'No hits');
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -440,12 +595,46 @@ export function EditorShell() {
     setSearchNote('');
   };
 
+  const showHover = async (): Promise<string> => {
+    const text = await hoverAt({line: lineRef.current, column: colRef.current});
+    if (text) {
+      setHover(text);
+    } else {
+      setStatus('No hover');
+    }
+    return text;
+  };
+
+  const revealDefinition = async (): Promise<void> => {
+    const loc = await definitionAt({line: lineRef.current, column: colRef.current});
+    if (!loc) {
+      setStatus('No definition');
+      return;
+    }
+    const uri = loc.uri;
+    if (uri && uri !== selectedUriRef.current) {
+      const name = uri.split('/').pop() ?? uri;
+      await loadFile({uri, name}, loc.line);
+      return;
+    }
+    monaco.current?.goto(loc.line);
+  };
+
+  const formatDocument = async (): Promise<string | undefined> => {
+    const text = await formatText();
+    if (text == null) {
+      setStatus('Format unavailable');
+      return undefined;
+    }
+    monaco.current?.load(text, langRef.current);
+    return text;
+  };
+
   const dispatchCommand = (id: string) => {
     if (id === SAVE_FILE_COMMAND_ID) {
       onSave();
     } else if (id === 'workbench.action.files.newFile') {
-      setNameKind('new');
-      setNameValue('untitled.txt');
+      onNewUntitled();
     } else if (id === 'actions.find') {
       monaco.current?.find();
     } else if (id === 'editor.action.startFindReplaceAction') {
@@ -472,8 +661,26 @@ export function EditorShell() {
       const next = toggleTerminalPanel(panelOpen, panelTab);
       setPanelOpen(next.open);
       setPanelTab(next.tab);
+    } else if (id === 'editor.action.showHover') {
+      return showHover();
+    } else if (id === 'editor.action.revealDefinition') {
+      return revealDefinition();
+    } else if (id === 'editor.action.formatDocument') {
+      return formatDocument();
     } else if (id === 'workbench.action.closeFolder') {
       closeFolder();
+    } else if (id === 'workbench.actions.view.problems') {
+      setPanelOpen(true);
+      setPanelTab('problems');
+    } else if (id === 'workbench.action.output.show') {
+      setPanelOpen(true);
+      setPanelTab('output');
+      pullOutput();
+      return Promise.resolve(getOutput().text);
+    } else if (id === 'workbench.action.output.clear') {
+      clearOutput();
+      pullOutput();
+      return Promise.resolve('');
     }
   };
   dispatchRef.current = dispatchCommand;
@@ -487,7 +694,7 @@ export function EditorShell() {
         continue;
       }
       bindCommand(cmd.id, async () => {
-        dispatchRef.current(cmd.id);
+        return dispatchRef.current(cmd.id);
       });
     }
     return () => {
@@ -611,6 +818,11 @@ export function EditorShell() {
             setLine(nextLine);
             setCol(nextCol);
           }}
+          onComplete={(requestId, position) => {
+            void completeItems(position).then((items) => {
+              monaco.current?.completions(items, requestId);
+            });
+          }}
         />
       </View>
     </View>
@@ -630,6 +842,15 @@ export function EditorShell() {
         termLog={termLog}
         onTermCmd={setTermCmd}
         onRun={() => void runTerm()}
+        termPlaceholder={termMode === 'probe' ? PROBE_LABEL : ''}
+        showRestart={termMode === 'exited'}
+        onRestart={() => void onRestartTerm()}
+        markers={markers}
+        markersAvailable={markersOk}
+        onProblemPress={(marker) => monaco.current?.goto(marker.line)}
+        outputName={outputName}
+        outputText={outputText}
+        outputAvailable={outputOk}
       />
     </View>
   );
@@ -766,13 +987,7 @@ export function EditorShell() {
           <View style={styles.menu}>
             {[
               ['Save', () => void executeCommand(SAVE_FILE_COMMAND_ID)],
-              [
-                'New file',
-                () => {
-                  setNameKind('new');
-                  setNameValue('untitled.txt');
-                },
-              ],
+              ['New file', () => onNewUntitled()],
               [
                 'Rename',
                 () => {
@@ -964,6 +1179,7 @@ export function EditorShell() {
           </Pressable>
         </Pressable>
       </Modal>
+      <HoverOverlay text={hover} onClose={() => setHover(null)} />
     </View>
   );
 }
