@@ -13,39 +13,47 @@ import {encodeHostMessage, parseWebMessage} from './monaco/protocol';
 const AnyWebView = WebView as unknown as React.ComponentType<Record<string, unknown>>;
 
 export type MonacoHandle = {
-  load: (text: string) => void;
+  load: (text: string, language?: string) => void;
   requestSave: () => void;
+  find: () => void;
+  replace: () => void;
+  goto: (line: number) => void;
+  wrap: (enabled: boolean) => void;
+  font: (size: number) => void;
 };
 
 type Props = {
   onReady?: () => void;
   onDirty?: (dirty: boolean) => void;
   onText?: (text: string) => void;
+  onCursor?: (line: number, column: number) => void;
   saveArmed: boolean;
 };
 
 export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEditor(
-  {onReady, onDirty, onText, saveArmed},
+  {onReady, onDirty, onText, onCursor, saveArmed},
   ref,
 ) {
   const web = useRef<{injectJavaScript: (s: string) => void} | null>(null);
   const [ready, setReady] = useState(false);
+  const send = (msg: Parameters<typeof encodeHostMessage>[0]) => {
+    web.current?.injectJavaScript(
+      `window.dispatchEvent(new MessageEvent('message',{data:${JSON.stringify(
+        encodeHostMessage(msg),
+      )}})); true;`,
+    );
+  };
 
   useImperativeHandle(ref, () => ({
-    load: (text: string) => {
-      web.current?.injectJavaScript(
-        `window.dispatchEvent(new MessageEvent('message',{data:${JSON.stringify(
-          encodeHostMessage({type: 'load', text}),
-        )}})); true;`,
-      );
+    load: (text: string, language = 'plaintext') => {
+      send({type: 'load', text, language});
     },
-    requestSave: () => {
-      web.current?.injectJavaScript(
-        `window.dispatchEvent(new MessageEvent('message',{data:${JSON.stringify(
-          encodeHostMessage({type: 'saveRequest'}),
-        )}})); true;`,
-      );
-    },
+    requestSave: () => send({type: 'saveRequest'}),
+    find: () => send({type: 'find'}),
+    replace: () => send({type: 'replace'}),
+    goto: (line: number) => send({type: 'goto', line}),
+    wrap: (enabled: boolean) => send({type: 'wrap', enabled}),
+    font: (size: number) => send({type: 'font', size}),
   }));
 
   useEffect(() => {
@@ -70,6 +78,9 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     }
     if (msg.type === 'text' && saveArmed) {
       onText?.(msg.text);
+    }
+    if (msg.type === 'cursor') {
+      onCursor?.(msg.line, msg.column);
     }
   };
 
