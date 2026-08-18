@@ -36,6 +36,8 @@ export type NativeFS = {
   getLastTreeUri: () => string;
   setLastTreeUri: (uri: string) => void;
   clearLastTreeUri: () => void;
+  posixRoot: () => string;
+  mirrorSync: () => Promise<void>;
 };
 
 export class FileAccessError extends Error {
@@ -74,6 +76,14 @@ export class AndroidFileService {
       return null;
     }
     return last;
+  }
+
+  posixRoot(): string {
+    return this.native.posixRoot();
+  }
+
+  mirrorSync(): Promise<void> {
+    return this.native.mirrorSync();
   }
 
   async walkFiles(

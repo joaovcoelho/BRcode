@@ -4,7 +4,8 @@
  * See LICENSE file in the project root for details.
  */
 
-import {boot, getBootResult, resetBootForTests} from '../HeadlessHost';
+import {ICommandService, ILogService, getServices} from '../../core';
+import {bootHost, disposeHost} from '../HeadlessHost';
 
 jest.mock('../../../specs/NativeBRCore', () => ({
   __esModule: true,
@@ -17,37 +18,54 @@ const NativeBRCore = require('../../../specs/NativeBRCore').default as {
   getArchitecture: jest.Mock;
 };
 
-describe('HeadlessHost.boot', () => {
-  beforeEach(() => {
-    resetBootForTests();
+describe('G-HOST-BOOT', () => {
+  beforeEach(async () => {
+    await disposeHost();
     NativeBRCore.getArchitecture.mockClear();
     NativeBRCore.getArchitecture.mockReturnValue('arm64-v8a');
   });
 
-  test('returns a non-empty native architecture string', () => {
-    const result = boot();
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.architecture.length).toBeGreaterThan(0);
-    }
+  afterEach(async () => {
+    await disposeHost();
   });
 
-  test('calling boot twice is idempotent', () => {
-    const first = boot();
-    const second = boot();
-    expect(second).toEqual(first);
+  test('bootHost ready=true and ping is invoked once', async () => {
+    const handle = await bootHost();
+    expect(handle).toEqual({ready: true, vscodeVersion: '1.133.0', revision: 'r1'});
     expect(NativeBRCore.getArchitecture).toHaveBeenCalledTimes(1);
-    expect(getBootResult()).toEqual(first);
+    await expect(bootHost()).resolves.toEqual(handle);
+    expect(NativeBRCore.getArchitecture).toHaveBeenCalledTimes(1);
   });
 
-  test('records a failure string when the native call throws', () => {
+  test('get log and command services after boot', async () => {
+    await bootHost();
+    expect(getServices().get(ILogService)).toBeDefined();
+    expect(getServices().get(ICommandService)).toBeDefined();
+  });
+
+  test('dispose then boot again works', async () => {
+    await bootHost();
+    expect(NativeBRCore.getArchitecture).toHaveBeenCalledTimes(1);
+    await disposeHost();
+    const handle = await bootHost();
+    expect(handle.ready).toBe(true);
+    expect(NativeBRCore.getArchitecture).toHaveBeenCalledTimes(2);
+    expect(getServices().get(ILogService)).toBeDefined();
+  });
+
+  test('ping throw → bootHost rejects and ready is not published', async () => {
     NativeBRCore.getArchitecture.mockImplementation(() => {
       throw new Error('module missing');
     });
-    const result = boot();
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error).toContain('module missing');
-    }
+    await expect(bootHost()).rejects.toThrow('module missing');
+    expect(() => getServices()).toThrow('host not ready');
+    await expect(bootHost()).rejects.toThrow('module missing');
+    expect(NativeBRCore.getArchitecture).toHaveBeenCalledTimes(1);
+  });
+
+  test('empty architecture rejects bootHost', async () => {
+    NativeBRCore.getArchitecture.mockReturnValue('');
+    await expect(bootHost()).rejects.toThrow('empty architecture');
+    expect(() => getServices()).toThrow('host not ready');
   });
 });
