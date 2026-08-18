@@ -1,0 +1,81 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file in the project root for details.
+ */
+
+import NativeBRCorePty from '../../specs/NativeBRCorePty';
+import {FileError, toAbs} from '../core/files';
+import {getPublishedIdentity} from '../core/workspace';
+
+export type PtySpawnDTO = {
+  cwd: string;
+  cols: number;
+  rows: number;
+  env: {[k: string]: string};
+  shell: string;
+};
+
+export type PtyEvent =
+  | {type: 'data'; bytes: string}
+  | {type: 'exit'; code: number}
+  | {type: 'error'; message: string};
+
+export type TerminalSessionDTO = {
+  id: string;
+  title: string;
+  cwd: string;
+};
+
+const DEFAULT_SHELL = '/system/bin/sh';
+
+export async function spawn(dto: Partial<PtySpawnDTO> = {}): Promise<TerminalSessionDTO> {
+  const identity = getPublishedIdentity();
+  if (!identity) {
+    throw new FileError('PERM', 'no workspace');
+  }
+  const cwd = dto.cwd ?? identity.posixRoot;
+  if (!underPosixRoot(cwd, identity.posixRoot)) {
+    throw new FileError('FOREIGN', 'outside posixRoot', cwd);
+  }
+  const cols = dto.cols ?? 80;
+  const rows = dto.rows ?? 24;
+  const env = dto.env ?? {};
+  const shell = dto.shell ?? DEFAULT_SHELL;
+  const id = await NativeBRCorePty.spawn(cwd, cols, rows, env, shell);
+  return {id, title: shellName(shell), cwd};
+}
+
+export async function write(sessionId: string, bytes: string): Promise<void> {
+  await NativeBRCorePty.write(sessionId, bytes);
+}
+
+/** C-PTY data pump until Terminal/01. */
+export async function read(sessionId: string): Promise<PtyEvent> {
+  const bytes = await NativeBRCorePty.read(sessionId);
+  return {type: 'data', bytes};
+}
+
+export async function resize(sessionId: string, cols: number, rows: number): Promise<void> {
+  await NativeBRCorePty.resize(sessionId, cols, rows);
+}
+
+export async function kill(sessionId: string): Promise<PtyEvent> {
+  await NativeBRCorePty.kill(sessionId);
+  return {type: 'exit', code: 0};
+}
+
+function underPosixRoot(cwd: string, root: string): boolean {
+  const abs = stripSlash(toAbs(cwd));
+  const base = stripSlash(toAbs(root));
+  return abs === base || abs.startsWith(`${base}/`);
+}
+
+function stripSlash(path: string): string {
+  const trimmed = path.replace(/\/+$/, '');
+  return trimmed.length === 0 ? '/' : trimmed;
+}
+
+function shellName(shell: string): string {
+  return shell.split('/').filter(Boolean).pop() ?? 'sh';
+}

@@ -1,0 +1,5 @@
+{
+  "name": "brcode-noop",
+  "main": "./extension.js",
+  "activationEvents": ["*"]
+}

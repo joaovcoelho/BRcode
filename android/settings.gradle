@@ -1,0 +1,32 @@
+pluginManagement { includeBuild("../node_modules/@react-native/gradle-plugin") }
+plugins { id("com.facebook.react.settings") }
+extensions.configure(com.facebook.react.ReactSettingsExtension){ ex -> ex.autolinkLibrariesFromCommand() }
+rootProject.name = 'BRcode'
+include ':app'
+includeBuild('../node_modules/@react-native/gradle-plugin')
+
+// ponytail: webview 14.0.1 always applies kotlin-android; AGP 9 built-in Kotlin already
+// registers the `kotlin` extension and then rejects the old plugin. Same gate as
+// react-native-safe-area-context. Drop when webview ships it.
+def webviewBuild = file("../node_modules/react-native-webview/android/build.gradle")
+if (webviewBuild.exists()) {
+    def text = webviewBuild.getText("UTF-8")
+    def needle = "apply plugin: 'kotlin-android'"
+    if (text.contains(needle) && !text.contains("shouldEnableAgpFallback")) {
+        def replacement = """\
+def shouldEnableAgpFallback() {
+    def agpMajor = com.android.Version.ANDROID_GRADLE_PLUGIN_VERSION.tokenize('.')[0].toInteger()
+    if (agpMajor <= 8) {
+        return true
+    }
+    def propertyVal = providers.gradleProperty("android.builtInKotlin").orNull
+    def enabled = propertyVal != null ? propertyVal.toBoolean() : true
+    return !enabled
+}
+if (shouldEnableAgpFallback()) {
+    apply plugin: 'kotlin-android'
+}
+"""
+        webviewBuild.write(text.replace(needle, replacement), "UTF-8")
+    }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "brcode-lang-fixture",
+  "main": "./extension.js",
+  "activationEvents": ["*"],
+  "engines": {
+    "vscode": "^1.133.0"
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "fixture",
+        "extensions": [".fixture"]
+      }
+    ]
+  }
+}
