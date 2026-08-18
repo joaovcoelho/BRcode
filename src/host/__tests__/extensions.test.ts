@@ -109,6 +109,19 @@ describe('G-EXT', () => {
     expect(listDisabledExtensionIds()).toEqual(['brcode.fixture']);
   });
 
+  test('installVSIX command installs when given a path', async () => {
+    await expect(
+      executeCommand('workbench.extensions.action.installVSIX', [VSIX]),
+    ).resolves.toEqual({
+      id: 'brcode.fixture',
+      version: '1.0.0',
+      name: 'Fixture',
+      enablement: 'enabled',
+      location: 'file:///data/user/0/com.brcode.app/files/.brcode/ext/brcode.fixture-1.0.0',
+    });
+    expect(listExtensions()).toHaveLength(1);
+  });
+
   test('contributes commands config languages views; unknown kind ignored', async () => {
     await installExtension(VSIX);
     expect(listCommands().map(c => c.id)).toContain('brcode.fixture.hello');

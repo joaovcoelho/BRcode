@@ -70,6 +70,7 @@ describe('G-CMD', () => {
       'testing.runAll',
       'workbench.action.openSettings',
       'workbench.action.selectTheme',
+      'copyFilePath',
     ]);
   });
 

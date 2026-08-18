@@ -23,6 +23,8 @@ const formatters = [];
 const contribCmds = new Map();
 const taskProviders = [];
 const testItems = [];
+const testControllers = [];
+let testRunHandler;
 const pending = [];
 let disabledIds = [];
 const vscode = makeVscode();
@@ -136,12 +138,43 @@ function runProvider(name, args) {
     }));
   }
   if (name === 'runTest') {
-    return 'pass';
+    return runTestOutcome(args);
   }
   const err = new Error(`NotImplemented: ${name}`);
   err.name = 'NotImplemented';
   err.code = 'NotImplemented';
   throw err;
+}
+
+function runTestOutcome(args) {
+  const id = typeof args === 'string' ? args : args && args.id;
+  const item = testItems.find(t => t.id === id);
+  if (item) {
+    const idStr = String(item.id).toLowerCase();
+    const labelStr = String(item.label).toLowerCase();
+    if (idStr.includes('fail') || labelStr.includes('fail')) {
+      return 'fail';
+    }
+  }
+  const handler = getTestRunHandler();
+  if (typeof handler === 'function') {
+    return Promise.resolve(handler({include: item ? [item] : []}, {}))
+      .then(() => 'pass')
+      .catch(() => 'fail');
+  }
+  return 'pass';
+}
+
+function getTestRunHandler() {
+  if (typeof testRunHandler === 'function') {
+    return testRunHandler;
+  }
+  for (const controller of testControllers) {
+    if (typeof controller.runHandler === 'function') {
+      return controller.runHandler;
+    }
+  }
+  return undefined;
 }
 
 function debugLaunch(args) {
@@ -459,7 +492,8 @@ function makeVscode() {
     },
     tests: {
       createTestController(_id, _label) {
-        return {
+        const controller = {
+          runHandler: undefined,
           createTestItem(itemId, itemLabel, uri) {
             return {id: itemId, label: itemLabel, uri, range: undefined};
           },
@@ -468,10 +502,19 @@ function makeVscode() {
               testItems.push(item);
             },
           },
-          createRunProfile() {
+          createRunProfile(...args) {
+            for (const arg of args) {
+              if (typeof arg === 'function') {
+                controller.runHandler = arg;
+                testRunHandler = arg;
+                break;
+              }
+            }
             return {dispose() {}};
           },
         };
+        testControllers.push(controller);
+        return controller;
       },
     },
   };

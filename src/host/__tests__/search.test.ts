@@ -114,4 +114,29 @@ describe('G-SEARCH', () => {
       searchFiles({pattern: '  ', isRegex: false, isCaseSensitive: false, maxResults: 200}),
     ).resolves.toEqual([]);
   });
+
+  test('case-sensitive pattern misses different casing', async () => {
+    const root = getWorkspaceIdentity()?.posixRoot as string;
+    await write({uri: `${root}/a.txt`, text: 'Foo bar\n', encoding: 'utf8'});
+    const hits = await searchFiles({
+      pattern: 'foo',
+      isRegex: false,
+      isCaseSensitive: true,
+    });
+    expect(hits).toEqual([]);
+  });
+
+  test('include filter limits to matching basenames', async () => {
+    const root = getWorkspaceIdentity()?.posixRoot as string;
+    await write({uri: `${root}/a.txt`, text: 'needle\n', encoding: 'utf8'});
+    await write({uri: `${root}/b.ts`, text: 'needle\n', encoding: 'utf8'});
+    const hits = await searchFiles({
+      pattern: 'needle',
+      isRegex: false,
+      isCaseSensitive: false,
+      include: '*.txt',
+    });
+    expect(hits).toHaveLength(1);
+    expect(hits[0]?.name).toBe('a.txt');
+  });
 });

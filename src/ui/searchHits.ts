@@ -13,20 +13,40 @@ export type SearchHit = {
   preview: string;
 };
 
+export type SearchTextOptions = {
+  isRegex?: boolean;
+  isCaseSensitive?: boolean;
+};
+
 export function searchInText(
   text: string,
   query: string,
   file: {uri: string; name: string},
+  options: SearchTextOptions = {},
 ): Array<SearchHit> {
   const q = query.trim();
   if (!q) {
     return [];
   }
-  const needle = q.toLowerCase();
+  const {isRegex = false, isCaseSensitive = false} = options;
+  let matches: (line: string) => boolean;
+  if (isRegex) {
+    try {
+      const re = new RegExp(q, isCaseSensitive ? '' : 'i');
+      matches = line => re.test(line);
+    } catch {
+      return [];
+    }
+  } else if (isCaseSensitive) {
+    matches = line => line.includes(q);
+  } else {
+    const needle = q.toLowerCase();
+    matches = line => line.toLowerCase().includes(needle);
+  }
   const hits: Array<SearchHit> = [];
   const lines = text.split('\n');
   for (let i = 0; i < lines.length; i++) {
-    if (!lines[i].toLowerCase().includes(needle)) {
+    if (!matches(lines[i])) {
       continue;
     }
     hits.push({

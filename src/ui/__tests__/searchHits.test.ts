@@ -24,6 +24,12 @@ describe('searchHits', () => {
     expect(searchInText('FooBar', 'foo', file)[0].line).toBe(1);
   });
 
+  test('case-sensitive and invalid regex fail closed', () => {
+    expect(searchInText('FooBar', 'foo', file, {isCaseSensitive: true})).toEqual([]);
+    expect(searchInText('ab', '(', file, {isRegex: true})).toEqual([]);
+    expect(searchInText('ab', 'a.', file, {isRegex: true})[0]?.line).toBe(1);
+  });
+
   test('hit cap keeps 200 of 201 matches', () => {
     const body = Array.from({length: 201}, () => 'foo').join('\n');
     const hits = takeHits([], searchInText(body, 'foo', file));

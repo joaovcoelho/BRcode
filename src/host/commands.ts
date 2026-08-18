@@ -63,6 +63,10 @@ const PREF_COMMANDS: Array<CommandDTO> = [
   {id: 'workbench.action.selectTheme', title: 'Color Theme'},
 ];
 
+const APP_COMMANDS: Array<CommandDTO> = [
+  {id: 'copyFilePath', title: 'Copy Path'},
+];
+
 export function listCommands(): Array<CommandDTO> {
   const listed = listCoreCommands();
   const have = new Set(listed.map(cmd => cmd.id));
@@ -76,6 +80,7 @@ export function listCommands(): Array<CommandDTO> {
       ...TASK_COMMANDS,
       ...TEST_COMMANDS,
       ...PREF_COMMANDS,
+      ...APP_COMMANDS,
     ].filter(cmd => !have.has(cmd.id)),
   );
 }

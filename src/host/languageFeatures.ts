@@ -4,6 +4,8 @@
  * See LICENSE file in the project root for details.
  */
 
+import {asFileUri, toAbs} from '../core/files';
+import {getPublishedIdentity} from '../core/workspace';
 import type {CompletionDTO} from '../ui/monaco/protocol';
 import {invokeMainThread} from './extHost';
 
@@ -18,11 +20,14 @@ export async function completeItems(position?: {
   column: number;
   uri?: string;
 }): Promise<CompletionDTO[]> {
+  let ehItems: CompletionDTO[] = [];
   try {
-    return mapCompletions(await invokeMainThread('provideCompletionItems', position));
+    ehItems = mapCompletions(await invokeMainThread('provideCompletionItems', position));
   } catch {
-    return [];
+    // ponytail: EH not ready → skip contributed completions
   }
+  const snippets = await loadSnippetCompletions();
+  return [...ehItems, ...snippets];
 }
 
 export async function hoverAt(position?: {
@@ -55,6 +60,41 @@ export async function formatText(text?: string): Promise<string | undefined> {
   } catch {
     return undefined;
   }
+}
+
+async function loadSnippetCompletions(): Promise<CompletionDTO[]> {
+  const identity = getPublishedIdentity();
+  if (!identity) {
+    return [];
+  }
+  const {list, read} = loadFiles();
+  const {parseSnippetFile} = require('./snippets') as typeof import('./snippets');
+  const vscodeDir = `${asFileUri(toAbs(identity.posixRoot)).replace(/\/$/, '')}/.vscode`;
+  try {
+    const entries = await list(vscodeDir);
+    const out: CompletionDTO[] = [];
+    for (const entry of entries) {
+      if (entry.type !== 'file' || !entry.name.endsWith('.code-snippets')) {
+        continue;
+      }
+      try {
+        const text = (await read(entry.uri)).text;
+        out.push(...parseSnippetFile(text));
+      } catch {
+        // ponytail: skip unreadable snippet files
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+function loadFiles(): {
+  list: (uri: string) => Promise<import('../core/files').FileEntryDTO[]>;
+  read: (uri: string) => Promise<import('../core/files').ReadResultDTO>;
+} {
+  return require('./files');
 }
 
 function mapCompletions(raw: unknown): CompletionDTO[] {

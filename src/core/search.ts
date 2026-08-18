@@ -45,8 +45,18 @@ export class SearchService implements ISearchService {
       throw new FileError('PERM', 'no workspace');
     }
     const cap = Math.min(query.maxResults ?? DEFAULT_MAX_RESULTS, HARD_MAX_RESULTS);
-    return scan(getServices().get(IFileService), identity.posixRoot, query.pattern, cap);
+    return scan(getServices().get(IFileService), identity.posixRoot, query, cap);
   }
+}
+
+function basenameGlob(name: string, pattern: string): boolean {
+  if (pattern === '*') {
+    return true;
+  }
+  const re = new RegExp(
+    `^${pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`,
+  );
+  return re.test(name);
 }
 
 export function registerSearch(): void {
@@ -56,27 +66,37 @@ export function registerSearch(): void {
 async function scan(
   files: IFileService,
   dir: string,
-  pattern: string,
+  query: SearchQueryDTO,
   cap: number,
   acc: SearchHitDTO[] = [],
 ): Promise<SearchHitDTO[]> {
   if (acc.length >= cap) {
     return acc;
   }
+  const searchOpts = {isRegex: query.isRegex, isCaseSensitive: query.isCaseSensitive};
   for (const entry of await files.list(dir)) {
     if (acc.length >= cap) {
       break;
     }
     if (entry.type === 'directory') {
-      acc = await scan(files, entry.uri, pattern, cap, acc);
+      if (query.exclude && basenameGlob(entry.name, query.exclude)) {
+        continue;
+      }
+      acc = await scan(files, entry.uri, query, cap, acc);
       continue;
     }
     if (entry.type !== 'file') {
       continue;
     }
+    if (query.include && !basenameGlob(entry.name, query.include)) {
+      continue;
+    }
+    if (query.exclude && basenameGlob(entry.name, query.exclude)) {
+      continue;
+    }
     try {
       const {text} = await files.read(entry.uri);
-      acc = takeHits(acc, searchInText(text, pattern, entry), cap);
+      acc = takeHits(acc, searchInText(text, query.pattern, entry, searchOpts), cap);
     } catch (err) {
       if (err instanceof FileError && (err.code === 'OVERSIZE' || err.code === 'NOT_UTF8')) {
         continue;

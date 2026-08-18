@@ -144,7 +144,13 @@ export function registerExtensions(): void {
   views.splice(0, views.length);
   customPatterns.splice(0, customPatterns.length);
   bindCommand('workbench.extensions.action.refresh', async () => listExtensions());
-  bindCommand('workbench.extensions.action.installVSIX', async () => undefined);
+  bindCommand('workbench.extensions.action.installVSIX', async args => {
+    const path = Array.isArray(args) ? args[0] : undefined;
+    if (typeof path !== 'string' || !path.trim()) {
+      return undefined;
+    }
+    return installExtension(path.trim());
+  });
 }
 
 export function applyContributes(pkg: Record<string, unknown>): void {

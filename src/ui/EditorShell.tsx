@@ -41,6 +41,7 @@ import { getConfiguration, updateConfiguration } from '../host/configuration';
 import {
   contributedLanguage,
   contributedViews,
+  installExtension,
   listExtensions,
   setEnablement,
   subscribeExtensions,
@@ -89,7 +90,16 @@ import {
   runTest,
   type TestItemDTO,
 } from '../host/testing';
-import { chromeTokens, DEFAULT_COLOR_THEME } from '../host/themes';
+import { clipboard } from '../host/app';
+import {
+  chordFromNativeEvent,
+  commandIdForKey,
+  DEFAULT_KEYBINDINGS,
+  mergeKeybindings,
+  parseKeybindings,
+  type Keybinding,
+} from '../host/keybindings';
+import { chromeTokens, COLOR_THEME_IDS, DEFAULT_COLOR_THEME } from '../host/themes';
 import {
   clearOutput,
   getOutput,
@@ -165,7 +175,7 @@ const ACTIVITY_GLYPH: Record<ActivityId, string> = {
 
 export function EditorShell() {
   const monaco = useRef<MonacoHandle>(null);
-  const dispatchRef = useRef<(id: string) => void | Promise<unknown>>(() => {});
+  const dispatchRef = useRef<(id: string) => unknown>(() => {});
   const filesRef = useRef<ReturnType<typeof createFileService> | null>(null);
   const files = () => {
     if (!filesRef.current) {
@@ -224,8 +234,16 @@ export function EditorShell() {
   const [quickFiles, setQuickFiles] = useState<Array<FileEntry>>([]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchRegex, setSearchRegex] = useState(false);
+  const [searchCase, setSearchCase] = useState(false);
   const [searchHits, setSearchHits] = useState<Array<SearchHit>>([]);
   const [searchNote, setSearchNote] = useState('');
+  const [vsixOpen, setVsixOpen] = useState(false);
+  const [vsixPath, setVsixPath] = useState('');
+  const [vsixError, setVsixError] = useState('');
+  const [bindings, setBindings] = useState<Keybinding[]>(DEFAULT_KEYBINDINGS);
+  const bindingsRef = useRef(bindings);
+  bindingsRef.current = bindings;
   const [wrapOn, setWrapOn] = useState(false);
   const [fontSize, setFontSize] = useState(editorFontFromConfig);
   const [themeId, setThemeId] = useState(themeFromConfig);
@@ -276,6 +294,25 @@ export function EditorShell() {
       setBootDone(true);
     })();
   }, [refresh, setWorkspaceUri]);
+
+  useEffect(() => {
+    if (!workspaceUri) {
+      setBindings(DEFAULT_KEYBINDINGS);
+      return;
+    }
+    const identity = getWorkspaceIdentity();
+    const root = identity?.posixRoot?.replace(/\/$/, '');
+    if (!root) {
+      return;
+    }
+    void read(`${root}/.vscode/keybindings.json`)
+      .then(({text}) => {
+        setBindings(mergeKeybindings(DEFAULT_KEYBINDINGS, parseKeybindings(text)));
+      })
+      .catch(() => {
+        setBindings(DEFAULT_KEYBINDINGS);
+      });
+  }, [workspaceUri]);
 
   useEffect(() => {
     if (!panelOpen) {
@@ -697,8 +734,8 @@ export function EditorShell() {
     try {
       const hits = await searchFiles({
         pattern: q,
-        isRegex: false,
-        isCaseSensitive: false,
+        isRegex: searchRegex,
+        isCaseSensitive: searchCase,
         maxResults: MAX_SEARCH_HITS,
       });
       setSearchHits(
@@ -933,7 +970,15 @@ export function EditorShell() {
       stopDebug();
     } else if (id === 'workbench.extensions.action.refresh') {
       setExtensions(listExtensions());
-      return listExtensions();
+    } else if (id === 'workbench.extensions.action.installVSIX') {
+      setVsixError('');
+      setVsixPath('');
+      setVsixOpen(true);
+    } else if (id === 'copyFilePath') {
+      const uri = selectedUriRef.current;
+      if (uri) {
+        clipboard(uri);
+      }
     } else if (id === 'workbench.action.tasks.runTask') {
       return onRunTask();
     } else if (id === 'workbench.view.testing') {
@@ -980,6 +1025,41 @@ export function EditorShell() {
   const runCommand = (id: string) => {
     closePalette();
     void executeCommand(id);
+  };
+
+  const onHardwareKey = (event: {
+    nativeEvent: {
+      key?: string;
+      ctrlKey?: boolean;
+      metaKey?: boolean;
+      altKey?: boolean;
+      shiftKey?: boolean;
+    };
+  }) => {
+    const chord = chordFromNativeEvent(event.nativeEvent);
+    if (!chord) {
+      return;
+    }
+    const id = commandIdForKey(chord, bindingsRef.current);
+    if (id) {
+      void executeCommand(id);
+    }
+  };
+
+  const installVsixFromOverlay = async () => {
+    const path = vsixPath.trim();
+    if (!path) {
+      setVsixError('path required');
+      return;
+    }
+    try {
+      await installExtension(path);
+      setExtensions(listExtensions());
+      setVsixOpen(false);
+      setVsixError('');
+    } catch (err) {
+      setVsixError(err instanceof Error ? err.message : String(err));
+    }
   };
 
   const tokens = chromeTokens(themeId);
@@ -1291,6 +1371,18 @@ export function EditorShell() {
         </ScrollView>
       ) : activeActivity === 'extensions' ? (
         <ScrollView testID="activity-extensions" style={styles.placeholderBox}>
+          <Pressable
+            testID="install-vsix"
+            style={styles.menuRow}
+            onPress={() => {
+              setVsixError('');
+              setVsixPath('');
+              setVsixOpen(true);
+            }}
+            accessibilityLabel="Install from VSIX"
+          >
+            <Text style={styles.menuLabel}>Install from VSIX</Text>
+          </Pressable>
           {extensions.length === 0 ? (
             <Text style={styles.placeholderText}>No extensions</Text>
           ) : (
@@ -1338,7 +1430,11 @@ export function EditorShell() {
   );
 
   return (
-    <View style={[styles.root, {backgroundColor: tokens.bg}]}>
+    <View
+      style={[styles.root, {backgroundColor: tokens.bg}]}
+      focusable
+      onKeyDown={onHardwareKey}
+    >
       {landscape ? (
         <View style={styles.landscapeRow}>
           {activityPart}
@@ -1492,6 +1588,24 @@ export function EditorShell() {
               placeholderTextColor="#777"
               style={styles.input}
             />
+            <View style={styles.cardRow}>
+              <Pressable
+                onPress={() => setSearchCase(on => !on)}
+                style={styles.cardBtn}
+                accessibilityLabel="Match Case"
+                accessibilityState={{selected: searchCase}}
+              >
+                <Text style={styles.menuLabel}>{searchCase ? 'Aa · on' : 'Aa'}</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => setSearchRegex(on => !on)}
+                style={styles.cardBtn}
+                accessibilityLabel="Use Regular Expression"
+                accessibilityState={{selected: searchRegex}}
+              >
+                <Text style={styles.menuLabel}>{searchRegex ? '.* · on' : '.*'}</Text>
+              </Pressable>
+            </View>
             <Pressable onPress={() => void runSearch()} style={[styles.cardOk, styles.searchRun]}>
               <Text style={styles.primaryLabel}>Search</Text>
             </Pressable>
@@ -1590,16 +1704,47 @@ export function EditorShell() {
               </Pressable>
             </View>
             <Text style={styles.menuLabel}>Color Theme</Text>
-            <Pressable
-              onPress={() => void applyTheme(DEFAULT_COLOR_THEME)}
-              style={styles.menuRow}
-              accessibilityLabel={DEFAULT_COLOR_THEME}
-            >
-              <Text style={styles.menuLabel}>
-                {DEFAULT_COLOR_THEME}
-                {themeId === DEFAULT_COLOR_THEME ? ' · on' : ''}
-              </Text>
-            </Pressable>
+            {COLOR_THEME_IDS.map(id => (
+              <Pressable
+                key={id}
+                onPress={() => void applyTheme(id)}
+                style={styles.menuRow}
+                accessibilityLabel={id}
+              >
+                <Text style={styles.menuLabel}>
+                  {id}
+                  {themeId === id ? ' · on' : ''}
+                </Text>
+              </Pressable>
+            ))}
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      <Modal visible={vsixOpen} animationType="fade" transparent onRequestClose={() => setVsixOpen(false)}>
+        <Pressable style={styles.centerScrim} onPress={() => setVsixOpen(false)}>
+          <Pressable style={styles.card} onPress={() => undefined}>
+            <Text style={styles.cardTitle}>Install from VSIX</Text>
+            {vsixError ? <Text style={styles.err}>{vsixError}</Text> : null}
+            <TextInput
+              value={vsixPath}
+              onChangeText={setVsixPath}
+              onKeyPress={onEscapeKey(() => setVsixOpen(false))}
+              autoFocus
+              autoCapitalize="none"
+              autoCorrect={false}
+              placeholder="file:// path under workspace"
+              placeholderTextColor="#777"
+              style={styles.input}
+            />
+            <View style={styles.cardRow}>
+              <Pressable onPress={() => setVsixOpen(false)} style={styles.cardBtn}>
+                <Text style={styles.menuLabel}>Cancel</Text>
+              </Pressable>
+              <Pressable onPress={() => void installVsixFromOverlay()} style={[styles.cardBtn, styles.cardOk]}>
+                <Text style={styles.primaryLabel}>Install</Text>
+              </Pressable>
+            </View>
           </Pressable>
         </Pressable>
       </Modal>
