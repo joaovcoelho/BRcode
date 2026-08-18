@@ -14,6 +14,17 @@ jest.mock('../../../specs/NativeBRCore', () => ({
   },
 }));
 
+jest.mock('../../../specs/NativeBRCorePty', () => ({
+  __esModule: true,
+  default: {
+    spawn: jest.fn(),
+    write: jest.fn(),
+    resize: jest.fn(),
+    kill: jest.fn(),
+    read: jest.fn(),
+  },
+}));
+
 const NativeBRCore = require('../../../specs/NativeBRCore').default as {
   getArchitecture: jest.Mock;
 };

@@ -27,7 +27,7 @@ import {
   listCommands,
   setSaveBridge,
 } from '../host/commands';
-import { list, read, type FileEntryDTO } from '../host/files';
+import { create as createEntry, list, mkdir, read, type FileEntryDTO } from '../host/files';
 import { syncFromSaf } from '../host/mirror';
 import { searchFiles } from '../host/search';
 import {
@@ -78,6 +78,7 @@ import {
   subscribeScm,
   type ScmStateDTO,
 } from '../host/scm';
+import { lastRunError, runActive } from '../host/run';
 import {
   lastTaskError,
   listTasks,
@@ -111,16 +112,27 @@ import { filterCommands, filterFiles, paletteCommands } from './commands';
 import { HoverOverlay } from './hover';
 import { ExtWebView } from './ExtWebView';
 import { EmptyWorkspace } from './EmptyWorkspace';
-import { editorTab, formatFileError, listExplorerRoot } from './explorer';
+import {
+  EXPLORER_HEADER,
+  editorTab,
+  explorerRootUri,
+  formatFileError,
+  listExplorerRoot,
+} from './explorer';
 import { FileTree } from './FileTree';
 import { languageLabel, languageOf } from './languageOf';
 import {
+  ACTIVITY_GLYPH,
   ACTIVITY_IDS,
   ACTIVITY_LABEL,
   DEFAULT_PANEL_HEIGHT,
+  ICON_FONT_SIZE,
+  WRAP_DEFAULT_ON,
   type ActivityId,
   clampPanelHeight,
+  dismissSidebarAfterPick,
   openExplorer,
+  orientationOf,
   toLayoutDTO,
 } from './layout';
 import { MonacoEditor, type MonacoHandle } from './MonacoEditor';
@@ -140,7 +152,16 @@ import {
   type TermMode,
 } from './terminal';
 
-type NameKind = 'new' | 'rename' | 'copy' | 'goto' | null;
+type NameKind = 'new' | 'file' | 'folder' | 'rename' | 'copy' | 'goto' | null;
+const NAME_TITLE: Record<Exclude<NameKind, null>, string> = {
+  new: 'New file',
+  file: 'New file',
+  folder: 'New folder',
+  rename: 'Rename',
+  copy: 'Copy as',
+  goto: 'Go to Line',
+};
+const DEBUG_UNAVAILABLE = 'Debug unavailable · no session';
 type Tab = { uri: string; name: string };
 const MIN_FONT = 10;
 const MAX_FONT = 22;
@@ -165,13 +186,6 @@ function themeFromConfig(): string {
     return DEFAULT_COLOR_THEME;
   }
 }
-const ACTIVITY_GLYPH: Record<ActivityId, string> = {
-  explorer: '☰',
-  search: '⌕',
-  scm: '⎇',
-  debug: '▷',
-  extensions: '▦',
-};
 
 export function EditorShell() {
   const monaco = useRef<MonacoHandle>(null);
@@ -191,6 +205,7 @@ export function EditorShell() {
   const setSelectedUri = useWorkspaceStore((s) => s.setSelectedUri);
   const setDirty = useWorkspaceStore((s) => s.setDirty);
   const setExpanded = useWorkspaceStore((s) => s.setExpanded);
+  const collapseExpanded = useWorkspaceStore((s) => s.collapseExpanded);
   const reset = useWorkspaceStore((s) => s.reset);
   const [entries, setEntries] = useState<Array<FileEntryDTO>>([]);
   const [childrenByUri, setChildrenByUri] = useState<Record<string, Array<FileEntryDTO>>>({});
@@ -232,7 +247,6 @@ export function EditorShell() {
   const [quickOpen, setQuickOpen] = useState(false);
   const [quickQuery, setQuickQuery] = useState('');
   const [quickFiles, setQuickFiles] = useState<Array<FileEntry>>([]);
-  const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchRegex, setSearchRegex] = useState(false);
   const [searchCase, setSearchCase] = useState(false);
@@ -244,7 +258,8 @@ export function EditorShell() {
   const [bindings, setBindings] = useState<Keybinding[]>(DEFAULT_KEYBINDINGS);
   const bindingsRef = useRef(bindings);
   bindingsRef.current = bindings;
-  const [wrapOn, setWrapOn] = useState(false);
+  const [wrapOn, setWrapOn] = useState(WRAP_DEFAULT_ON);
+  const [selectedDirUri, setSelectedDirUri] = useState<string | null>(null);
   const [fontSize, setFontSize] = useState(editorFontFromConfig);
   const [themeId, setThemeId] = useState(themeFromConfig);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -257,6 +272,7 @@ export function EditorShell() {
   const [hover, setHover] = useState<string | null>(null);
   const [scm, setScm] = useState<ScmStateDTO>(getScmState());
   const [debugStopped, setDebugStopped] = useState(getStopped());
+  const [debugNote, setDebugNote] = useState(DEBUG_UNAVAILABLE);
   const [breakLines, setBreakLines] = useState<number[]>([]);
   const [extensions, setExtensions] = useState<ExtensionDTO[]>([]);
   const [activeWebview, setActiveWebview] = useState<WebviewDTO | null>(null);
@@ -326,7 +342,7 @@ export function EditorShell() {
   }, [panelOpen]);
 
   useEffect(() => {
-    if (!panelOpen || panelTab !== 'terminal') {
+    if (!panelOpen || panelTab !== 'terminal' || term.current.mode !== 'idle') {
       return;
     }
     void (async () => {
@@ -448,9 +464,10 @@ export function EditorShell() {
         setLang(nextLang);
         setSelectedUri(entry.uri);
         setDirty(false);
-        setSidebarOpen(false);
+        setSidebarOpen((open) =>
+          dismissSidebarAfterPick(orientationOf(width, height), open),
+        );
         setQuickOpen(false);
-        setSearchOpen(false);
         setTabs((prev) =>
           prev.some((t) => t.uri === entry.uri) ? prev : [...prev, editorTab(entry)],
         );
@@ -468,9 +485,10 @@ export function EditorShell() {
       setBreakLines(lines);
       monaco.current?.breakpoints(lines);
       setDirty(false);
-      setSidebarOpen(false);
+      setSidebarOpen((open) =>
+        dismissSidebarAfterPick(orientationOf(width, height), open),
+      );
       setQuickOpen(false);
-      setSearchOpen(false);
       setTabs((prev) =>
         prev.some((t) => t.uri === entry.uri) ? prev : [...prev, editorTab(entry)],
       );
@@ -513,6 +531,7 @@ export function EditorShell() {
   };
 
   const onOpenDir = async (entry: FileEntryDTO) => {
+    setSelectedDirUri(entry.uri);
     if (expanded[entry.uri]) {
       setExpanded(entry.uri, false);
       return;
@@ -595,6 +614,7 @@ export function EditorShell() {
       reset();
       setEntries([]);
       setChildrenByUri({});
+      setSelectedDirUri(null);
       setTabs([]);
       setLang('plaintext');
     });
@@ -615,11 +635,31 @@ export function EditorShell() {
       }
       return;
     }
+    const identity = getWorkspaceIdentity();
+    const parent =
+      selectedDirUri ?? (identity ? explorerRootUri(identity) : workspaceUri);
     if (!workspaceUri || !name) {
       return;
     }
+    const revealParent = async (dir: string) => {
+      const identityNow = getWorkspaceIdentity();
+      const root = identityNow ? explorerRootUri(identityNow) : workspaceUri;
+      if (!dir || dir === root) {
+        await refresh(workspaceUri);
+        return;
+      }
+      const kids = await list(dir);
+      setChildrenByUri((prev) => ({...prev, [dir]: kids}));
+      setExpanded(dir, true);
+    };
     try {
-      if (kind === 'new') {
+      if (kind === 'file' && parent) {
+        const created = await createEntry(parent, name);
+        await Promise.all([revealParent(parent), loadFile(created)]);
+      } else if (kind === 'folder' && parent) {
+        await mkdir(parent, name);
+        await revealParent(parent);
+      } else if (kind === 'new') {
         const created = await files().create(workspaceUri, workspaceUri, name);
         if (selectedUri && isUntitled(selectedUri)) {
           const old = selectedUri;
@@ -793,6 +833,20 @@ export function EditorShell() {
     setTaskOpen(true);
   };
 
+  const onRunActive = async () => {
+    const session = await runActive(selectedUriRef.current ?? undefined);
+    if (!session) {
+      setPanelOpen(true);
+      setPanelTab('terminal');
+      setStatus(lastRunError() || 'nothing to run');
+      return;
+    }
+    attachTerm(term.current, session);
+    syncTermChrome();
+    setPanelOpen(true);
+    setPanelTab('terminal');
+  };
+
   const refreshTests = async () => {
     const items = await listTests();
     setTests(items);
@@ -826,12 +880,6 @@ export function EditorShell() {
   const closeQuickOpen = () => {
     setQuickOpen(false);
     setQuickQuery('');
-  };
-  const closeSearch = () => {
-    setSearchOpen(false);
-    setSearchQuery('');
-    setSearchHits([]);
-    setSearchNote('');
   };
 
   const showHover = async (): Promise<string> => {
@@ -871,7 +919,10 @@ export function EditorShell() {
 
   const startDebug = async () => {
     const identity = getWorkspaceIdentity();
+    setPanelOpen(true);
+    setPanelTab('debug');
     if (!identity) {
+      setDebugNote('Debug unavailable · no workspace');
       setStatus('Debug unavailable');
       return undefined;
     }
@@ -883,17 +934,17 @@ export function EditorShell() {
       cwd: identity.posixRoot,
     });
     if (!result) {
+      setDebugNote('Debug unavailable · launch failed');
       setStatus('Launch failed');
       return undefined;
     }
+    setDebugNote(DEBUG_UNAVAILABLE);
     if (result.uri && result.uri !== selectedUriRef.current) {
       const name = result.uri.split('/').pop() ?? result.uri;
       await loadFile({uri: result.uri, name}, result.line);
     } else {
       monaco.current?.goto(result.line);
     }
-    setActiveActivity('debug');
-    setSidebarOpen(true);
     return result;
   };
 
@@ -920,10 +971,8 @@ export function EditorShell() {
       setNameKind('goto');
       setNameValue(String(line));
     } else if (id === 'workbench.action.findInFiles') {
-      setSearchQuery('');
-      setSearchHits([]);
-      setSearchNote('');
-      setSearchOpen(true);
+      setActiveActivity('search');
+      setSidebarOpen(true);
     } else if (id === 'workbench.action.quickOpen') {
       void openQuickOpen();
     } else if (id === 'editor.action.toggleWordWrap') {
@@ -962,6 +1011,8 @@ export function EditorShell() {
       return refreshScm();
     } else if (id === 'git.init') {
       return initScm();
+    } else if (id === 'workbench.action.debug.run') {
+      return onRunActive();
     } else if (id === 'workbench.action.debug.start') {
       return startDebug();
     } else if (id === 'workbench.action.debug.continue') {
@@ -1092,7 +1143,7 @@ export function EditorShell() {
   const panelSize = layout.panelOpen ? { height: layout.panelHeight } : styles.panelShut;
 
   const titlePart = (
-    <View testID="part-title" style={styles.toolbar}>
+    <View testID="part-title" style={[styles.toolbar, {backgroundColor: tokens.bg}]}>
       <Pressable
         onPress={() => {
           const next = openExplorer(layout);
@@ -1118,6 +1169,32 @@ export function EditorShell() {
         <Text style={styles.icon}>⌘</Text>
       </Pressable>
       <Pressable
+        testID="run-active"
+        onPress={() => void onRunActive()}
+        style={styles.iconBtn}
+        accessibilityLabel="Run"
+      >
+        <Text style={styles.icon}>▶</Text>
+      </Pressable>
+      {debugStopped ? (
+        <>
+          <Pressable
+            onPress={() => continueDebug()}
+            style={styles.iconBtn}
+            accessibilityLabel="Continue"
+          >
+            <Text style={styles.icon}>⏭</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => stopDebug()}
+            style={styles.iconBtn}
+            accessibilityLabel="Stop"
+          >
+            <Text style={styles.icon}>■</Text>
+          </Pressable>
+        </>
+      ) : null}
+      <Pressable
         onPress={() => {
           const next = toggleTerminalPanel(panelOpen, panelTab);
           setPanelOpen(next.open);
@@ -1137,7 +1214,7 @@ export function EditorShell() {
   const editorPart = (
     <View testID="part-editor" style={styles.editorCol}>
       {tabs.length ? (
-        <ScrollView horizontal style={styles.tabBar} contentContainerStyle={styles.tabRow}>
+        <ScrollView horizontal style={[styles.tabBar, {backgroundColor: tokens.sidebar}]} contentContainerStyle={styles.tabRow}>
           {tabs.map((tab) => (
             <View key={tab.uri} style={[styles.tab, tab.uri === selectedUri && styles.tabActive]}>
               <Pressable onPress={() => onOpenFile({ ...tab, type: 'file' })} style={styles.tabHit}>
@@ -1184,6 +1261,7 @@ export function EditorShell() {
               });
             }}
             onToggleBreakpoint={onToggleBreakpoint}
+            onReady={() => monaco.current?.wrap(wrapOn)}
           />
         )}
       </View>
@@ -1193,7 +1271,7 @@ export function EditorShell() {
   const panelPart = (
     <View
       testID="part-panel"
-      style={[styles.panel, panelSize]}
+      style={[styles.panel, panelSize, {backgroundColor: tokens.bg}]}
       pointerEvents={layout.panelOpen ? 'auto' : 'none'}
     >
       <PanelHost
@@ -1205,6 +1283,7 @@ export function EditorShell() {
         onTermCmd={setTermCmd}
         onRun={() => void runTerm()}
         termPlaceholder={termMode === 'probe' ? PROBE_LABEL : ''}
+        termCwd={term.current.session?.cwd ?? getWorkspaceIdentity()?.posixRoot ?? ''}
         showRestart={termMode === 'exited'}
         onRestart={() => void onRestartTerm()}
         markers={markers}
@@ -1216,9 +1295,7 @@ export function EditorShell() {
         debugText={
           debugStopped
             ? `${debugStopped.reason} · ${debugStopped.line}`
-            : breakLines.length
-              ? `${breakLines.length} breakpoint(s)`
-              : ''
+            : debugNote
         }
         tests={tests}
         testError={testError}
@@ -1234,7 +1311,7 @@ export function EditorShell() {
   );
 
   const statusPart = (
-    <View testID="part-status" style={styles.statusBar}>
+    <View testID="part-status" style={[styles.statusBar, {backgroundColor: tokens.status}]}>
       <Text style={styles.statusText}>
         Ln {line}, Col {col}
       </Text>
@@ -1247,7 +1324,7 @@ export function EditorShell() {
   );
 
   const activityPart = (
-    <View testID="part-activity" style={landscape ? styles.activityRail : styles.activityBar}>
+    <View testID="part-activity" style={landscape ? [styles.activityRail, {backgroundColor: tokens.activity}] : [styles.activityBar, {backgroundColor: tokens.activity}]}>
       {ACTIVITY_IDS.map((id) => (
         <Pressable
           key={id}
@@ -1259,7 +1336,10 @@ export function EditorShell() {
             setActiveActivity(id);
             setSidebarOpen(true);
           }}
-          style={[styles.iconBtn, activeActivity === id && sidebarOpen && styles.activityOn]}
+          style={[
+            styles.iconBtn,
+            activeActivity === id && sidebarOpen && {backgroundColor: tokens.accent},
+          ]}
           accessibilityLabel={ACTIVITY_LABEL[id]}
           accessibilityState={{ selected: activeActivity === id && sidebarOpen }}
         >
@@ -1268,7 +1348,7 @@ export function EditorShell() {
       ))}
       <Pressable
         onPress={() => setPanelOpen((open) => !open)}
-        style={[styles.iconBtn, panelOpen && styles.activityOn]}
+          style={[styles.iconBtn, panelOpen && {backgroundColor: tokens.accent}]}
         accessibilityLabel="Panel"
         accessibilityState={{ selected: panelOpen }}
       >
@@ -1283,6 +1363,7 @@ export function EditorShell() {
       pointerEvents={landscape && !layout.sidebarOpen ? 'none' : 'auto'}
       style={[
         styles.sidebarPane,
+        {backgroundColor: tokens.sidebar},
         landscape
           ? layout.sidebarOpen
             ? styles.sidebarLandscape
@@ -1292,8 +1373,44 @@ export function EditorShell() {
     >
       <View style={styles.drawerHead}>
         <Text style={styles.drawerTitle} numberOfLines={1}>
-          {ACTIVITY_LABEL[activeActivity]}
+          {activeActivity === 'explorer'
+            ? getWorkspaceIdentity()?.folders[0]?.name ?? ACTIVITY_LABEL.explorer
+            : ACTIVITY_LABEL[activeActivity]}
         </Text>
+        {activeActivity === 'explorer' ? (
+          <View style={styles.explorerActions}>
+            <Pressable
+              testID={EXPLORER_HEADER.newFile}
+              onPress={() => {
+                setNameKind('file');
+                setNameValue('');
+              }}
+              style={styles.iconBtn}
+              accessibilityLabel="New File"
+            >
+              <Text style={styles.icon}>＋</Text>
+            </Pressable>
+            <Pressable
+              testID={EXPLORER_HEADER.newFolder}
+              onPress={() => {
+                setNameKind('folder');
+                setNameValue('');
+              }}
+              style={styles.iconBtn}
+              accessibilityLabel="New Folder"
+            >
+              <Text style={styles.icon}>▣</Text>
+            </Pressable>
+            <Pressable
+              testID={EXPLORER_HEADER.collapse}
+              onPress={() => collapseExpanded()}
+              style={styles.iconBtn}
+              accessibilityLabel="Collapse Folders"
+            >
+              <Text style={styles.icon}>⊟</Text>
+            </Pressable>
+          </View>
+        ) : null}
         <Pressable
           onPress={() => setSidebarOpen(false)}
           style={styles.iconBtn}
@@ -1343,33 +1460,75 @@ export function EditorShell() {
             </Pressable>
           ))}
         </ScrollView>
+      ) : activeActivity === 'search' ? (
+        <View testID="activity-search" style={styles.placeholderBox}>
+          <TextInput
+            testID="search-query"
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            onSubmitEditing={() => void runSearch()}
+            autoCapitalize="none"
+            autoCorrect={false}
+            placeholder="Search"
+            placeholderTextColor="#777"
+            style={styles.input}
+          />
+          <View style={styles.cardRow}>
+            <Pressable
+              onPress={() => setSearchCase((on) => !on)}
+              style={styles.cardBtn}
+              accessibilityLabel="Match Case"
+              accessibilityState={{selected: searchCase}}
+            >
+              <Text style={styles.menuLabel}>{searchCase ? 'Aa · on' : 'Aa'}</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setSearchRegex((on) => !on)}
+              style={styles.cardBtn}
+              accessibilityLabel="Use Regular Expression"
+              accessibilityState={{selected: searchRegex}}
+            >
+              <Text style={styles.menuLabel}>{searchRegex ? '.* · on' : '.*'}</Text>
+            </Pressable>
+            <Pressable onPress={() => void runSearch()} style={styles.cardBtn}>
+              <Text style={styles.menuLabel}>Search</Text>
+            </Pressable>
+          </View>
+          {searchNote ? <Text style={styles.searchNote}>{searchNote}</Text> : null}
+          <ScrollView testID="search-hits" keyboardShouldPersistTaps="handled">
+            {searchHits.map((hit) => (
+              <Pressable
+                key={`${hit.uri}:${hit.line}:${hit.preview}`}
+                style={styles.menuRow}
+                onPress={() => {
+                  const entry = {uri: hit.uri, name: hit.name, type: 'file' as const};
+                  confirmIfDirty(() => void loadFile(entry, hit.line));
+                }}
+              >
+                <Text style={styles.menuLabel}>
+                  {hit.name}:{hit.line}
+                </Text>
+                <Text style={styles.hitPreview} numberOfLines={1}>
+                  {hit.preview}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </View>
       ) : activeActivity === 'debug' ? (
         <ScrollView testID="activity-debug" style={styles.placeholderBox}>
           <Text style={styles.placeholderText}>
             {debugStopped
               ? `${debugStopped.reason} · line ${debugStopped.line}`
-              : 'Not stopped'}
+              : 'Use Run in the title bar. Continue/Stop appear while stopped.'}
           </Text>
-          <Pressable
-            onPress={() => void startDebug()}
-            style={styles.menuRow}
-            accessibilityLabel="Start Debugging"
-          >
-            <Text style={styles.menuLabel}>Start</Text>
-          </Pressable>
-          <Pressable onPress={() => continueDebug()} style={styles.menuRow} accessibilityLabel="Continue">
-            <Text style={styles.menuLabel}>Continue</Text>
-          </Pressable>
-          <Pressable onPress={() => stopDebug()} style={styles.menuRow} accessibilityLabel="Stop">
-            <Text style={styles.menuLabel}>Stop</Text>
-          </Pressable>
           {breakLines.map((bp) => (
             <Text key={bp} style={styles.placeholderText}>
               ● {bp}
             </Text>
           ))}
         </ScrollView>
-      ) : activeActivity === 'extensions' ? (
+      ) : (
         <ScrollView testID="activity-extensions" style={styles.placeholderBox}>
           <Pressable
             testID="install-vsix"
@@ -1411,10 +1570,6 @@ export function EditorShell() {
             </Text>
           ))}
         </ScrollView>
-      ) : (
-        <View testID={`activity-placeholder-${activeActivity}`} style={styles.placeholderBox}>
-          <Text style={styles.placeholderText}>{ACTIVITY_LABEL[activeActivity]}</Text>
-        </View>
       )}
     </View>
   );
@@ -1490,10 +1645,7 @@ export function EditorShell() {
               [
                 'Search in Files',
                 () => {
-                  setSearchQuery('');
-                  setSearchHits([]);
-                  setSearchNote('');
-                  setSearchOpen(true);
+                  void executeCommand('workbench.action.findInFiles');
                 },
               ],
               ['Go to File', () => void openQuickOpen()],
@@ -1572,78 +1724,6 @@ export function EditorShell() {
         </Pressable>
       </Modal>
 
-      <Modal visible={searchOpen} animationType="fade" transparent onRequestClose={closeSearch}>
-        <Pressable style={styles.centerScrim} onPress={closeSearch}>
-          <Pressable style={styles.card} onPress={() => undefined}>
-            <Text style={styles.cardTitle}>Search in Files</Text>
-            <TextInput
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              onKeyPress={onEscapeKey(closeSearch)}
-              onSubmitEditing={() => void runSearch()}
-              autoFocus
-              autoCapitalize="none"
-              autoCorrect={false}
-              placeholder="Query"
-              placeholderTextColor="#777"
-              style={styles.input}
-            />
-            <View style={styles.cardRow}>
-              <Pressable
-                onPress={() => setSearchCase(on => !on)}
-                style={styles.cardBtn}
-                accessibilityLabel="Match Case"
-                accessibilityState={{selected: searchCase}}
-              >
-                <Text style={styles.menuLabel}>{searchCase ? 'Aa · on' : 'Aa'}</Text>
-              </Pressable>
-              <Pressable
-                onPress={() => setSearchRegex(on => !on)}
-                style={styles.cardBtn}
-                accessibilityLabel="Use Regular Expression"
-                accessibilityState={{selected: searchRegex}}
-              >
-                <Text style={styles.menuLabel}>{searchRegex ? '.* · on' : '.*'}</Text>
-              </Pressable>
-            </View>
-            <Pressable onPress={() => void runSearch()} style={[styles.cardOk, styles.searchRun]}>
-              <Text style={styles.primaryLabel}>Search</Text>
-            </Pressable>
-            {searchNote ? <Text style={styles.searchNote}>{searchNote}</Text> : null}
-            <ScrollView style={styles.quickList} keyboardShouldPersistTaps="handled">
-              {searchHits.map((hit) => (
-                <Pressable
-                  key={`${hit.uri}:${hit.line}:${hit.preview}`}
-                  style={styles.menuRow}
-                  onPress={() => {
-                    const entry = { uri: hit.uri, name: hit.name, type: 'file' as const };
-                    if (dirty) {
-                      Alert.alert('Discard changes?', 'Unsaved edits will be lost.', [
-                        { text: 'Cancel', style: 'cancel' },
-                        {
-                          text: 'Discard',
-                          style: 'destructive',
-                          onPress: () => void loadFile(entry, hit.line),
-                        },
-                      ]);
-                      return;
-                    }
-                    void loadFile(entry, hit.line);
-                  }}
-                >
-                  <Text style={styles.menuLabel}>
-                    {hit.name}:{hit.line}
-                  </Text>
-                  <Text style={styles.hitPreview} numberOfLines={1}>
-                    {hit.preview}
-                  </Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-          </Pressable>
-        </Pressable>
-      </Modal>
-
       <Modal
         visible={nameKind !== null}
         animationType="fade"
@@ -1653,13 +1733,7 @@ export function EditorShell() {
         <Pressable style={styles.centerScrim} onPress={() => setNameKind(null)}>
           <Pressable style={styles.card} onPress={() => undefined}>
             <Text style={styles.cardTitle}>
-              {nameKind === 'new'
-                ? 'New file'
-                : nameKind === 'rename'
-                ? 'Rename'
-                : nameKind === 'goto'
-                ? 'Go to Line'
-                : 'Copy as'}
+              {nameKind ? NAME_TITLE[nameKind] : ''}
             </Text>
             <TextInput
               value={nameValue}
@@ -1788,7 +1862,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   iconBtn: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  icon: { color: '#ccc', fontSize: 18 },
+  icon: { color: '#ccc', fontSize: ICON_FONT_SIZE },
   title: { color: '#fff', fontSize: 15, fontWeight: '600', flex: 1 },
   err: { color: '#f66', paddingHorizontal: 12, paddingVertical: 4 },
   status: { color: '#9f9', paddingHorizontal: 12 },
@@ -1851,13 +1925,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingTop: 4,
   },
-  activityOn: { backgroundColor: '#007acc' },
   overlayRow: { flex: 1, flexDirection: 'row' },
   sidebarPane: { backgroundColor: '#252526', paddingTop: 12, overflow: 'hidden' },
   sidebarPortrait: { width: '78%' },
   sidebarLandscape: { width: '36%' },
   sidebarShut: { width: 0 },
   drawerHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  explorerActions: { flexDirection: 'row', alignItems: 'center' },
   drawerTitle: {
     color: '#fff',
     fontWeight: '700',
@@ -1891,7 +1965,6 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   quickList: { maxHeight: 280 },
-  searchRun: { alignSelf: 'flex-start', marginBottom: 8 },
   searchNote: { color: '#9cdcfe', marginBottom: 8 },
   hitPreview: { color: '#888', fontSize: 13 },
   cardRow: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 12 },

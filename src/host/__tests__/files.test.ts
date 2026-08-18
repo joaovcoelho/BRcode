@@ -8,7 +8,7 @@ import {bootServices, disposeServices} from '../../core';
 import {FileError, memoryPosix, registerFiles} from '../../core/files';
 import {registerWorkspace} from '../../core/workspace';
 import {closeFolder, openFolder} from '../workspace';
-import {list, read, stat, write} from '../files';
+import {list, mkdir, read, stat, write} from '../files';
 
 const GRANT = 'content://com.android.externalstorage.documents/tree/primary%3AProj';
 const POSIX = '/data/user/0/com.brcode.app/files';
@@ -87,6 +87,20 @@ describe('G-FILE', () => {
     await expect(read(NOTE)).resolves.toMatchObject({text: 'hello', encoding: 'utf8'});
     await write({uri: NOTE, text: 'saved', encoding: 'utf8'});
     await expect(read(NOTE)).resolves.toMatchObject({text: 'saved'});
+  });
+
+  test('mkdir returns a directory under posixRoot', async () => {
+    const dir = await mkdir(`file://${POSIX}`, 'src');
+    expect(dir).toEqual({
+      uri: `file://${POSIX}/src`,
+      name: 'src',
+      type: 'directory',
+    });
+    expect((await list(`file://${POSIX}`)).map(e => e.name)).toContain('src');
+  });
+
+  test('mkdir outside posixRoot fails FOREIGN', async () => {
+    await expect(mkdir('file:///etc', 'nope')).rejects.toMatchObject({code: 'FOREIGN'});
   });
 
   test('OVERSIZE and FOREIGN fail closed', async () => {

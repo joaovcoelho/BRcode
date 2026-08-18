@@ -46,6 +46,17 @@ export const ACTIVITY_LABEL: Record<ActivityId, string> = {
   extensions: 'Extensions',
 };
 
+export const ACTIVITY_GLYPH: Record<ActivityId, string> = {
+  explorer: '📁',
+  search: '🔍',
+  scm: '⎇',
+  debug: '▶',
+  extensions: '🧩',
+};
+
+export const ICON_FONT_SIZE = 24;
+export const WRAP_DEFAULT_ON = true;
+
 export function orientationOf(width: number, height: number): Orientation {
   return width > height ? 'landscape' : 'portrait';
 }
@@ -90,4 +101,15 @@ export function toLayoutDTO(input: {
 
 export function openExplorer(layout: LayoutDTO): LayoutDTO {
   return { ...layout, activeActivity: 'explorer', sidebarOpen: true };
+}
+
+export function openSearchActivity(layout: LayoutDTO): LayoutDTO {
+  return {...layout, activeActivity: 'search', sidebarOpen: true};
+}
+
+export function dismissSidebarAfterPick(
+  orientation: Orientation,
+  sidebarOpen: boolean,
+): boolean {
+  return orientation === 'portrait' ? false : sidebarOpen;
 }

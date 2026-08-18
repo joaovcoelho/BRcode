@@ -10,6 +10,7 @@ import {registerWorkspace} from '../../core/workspace';
 import {read} from '../../host/files';
 import {closeFolder, getWorkspaceIdentity, openFolder} from '../../host/workspace';
 import {
+  EXPLORER_HEADER,
   editorTab,
   explorerRootUri,
   formatFileError,
@@ -107,5 +108,13 @@ describe('explorer C-FILE', () => {
     await expect(listExplorerRoot()).rejects.toMatchObject({code: 'PERM'});
     await openFolder(GRANT);
     await expect(listExplorerRoot()).resolves.toHaveLength(1);
+  });
+
+  test('explorer header actions are on the tree, not the overflow menu', () => {
+    expect(EXPLORER_HEADER).toEqual({
+      newFile: 'explorer-new-file',
+      newFolder: 'explorer-new-folder',
+      collapse: 'explorer-collapse',
+    });
   });
 });

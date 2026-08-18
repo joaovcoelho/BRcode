@@ -5,7 +5,8 @@
  */
 
 import type {FileEntryDTO} from '../../host/files';
-import {FileTree} from '../FileTree';
+import {useWorkspaceStore} from '../../services/workspaceStore';
+import {FileTree, treePad} from '../FileTree';
 
 test('exports FileTree', () => {
   expect(typeof FileTree).toBe('function');
@@ -17,4 +18,15 @@ test('accepts FileEntryDTO-shaped {uri,name,type}', () => {
     {uri: 'file:///src', name: 'src', type: 'directory'},
   ];
   expect(entries.map(e => e.uri)).toEqual(['file:///readme.md', 'file:///src']);
+  expect(entries[1].type).toBe('directory');
+});
+
+test('directory children indent under the parent', () => {
+  expect(treePad(1)).toBeGreaterThan(treePad(0));
+});
+
+test('collapseExpanded clears folder keys', () => {
+  useWorkspaceStore.setState({expanded: {'file:///src': true}});
+  useWorkspaceStore.getState().collapseExpanded();
+  expect(useWorkspaceStore.getState().expanded).toEqual({});
 });

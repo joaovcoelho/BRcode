@@ -93,6 +93,7 @@ describe('G-PTY from UI', () => {
     expect(runCommand).toHaveBeenCalledWith('echo hi');
     expect(out).toContain(PROBE_LABEL);
     expect(out).toContain('not the workspace');
+    expect(PROBE_LABEL.toLowerCase()).not.toMatch(/termux|magisk|install/);
   });
 
   test('resize runs when panel size changes while session is live', async () => {

@@ -13,6 +13,7 @@ const FS_METHODS = [
   'readFile',
   'writeFile',
   'createFile',
+  'createDirectory',
   'renameEntry',
   'deleteEntry',
   'copyFile',

@@ -28,6 +28,7 @@ export interface Spec extends TurboModule {
   readFile(treeUri: string, fileUri: string): Promise<string>;
   writeFile(treeUri: string, fileUri: string, contents: string): Promise<void>;
   createFile(treeUri: string, dirUri: string, name: string): Promise<ChildEntry>;
+  createDirectory(treeUri: string, dirUri: string, name: string): Promise<ChildEntry>;
   renameEntry(treeUri: string, uri: string, newName: string): Promise<string>;
   deleteEntry(treeUri: string, uri: string): Promise<void>;
   copyFile(

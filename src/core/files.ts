@@ -70,6 +70,11 @@ export type SafFs = {
   readFile: (treeUri: string, fileUri: string) => Promise<string>;
   writeFile: (treeUri: string, fileUri: string, contents: string) => Promise<void>;
   createFile: (treeUri: string, dirUri: string, name: string) => Promise<{name: string; uri: string; isDirectory: boolean}>;
+  createDirectory?: (
+    treeUri: string,
+    dirUri: string,
+    name: string,
+  ) => Promise<{name: string; uri: string; isDirectory: boolean}>;
   deleteEntry: (treeUri: string, uri: string) => Promise<void>;
 };
 
@@ -81,6 +86,7 @@ export interface IFileService {
   read(uri: string): Promise<ReadResultDTO>;
   write(req: WriteRequestDTO): Promise<void>;
   create(dirUri: string, name: string): Promise<FileEntryDTO>;
+  mkdir(dirUri: string, name: string): Promise<FileEntryDTO>;
   remove(uri: string): Promise<void>;
 }
 
@@ -258,6 +264,20 @@ export class FileService implements IFileService {
     };
   }
 
+  async mkdir(dirUri: string, name: string): Promise<FileEntryDTO> {
+    const target = this.locate(dirUri);
+    if (target.kind === 'posix') {
+      const abs = `${target.abs}/${name}`;
+      await this.posix.mkdir(abs);
+      return {uri: asFileUri(abs), name, type: 'directory'};
+    }
+    if (!this.saf.createDirectory) {
+      throw new FileError('IO', 'mkdir unsupported', dirUri);
+    }
+    const created = await this.saf.createDirectory(target.tree, target.doc, name);
+    return {uri: created.uri, name: created.name, type: 'directory'};
+  }
+
   async remove(uri: string): Promise<void> {
     const target = this.locate(uri);
     if (target.kind === 'posix') {
@@ -362,7 +382,14 @@ function nativePosix(): PosixFs | null {
           return {type: 'file', mtime: 0, ctime: 0, size: utf8Bytes(text)};
         }
       },
-      async mkdir() {},
+      async mkdir(abs) {
+        const parent = parentOf(abs);
+        const name = basename(abs);
+        if (!native.createDirectory) {
+          throw new FileError('IO', 'mkdir unsupported', asFileUri(abs));
+        }
+        await native.createDirectory(asFileUri(parent), asFileUri(parent), name);
+      },
       exists() {
         return true;
       },
@@ -389,6 +416,7 @@ function nativeSaf(): SafFs {
         throw new FileError('IO', 'no native fs');
       },
       createFile: async (_t, _d, name) => ({name, uri: name, isDirectory: false}),
+      createDirectory: async (_t, _d, name) => ({name, uri: name, isDirectory: true}),
       deleteEntry: async () => {
         throw new FileError('IO', 'no native fs');
       },
