@@ -5,14 +5,14 @@
  */
 
 import {Pressable, StyleSheet, Text, View} from 'react-native';
-import type {FileEntry} from '../services/vscode-types';
+import type {FileEntryDTO} from '../host/files';
 
 type Props = {
-  entries: Array<FileEntry>;
+  entries: Array<FileEntryDTO>;
   expanded: Record<string, boolean>;
-  childrenByUri: Record<string, Array<FileEntry>>;
-  onOpenFile: (entry: FileEntry) => void;
-  onOpenDir: (entry: FileEntry) => void;
+  childrenByUri: Record<string, Array<FileEntryDTO>>;
+  onOpenFile: (entry: FileEntryDTO) => void;
+  onOpenDir: (entry: FileEntryDTO) => void;
   depth?: number;
 };
 
