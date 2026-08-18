@@ -57,5 +57,5 @@ export function FileTree({
 
 const styles = StyleSheet.create({
   row: {paddingVertical: 8, paddingHorizontal: 12},
-  label: {color: '#eee', fontSize: 16},
+  label: {color: '#ccc', fontSize: 15},
 });
