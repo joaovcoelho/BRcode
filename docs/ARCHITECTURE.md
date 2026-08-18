@@ -5,7 +5,7 @@ BRcode is a native Android editor. Shipping stack is a bare React Native 0.87 ho
 ## Runtimes
 
 - Fabric chrome in `src/ui`: start screen (create/open folder), burger file tree, command menu, tabs, command palette, quick open, search in files (regex/case), status bar, activity sidebar (explorer/SCM/debug/extensions), panel (terminal/problems/output/testing). Palette, quick open, search, and name prompts dismiss on outside tap, hardware Escape, and Android back. Hardware chords dispatch C-CMD. Local `.vsix` installs from the extensions activity.
-- Hermes Host in `src/host` / `src/core` (vendor InstantiationService, file/command/config services)
+- Hermes Host in `src/host` / `src/core` (Host InstantiationService locator, file/command/config services)
 - Chromium WebView for monaco-editor 0.55.1 (ITextModel stays in the WebView). Completions, hover, definition, format, and diagnostics come from the Node Extension Host over NDJSON RPC onto C-EDITOR. The hidden Monaco textarea is stretched over the editor so Android IME can type.
 - Native: C++ TurboModule `NativeBRCore` (architecture ping), Kotlin `NativeBRCoreFS` (SAF + last-workspace prefs), `NativeBRCoreProc` (node/git spawn), `NativeBRCorePty` (workspace PTY), `NativeBRCoreApp` (clipboard, share, openExternal, appDirs)
 
