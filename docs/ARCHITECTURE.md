@@ -1,19 +1,23 @@
 # BRcode Architecture
 
-BRcode is a native Android editor. This MVP is a bare React Native 0.87 host (Hermes + Fabric), not Expo.
+BRcode is a native Android editor. Shipping stack is a bare React Native 0.87 host (Hermes + Fabric), not Expo and not Flutter.
 
 ## Runtimes
 
-- Fabric chrome in `src/ui` (file tree, Save, empty state)
+- Fabric chrome in `src/ui`: start screen (create/open folder), burger file tree, command menu, tabs, command palette, quick open, search in files, status bar, in-app terminal overlay. Palette, quick open, search, and name prompts dismiss on outside tap, hardware Escape, and Android back.
 - Hermes HeadlessHost in `src/services` (vscode-shaped file adapters)
-- Chromium WebView for monaco-editor 0.55.1 (ITextModel stays in the WebView)
-- Native: C++ TurboModule `NativeBRCore` (ping) and Kotlin TurboModule `NativeBRCoreFS` (SAF)
+- Chromium WebView for monaco-editor 0.55.1 (ITextModel stays in the WebView). Host messages cover load/save, find/replace, go-to-line, word wrap, and font size. The hidden Monaco textarea is stretched over the editor so Android IME can type.
+- Native: C++ TurboModule `NativeBRCore` (architecture ping) and Kotlin TurboModule `NativeBRCoreFS` (SAF + `sh -c` probe + last-workspace prefs)
 
 `vendor/vscode` is pinned at 1.133.0 for types. The Extension Host is deferred. `src/ui` must not import `vs/*`.
 
 ## File access
 
-Android Storage Access Framework (`OPEN_DOCUMENT_TREE`) with persistable permissions. Every read/write URI is checked as a child of the granted tree. No `MANAGE_EXTERNAL_STORAGE`.
+Android Storage Access Framework (`OPEN_DOCUMENT_TREE`) with persistable permissions. Every read/write/create/rename/delete/copy URI is checked as a child of the granted tree. No `MANAGE_EXTERNAL_STORAGE`. Last granted tree URI is stored in app preferences and restored on launch when the grant still exists. Create and copy use `application/octet-stream` so the requested filename is kept (plain-text MIME made the provider append `.txt`).
+
+## Terminal
+
+The overlay runs `sh -c` in the app files directory with a timeout. It is a probe, not Termux and not a PTY.
 
 ## Version
 

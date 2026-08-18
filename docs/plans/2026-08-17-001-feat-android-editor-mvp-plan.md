@@ -463,6 +463,10 @@ Do not use `npx expo prebuild`. Do not treat current `main` `npm test`/`lint` as
 - README tells A2 to install Android Studio and the RN 0.87 toolchain.
 - No `vendor/vscode` source edits. BSL headers on new `src/` and `android/` sources.
 
+## Implementation status
+
+Shipped on `feat/android-editor-mvp`: bare RN 0.87 host, SAF folder, Monaco edit/save. Slices 002–004 extend this host.
+
 ---
 
 ## Alternative Approaches Considered
