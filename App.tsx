@@ -23,14 +23,14 @@ function App() {
 function AppContent() {
   const insets = useSafeAreaInsets();
   return (
-    <View style={[styles.root, {paddingTop: insets.top}]}>
+    <View style={[styles.root, {paddingTop: insets.top, paddingBottom: insets.bottom}]}>
       <EditorShell />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: {flex: 1, backgroundColor: '#111'},
+  root: {flex: 1, backgroundColor: '#1e1e1e'},
 });
 
 export default App;
