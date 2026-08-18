@@ -13,6 +13,11 @@ export type ExecResult = {
   exitCode: number;
 };
 
+export type SpawnResult = {
+  id: string;
+  pid: number;
+};
+
 export interface Spec extends TurboModule {
   which(name: string): Promise<string>;
   execFile(
@@ -20,6 +25,14 @@ export interface Spec extends TurboModule {
     args: ReadonlyArray<string>,
     cwd: string,
   ): Promise<ExecResult>;
+  spawn(
+    file: string,
+    args: ReadonlyArray<string>,
+    cwd: string,
+  ): Promise<SpawnResult>;
+  write(id: string, data: string): Promise<void>;
+  read(id: string): Promise<string>;
+  kill(id: string): Promise<void>;
 }
 
 export default TurboModuleRegistry.getEnforcing<Spec>('NativeBRCoreProc');

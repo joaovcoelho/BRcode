@@ -13,7 +13,9 @@
     "test": "jest",
     "typecheck": "tsc --noEmit",
     "copy-monaco": "node scripts/copy-monaco.js",
-    "preandroid": "node scripts/copy-monaco.js"
+    "copy-eh-bootstrap": "node scripts/copy-eh-bootstrap.js",
+    "fetch-android-node": "node scripts/fetch-android-node.js",
+    "preandroid": "node scripts/copy-monaco.js && node scripts/copy-eh-bootstrap.js && node scripts/fetch-android-node.js"
   },
   "dependencies": {
     "@react-native/new-app-screen": "0.87.0",

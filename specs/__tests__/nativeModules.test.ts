@@ -41,6 +41,7 @@ jest.mock('../NativeBRCorePty', () => ({
     write: jest.fn(),
     resize: jest.fn(),
     kill: jest.fn(),
+    read: jest.fn(),
   },
 }));
 
@@ -49,6 +50,10 @@ jest.mock('../NativeBRCoreProc', () => ({
   default: {
     which: jest.fn(),
     execFile: jest.fn(),
+    spawn: jest.fn(),
+    write: jest.fn(),
+    read: jest.fn(),
+    kill: jest.fn(),
   },
 }));
 
@@ -83,17 +88,25 @@ describe('C-NATIVE TurboModule inventory (G-JSI)', () => {
     expectMethods(NativeBRCoreFS as unknown as Record<string, unknown>, FS_METHODS);
   });
 
-  test('NativeBRCorePty exposes stub PTY surface', () => {
+  test('NativeBRCorePty exposes PTY surface', () => {
     expectMethods(NativeBRCorePty as unknown as Record<string, unknown>, [
       'spawn',
       'write',
       'resize',
       'kill',
+      'read',
     ]);
   });
 
-  test('NativeBRCoreProc exposes which and execFile', () => {
-    expectMethods(NativeBRCoreProc as unknown as Record<string, unknown>, ['which', 'execFile']);
+  test('NativeBRCoreProc exposes which, execFile, and sidecar spawn', () => {
+    expectMethods(NativeBRCoreProc as unknown as Record<string, unknown>, [
+      'which',
+      'execFile',
+      'spawn',
+      'write',
+      'read',
+      'kill',
+    ]);
   });
 
   test('NativeBRCoreApp exposes clipboard, share, openExternal, appDirs', () => {
