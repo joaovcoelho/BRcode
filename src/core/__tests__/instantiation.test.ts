@@ -5,17 +5,32 @@
  */
 
 import {
-  InstantiationService,
-  ServiceCollection,
+  ICommandService,
+  ILogService,
+  bootServices,
   createDecorator,
+  disposeServices,
+  getServices,
 } from '../instantiation';
 
 const IProbe = createDecorator<{n: number}>('probe');
 
-test('ServiceCollection register + InstantiationService get', () => {
-  const collection = new ServiceCollection();
-  const locator = new InstantiationService(collection);
-  locator.register(IProbe, {n: 1});
-  expect(locator.get(IProbe)).toEqual({n: 1});
-  expect(collection.get(IProbe)).toEqual({n: 1});
+describe('G-HOST-BOOT InstantiationService', () => {
+  afterEach(() => {
+    disposeServices();
+  });
+
+  test('bootServices wraps vendor InstantiationService', () => {
+    const locator = bootServices();
+    expect(locator.source).toBe('vs/platform/instantiation');
+    expect(locator.get(ILogService)).toBeDefined();
+    expect(locator.get(ICommandService)).toBeDefined();
+    expect(getServices()).toBe(locator);
+  });
+
+  test('register + get round-trip', () => {
+    const locator = bootServices();
+    locator.register(IProbe, {n: 1});
+    expect(locator.get(IProbe)).toEqual({n: 1});
+  });
 });

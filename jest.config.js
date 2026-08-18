@@ -1,7 +1,23 @@
 module.exports = {
   preset: '@react-native/jest-preset',
-  testPathIgnorePatterns: ['/node_modules/', '/vendor/', '/android/', '/ios/'],
-  modulePathIgnorePatterns: ['<rootDir>/vendor/'],
+  testPathIgnorePatterns: [
+    '/node_modules/',
+    '/vendor/',
+    '/android/',
+    '/ios/',
+    '/__tests__/fixtures/',
+  ],
+  modulePathIgnorePatterns: [
+    '<rootDir>/vendor/vscode/extensions',
+    '<rootDir>/vendor/vscode/test',
+    '<rootDir>/vendor/vscode/out',
+    '<rootDir>/vendor/vscode/build',
+  ],
+  moduleNameMapper: {
+    'observableInternal/logging/debugger/debuggerApi(\\.js)?$':
+      '<rootDir>/src/core/vscode-shims/empty.js',
+    '^(\\.{1,2}/.*)\\.js$': '$1',
+  },
   haste: {
     throwOnModuleCollision: false,
   },
