@@ -46,5 +46,10 @@ jobs:
           # The default also requests the legacy 'tools' package, which the SDK repository no longer serves.
           packages: platform-tools
       - run: npm ci
+      # debug.keystore is gitignored; generate the standard throwaway debug key for CI.
+      - run: |
+          [ -f android/app/debug.keystore ] || keytool -genkeypair -v -keystore android/app/debug.keystore \
+            -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
+            -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
       - run: ./gradlew assembleDebug
         working-directory: android
