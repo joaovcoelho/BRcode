@@ -22,8 +22,19 @@ jest.mock('../../../specs/NativeBRCoreProc', () => ({
       throw new Error('not found');
     }),
     execFile: jest.fn(),
+    spawn: jest.fn(),
+    read: jest.fn(),
+    write: jest.fn(async () => undefined),
+    kill: jest.fn(async () => undefined),
   },
 }));
+
+const proc = jest.requireMock('../../../specs/NativeBRCoreProc').default as {
+  which: jest.Mock;
+  spawn: jest.Mock;
+  read: jest.Mock;
+  write: jest.Mock;
+};
 
 const POSIX = 'file:///tmp/brcode-ws';
 const EXEC = '/usr/bin/node';
@@ -118,5 +129,23 @@ describe('G-EH', () => {
       lastError: 'node execPath missing',
     });
     expect(isNoopActivated()).toBe(false);
+  });
+
+  test('native spawn: which(node) symlink farm, bootstrap sibling, lines split across reads', async () => {
+    const BIN = '/data/user/0/com.brcode.app/files/bin';
+    proc.which.mockResolvedValueOnce(`${BIN}/node`);
+    proc.spawn.mockResolvedValueOnce({ id: 's1', pid: 99 });
+    const chunks = ['{"type":"VSCODE_EXT', 'HOST_IPC_READY"}\n{"type":"initia'];
+    proc.read.mockImplementation(async () => chunks.shift() ?? '');
+    proc.write.mockImplementationOnce(async () => {
+      chunks.push('lized","pid":99}\n');
+    });
+    const status = await startExtHost({ posixRoot: POSIX, extensionsDir: EXT_DIR });
+    expect(status).toEqual({ state: 'ready', protocol: 'vscode-ext-host', pid: 99 });
+    expect(proc.spawn).toHaveBeenCalledWith(
+      `${BIN}/node`,
+      [`${BIN}/eh-bootstrap.js`, 'stable', EXT_DIR],
+      '/tmp/brcode-ws',
+    );
   });
 });

@@ -147,16 +147,20 @@ class NativeBRCorePtyModule(reactContext: ReactApplicationContext) :
     fun startReader() {
       Thread {
         val buf = ByteArray(4096)
+        val utf8 = Utf8Stream()
         try {
           while (true) {
             val n = process.inputStream.read(buf)
             if (n < 0) {
               break
             }
-            synchronized(lock) { out.append(String(buf, 0, n, StandardCharsets.UTF_8)) }
+            val text = utf8.decode(buf, n)
+            synchronized(lock) { out.append(text) }
           }
         } catch (_: Exception) {
         }
+        val tail = utf8.finish()
+        synchronized(lock) { out.append(tail) }
       }.start()
     }
 

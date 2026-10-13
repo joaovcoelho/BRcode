@@ -38,7 +38,7 @@ cd android && ./gradlew :app:assembleDebug   # APK -> android/app/build/outputs/
 Asset prep (also run by `preandroid`) writes into `android/app/src/main/assets/`:
 - `scripts/copy-monaco.js` copies `monaco-editor` and generates the editor HTML.
 - `scripts/copy-eh-bootstrap.js` copies `src/host/eh-bootstrap.js` and `vsix-unpack.js`.
-- `scripts/fetch-android-node.js` downloads the Node binaries for arm64 and x86_64.
+- `scripts/fetch-android-node.js` downloads Node 24 for arm64 and x86_64 into `android/app/src/main/jniLibs/<abi>/libnode.so` (sha256-pinned). Android only allows exec from `nativeLibraryDir`, so `NativeBRCoreProcModule` links `filesDir/bin/node` to it.
 
 Local toolchain on this machine:
 - `JAVA_HOME=/opt/homebrew/opt/openjdk@17`
@@ -104,7 +104,6 @@ Filesystem model (C-URI / C-MIRROR):
 
 An on-device audit (2026-10-13, API 34 emulator) found that progress.md overstates Waves 1–8:
 - Jest tests mock native modules and the EH.
-- On device, the bundled Node is blocked by SELinux (`execute_no_trans` from app data dir).
 - No git binary ships.
 - `posixRoot` is the shared app `filesDir`.
 - Tapping in Monaco doesn't move the cursor.

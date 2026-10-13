@@ -5,7 +5,8 @@
  */
 package com.brcode.app
 
-import android.os.Build
+import android.content.Context
+import android.system.Os
 import com.brcode.specs.NativeBRCoreProcSpec
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
@@ -29,12 +30,10 @@ class NativeBRCoreProcModule(reactContext: ReactApplicationContext) :
     }
     Thread {
       try {
-        if (name == "node") {
-          val bundled = extractNode()
-          if (bundled != null) {
-            promise.resolve(bundled.absolutePath)
-            return@Thread
-          }
+        val bundled = File(binDir, name)
+        if (!name.contains('/') && bundled.exists()) {
+          promise.resolve(bundled.absolutePath)
+          return@Thread
         }
         val proc =
           ProcessBuilder("sh", "-c", "command -v ${shellQuote(name)}")
@@ -70,7 +69,7 @@ class NativeBRCoreProcModule(reactContext: ReactApplicationContext) :
           argv.add(args.getString(i) ?: "")
         }
         val proc =
-          ProcessBuilder(argv)
+          withExecEnv(ProcessBuilder(argv))
             .directory(java.io.File(cwd))
             .start()
         val done = proc.waitFor(8, TimeUnit.SECONDS)
@@ -106,7 +105,7 @@ class NativeBRCoreProcModule(reactContext: ReactApplicationContext) :
         for (i in 0 until args.size()) {
           argv.add(args.getString(i) ?: "")
         }
-        val proc = ProcessBuilder(argv).directory(dir).redirectErrorStream(true).start()
+        val proc = withExecEnv(ProcessBuilder(argv)).directory(dir).redirectErrorStream(true).start()
         val id = UUID.randomUUID().toString()
         val session = Session(proc)
         sessions[id] = session
@@ -168,49 +167,50 @@ class NativeBRCoreProcModule(reactContext: ReactApplicationContext) :
     super.invalidate()
   }
 
-  private fun extractNode(): File? {
-    val dest = File(reactApplicationContext.filesDir, "node/node")
-    if (dest.exists() && dest.canExecute()) {
-      extractBootstrap()
-      return dest
+  /**
+   * filesDir/bin: fixed names for executables shipped as jniLibs (`node` -> nativeLibraryDir/libnode.so)
+   * plus the JS assets Node runs (sibling of `node`, see extHost.ts and extensions.ts).
+   * SELinux checks the symlink target, so exec through it is allowed. Rebuilt per install.
+   */
+  private val binDir: File by lazy { prepareBin() }
+
+  private fun prepareBin(): File {
+    val ctx = reactApplicationContext
+    val libDir = ctx.applicationInfo.nativeLibraryDir
+    val bin = File(ctx.filesDir, "bin")
+    @Suppress("DEPRECATION")
+    val installed = ctx.packageManager.getPackageInfo(ctx.packageName, 0).lastUpdateTime
+    val stamp = execStamp(libDir, installed)
+    val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    if (!farmStale(prefs.getString(STAMP_KEY, null), stamp)) {
+      return bin
     }
-    for (abi in Build.SUPPORTED_ABIS) {
+    bin.deleteRecursively()
+    // Pre-jniLibs Node copy: SELinux refuses to exec it (execute_no_trans) and it is ~118 MB.
+    File(ctx.filesDir, "node").deleteRecursively()
+    bin.mkdirs()
+    for (name in EXECUTABLES) {
+      val lib = File(libDir, "lib$name.so")
+      if (lib.exists()) {
+        Os.symlink(lib.path, File(bin, name).path)
+      }
+    }
+    for (asset in SCRIPTS) {
       try {
-        reactApplicationContext.assets.open("node/$abi/node").use { input ->
-          dest.parentFile?.mkdirs()
-          dest.outputStream().use { input.copyTo(it) }
-        }
-        dest.setReadable(true, false)
-        dest.setExecutable(true, false)
-        extractBootstrap()
-        extractUnpack()
-        return dest
+        ctx.assets.open(asset).use { input -> File(bin, asset).outputStream().use { input.copyTo(it) } }
       } catch (_: Exception) {
       }
     }
-    return null
+    prefs.edit().putString(STAMP_KEY, stamp).commit()
+    return bin
   }
 
-  private fun extractBootstrap() {
-    extractAsset("eh-bootstrap.js")
-  }
-
-  private fun extractUnpack() {
-    extractAsset("vsix-unpack.js")
-  }
-
-  private fun extractAsset(name: String) {
-    val dest = File(reactApplicationContext.filesDir, "node/$name")
-    if (dest.exists()) {
-      return
-    }
-    try {
-      reactApplicationContext.assets.open(name).use { input ->
-        dest.parentFile?.mkdirs()
-        dest.outputStream().use { input.copyTo(it) }
-      }
-    } catch (_: Exception) {
-    }
+  private fun withExecEnv(builder: ProcessBuilder): ProcessBuilder {
+    val env = builder.environment()
+    val libDir = reactApplicationContext.applicationInfo.nativeLibraryDir
+    env["LD_LIBRARY_PATH"] = listOfNotNull(libDir, env["LD_LIBRARY_PATH"]).joinToString(":")
+    env["PATH"] = "${File(reactApplicationContext.filesDir, "bin").path}:${env["PATH"] ?: "/system/bin"}"
+    return builder
   }
 
   private fun resolveCwd(cwd: String): File? {
@@ -239,16 +239,20 @@ class NativeBRCoreProcModule(reactContext: ReactApplicationContext) :
     fun startReader() {
       Thread {
         val buf = ByteArray(4096)
+        val utf8 = Utf8Stream()
         try {
           while (true) {
             val n = process.inputStream.read(buf)
             if (n < 0) {
               break
             }
-            synchronized(lock) { out.append(String(buf, 0, n, StandardCharsets.UTF_8)) }
+            val text = utf8.decode(buf, n)
+            synchronized(lock) { out.append(text) }
           }
         } catch (_: Exception) {
         } finally {
+          val tail = utf8.finish()
+          synchronized(lock) { out.append(tail) }
           dead = true
         }
       }.start()
@@ -265,6 +269,11 @@ class NativeBRCoreProcModule(reactContext: ReactApplicationContext) :
 
   companion object {
     const val NAME = NativeBRCoreProcSpec.NAME
+    private const val PREFS = "brcode.exec"
+    private const val STAMP_KEY = "binStamp"
+    // jniLibs/<abi>/lib<name>.so, linked as filesDir/bin/<name> when packaged.
+    private val EXECUTABLES = listOf("node", "git")
+    private val SCRIPTS = listOf("eh-bootstrap.js", "vsix-unpack.js")
 
     private fun shellQuote(text: String): String =
       "'" + text.replace("'", "'\\''") + "'"
