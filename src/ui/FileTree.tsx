@@ -6,6 +6,9 @@
 
 import {Pressable, StyleSheet, Text, View} from 'react-native';
 import type {FileEntryDTO} from '../host/files';
+import {EXPLORER_HEADER} from './explorer';
+import {Icon} from './Icon';
+import type {IconName} from './icons';
 
 export function treePad(depth: number): number {
   return 12 + depth * 12;
@@ -36,9 +39,21 @@ export function FileTree({
           <View key={entry.uri}>
             <Pressable
               onPress={() => (entry.type === 'directory' ? onOpenDir(entry) : onOpenFile(entry))}
+              accessibilityLabel={entry.name}
+              accessibilityState={entry.type === 'directory' ? {expanded: open} : undefined}
               style={[styles.row, {paddingLeft: treePad(depth)}]}>
-              <Text style={styles.label}>
-                {entry.type === 'directory' ? (open ? '▾ 📁 ' : '▸ 📁 ') : '  📄 '}
+              {entry.type === 'directory' ? (
+                <>
+                  <Icon name={open ? 'chevron-down' : 'chevron-right'} size={16} />
+                  <Icon name={open ? 'folder-opened' : 'folder'} size={16} />
+                </>
+              ) : (
+                <>
+                  <View style={styles.chevronGap} />
+                  <Icon name="file" size={16} />
+                </>
+              )}
+              <Text style={styles.label} numberOfLines={1}>
                 {entry.name}
               </Text>
             </Pressable>
@@ -59,7 +74,35 @@ export function FileTree({
   );
 }
 
+type ExplorerActionsProps = {
+  onNew: (kind: 'file' | 'folder') => void;
+  onRefresh: () => void;
+  onCollapse: () => void;
+};
+
+/** Explorer title actions, VS Code order: new file, new folder, refresh, collapse. */
+export function ExplorerActions({onNew, onRefresh, onCollapse}: ExplorerActionsProps) {
+  const actions: Array<[string, IconName, string, () => void]> = [
+    [EXPLORER_HEADER.newFile, 'new-file', 'New File', () => onNew('file')],
+    [EXPLORER_HEADER.newFolder, 'new-folder', 'New Folder', () => onNew('folder')],
+    [EXPLORER_HEADER.refresh, 'refresh', 'Refresh Explorer', onRefresh],
+    [EXPLORER_HEADER.collapse, 'collapse-all', 'Collapse Folders', onCollapse],
+  ];
+  return (
+    <View style={styles.actions}>
+      {actions.map(([testID, icon, label, onPress]) => (
+        <Pressable key={testID} testID={testID} onPress={onPress} style={styles.action} accessibilityLabel={label}>
+          <Icon name={icon} size={20} />
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  row: {paddingVertical: 8, paddingHorizontal: 12},
-  label: {color: '#ccc', fontSize: 16},
+  row: {flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingRight: 12, gap: 6},
+  chevronGap: {width: 16},
+  label: {color: '#ccc', fontSize: 16, flexShrink: 1},
+  actions: {flexDirection: 'row', alignItems: 'center'},
+  action: {minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center'},
 });

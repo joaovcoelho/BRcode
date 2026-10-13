@@ -5,6 +5,7 @@
  */
 
 import {Pressable, StyleSheet, Text, TextInput} from 'react-native';
+import {Icon} from './Icon';
 import {SafeModal} from './overlays/SafeModal';
 
 type Props = {
@@ -18,7 +19,7 @@ export function HoverOverlay({text, onClose}: Props) {
       <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel="Dismiss hover">
         <Pressable style={styles.card} onPress={() => undefined}>
           <Pressable onPress={onClose} style={styles.close} accessibilityLabel="Close hover">
-            <Text style={styles.closeLabel}>×</Text>
+            <Icon name="close" size={18} />
           </Pressable>
           <TextInput
             style={styles.escape}
@@ -42,7 +43,6 @@ const styles = StyleSheet.create({
   scrim: {flex: 1, justifyContent: 'center', padding: 24},
   card: {backgroundColor: '#2d2d2d', borderRadius: 6, padding: 16, maxHeight: '80%'},
   close: {minHeight: 44, minWidth: 44, alignSelf: 'flex-end', justifyContent: 'center'},
-  closeLabel: {color: '#eee', fontSize: 22, textAlign: 'center'},
   escape: {height: 0, width: 0, opacity: 0, padding: 0},
   body: {color: '#eee', fontSize: 15},
 });

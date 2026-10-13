@@ -3,6 +3,9 @@ const path = require('path');
 
 const src = path.join(__dirname, '..', 'node_modules', 'monaco-editor', 'min', 'vs');
 const dest = path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'assets', 'monaco', 'vs');
+// KTD13: RN Android loads assets/fonts/<name>.ttf as fontFamily '<name>'.
+const codiconSrc = path.join(__dirname, '..', 'node_modules', 'monaco-editor', 'esm', 'vs', 'base', 'browser', 'ui', 'codicons', 'codicon', 'codicon.ttf');
+const codiconDest = path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'assets', 'fonts', 'codicon.ttf');
 
 function copyDir(from, to) {
   fs.mkdirSync(to, {recursive: true});
@@ -287,5 +290,7 @@ if (require.main === module) {
   fs.rmSync(path.dirname(dest), {recursive: true, force: true});
   copyDir(src, dest);
   fs.writeFileSync(path.join(path.dirname(dest), 'index.html'), html);
-  console.log('copied monaco assets');
+  fs.mkdirSync(path.dirname(codiconDest), {recursive: true});
+  fs.copyFileSync(codiconSrc, codiconDest);
+  console.log('copied monaco assets and codicon font');
 }

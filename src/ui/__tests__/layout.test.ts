@@ -19,7 +19,7 @@ jest.mock('react-native/Libraries/Components/Keyboard/Keyboard', () => ({
 }));
 
 import {
-  ACTIVITY_GLYPH,
+  ACTIVITY_ICON,
   ACTIVITY_IDS,
   DEFAULT_PANEL_HEIGHT,
   EDITOR_MIN_HEIGHT,
@@ -126,12 +126,16 @@ describe('layout', () => {
     expect(dismissSidebarAfterPick('landscape', true)).toBe(true);
   });
 
-  test('activity glyphs are distinct and larger than punctuation-only chrome', () => {
-    const glyphs = ACTIVITY_IDS.map(id => ACTIVITY_GLYPH[id]);
-    expect(new Set(glyphs).size).toBe(5);
-    expect(ICON_FONT_SIZE).toBeGreaterThanOrEqual(24);
+  test('activity icons are the VS Code codicons at 24 dp', () => {
+    expect(ACTIVITY_IDS.map(id => ACTIVITY_ICON[id])).toEqual([
+      'files',
+      'search',
+      'source-control',
+      'debug-alt',
+      'extensions',
+    ]);
+    expect(ICON_FONT_SIZE).toBe(24);
     expect(WRAP_DEFAULT_ON).toBe(true);
-    expect(glyphs).not.toEqual(['☰', '⌕', '⎇', '▷', '▦']);
   });
 
   test('Back closes one layer at a time, then backgrounds instead of finishing', () => {

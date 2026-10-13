@@ -296,6 +296,12 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
           DocumentsContract.Document.MIME_TYPE_DIR,
           name,
         ) ?: throw IllegalStateException("create dir failed")
+      // R13: never report a directory the provider did not make (a 0-byte file instead).
+      if (queryColumn(created, DocumentsContract.Document.COLUMN_MIME_TYPE) !=
+        DocumentsContract.Document.MIME_TYPE_DIR) {
+        DocumentsContract.deleteDocument(reactApplicationContext.contentResolver, created)
+        throw IllegalStateException("provider did not create a directory for $name")
+      }
       promise.resolve(childMap(displayNameOf(created) ?: name, created.toString(), true))
     } catch (err: Exception) {
       promise.reject("CREATE_FAILED", err.message, err)
@@ -790,15 +796,13 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
       putBoolean("isDirectory", isDir)
     }
 
-  private fun displayNameOf(uri: Uri): String? {
+  private fun displayNameOf(uri: Uri): String? =
+    queryColumn(uri, DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+
+  private fun queryColumn(uri: Uri, column: String): String? {
     val cursor =
-      reactApplicationContext.contentResolver.query(
-        uri,
-        arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
-        null,
-        null,
-        null,
-      ) ?: return null
+      reactApplicationContext.contentResolver.query(uri, arrayOf(column), null, null, null)
+        ?: return null
     cursor.use {
       return if (it.moveToFirst()) it.getString(0) else null
     }

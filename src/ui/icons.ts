@@ -1,0 +1,38 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file in the project root for details.
+ */
+
+/**
+ * Codicon name → codepoint, only the icons BRcode draws (KTD13). Values come from
+ * vendor/vscode/src/vs/base/common/codiconsLibrary.ts; the glyphs ship in
+ * assets/fonts/codicon.ttf (copied from monaco-editor by scripts/copy-monaco.js).
+ */
+export const CODICON = {
+  files: 0xeaf0,
+  search: 0xea6d,
+  'source-control': 0xea68,
+  'debug-alt': 0xeb91,
+  extensions: 0xeae6,
+  'chevron-up': 0xeab7,
+  'chevron-down': 0xeab4,
+  'chevron-right': 0xeab6,
+  menu: 0xeb94,
+  play: 0xeb2c,
+  terminal: 0xea85,
+  keyboard: 0xea65,
+  'kebab-vertical': 0xeb10,
+  'debug-continue': 0xeacf,
+  'debug-stop': 0xead7,
+  'new-file': 0xea7f,
+  'new-folder': 0xea80,
+  'collapse-all': 0xeac5,
+  refresh: 0xeb37,
+  close: 0xea76,
+  folder: 0xea83,
+  'folder-opened': 0xeaf7,
+  file: 0xea7b,
+} as const;
+
+export type IconName = keyof typeof CODICON;

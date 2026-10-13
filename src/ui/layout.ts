@@ -6,6 +6,7 @@
 
 import {useEffect, useState} from 'react';
 import {Keyboard} from 'react-native';
+import type {IconName} from './icons';
 
 export type PartId = 'activity' | 'sidebar' | 'editor' | 'panel' | 'status' | 'title';
 export type ActivityId = 'explorer' | 'search' | 'scm' | 'debug' | 'extensions';
@@ -41,8 +42,10 @@ export const PANEL_MAX_FRACTION = 0.5;
 /** KTD14: with the keyboard up the editor keeps this much height, plus the extra-keys row (U7). */
 export const EDITOR_MIN_HEIGHT = 120;
 export const EXTRA_KEYS_HEIGHT = 44;
+/** Portrait activity-bar height / landscape rail width: 48 dp targets around 24 dp glyphs (U6). */
+export const ACTIVITY_BAR_SIZE = 48;
 /** Title bar, editor tabs, status bar and portrait activity bar. */
-export const WORKBENCH_CHROME_HEIGHT = 48 + 40 + 24 + 44;
+export const WORKBENCH_CHROME_HEIGHT = 48 + 40 + 24 + ACTIVITY_BAR_SIZE;
 export const TITLE_FILE_MAX = 32;
 export const SIDEBAR_LANDSCAPE_MAX_FRACTION = 0.36;
 export const SIDEBAR_PORTRAIT_FRACTION = 0.78;
@@ -55,12 +58,12 @@ export const ACTIVITY_LABEL: Record<ActivityId, string> = {
   extensions: 'Extensions',
 };
 
-export const ACTIVITY_GLYPH: Record<ActivityId, string> = {
-  explorer: '📁',
-  search: '🔍',
-  scm: '⎇',
-  debug: '▶',
-  extensions: '🧩',
+export const ACTIVITY_ICON: Record<ActivityId, IconName> = {
+  explorer: 'files',
+  search: 'search',
+  scm: 'source-control',
+  debug: 'debug-alt',
+  extensions: 'extensions',
 };
 
 export const ICON_FONT_SIZE = 24;

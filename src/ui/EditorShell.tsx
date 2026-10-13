@@ -28,7 +28,7 @@ import {
   listCommands,
   setSaveBridge,
 } from '../host/commands';
-import { create as createEntry, list, mkdir, read, type FileEntryDTO } from '../host/files';
+import { list, read, type FileEntryDTO } from '../host/files';
 import { getMirrorStatus, subscribeMirror, syncWorkspace } from '../host/mirror';
 import { searchFiles } from '../host/search';
 import {
@@ -115,20 +115,19 @@ import { HoverOverlay } from './hover';
 import { ExtWebView } from './ExtWebView';
 import { EmptyWorkspace } from './EmptyWorkspace';
 import {
-  EXPLORER_HEADER,
+  createNamed,
   editorTab,
   explorerRootUri,
   formatFileError,
   listExplorerRoot,
 } from './explorer';
-import { FileTree } from './FileTree';
+import { ActivityBar } from './ActivityBar';
+import { ExplorerActions, FileTree } from './FileTree';
+import { Icon } from './Icon';
 import { languageLabel, languageOf } from './languageOf';
 import {
-  ACTIVITY_GLYPH,
-  ACTIVITY_IDS,
   ACTIVITY_LABEL,
   DEFAULT_PANEL_HEIGHT,
-  ICON_FONT_SIZE,
   WRAP_DEFAULT_ON,
   type ActivityId,
   backTarget,
@@ -325,32 +324,33 @@ export function EditorShell() {
 
   // Any finished sync (open, resume, "Sync Workspace", terminal) can add or drop files: reload
   // the root and every expanded folder so the explorer matches without a relaunch.
+  const reloadTree = useCallback(async () => {
+    await refresh().catch(() => {});
+    const expandedNow = useWorkspaceStore.getState().expanded;
+    const open = Object.keys(expandedNow).filter((uri) => expandedNow[uri]);
+    const lists = await Promise.all(
+      open.map((uri) => list(uri).then((kids) => [uri, kids] as const, () => null)),
+    );
+    setChildrenByUri((prev) => {
+      const next = { ...prev };
+      for (const pair of lists) {
+        if (pair) {
+          next[pair[0]] = pair[1];
+        }
+      }
+      return next;
+    });
+  }, [refresh]);
   useEffect(() => {
     let wasSyncing = false;
     return subscribeMirror(() => {
       const syncing = !!getWorkspaceIdentity() && getMirrorStatus().syncing === true;
       if (wasSyncing && !syncing) {
-        void (async () => {
-          await refresh().catch(() => {});
-          const expandedNow = useWorkspaceStore.getState().expanded;
-          const open = Object.keys(expandedNow).filter((uri) => expandedNow[uri]);
-          const lists = await Promise.all(
-            open.map((uri) => list(uri).then((kids) => [uri, kids] as const, () => null)),
-          );
-          setChildrenByUri((prev) => {
-            const next = { ...prev };
-            for (const pair of lists) {
-              if (pair) {
-                next[pair[0]] = pair[1];
-              }
-            }
-            return next;
-          });
-        })();
+        void reloadTree();
       }
       wasSyncing = syncing;
     });
-  }, [refresh]);
+  }, [reloadTree]);
 
   // Status messages are transient toasts under the title bar.
   useEffect(() => {
@@ -774,10 +774,10 @@ export function EditorShell() {
     };
     try {
       if (kind === 'file' && parent) {
-        const created = await createEntry(parent, name);
+        const created = await createNamed('file', parent, name);
         await Promise.all([revealParent(parent), loadFile(created)]);
       } else if (kind === 'folder' && parent) {
-        await mkdir(parent, name);
+        await createNamed('folder', parent, name);
         await revealParent(parent);
       } else if (kind === 'new') {
         const created = await files().create(workspaceUri, workspaceUri, name);
@@ -1274,7 +1274,7 @@ export function EditorShell() {
         style={styles.iconBtn}
         accessibilityLabel="Files"
       >
-        <Text style={styles.icon}>☰</Text>
+        <Icon name="menu" />
       </Pressable>
       <Text testID="title-text" style={styles.title} numberOfLines={1} ellipsizeMode="head">
         {titleFor(
@@ -1290,7 +1290,7 @@ export function EditorShell() {
         style={styles.iconBtn}
         accessibilityLabel="Command palette"
       >
-        <Text style={styles.icon}>⌘</Text>
+        <Icon name="keyboard" />
       </Pressable>
       <Pressable
         testID="run-active"
@@ -1298,7 +1298,7 @@ export function EditorShell() {
         style={styles.iconBtn}
         accessibilityLabel="Run"
       >
-        <Text style={styles.icon}>▶</Text>
+        <Icon name="play" />
       </Pressable>
       {debugStopped ? (
         <>
@@ -1307,14 +1307,14 @@ export function EditorShell() {
             style={styles.iconBtn}
             accessibilityLabel="Continue"
           >
-            <Text style={styles.icon}>⏭</Text>
+            <Icon name="debug-continue" />
           </Pressable>
           <Pressable
             onPress={() => stopDebug()}
             style={styles.iconBtn}
             accessibilityLabel="Stop"
           >
-            <Text style={styles.icon}>■</Text>
+            <Icon name="debug-stop" />
           </Pressable>
         </>
       ) : null}
@@ -1327,10 +1327,10 @@ export function EditorShell() {
         style={styles.iconBtn}
         accessibilityLabel="Terminal"
       >
-        <Text style={styles.icon}>{'>_'}</Text>
+        <Icon name="terminal" />
       </Pressable>
       <Pressable onPress={() => setMenuOpen(true)} style={styles.iconBtn} accessibilityLabel="Menu">
-        <Text style={styles.icon}>⋮</Text>
+        <Icon name="kebab-vertical" />
       </Pressable>
     </View>
   );
@@ -1357,7 +1357,7 @@ export function EditorShell() {
                 accessibilityLabel={`Close ${tab.name}`}
                 style={styles.tabClose}
               >
-                <Text style={styles.tabCloseLabel}>×</Text>
+                <Icon name="close" size={16} color="#888888" />
               </Pressable>
             </View>
           ))}
@@ -1487,37 +1487,23 @@ export function EditorShell() {
   );
 
   const activityPart = (
-    <View testID="part-activity" style={landscape ? [styles.activityRail, {backgroundColor: tokens.activity}] : [styles.activityBar, {backgroundColor: tokens.activity}]}>
-      {ACTIVITY_IDS.map((id) => (
-        <Pressable
-          key={id}
-          onPress={() => {
-            if (id === activeActivity && sidebarOpen) {
-              setSidebarOpen(false);
-              return;
-            }
-            setActiveActivity(id);
-            setSidebarOpen(true);
-          }}
-          style={[
-            styles.iconBtn,
-            activeActivity === id && sidebarOpen && {backgroundColor: tokens.accent},
-          ]}
-          accessibilityLabel={ACTIVITY_LABEL[id]}
-          accessibilityState={{ selected: activeActivity === id && sidebarOpen }}
-        >
-          <Text style={styles.icon}>{ACTIVITY_GLYPH[id]}</Text>
-        </Pressable>
-      ))}
-      <Pressable
-        onPress={() => setPanelOpen((open) => !open)}
-          style={[styles.iconBtn, panelOpen && {backgroundColor: tokens.accent}]}
-        accessibilityLabel="Panel"
-        accessibilityState={{ selected: panelOpen }}
-      >
-        <Text style={styles.icon}>{panelOpen ? '▾' : '▴'}</Text>
-      </Pressable>
-    </View>
+    <ActivityBar
+      landscape={landscape}
+      active={activeActivity}
+      sidebarOpen={sidebarOpen}
+      panelOpen={panelOpen}
+      scmCount={scm.changes.length}
+      tokens={tokens}
+      onActivity={(id) => {
+        if (id === activeActivity && sidebarOpen) {
+          setSidebarOpen(false);
+          return;
+        }
+        setActiveActivity(id);
+        setSidebarOpen(true);
+      }}
+      onTogglePanel={() => setPanelOpen((open) => !open)}
+    />
   );
 
   const sidebarInner = (
@@ -1541,45 +1527,21 @@ export function EditorShell() {
             : ACTIVITY_LABEL[activeActivity]}
         </Text>
         {activeActivity === 'explorer' ? (
-          <View style={styles.explorerActions}>
-            <Pressable
-              testID={EXPLORER_HEADER.newFile}
-              onPress={() => {
-                setNameKind('file');
-                setNameValue('');
-              }}
-              style={styles.iconBtn}
-              accessibilityLabel="New File"
-            >
-              <Text style={styles.icon}>＋</Text>
-            </Pressable>
-            <Pressable
-              testID={EXPLORER_HEADER.newFolder}
-              onPress={() => {
-                setNameKind('folder');
-                setNameValue('');
-              }}
-              style={styles.iconBtn}
-              accessibilityLabel="New Folder"
-            >
-              <Text style={styles.icon}>▣</Text>
-            </Pressable>
-            <Pressable
-              testID={EXPLORER_HEADER.collapse}
-              onPress={() => collapseExpanded()}
-              style={styles.iconBtn}
-              accessibilityLabel="Collapse Folders"
-            >
-              <Text style={styles.icon}>⊟</Text>
-            </Pressable>
-          </View>
+          <ExplorerActions
+            onNew={(kind) => {
+              setNameKind(kind);
+              setNameValue('');
+            }}
+            onRefresh={() => void reloadTree()}
+            onCollapse={() => collapseExpanded()}
+          />
         ) : null}
         <Pressable
           onPress={() => setSidebarOpen(false)}
           style={styles.iconBtn}
           accessibilityLabel="Close sidebar"
         >
-          <Text style={styles.icon}>✕</Text>
+          <Icon name="close" />
         </Pressable>
       </View>
       {activeActivity === 'explorer' ? (
@@ -1992,7 +1954,6 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   iconBtn: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  icon: { color: '#ccc', fontSize: ICON_FONT_SIZE },
   title: { color: '#fff', fontSize: 15, fontWeight: '600', flex: 1 },
   err: { color: '#f66', paddingHorizontal: 12, paddingVertical: 4 },
   toast: {
@@ -2046,7 +2007,6 @@ const styles = StyleSheet.create({
   tabHit: { maxWidth: 140, minHeight: 36, justifyContent: 'center' },
   tabLabel: { color: '#ccc', fontSize: 13 },
   tabClose: { minWidth: 32, minHeight: 36, alignItems: 'center', justifyContent: 'center' },
-  tabCloseLabel: { color: '#888', fontSize: 18 },
   panel: {
     backgroundColor: '#1e1e1e',
     overflow: 'hidden',
@@ -2063,29 +2023,11 @@ const styles = StyleSheet.create({
     backgroundColor: '#007acc',
   },
   statusText: { color: '#fff', fontSize: 12 },
-  activityBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-around',
-    minHeight: 44,
-    backgroundColor: '#333',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#111',
-  },
-  activityRail: {
-    width: 44,
-    backgroundColor: '#333',
-    borderRightWidth: StyleSheet.hairlineWidth,
-    borderRightColor: '#111',
-    alignItems: 'center',
-    paddingTop: 4,
-  },
   sidebarPane: { backgroundColor: '#252526', paddingTop: 12, overflow: 'hidden' },
   sidebarPortrait: { width: '78%' },
   sidebarLandscape: { width: '36%' },
   sidebarShut: { width: 0 },
   drawerHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  explorerActions: { flexDirection: 'row', alignItems: 'center' },
   drawerTitle: {
     color: '#fff',
     fontWeight: '700',

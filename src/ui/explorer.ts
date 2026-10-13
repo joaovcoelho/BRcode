@@ -4,14 +4,20 @@
  * See LICENSE file in the project root for details.
  */
 
-import {FileError, list, type FileEntryDTO} from '../host/files';
+import {FileError, create, list, mkdir, type FileEntryDTO} from '../host/files';
 import {getWorkspaceIdentity, type WorkspaceIdentity} from '../host/workspace';
 
 export const EXPLORER_HEADER = {
   newFile: 'explorer-new-file',
   newFolder: 'explorer-new-folder',
   collapse: 'explorer-collapse',
+  refresh: 'explorer-refresh',
 } as const;
+
+/** The explorer's name prompt: a folder is always mkdir, never a 0-byte file (R13). */
+export function createNamed(kind: 'file' | 'folder', parentUri: string, name: string): Promise<FileEntryDTO> {
+  return kind === 'folder' ? mkdir(parentUri, name) : create(parentUri, name);
+}
 
 export function explorerRootUri(identity: WorkspaceIdentity): string {
   // ponytail: brcode-saf: folder uri is display; C-FILE list needs the grant or posix

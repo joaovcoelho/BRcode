@@ -6,6 +6,7 @@
 
 import {Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
 import type {TestItemDTO} from '../host/testing';
+import {Icon} from './Icon';
 import type {MarkerDTO} from './monaco/protocol';
 
 export const PANEL_TABS = ['terminal', 'problems', 'output', 'debug', 'testing'] as const;
@@ -100,7 +101,7 @@ export function PanelHost(props: {
           ))}
         </ScrollView>
         <Pressable onPress={onClose} style={styles.iconBtn} accessibilityLabel="Close panel">
-          <Text style={styles.icon}>✕</Text>
+          <Icon name="close" size={18} />
         </Pressable>
       </View>
       {activeTab === 'terminal' ? (
@@ -233,7 +234,6 @@ const styles = StyleSheet.create({
   tabOn: {borderBottomWidth: 2, borderBottomColor: '#007acc'},
   tabLabel: {color: '#ccc', fontSize: 13},
   iconBtn: {minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center'},
-  icon: {color: '#ccc', fontSize: 18},
   term: {flex: 1},
   cwd: {color: '#888', fontSize: 12, paddingHorizontal: 12, paddingTop: 4},
   termLog: {flex: 1, paddingHorizontal: 12},

@@ -116,6 +116,7 @@ describe('explorer C-FILE', () => {
       newFile: 'explorer-new-file',
       newFolder: 'explorer-new-folder',
       collapse: 'explorer-collapse',
+      refresh: 'explorer-refresh',
     });
   });
 });
