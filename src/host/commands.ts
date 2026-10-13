@@ -66,6 +66,7 @@ const PREF_COMMANDS: Array<CommandDTO> = [
 
 const APP_COMMANDS: Array<CommandDTO> = [
   {id: 'copyFilePath', title: 'Copy Path'},
+  {id: 'brcode.syncWorkspace', title: 'Sync Workspace'},
 ];
 
 export function listCommands(): Array<CommandDTO> {

@@ -6,11 +6,14 @@
 
 import { getServices } from '../core';
 import { IWorkingCopyService, type UntitledBuffer } from '../core/workingCopy';
+import { toAbs } from '../core/files';
 import { write } from './files';
-import { syncFromSaf, syncToSaf } from './mirror';
+import { syncFile } from './mirror';
+import { getWorkspaceIdentity, toFileUri } from './workspace';
 import { useWorkspaceStore } from '../services/workspaceStore';
 
-export type SaveActiveResult = { ok: true } | { ok: false; untitled: true };
+/** `conflict`: the SAF copy changed underneath; the buffer was saved as this workspace-relative path. */
+export type SaveActiveResult = { ok: true; conflict?: string } | { ok: false; untitled: true };
 
 export function isUntitled(uri: string): boolean {
   return uri.startsWith('untitled:');
@@ -37,21 +40,32 @@ export async function saveActive(req: { uri: string; text: string }): Promise<Sa
     markDirty(req.uri, true);
     return { ok: false, untitled: true };
   }
+  // KTD4 save path: buffer -> POSIX, then that one file -> SAF.
+  const identity = getWorkspaceIdentity();
+  const mirrored = identity?.policy === 'mirror' && !!identity.safTreeUri;
+  const target = mirrored ? toFileUri(req.uri) : req.uri;
   try {
-    await write({ uri: req.uri, text: req.text, encoding: 'utf8' });
+    await write({ uri: target, text: req.text, encoding: 'utf8' });
   } catch (err) {
     markDirty(req.uri, true);
     throw err;
   }
-  try {
-    if (req.uri.startsWith('file:')) {
-      await syncToSaf();
-    } else {
-      await syncFromSaf();
-    }
-  } catch {
-    // ponytail: write already resolved; mirror lag is Native/02
+  if (!mirrored) {
+    markDirty(req.uri, false);
+    return { ok: true };
+  }
+  const root = toAbs(identity.posixRoot).replace(/\/+$/, '');
+  const abs = toAbs(target);
+  if (!abs.startsWith(`${root}/`)) {
+    markDirty(req.uri, true);
+    throw new Error(`outside the workspace: ${req.uri}`);
+  }
+  const report = await syncFile(abs.slice(root.length + 1));
+  const failure = report.aborted ?? report.errors[0]?.reason;
+  if (failure) {
+    markDirty(req.uri, true);
+    throw new Error(failure);
   }
   markDirty(req.uri, false);
-  return { ok: true };
+  return report.conflicts[0] ? { ok: true, conflict: report.conflicts[0] } : { ok: true };
 }

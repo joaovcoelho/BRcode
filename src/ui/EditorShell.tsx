@@ -18,6 +18,7 @@ import {
   View,
 } from 'react-native';
 import { createFileService } from '../services/HeadlessHost';
+import { SyncConflictToast, SyncStatus } from './SyncStatus';
 import { useWorkspaceStore } from '../services/workspaceStore';
 import type { FileEntry } from '../services/vscode-types';
 import {
@@ -28,7 +29,7 @@ import {
   setSaveBridge,
 } from '../host/commands';
 import { create as createEntry, list, mkdir, read, type FileEntryDTO } from '../host/files';
-import { syncFromSaf } from '../host/mirror';
+import { syncWorkspace } from '../host/mirror';
 import { searchFiles } from '../host/search';
 import {
   closeFolder as unpublishFolder,
@@ -301,7 +302,7 @@ export function EditorShell() {
           await publishFolder(last).catch(() => {});
         }
         setWorkspaceUri(last);
-        await syncFromSaf().catch(() => {});
+        await syncWorkspace().catch(() => {}); // only 'no workspace'; sync failures surface in SyncStatus
         await startExtHost().catch(() => {});
         await refresh(last).catch((err) => {
           setError(formatFileError(err));
@@ -439,7 +440,7 @@ export function EditorShell() {
     try {
       const uri = await files().pickTree();
       await publishFolder(uri);
-      await syncFromSaf().catch(() => {});
+      await syncWorkspace();
       await startExtHost().catch(() => {});
       setWorkspaceUri(uri);
       setTabs([]);
@@ -571,7 +572,11 @@ export function EditorShell() {
         setNameValue('untitled.txt');
         return;
       }
-      setStatus('Saved');
+      setStatus(
+        'conflict' in result && result.conflict
+          ? `Changed outside BRcode: your edits were saved as ${result.conflict}`
+          : 'Saved',
+      );
       if (workspaceUri) {
         await refresh(workspaceUri);
       }
@@ -1025,6 +1030,8 @@ export function EditorShell() {
       setVsixError('');
       setVsixPath('');
       setVsixOpen(true);
+    } else if (id === 'brcode.syncWorkspace') {
+      void syncWorkspace();
     } else if (id === 'copyFilePath') {
       const uri = selectedUriRef.current;
       if (uri) {
@@ -1320,6 +1327,7 @@ export function EditorShell() {
       <Text style={styles.statusText}>{fontSize}px</Text>
       <Text style={styles.statusText}>{languageLabel(lang)}</Text>
       {scm.branch ? <Text style={styles.statusText}>{scm.branch}</Text> : null}
+      <SyncStatus />
     </View>
   );
 
@@ -1599,6 +1607,7 @@ export function EditorShell() {
       ) : (
         mainColumn
       )}
+      <SyncConflictToast onOpen={(entry) => void loadFile(entry)} />
 
       {landscape ? null : (
         <Modal
