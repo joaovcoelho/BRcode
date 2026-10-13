@@ -7,6 +7,7 @@
 import {createDecorator, getServices} from './instantiation';
 import {asFileUri, toAbs} from './files';
 import type {MarkerDTO} from './markers';
+import type {Spec as ProcSpec} from '../../specs/NativeBRCoreProc';
 import {getPublishedIdentity} from './workspace';
 
 export type ExtHostStartDTO = {
@@ -476,22 +477,7 @@ async function nativeSpawn(req: ExtHostSpawnRequest): Promise<ExtHostSpawnHandle
   };
 }
 
-function loadProc(): {
-  which(name: string): Promise<string>;
-  execFile(
-    file: string,
-    args: readonly string[],
-    cwd: string,
-  ): Promise<{stdout: string; stderr: string; exitCode: number}>;
-  spawn?(
-    file: string,
-    args: readonly string[],
-    cwd: string,
-  ): Promise<{id: string; pid: number}>;
-  write?(id: string, data: string): Promise<void>;
-  read?(id: string): Promise<string>;
-  kill?(id: string): Promise<void>;
-} {
+function loadProc(): ProcSpec {
   return require('../../specs/NativeBRCoreProc').default;
 }
 

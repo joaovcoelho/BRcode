@@ -49,7 +49,7 @@ function mockTestSpawn() {
       pid: 12,
       write: (data: string) => {
         const line = data.trim().split('\n').pop() ?? '';
-        let msg: {type?: string; id?: number; name?: string};
+        let msg: {type?: string; id?: number; name?: string; args?: {id?: unknown}};
         try {
           msg = JSON.parse(line) as typeof msg;
         } catch {

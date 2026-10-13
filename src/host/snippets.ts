@@ -36,7 +36,7 @@ function prefixList(raw: unknown): string[] {
     return [raw];
   }
   if (Array.isArray(raw)) {
-    return raw.filter((p): p is string => typeof p === 'string' && p);
+    return raw.filter((p): p is string => typeof p === 'string' && p !== '');
   }
   return [];
 }

@@ -4,7 +4,7 @@ const os = require('os');
 const path = require('path');
 const {spawnSync} = require('child_process');
 
-const VERSION = '24.19.0';
+const VERSION = '24.21.0';
 const ASSETS = {
   'arm64-v8a': {
     tag: 'node-android-arm64-24',

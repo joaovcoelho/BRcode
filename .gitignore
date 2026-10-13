@@ -167,3 +167,8 @@ src/bridge/build/
 # --- System ---
 .DS_Store
 Thumbs.db
+
+# Generated build artifacts (fetched or built by scripts/)
+/build/
+android/app/src/main/jniLibs/
+android/app/src/main/assets/eh/
