@@ -57,3 +57,28 @@ test('each WebView resize (keyboard inset, panel clamp) asks the page to reveal 
   webProps?.onLayout?.();
   expect(injected.some(s => s.includes('revealCaret'))).toBe(true);
 });
+
+test('key() sends the additive C-EDITOR key message (U7)', async () => {
+  injected.length = 0;
+  const ref = React.createRef<MonacoHandle>();
+  await ReactTestRenderer.act(() => {
+    ReactTestRenderer.create(<MonacoEditor ref={ref} saveArmed={false} />);
+  });
+  await ReactTestRenderer.act(() => {
+    webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'ready'})}});
+  });
+  ref.current?.key('ArrowLeft');
+  expect(injected.at(-1)).toContain(JSON.stringify(JSON.stringify({type: 'key', key: 'ArrowLeft'})));
+});
+
+test('editor text focus changes from the page reach onFocusChange', async () => {
+  const onFocusChange = jest.fn();
+  await ReactTestRenderer.act(() => {
+    ReactTestRenderer.create(<MonacoEditor saveArmed={false} onFocusChange={onFocusChange} />);
+  });
+  await ReactTestRenderer.act(() => {
+    webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'focus', focused: true})}});
+    webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'focus', focused: false})}});
+  });
+  expect(onFocusChange.mock.calls).toEqual([[true], [false]]);
+});

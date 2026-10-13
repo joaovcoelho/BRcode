@@ -25,6 +25,7 @@ export type MonacoHandle = {
   diagnostics: (items: MarkerDTO[]) => void;
   completions: (items: CompletionDTO[], requestId: number) => void;
   breakpoints: (lines: number[]) => void;
+  key: (key: string) => void;
 };
 
 type Props = {
@@ -35,11 +36,22 @@ type Props = {
   onCursor?: (line: number, column: number) => void;
   onComplete?: (requestId: number, position: {line: number; column: number}) => void;
   onToggleBreakpoint?: (line: number) => void;
+  onFocusChange?: (focused: boolean) => void;
   saveArmed: boolean;
 };
 
 export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEditor(
-  {onReady, onDirty, onText, onBufferText, onCursor, onComplete, onToggleBreakpoint, saveArmed},
+  {
+    onReady,
+    onDirty,
+    onText,
+    onBufferText,
+    onCursor,
+    onComplete,
+    onToggleBreakpoint,
+    onFocusChange,
+    saveArmed,
+  },
   ref,
 ) {
   const web = useRef<{injectJavaScript: (s: string) => void; requestFocus?: () => void} | null>(
@@ -77,6 +89,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     completions: (items: CompletionDTO[], requestId: number) =>
       send({type: 'completions', items, requestId}),
     breakpoints: (lines: number[]) => send({type: 'breakpoints', lines}),
+    key: (key: string) => send({type: 'key', key}),
   }));
 
   useEffect(() => {
@@ -123,6 +136,9 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     }
     if (msg.type === 'complete') {
       onComplete?.(msg.requestId, msg.position);
+    }
+    if (msg.type === 'focus') {
+      onFocusChange?.(msg.focused);
     }
     if (msg.type === 'toggleBreakpoint') {
       onToggleBreakpoint?.(msg.line);

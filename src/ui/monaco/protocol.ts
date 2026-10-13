@@ -39,7 +39,9 @@ export type HostToWeb =
   // The soft keyboard was dismissed: drop editor focus so a scroll does not bring it back.
   | {type: 'blur'}
   // The editor was resized (keyboard inset, panel clamp): scroll the caret back into view (KTD14).
-  | {type: 'revealCaret'};
+  | {type: 'revealCaret'}
+  // Extra-keys row (U7): a DOM KeyboardEvent.key name ('Tab', 'ArrowLeft', '{'). Unknown names are ignored.
+  | {type: 'key'; key: string};
 
 export type WebToHost =
   | {type: 'ready'}
@@ -50,6 +52,8 @@ export type WebToHost =
   | {type: 'toggleBreakpoint'; line: number}
   // A tap in the editor while the WebView lacks Android focus (it cannot raise the keyboard).
   | {type: 'requestFocus'}
+  // Monaco's text input gained or lost focus; the extra-keys row shows only while focused (U7).
+  | {type: 'focus'; focused: boolean}
   // Debounced full text of a dirty model; versionId increases on every change (KTD9).
   | {type: 'bufferText'; uri: string; text: string; versionId: number};
 
@@ -62,6 +66,7 @@ export function parseWebMessage(raw: string): WebToHost | null {
     const msg = parsed as {
       type: string;
       dirty?: boolean;
+      focused?: boolean;
       text?: string;
       uri?: string;
       line?: number;
@@ -100,6 +105,9 @@ export function parseWebMessage(raw: string): WebToHost | null {
     }
     if (msg.type === 'requestFocus') {
       return {type: 'requestFocus'};
+    }
+    if (msg.type === 'focus' && typeof msg.focused === 'boolean') {
+      return {type: 'focus', focused: msg.focused};
     }
     if (
       msg.type === 'bufferText' &&

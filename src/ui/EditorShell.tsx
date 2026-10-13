@@ -144,6 +144,7 @@ import { Palette } from './overlays/Palette';
 import { SafeModal } from './overlays/SafeModal';
 import { MonacoEditor, type MonacoHandle } from './MonacoEditor';
 import { WelcomeEditor } from './WelcomeEditor';
+import { ExtraKeys } from './ExtraKeys';
 import { useEditorTabs, useHotExit } from './useEditorTabs';
 import { PanelHost, toggleTerminalPanel, type PanelTabId } from './panelHost';
 import { MAX_SEARCH_HITS, type SearchHit } from './searchHits';
@@ -271,6 +272,7 @@ export function EditorShell() {
     }
   };
   const [line, setLine] = useState(1);
+  const [editorFocused, setEditorFocused] = useState(false);
   const [col, setCol] = useState(1);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState('');
@@ -1404,6 +1406,7 @@ export function EditorShell() {
               });
             }}
             onToggleBreakpoint={onToggleBreakpoint}
+            onFocusChange={setEditorFocused}
             onReady={() => {
               monaco.current?.wrap(wrapOn);
               monaco.current?.font(fontSize);
@@ -1731,6 +1734,12 @@ export function EditorShell() {
       ) : (
         mainColumn
       )}
+      <ExtraKeys
+        mode="editor"
+        keyboardHeight={keyboard}
+        focused={editorFocused && !!selectedUri && !activeWebview}
+        onKey={(key) => monaco.current?.key(key)}
+      />
 
       <SafeModal visible={menuOpen} onRequestClose={() => setMenuOpen(false)}>
         <Pressable style={styles.menuScrim} onPress={() => setMenuOpen(false)}>

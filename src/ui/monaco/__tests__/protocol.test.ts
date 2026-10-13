@@ -161,4 +161,51 @@ describe('monaco protocol', () => {
     expect(html).toContain("msg.type === 'revealCaret'");
     expect(html).toContain('revealPositionInCenterIfOutsideViewport');
   });
+  describe('extra-keys `key` message (U7)', () => {
+    const {applyKey} = require('../../../../scripts/copy-monaco') as {
+      applyKey: (editor: {trigger: (...a: unknown[]) => void}, key: unknown) => boolean;
+    };
+    const run = (key: unknown) => {
+      const trigger = jest.fn();
+      const handled = applyKey({trigger}, key);
+      return {handled, calls: trigger.mock.calls};
+    };
+
+    test('is an additive host message the page handles', () => {
+      expect(JSON.parse(encodeHostMessage({type: 'key', key: 'Tab'}))).toEqual({type: 'key', key: 'Tab'});
+      const {html} = require('../../../../scripts/copy-monaco') as {html: string};
+      expect(html).toContain("msg.type === 'key'");
+      expect(html).toContain('function applyKey');
+      // Gboard's open composition is committed first, or Monaco draws the stale word over the edit.
+      expect(html).toMatch(/msg\.type === 'key'\) \{[^}]*inputArea\.blur\(\); inputArea\.focus\(\);/);
+    });
+
+    test('Tab runs the tab command (indent or insert at the caret)', () => {
+      expect(run('Tab')).toEqual({handled: true, calls: [['keyboard', 'tab', null]]});
+    });
+
+    test('arrows run the cursor commands', () => {
+      expect(run('ArrowLeft').calls).toEqual([['keyboard', 'cursorLeft', null]]);
+      expect(run('ArrowRight').calls).toEqual([['keyboard', 'cursorRight', null]]);
+      expect(run('ArrowUp').calls).toEqual([['keyboard', 'cursorUp', null]]);
+      expect(run('ArrowDown').calls).toEqual([['keyboard', 'cursorDown', null]]);
+    });
+
+    test('Escape closes the suggest and find widgets', () => {
+      const ids = run('Escape').calls.map(c => c[1]);
+      expect(ids).toEqual(expect.arrayContaining(['hideSuggestWidget', 'closeFindWidget']));
+    });
+
+    test('symbols are typed so auto-closing brackets apply', () => {
+      expect(run('{').calls).toEqual([['keyboard', 'type', {text: '{'}]]);
+      expect(run('\\').calls).toEqual([['keyboard', 'type', {text: '\\'}]]);
+    });
+
+    test('unknown key names are ignored (forward compatible)', () => {
+      expect(run('F13')).toEqual({handled: false, calls: []});
+      expect(run('Hyper+Tab')).toEqual({handled: false, calls: []});
+      expect(run(42)).toEqual({handled: false, calls: []});
+      expect(run('toString')).toEqual({handled: false, calls: []});
+    });
+  });
 });

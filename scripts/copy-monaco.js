@@ -20,6 +20,31 @@ function copyDir(from, to) {
   }
 }
 
+// Extra-keys row (U7). Runs in the page (inlined below via toString) and in Jest.
+// Named keys run Monaco commands; one character is typed so auto-closing brackets apply.
+// Anything else is ignored so new key names stay forward compatible (C-EDITOR).
+// ponytail: Esc closes every transient widget at once, not just the topmost as desktop does.
+function applyKey(editor, key) {
+  var commands = {
+    Tab: ['tab'],
+    Escape: ['hideSuggestWidget', 'closeParameterHints', 'closeFindWidget', 'removeSecondaryCursors', 'cancelSelection'],
+    ArrowLeft: ['cursorLeft'],
+    ArrowRight: ['cursorRight'],
+    ArrowUp: ['cursorUp'],
+    ArrowDown: ['cursorDown']
+  };
+  if (typeof key !== 'string') { return false; }
+  if (Object.prototype.hasOwnProperty.call(commands, key)) {
+    commands[key].forEach(function (id) { editor.trigger('keyboard', id, null); });
+    return true;
+  }
+  if (key.length === 1) {
+    editor.trigger('keyboard', 'type', { text: key });
+    return true;
+  }
+  return false;
+}
+
 const html = `<!doctype html>
 <html>
 <head>
@@ -125,6 +150,8 @@ require(['vs/editor/editor.main'], function () {
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) { flushBuffer(); }
   });
+  editor.onDidFocusEditorText(function () { post({ type: 'focus', focused: true }); });
+  editor.onDidBlurEditorText(function () { post({ type: 'focus', focused: false }); });
   editor.onDidChangeCursorPosition(function (e) {
     post({ type: 'cursor', line: e.position.lineNumber, column: e.position.column });
   });
@@ -203,6 +230,7 @@ require(['vs/editor/editor.main'], function () {
       };
     }));
   }
+  ${applyKey}
   function onHost(raw) {
     var msg;
     try {
@@ -265,6 +293,11 @@ require(['vs/editor/editor.main'], function () {
       editor.layout();
       var caret = editor.getPosition();
       if (caret) { editor.revealPositionInCenterIfOutsideViewport(caret); }
+    } else if (msg.type === 'key') {
+      // Gboard keeps a composing region on the word at the caret. A model edit inside it leaves
+      // Monaco drawing the stale composed word; blur+focus in one task commits it and keeps the IME up.
+      if (document.activeElement === inputArea) { inputArea.blur(); inputArea.focus(); }
+      applyKey(editor, msg.key);
     } else if (msg.type === 'blur') {
       if (document.activeElement) { document.activeElement.blur(); }
     } else if (msg.type === 'breakpoints' && Array.isArray(msg.lines)) {
@@ -280,7 +313,7 @@ require(['vs/editor/editor.main'], function () {
 </html>
 `;
 
-module.exports = {html};
+module.exports = {html, applyKey};
 
 if (require.main === module) {
   if (!fs.existsSync(src)) {
