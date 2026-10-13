@@ -5,7 +5,7 @@
  */
 
 import React, {forwardRef, useEffect, useImperativeHandle, useRef, useState} from 'react';
-import {StyleSheet} from 'react-native';
+import {Keyboard, StyleSheet} from 'react-native';
 import {WebView} from 'react-native-webview';
 import type {WebViewMessageEvent} from 'react-native-webview';
 import {acceptBufferVersion, encodeHostMessage, parseWebMessage} from './monaco/protocol';
@@ -42,15 +42,24 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
   {onReady, onDirty, onText, onBufferText, onCursor, onComplete, onToggleBreakpoint, saveArmed},
   ref,
 ) {
-  const web = useRef<{injectJavaScript: (s: string) => void} | null>(null);
+  const web = useRef<{injectJavaScript: (s: string) => void; requestFocus?: () => void} | null>(
+    null,
+  );
   const [ready, setReady] = useState(false);
   const versions = useRef<Record<string, number>>({});
-  const send = (msg: Parameters<typeof encodeHostMessage>[0]) => {
+  // Messages sent before the page posts `ready` (a fresh mount after the welcome view) would be lost.
+  const queued = useRef<string[] | null>([]);
+  const inject = (payload: string) =>
     web.current?.injectJavaScript(
-      `window.dispatchEvent(new MessageEvent('message',{data:${JSON.stringify(
-        encodeHostMessage(msg),
-      )}})); true;`,
+      `window.dispatchEvent(new MessageEvent('message',{data:${JSON.stringify(payload)}})); true;`,
     );
+  const send = (msg: Parameters<typeof encodeHostMessage>[0]) => {
+    const payload = encodeHostMessage(msg);
+    if (queued.current) {
+      queued.current.push(payload);
+    } else {
+      inject(payload);
+    }
   };
 
   useImperativeHandle(ref, () => ({
@@ -77,6 +86,12 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     onReady?.();
   }, [ready, onReady]);
 
+  useEffect(() => {
+    const sub = Keyboard.addListener('keyboardDidHide', () => send({type: 'blur'}));
+    return () => sub.remove();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- send only reads refs
+  }, []);
+
   const onMessage = (event: WebViewMessageEvent) => {
     const msg = parseWebMessage(event.nativeEvent.data);
     if (!msg) {
@@ -84,6 +99,9 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     }
     if (msg.type === 'ready') {
       versions.current = {}; // a reloaded page restarts its versionIds
+      const pending = queued.current ?? [];
+      queued.current = null;
+      pending.forEach(inject);
       setReady(true);
       return;
     }
@@ -108,6 +126,11 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     }
     if (msg.type === 'toggleBreakpoint') {
       onToggleBreakpoint?.(msg.line);
+    }
+    if (msg.type === 'requestFocus') {
+      // A tap on non-editable page content never gives the WebView Android focus, and
+      // without it the page cannot raise the soft keyboard (KTD12 spike).
+      web.current?.requestFocus?.();
     }
   };
 

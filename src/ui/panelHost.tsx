@@ -30,6 +30,9 @@ export function toggleTerminalPanel(
 }
 
 export function PanelHost(props: {
+  // Shut panels stay mounted; their input must not take Android focus (it would
+  // receive keystrokes when the editor unmounts to the welcome view).
+  open?: boolean;
   activeTab: PanelTabId;
   onSelectTab: (tab: PanelTabId) => void;
   onClose: () => void;
@@ -112,6 +115,7 @@ export function PanelHost(props: {
           </ScrollView>
           <View style={styles.termInputRow}>
             <TextInput
+              editable={props.open !== false}
               value={termCmd}
               onChangeText={onTermCmd}
               onSubmitEditing={onRun}

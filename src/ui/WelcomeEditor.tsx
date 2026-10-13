@@ -1,0 +1,39 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file in the project root for details.
+ */
+
+import {Pressable, StyleSheet, Text, View} from 'react-native';
+
+type Props = {
+  onOpenFile: () => void;
+  onQuickOpen: () => void;
+  onNewFile: () => void;
+};
+
+// Shown instead of Monaco when no file is open (R8): nothing here accepts typing.
+export function WelcomeEditor({onOpenFile, onQuickOpen, onNewFile}: Props) {
+  const actions: Array<[string, () => void]> = [
+    ['Open File…', onOpenFile],
+    ['Go to File…', onQuickOpen],
+    ['New File', onNewFile],
+  ];
+  return (
+    <View testID="welcome-editor" style={styles.box}>
+      <Text style={styles.title}>No file open</Text>
+      {actions.map(([label, onPress]) => (
+        <Pressable key={label} onPress={onPress} accessibilityRole="button" style={styles.action}>
+          <Text style={styles.label}>{label}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  box: {flex: 1, justifyContent: 'center', backgroundColor: '#1e1e1e', paddingHorizontal: 28},
+  title: {color: '#ccc', fontSize: 18, fontWeight: '600', marginBottom: 16},
+  action: {minHeight: 44, justifyContent: 'center'},
+  label: {color: '#3794ff', fontSize: 16},
+});

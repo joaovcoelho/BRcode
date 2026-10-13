@@ -17,14 +17,6 @@ function copyDir(from, to) {
   }
 }
 
-if (!fs.existsSync(src)) {
-  console.warn('monaco-editor min/vs missing; skip copy');
-  process.exit(0);
-}
-
-fs.rmSync(path.dirname(dest), {recursive: true, force: true});
-copyDir(src, dest);
-
 const html = `<!doctype html>
 <html>
 <head>
@@ -32,11 +24,6 @@ const html = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"/>
 <style>
 html,body,#ed{height:100%;margin:0;background:#1e1e1e;overflow:hidden}
-/* ponytail: Monaco's 1x1 .inputarea is invisible to Android IME; cover the editor so typing works. Ceiling: composition/IME quirks on some OEM keyboards — upgrade: dedicated mobile input overlay. */
-.monaco-editor textarea.inputarea{
-  position:absolute!important;inset:0!important;width:100%!important;height:100%!important;
-  opacity:0!important;font-size:16px!important;z-index:5!important;
-}
 .brcode-breakpoint{background:#e51400;border-radius:50%;width:10px!important;height:10px!important;margin-left:6px;margin-top:6px}
 </style>
 </head>
@@ -66,7 +53,9 @@ require(['vs/editor/editor.main'], function () {
     lineHeight: 18,
     lineNumbers: 'on',
     glyphMargin: true,
-    mouseWheelZoom: false
+    mouseWheelZoom: false,
+    // Pin the textarea input path: EditContext (WebView 121+) is untested with Gboard here.
+    editContext: false
   });
   var completeRequestId = 0;
   var pendingCompletions = null;
@@ -136,7 +125,48 @@ require(['vs/editor/editor.main'], function () {
   editor.onDidChangeCursorPosition(function (e) {
     post({ type: 'cursor', line: e.position.lineNumber, column: e.position.column });
   });
-  document.getElementById('ed').addEventListener('click', function () { editor.focus(); });
+  // Monaco's own touch handling places the caret (R5), but its focus() runs inside a
+  // preventDefault-ed touchend, so Android never raises the soft keyboard. Re-focusing
+  // after Monaco's tap (still within the user activation) does. Swipes are not taps.
+  // Without Android focus on the WebView (tap on non-editable content) ask the host for it
+  // and raise the keyboard once it lands.
+  // ponytail: blur+focus per tap; Gboard verified on API 34. Other IMEs: re-run the KTD12 spike.
+  function raiseKeyboard() {
+    var ta = document.activeElement;
+    if (ta && ta.classList.contains('inputarea')) { ta.blur(); ta.focus(); }
+  }
+  document.getElementById('ed').addEventListener('-monaco-gesturetap', function () {
+    if (document.hasFocus()) {
+      setTimeout(raiseKeyboard, 0);
+      return;
+    }
+    var tapAt = Date.now();
+    window.addEventListener('focus', function () {
+      if (Date.now() - tapAt < 1000) { raiseKeyboard(); }
+    }, {once: true});
+    post({ type: 'requestFocus' });
+  }, true);
+  // On Android Monaco mirrors only the current word into the textarea. With the caret at
+  // its start Gboard sends a real Backspace keydown, which Monaco drops while it thinks a
+  // composition is open (Gboard's composing region from the tap). The textarea has nothing
+  // to delete there anyway, so delete in the model.
+  var inputArea = editor.getDomNode().querySelector('textarea.inputarea');
+  inputArea.addEventListener('keydown', function (e) {
+    if (e.keyCode === 8 && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey
+        && inputArea.selectionStart === 0 && inputArea.selectionEnd === 0) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      editor.trigger('keyboard', 'deleteLeft', null);
+    }
+  }, true);
+  // Long-press selects the word under the finger; the context menu then copies/cuts it.
+  editor.onContextMenu(function (e) {
+    var p = e.target.position;
+    var word = p && model.getWordAtPosition(p);
+    if (word) {
+      editor.setSelection(new monaco.Selection(p.lineNumber, word.startColumn, p.lineNumber, word.endColumn));
+    }
+  });
   editor.onMouseDown(function (e) {
     if (e.target.type === monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN && e.target.position) {
       post({ type: 'toggleBreakpoint', line: e.target.position.lineNumber });
@@ -228,6 +258,8 @@ require(['vs/editor/editor.main'], function () {
     } else if (msg.type === 'completions' && typeof msg.requestId === 'number' && Array.isArray(msg.items)) {
       pendingCompletions = { requestId: msg.requestId, items: msg.items };
       editor.trigger('brcode', 'editor.action.triggerSuggest', {});
+    } else if (msg.type === 'blur') {
+      if (document.activeElement) { document.activeElement.blur(); }
     } else if (msg.type === 'breakpoints' && Array.isArray(msg.lines)) {
       updateBreakpointDecorations(msg.lines.filter(function (line) { return typeof line === 'number'; }));
     }
@@ -241,5 +273,15 @@ require(['vs/editor/editor.main'], function () {
 </html>
 `;
 
-fs.writeFileSync(path.join(path.dirname(dest), 'index.html'), html);
-console.log('copied monaco assets');
+module.exports = {html};
+
+if (require.main === module) {
+  if (!fs.existsSync(src)) {
+    console.warn('monaco-editor min/vs missing; skip copy');
+    process.exit(0);
+  }
+  fs.rmSync(path.dirname(dest), {recursive: true, force: true});
+  copyDir(src, dest);
+  fs.writeFileSync(path.join(path.dirname(dest), 'index.html'), html);
+  console.log('copied monaco assets');
+}

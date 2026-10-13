@@ -136,4 +136,19 @@ describe('monaco protocol', () => {
     );
     expect(load).toEqual({type: 'load', text: 't', language: 'ts', uri: 'content://a', dirty: true});
   });
+
+  test('requestFocus (tap without Android focus) parses; extra fields are dropped', () => {
+    expect(parseWebMessage(JSON.stringify({type: 'requestFocus', x: 1}))).toEqual({type: 'requestFocus'});
+  });
+
+  test('generated editor HTML has no full-size inputarea rule that takes taps (R5)', () => {
+    const {html} = require('../../../../scripts/copy-monaco') as {html: string};
+    const rules = html.match(/[^{}]*inputarea[^{}]*\{[^}]*\}/g) ?? [];
+    for (const rule of rules) {
+      const body = rule.replace(/\s/g, '');
+      const fullSize = /inset:0|width:100%|height:100%/.test(body);
+      expect(fullSize && !body.includes('pointer-events:none')).toBe(false);
+    }
+    expect(html).toContain('editContext: false');
+  });
 });

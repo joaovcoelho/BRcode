@@ -139,6 +139,7 @@ import {
   toLayoutDTO,
 } from './layout';
 import { MonacoEditor, type MonacoHandle } from './MonacoEditor';
+import { WelcomeEditor } from './WelcomeEditor';
 import { useEditorTabs, useHotExit } from './useEditorTabs';
 import { PanelHost, toggleTerminalPanel, type PanelTabId } from './panelHost';
 import { MAX_SEARCH_HITS, type SearchHit } from './searchHits';
@@ -248,13 +249,15 @@ export function EditorShell() {
   const editorTabs = useEditorTabs.getState;
   useHotExit();
   const restoreRef = useRef(async () => {});
-  const [monacoReady] = useState(() => {
-    let resolve = () => {};
-    const promise = new Promise<void>((r) => {
-      resolve = r;
-    });
-    return { promise, resolve };
-  });
+  // Monaco is unmounted while the welcome view shows; work for it waits here until it is ready.
+  const pendingEditor = useRef<((m: MonacoHandle) => void) | null>(null);
+  const withEditor = (fn: (m: MonacoHandle) => void) => {
+    if (monaco.current) {
+      fn(monaco.current);
+    } else {
+      pendingEditor.current = fn;
+    }
+  };
   const [line, setLine] = useState(1);
   const [col, setCol] = useState(1);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -497,8 +500,7 @@ export function EditorShell() {
     }
     editorTabs().restore(id, saved, changed);
     if (active) {
-      // Not awaited: Monaco mounts only after boot finishes.
-      void monacoReady.promise.then(() => loadFile(active));
+      void loadFile(active);
     }
   };
 
@@ -527,15 +529,17 @@ export function EditorShell() {
         return;
       }
       setActiveWebview(null);
-      monaco.current?.load(loaded.text, nextLang, { uri: entry.uri, dirty: !!buffered });
-      if (line && line > 0) {
-        monaco.current?.goto(line);
-      }
+      const lines = getBreakpoints(entry.uri);
+      withEditor((m) => {
+        m.load(loaded.text, nextLang, { uri: entry.uri, dirty: !!buffered });
+        if (line && line > 0) {
+          m.goto(line);
+        }
+        m.breakpoints(lines);
+      });
       setLang(nextLang);
       setSelectedUri(entry.uri);
-      const lines = getBreakpoints(entry.uri);
       setBreakLines(lines);
-      monaco.current?.breakpoints(lines);
       setDirty(!!buffered);
       setSidebarOpen((open) =>
         dismissSidebarAfterPick(orientationOf(width, height), open),
@@ -567,7 +571,6 @@ export function EditorShell() {
       return;
     }
     setSelectedUri(null);
-    monaco.current?.load('', 'plaintext');
     setLang('plaintext');
     setDirty(false);
   };
@@ -660,7 +663,7 @@ export function EditorShell() {
 
   const onNewUntitled = () => {
     const buf = openUntitled();
-    monaco.current?.load('', languageOf(buf.name), { uri: buf.uri, dirty: false });
+    withEditor((m) => m.load('', languageOf(buf.name), { uri: buf.uri, dirty: false }));
     setSelectedUri(buf.uri);
     setLang(languageOf(buf.name));
     editorTabs().open({ uri: buf.uri, name: buf.name });
@@ -769,7 +772,6 @@ export function EditorShell() {
               await files().remove(workspaceUri, selectedUri);
               editorTabs().close(selectedUri);
               setSelectedUri(null);
-              monaco.current?.load('', 'plaintext');
               setLang('plaintext');
               setDirty(false);
               await refresh(workspaceUri);
@@ -1323,6 +1325,15 @@ export function EditorShell() {
       <View style={styles.editor}>
         {activeWebview ? (
           <ExtWebView dto={activeWebview} />
+        ) : !selectedUri ? (
+          <WelcomeEditor
+            onOpenFile={() => {
+              setActiveActivity('explorer');
+              setSidebarOpen(true);
+            }}
+            onQuickOpen={() => void openQuickOpen()}
+            onNewFile={onNewUntitled}
+          />
         ) : (
           <MonacoEditor
             ref={monaco}
@@ -1343,7 +1354,11 @@ export function EditorShell() {
             onReady={() => {
               monaco.current?.wrap(wrapOn);
               monaco.current?.font(fontSize);
-              monacoReady.resolve();
+              const pending = pendingEditor.current;
+              pendingEditor.current = null;
+              if (pending && monaco.current) {
+                pending(monaco.current);
+              }
             }}
           />
         )}
@@ -1358,6 +1373,7 @@ export function EditorShell() {
       pointerEvents={layout.panelOpen ? 'auto' : 'none'}
     >
       <PanelHost
+        open={layout.panelOpen}
         activeTab={panelTab}
         onSelectTab={setPanelTab}
         onClose={() => setPanelOpen(false)}

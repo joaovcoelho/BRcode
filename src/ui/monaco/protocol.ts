@@ -35,7 +35,9 @@ export type HostToWeb =
   | {type: 'font'; size: number}
   | {type: 'diagnostics'; items: MarkerDTO[]}
   | {type: 'completions'; items: CompletionDTO[]; requestId: number}
-  | {type: 'breakpoints'; lines: number[]};
+  | {type: 'breakpoints'; lines: number[]}
+  // The soft keyboard was dismissed: drop editor focus so a scroll does not bring it back.
+  | {type: 'blur'};
 
 export type WebToHost =
   | {type: 'ready'}
@@ -44,6 +46,8 @@ export type WebToHost =
   | {type: 'cursor'; line: number; column: number}
   | {type: 'complete'; requestId: number; position: {line: number; column: number}}
   | {type: 'toggleBreakpoint'; line: number}
+  // A tap in the editor while the WebView lacks Android focus (it cannot raise the keyboard).
+  | {type: 'requestFocus'}
   // Debounced full text of a dirty model; versionId increases on every change (KTD9).
   | {type: 'bufferText'; uri: string; text: string; versionId: number};
 
@@ -91,6 +95,9 @@ export function parseWebMessage(raw: string): WebToHost | null {
     }
     if (msg.type === 'toggleBreakpoint' && typeof msg.line === 'number') {
       return {type: 'toggleBreakpoint', line: msg.line};
+    }
+    if (msg.type === 'requestFocus') {
+      return {type: 'requestFocus'};
     }
     if (
       msg.type === 'bufferText' &&
