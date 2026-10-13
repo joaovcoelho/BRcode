@@ -14,6 +14,7 @@ import {
   SIDEBAR_LANDSCAPE_MAX_FRACTION,
   WRAP_DEFAULT_ON,
   asActivityId,
+  backTarget,
   clampPanelHeight,
   dismissSidebarAfterPick,
   openExplorer,
@@ -111,5 +112,17 @@ describe('layout', () => {
     expect(ICON_FONT_SIZE).toBeGreaterThanOrEqual(24);
     expect(WRAP_DEFAULT_ON).toBe(true);
     expect(glyphs).not.toEqual(['☰', '⌕', '⎇', '▷', '▦']);
+  });
+
+  test('Back closes one layer at a time, then backgrounds instead of finishing', () => {
+    const all = {overlay: true, drawer: true, diff: true, panel: true};
+    // Palette open over everything: only the overlay closes.
+    expect(backTarget(all)).toBe('overlay');
+    expect(backTarget({...all, overlay: false})).toBe('drawer');
+    expect(backTarget({overlay: false, drawer: false, diff: true, panel: true})).toBe('diff');
+    expect(backTarget({overlay: false, drawer: false, diff: false, panel: true})).toBe('panel');
+    expect(backTarget({overlay: false, drawer: false, diff: false, panel: false})).toBe(
+      'background',
+    );
   });
 });

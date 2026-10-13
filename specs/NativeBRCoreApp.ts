@@ -19,6 +19,8 @@ export interface Spec extends TurboModule {
   share(title: string, text: string): Promise<void>;
   openExternal(url: string): Promise<void>;
   appDirs(): AppDirs;
+  // Back with nothing left to close: background the task instead of finishing it.
+  moveTaskToBack(): void;
 }
 
 export default TurboModuleRegistry.getEnforcing<Spec>('NativeBRCoreApp');

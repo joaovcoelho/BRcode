@@ -6,7 +6,7 @@
 
 import {bootServices, disposeServices} from '../core';
 import {registerCommands} from '../core/commands';
-import {registerConfiguration} from '../core/configuration';
+import {nativeConfigFs, registerConfiguration, type ConfigFs} from '../core/configuration';
 import {registerExtHost} from '../core/extHost';
 import {registerFiles} from '../core/files';
 import {registerMarkers} from '../core/markers';
@@ -37,7 +37,7 @@ const REVISION = 'r1';
 let handle: HostHandle | null = null;
 let bootError: unknown = null;
 
-function startHost(): HostHandle {
+function startHost(configFs?: ConfigFs): HostHandle {
   if (handle?.ready) {
     return handle;
   }
@@ -53,7 +53,7 @@ function startHost(): HostHandle {
     registerWorkspace();
     registerFiles();
     registerCommands();
-    registerConfiguration();
+    registerConfiguration(configFs ? {fs: configFs} : undefined);
     registerWorkingCopy();
     registerSearch();
     registerExtHost();
@@ -77,7 +77,7 @@ function startHost(): HostHandle {
 }
 
 export async function bootHost(): Promise<HostHandle> {
-  return startHost();
+  return startHost(handle?.ready ? undefined : await nativeConfigFs());
 }
 
 export async function disposeHost(): Promise<void> {

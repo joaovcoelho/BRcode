@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-import {encodeHostMessage, parseWebMessage} from '../protocol';
+import {acceptBufferVersion, encodeHostMessage, parseWebMessage} from '../protocol';
 
 describe('monaco protocol', () => {
   test('load then saveRequest yields the edited string', () => {
@@ -112,5 +112,28 @@ describe('monaco protocol', () => {
       line: 1,
       column: 1,
     });
+  });
+
+  test('bufferText carries uri, text and an integer versionId', () => {
+    const raw = {type: 'bufferText', uri: 'content://a', text: 'x', versionId: 3};
+    expect(parseWebMessage(JSON.stringify(raw))).toEqual(raw);
+    expect(parseWebMessage(JSON.stringify({...raw, versionId: 1.5}))).toBeNull();
+    expect(parseWebMessage(JSON.stringify({...raw, uri: 7}))).toBeNull();
+  });
+
+  test('versionIds from a bufferText stream must increase; older ones are dropped', () => {
+    const seen: Record<string, number> = {};
+    expect(acceptBufferVersion(seen, 'a', 1)).toBe(true);
+    expect(acceptBufferVersion(seen, 'a', 2)).toBe(true);
+    expect(acceptBufferVersion(seen, 'a', 2)).toBe(false);
+    expect(acceptBufferVersion(seen, 'a', 1)).toBe(false);
+    expect(acceptBufferVersion(seen, 'b', 1)).toBe(true);
+  });
+
+  test('load can name the buffer uri and restore it dirty (additive fields)', () => {
+    const load = JSON.parse(
+      encodeHostMessage({type: 'load', text: 't', language: 'ts', uri: 'content://a', dirty: true}),
+    );
+    expect(load).toEqual({type: 'load', text: 't', language: 'ts', uri: 'content://a', dirty: true});
   });
 });

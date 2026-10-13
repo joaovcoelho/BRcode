@@ -8,6 +8,7 @@ function loadApp(): {
   clipboard(text?: string): string;
   share(title: string, text: string): Promise<void>;
   openExternal(url: string): Promise<void>;
+  moveTaskToBack(): void;
 } {
   return require('../../specs/NativeBRCoreApp').default;
 }
@@ -22,4 +23,8 @@ export async function share(title: string, text: string): Promise<void> {
 
 export async function openExternal(url: string): Promise<void> {
   await loadApp().openExternal(url);
+}
+
+export function moveTaskToBack(): void {
+  loadApp().moveTaskToBack();
 }

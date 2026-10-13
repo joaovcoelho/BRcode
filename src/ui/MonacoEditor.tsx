@@ -8,14 +8,15 @@ import React, {forwardRef, useEffect, useImperativeHandle, useRef, useState} fro
 import {StyleSheet} from 'react-native';
 import {WebView} from 'react-native-webview';
 import type {WebViewMessageEvent} from 'react-native-webview';
-import {encodeHostMessage, parseWebMessage} from './monaco/protocol';
+import {acceptBufferVersion, encodeHostMessage, parseWebMessage} from './monaco/protocol';
 import type {CompletionDTO, MarkerDTO} from './monaco/protocol';
 
 const AnyWebView = WebView as unknown as React.ComponentType<Record<string, unknown>>;
 
 export type MonacoHandle = {
-  load: (text: string, language?: string) => void;
+  load: (text: string, language?: string, buffer?: {uri: string; dirty: boolean}) => void;
   requestSave: () => void;
+  saved: () => void;
   find: () => void;
   replace: () => void;
   goto: (line: number) => void;
@@ -30,6 +31,7 @@ type Props = {
   onReady?: () => void;
   onDirty?: (dirty: boolean) => void;
   onText?: (text: string) => void;
+  onBufferText?: (uri: string, text: string) => void;
   onCursor?: (line: number, column: number) => void;
   onComplete?: (requestId: number, position: {line: number; column: number}) => void;
   onToggleBreakpoint?: (line: number) => void;
@@ -37,11 +39,12 @@ type Props = {
 };
 
 export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEditor(
-  {onReady, onDirty, onText, onCursor, onComplete, onToggleBreakpoint, saveArmed},
+  {onReady, onDirty, onText, onBufferText, onCursor, onComplete, onToggleBreakpoint, saveArmed},
   ref,
 ) {
   const web = useRef<{injectJavaScript: (s: string) => void} | null>(null);
   const [ready, setReady] = useState(false);
+  const versions = useRef<Record<string, number>>({});
   const send = (msg: Parameters<typeof encodeHostMessage>[0]) => {
     web.current?.injectJavaScript(
       `window.dispatchEvent(new MessageEvent('message',{data:${JSON.stringify(
@@ -51,10 +54,11 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
   };
 
   useImperativeHandle(ref, () => ({
-    load: (text: string, language = 'plaintext') => {
-      send({type: 'load', text, language});
+    load: (text: string, language = 'plaintext', buffer?: {uri: string; dirty: boolean}) => {
+      send({type: 'load', text, language, ...buffer});
     },
     requestSave: () => send({type: 'saveRequest'}),
+    saved: () => send({type: 'saveResult', ok: true}),
     find: () => send({type: 'find'}),
     replace: () => send({type: 'replace'}),
     goto: (line: number) => send({type: 'goto', line}),
@@ -79,11 +83,18 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
       return;
     }
     if (msg.type === 'ready') {
+      versions.current = {}; // a reloaded page restarts its versionIds
       setReady(true);
       return;
     }
     if (msg.type === 'dirty') {
       onDirty?.(msg.dirty);
+      return;
+    }
+    if (msg.type === 'bufferText') {
+      if (acceptBufferVersion(versions.current, msg.uri, msg.versionId)) {
+        onBufferText?.(msg.uri, msg.text);
+      }
       return;
     }
     if (msg.type === 'text' && saveArmed) {

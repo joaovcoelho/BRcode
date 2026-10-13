@@ -24,7 +24,8 @@ export type CompletionDTO = {
 };
 
 export type HostToWeb =
-  | {type: 'load'; text: string; language?: string}
+  // `uri` names the buffer for `bufferText`; `dirty` restores a hot-exit buffer as unsaved.
+  | {type: 'load'; text: string; language?: string; uri?: string; dirty?: boolean}
   | {type: 'saveRequest'}
   | {type: 'saveResult'; ok: boolean; error?: string}
   | {type: 'find'}
@@ -42,7 +43,9 @@ export type WebToHost =
   | {type: 'text'; text: string}
   | {type: 'cursor'; line: number; column: number}
   | {type: 'complete'; requestId: number; position: {line: number; column: number}}
-  | {type: 'toggleBreakpoint'; line: number};
+  | {type: 'toggleBreakpoint'; line: number}
+  // Debounced full text of a dirty model; versionId increases on every change (KTD9).
+  | {type: 'bufferText'; uri: string; text: string; versionId: number};
 
 export function parseWebMessage(raw: string): WebToHost | null {
   try {
@@ -58,6 +61,7 @@ export function parseWebMessage(raw: string): WebToHost | null {
       line?: number;
       column?: number;
       requestId?: number;
+      versionId?: number;
       position?: {line?: number; column?: number};
     };
     if (msg.type === 'ready') {
@@ -88,6 +92,14 @@ export function parseWebMessage(raw: string): WebToHost | null {
     if (msg.type === 'toggleBreakpoint' && typeof msg.line === 'number') {
       return {type: 'toggleBreakpoint', line: msg.line};
     }
+    if (
+      msg.type === 'bufferText' &&
+      typeof msg.uri === 'string' &&
+      typeof msg.text === 'string' &&
+      Number.isInteger(msg.versionId)
+    ) {
+      return {type: 'bufferText', uri: msg.uri, text: msg.text, versionId: msg.versionId as number};
+    }
     return null;
   } catch {
     return null;
@@ -96,4 +108,17 @@ export function parseWebMessage(raw: string): WebToHost | null {
 
 export function encodeHostMessage(msg: HostToWeb): string {
   return JSON.stringify(msg);
+}
+
+/** Records `versionId` for `uri`; false when it is not newer than the last one seen. */
+export function acceptBufferVersion(
+  seen: Record<string, number>,
+  uri: string,
+  versionId: number,
+): boolean {
+  if (versionId <= (seen[uri] ?? -Infinity)) {
+    return false;
+  }
+  seen[uri] = versionId;
+  return true;
 }

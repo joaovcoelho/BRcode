@@ -92,7 +92,8 @@ import {
   runTest,
   type TestItemDTO,
 } from '../host/testing';
-import { clipboard } from '../host/app';
+import { clipboard, moveTaskToBack } from '../host/app';
+import { baseStat, flushHotExit, loadHotExit, scheduleHotExit, staleUris } from '../host/hotExit';
 import {
   chordFromNativeEvent,
   commandIdForKey,
@@ -130,6 +131,7 @@ import {
   ICON_FONT_SIZE,
   WRAP_DEFAULT_ON,
   type ActivityId,
+  backTarget,
   clampPanelHeight,
   dismissSidebarAfterPick,
   openExplorer,
@@ -137,6 +139,7 @@ import {
   toLayoutDTO,
 } from './layout';
 import { MonacoEditor, type MonacoHandle } from './MonacoEditor';
+import { useEditorTabs, useHotExit } from './useEditorTabs';
 import { PanelHost, toggleTerminalPanel, type PanelTabId } from './panelHost';
 import { MAX_SEARCH_HITS, type SearchHit } from './searchHits';
 import {
@@ -163,7 +166,6 @@ const NAME_TITLE: Record<Exclude<NameKind, null>, string> = {
   goto: 'Go to Line',
 };
 const DEBUG_UNAVAILABLE = 'Debug unavailable · no session';
-type Tab = { uri: string; name: string };
 const MIN_FONT = 10;
 const MAX_FONT = 22;
 
@@ -240,7 +242,19 @@ export function EditorShell() {
   const [nameValue, setNameValue] = useState('');
   const [lang, setLang] = useState('plaintext');
   const [bootDone, setBootDone] = useState(false);
-  const [tabs, setTabs] = useState<Array<Tab>>([]);
+  const tabs = useEditorTabs((s) => s.tabs);
+  const dirtyBuffers = useEditorTabs((s) => s.dirty);
+  const stale = useEditorTabs((s) => s.stale);
+  const editorTabs = useEditorTabs.getState;
+  useHotExit();
+  const restoreRef = useRef(async () => {});
+  const [monacoReady] = useState(() => {
+    let resolve = () => {};
+    const promise = new Promise<void>((r) => {
+      resolve = r;
+    });
+    return { promise, resolve };
+  });
   const [line, setLine] = useState(1);
   const [col, setCol] = useState(1);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -307,6 +321,7 @@ export function EditorShell() {
         await refresh(last).catch((err) => {
           setError(formatFileError(err));
         });
+        await restoreRef.current();
       }
       setBootDone(true);
     })();
@@ -331,16 +346,28 @@ export function EditorShell() {
       });
   }, [workspaceUri]);
 
+  const overlayOpen =
+    paletteOpen || quickOpen || menuOpen || !!nameKind || settingsOpen || vsixOpen || taskOpen || !!hover;
   useEffect(() => {
-    if (!panelOpen) {
-      return;
-    }
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      setPanelOpen(false);
+      // Overlays and the portrait drawer are Modals: Android routes Back to their onRequestClose.
+      switch (backTarget({ overlay: overlayOpen, drawer: sidebarOpen, diff: false, panel: panelOpen })) {
+        case 'drawer':
+          setSidebarOpen(false);
+          break;
+        case 'panel':
+          setPanelOpen(false);
+          break;
+        case 'background':
+          // Buffers are already in hot exit; never finish the activity.
+          void flushHotExit();
+          moveTaskToBack();
+          break;
+      }
       return true;
     });
     return () => sub.remove();
-  }, [panelOpen]);
+  }, [overlayOpen, sidebarOpen, panelOpen]);
 
   useEffect(() => {
     if (!panelOpen || panelTab !== 'terminal' || term.current.mode !== 'idle') {
@@ -439,12 +466,14 @@ export function EditorShell() {
   const openFolder = async () => {
     try {
       const uri = await files().pickTree();
+      await flushHotExit();
+      editorTabs().reset();
       await publishFolder(uri);
       await syncWorkspace();
       await startExtHost().catch(() => {});
       setWorkspaceUri(uri);
-      setTabs([]);
       await refresh(uri);
+      await restoreSession();
       setError(null);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -455,9 +484,33 @@ export function EditorShell() {
     }
   };
 
+  const restoreSession = async () => {
+    const id = getWorkspaceIdentity()?.id;
+    if (!id) {
+      return;
+    }
+    const saved = await loadHotExit(id);
+    const changed = saved ? await staleUris(saved.dirty) : [];
+    const active = saved?.tabs.find((t) => t.uri === saved.activeUri);
+    if (active) {
+      setSelectedUri(active.uri);
+    }
+    editorTabs().restore(id, saved, changed);
+    if (active) {
+      // Not awaited: Monaco mounts only after boot finishes.
+      void monacoReady.promise.then(() => loadFile(active));
+    }
+  };
+
+  restoreRef.current = restoreSession;
+
   const loadFile = async (entry: { uri: string; name: string }, line?: number) => {
     try {
-      const loaded = await read(entry.uri);
+      const buffered = editorTabs().dirty[entry.uri];
+      const loaded = buffered ?? (await read(entry.uri));
+      if (!buffered) {
+        void baseStat(entry.uri).then((base) => editorTabs().setBase(entry.uri, base));
+      }
       const nextLang = contributedLanguage(entry.name) ?? languageOf(entry.name);
       if (matchesCustomEditor(entry.name, customEditorPatterns())) {
         const wv = createWebview(entry.name, customEditorHtml(entry.uri));
@@ -469,14 +522,12 @@ export function EditorShell() {
           dismissSidebarAfterPick(orientationOf(width, height), open),
         );
         setQuickOpen(false);
-        setTabs((prev) =>
-          prev.some((t) => t.uri === entry.uri) ? prev : [...prev, editorTab(entry)],
-        );
+        editorTabs().open(editorTab(entry));
         setError(null);
         return;
       }
       setActiveWebview(null);
-      monaco.current?.load(loaded.text, nextLang);
+      monaco.current?.load(loaded.text, nextLang, { uri: entry.uri, dirty: !!buffered });
       if (line && line > 0) {
         monaco.current?.goto(line);
       }
@@ -485,30 +536,20 @@ export function EditorShell() {
       const lines = getBreakpoints(entry.uri);
       setBreakLines(lines);
       monaco.current?.breakpoints(lines);
-      setDirty(false);
+      setDirty(!!buffered);
       setSidebarOpen((open) =>
         dismissSidebarAfterPick(orientationOf(width, height), open),
       );
       setQuickOpen(false);
-      setTabs((prev) =>
-        prev.some((t) => t.uri === entry.uri) ? prev : [...prev, editorTab(entry)],
-      );
+      editorTabs().open(editorTab(entry));
       setError(null);
     } catch (err) {
       setError(formatFileError(err));
     }
   };
 
-  const onOpenFile = (entry: FileEntryDTO) => {
-    if (dirty) {
-      Alert.alert('Discard changes?', 'Unsaved edits will be lost.', [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Discard', style: 'destructive', onPress: () => void loadFile(entry) },
-      ]);
-      return;
-    }
-    void loadFile(entry);
-  };
+  // Switching keeps the dirty buffer: the WebView flushes its bufferText before loading the next file.
+  const onOpenFile = (entry: FileEntryDTO) => void loadFile(entry);
 
   const closeTab = (uri: string) => {
     if (activeWebview) {
@@ -516,7 +557,7 @@ export function EditorShell() {
       setActiveWebview(null);
     }
     const next = tabs.filter((t) => t.uri !== uri);
-    setTabs(next);
+    editorTabs().close(uri);
     if (selectedUri !== uri) {
       return;
     }
@@ -548,6 +589,10 @@ export function EditorShell() {
   };
 
   const onSave = () => {
+    if (selectedUri && stale[selectedUri]) {
+      setStatus('Changed on disk: pick "Keep my edits" or "Reload from disk" first');
+      return;
+    }
     if (selectedUri && isUntitled(selectedUri)) {
       setNameKind('new');
       setNameValue('untitled.txt');
@@ -572,6 +617,8 @@ export function EditorShell() {
         setNameValue('untitled.txt');
         return;
       }
+      editorTabs().saved(selectedUri);
+      monaco.current?.saved();
       setStatus(
         'conflict' in result && result.conflict
           ? `Changed outside BRcode: your edits were saved as ${result.conflict}`
@@ -586,8 +633,8 @@ export function EditorShell() {
     }
   };
 
-  const confirmIfDirty = (action: () => void) => {
-    if (!dirty) {
+  const confirmIfDirty = (action: () => void, isDirty = dirty) => {
+    if (!isDirty) {
       action();
       return;
     }
@@ -597,21 +644,36 @@ export function EditorShell() {
     ]);
   };
 
+  const onKeepEdits = async (uri: string) => {
+    setStatus('');
+    editorTabs().keepEdits(uri, await baseStat(uri));
+  };
+
+  const onReloadFromDisk = (uri: string) => {
+    setStatus('');
+    const tab = tabs.find((t) => t.uri === uri);
+    editorTabs().saved(uri);
+    if (tab) {
+      void loadFile(tab);
+    }
+  };
+
   const onNewUntitled = () => {
-    confirmIfDirty(() => {
-      const buf = openUntitled();
-      monaco.current?.load('', languageOf(buf.name));
-      setSelectedUri(buf.uri);
-      setLang(languageOf(buf.name));
-      setTabs((prev) =>
-        prev.some((t) => t.uri === buf.uri) ? prev : [...prev, { uri: buf.uri, name: buf.name }],
-      );
-      setDirty(false);
-    });
+    const buf = openUntitled();
+    monaco.current?.load('', languageOf(buf.name), { uri: buf.uri, dirty: false });
+    setSelectedUri(buf.uri);
+    setLang(languageOf(buf.name));
+    editorTabs().open({ uri: buf.uri, name: buf.name });
+    setDirty(false);
   };
 
   const closeFolder = () => {
     confirmIfDirty(() => {
+      const id = editorTabs().sessionId;
+      editorTabs().reset();
+      if (id) {
+        scheduleHotExit(id, { tabs: [], activeUri: null, dirty: {} }, true);
+      }
       if (workspaceUri) {
         files().releaseTree(workspaceUri);
       }
@@ -620,9 +682,8 @@ export function EditorShell() {
       setEntries([]);
       setChildrenByUri({});
       setSelectedDirUri(null);
-      setTabs([]);
       setLang('plaintext');
-    });
+    }, dirty || Object.keys(dirtyBuffers).length > 0);
   };
 
   const runNamed = async () => {
@@ -670,7 +731,7 @@ export function EditorShell() {
           const old = selectedUri;
           setSelectedUri(created.uri);
           setLang(languageOf(name));
-          setTabs((prev) => prev.map((t) => (t.uri === old ? { uri: created.uri, name } : t)));
+          editorTabs().rename(old, { uri: created.uri, name });
           setSaveArmed(true);
           monaco.current?.requestSave();
         } else {
@@ -681,7 +742,7 @@ export function EditorShell() {
         const next = await files().rename(workspaceUri, selectedUri, name);
         setSelectedUri(next);
         setLang(languageOf(name));
-        setTabs((prev) => prev.map((t) => (t.uri === selectedUri ? { uri: next, name } : t)));
+        editorTabs().rename(selectedUri, { uri: next, name });
         await refresh(workspaceUri);
       } else if (kind === 'copy' && selectedUri) {
         await files().copy(workspaceUri, selectedUri, workspaceUri, name);
@@ -706,7 +767,7 @@ export function EditorShell() {
           void (async () => {
             try {
               await files().remove(workspaceUri, selectedUri);
-              setTabs((prev) => prev.filter((t) => t.uri !== selectedUri));
+              editorTabs().close(selectedUri);
               setSelectedUri(null);
               monaco.current?.load('', 'plaintext');
               setLang('plaintext');
@@ -1227,17 +1288,16 @@ export function EditorShell() {
               <Pressable onPress={() => onOpenFile({ ...tab, type: 'file' })} style={styles.tabHit}>
                 <Text style={styles.tabLabel} numberOfLines={1}>
                   {tab.name}
-                  {dirty && tab.uri === selectedUri ? ' •' : ''}
+                  {(tab.uri === selectedUri ? dirty : !!dirtyBuffers[tab.uri]) ? ' •' : ''}
                 </Text>
               </Pressable>
               <Pressable
-                onPress={() => {
-                  if (tab.uri === selectedUri) {
-                    confirmIfDirty(() => closeTab(tab.uri));
-                    return;
-                  }
-                  closeTab(tab.uri);
-                }}
+                onPress={() =>
+                  confirmIfDirty(
+                    () => closeTab(tab.uri),
+                    tab.uri === selectedUri ? dirty : !!dirtyBuffers[tab.uri],
+                  )
+                }
                 accessibilityLabel={`Close ${tab.name}`}
                 style={styles.tabClose}
               >
@@ -1249,6 +1309,17 @@ export function EditorShell() {
       ) : null}
       {error ? <Text style={styles.err}>{error}</Text> : null}
       {status ? <Text style={styles.status}>{status}</Text> : null}
+      {selectedUri && stale[selectedUri] ? (
+        <View testID="stale-banner" style={styles.banner}>
+          <Text style={styles.bannerText}>This file changed on disk since your unsaved edits.</Text>
+          <Pressable style={styles.bannerBtn} onPress={() => void onKeepEdits(selectedUri)}>
+            <Text style={styles.bannerBtnLabel}>Keep my edits</Text>
+          </Pressable>
+          <Pressable style={styles.bannerBtn} onPress={() => onReloadFromDisk(selectedUri)}>
+            <Text style={styles.bannerBtnLabel}>Reload from disk</Text>
+          </Pressable>
+        </View>
+      ) : null}
       <View style={styles.editor}>
         {activeWebview ? (
           <ExtWebView dto={activeWebview} />
@@ -1258,6 +1329,7 @@ export function EditorShell() {
             saveArmed={saveArmed}
             onDirty={setDirty}
             onText={(text) => void onText(text)}
+            onBufferText={(uri, text) => editorTabs().setText(uri, text)}
             onCursor={(nextLine, nextCol) => {
               setLine(nextLine);
               setCol(nextCol);
@@ -1268,7 +1340,11 @@ export function EditorShell() {
               });
             }}
             onToggleBreakpoint={onToggleBreakpoint}
-            onReady={() => monaco.current?.wrap(wrapOn)}
+            onReady={() => {
+              monaco.current?.wrap(wrapOn);
+              monaco.current?.font(fontSize);
+              monacoReady.resolve();
+            }}
           />
         )}
       </View>
@@ -1510,7 +1586,7 @@ export function EditorShell() {
                 style={styles.menuRow}
                 onPress={() => {
                   const entry = {uri: hit.uri, name: hit.name, type: 'file' as const};
-                  confirmIfDirty(() => void loadFile(entry, hit.line));
+                  void loadFile(entry, hit.line);
                 }}
               >
                 <Text style={styles.menuLabel}>
@@ -1875,6 +1951,18 @@ const styles = StyleSheet.create({
   title: { color: '#fff', fontSize: 15, fontWeight: '600', flex: 1 },
   err: { color: '#f66', paddingHorizontal: 12, paddingVertical: 4 },
   status: { color: '#9f9', paddingHorizontal: 12 },
+  banner: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    backgroundColor: '#5a3e00',
+  },
+  bannerText: { color: '#fff', flexBasis: '100%' },
+  bannerBtn: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, backgroundColor: '#007acc' },
+  bannerBtnLabel: { color: '#fff', fontWeight: '600' },
   editor: { flex: 1, minWidth: 0 },
   tabBar: {
     maxHeight: 40,

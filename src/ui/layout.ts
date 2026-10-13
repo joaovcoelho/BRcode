@@ -113,3 +113,24 @@ export function dismissSidebarAfterPick(
 ): boolean {
   return orientation === 'portrait' ? false : sidebarOpen;
 }
+
+export type BackTarget = 'overlay' | 'drawer' | 'diff' | 'panel' | 'background';
+
+/** Hardware Back closes the topmost layer; with none open the app backgrounds (R2). */
+export function backTarget(open: {
+  overlay: boolean;
+  drawer: boolean;
+  diff: boolean;
+  panel: boolean;
+}): BackTarget {
+  if (open.overlay) {
+    return 'overlay';
+  }
+  if (open.drawer) {
+    return 'drawer';
+  }
+  if (open.diff) {
+    return 'diff';
+  }
+  return open.panel ? 'panel' : 'background';
+}

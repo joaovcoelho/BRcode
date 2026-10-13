@@ -160,6 +160,13 @@ export function syncFile(path: string): Promise<SyncReport> {
   });
 }
 
+/** Stat of a workspace-relative path on the source side (the SAF tree when mirrored). */
+export function statSource(path: string): Promise<MirrorStat | null> {
+  const identity = requireIdentity();
+  const root = identity.safTreeUri ?? toAbs(identity.posixRoot).replace(/\/+$/, '');
+  return (fsImpl ?? nativeMirrorFs()).stat(root, path);
+}
+
 function run(
   kind: 'full' | 'posix' | 'path',
   plan: (r: Run) => Promise<Step[]>,

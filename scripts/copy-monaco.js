@@ -107,8 +107,31 @@ require(['vs/editor/editor.main'], function () {
   function post(msg) {
     window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify(msg));
   }
+  // Hot exit (R2): stream the dirty model's text, debounced, with a versionId that
+  // increases on every change for the whole page lifetime (KTD9).
+  var bufferUri = null;
+  var bufferDirty = false;
+  var bufferVersion = 0;
+  var bufferTimer = null;
+  var loading = false;
+  function flushBuffer() {
+    if (!bufferTimer) { return; }
+    clearTimeout(bufferTimer);
+    bufferTimer = null;
+    if (bufferDirty && bufferUri) {
+      post({ type: 'bufferText', uri: bufferUri, text: model.getValue(), versionId: bufferVersion });
+    }
+  }
   editor.onDidChangeModelContent(function () {
+    if (loading) { return; }
+    bufferVersion++;
+    bufferDirty = true;
     post({ type: 'dirty', dirty: true });
+    clearTimeout(bufferTimer);
+    bufferTimer = setTimeout(flushBuffer, 300);
+  });
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { flushBuffer(); }
   });
   editor.onDidChangeCursorPosition(function (e) {
     post({ type: 'cursor', line: e.position.lineNumber, column: e.position.column });
@@ -158,14 +181,22 @@ require(['vs/editor/editor.main'], function () {
       return;
     }
     if (msg.type === 'load') {
+      flushBuffer();
       var lang = msg.language || 'plaintext';
       monaco.editor.setModelLanguage(model, lang);
+      loading = true;
       model.setValue(String(msg.text || ''));
+      loading = false;
+      bufferUri = typeof msg.uri === 'string' ? msg.uri : null;
+      bufferDirty = msg.dirty === true;
       editor.focus();
-      post({ type: 'dirty', dirty: false });
+      post({ type: 'dirty', dirty: bufferDirty });
     } else if (msg.type === 'saveRequest') {
       post({ type: 'text', text: model.getValue() });
     } else if (msg.type === 'saveResult' && msg.ok) {
+      clearTimeout(bufferTimer);
+      bufferTimer = null;
+      bufferDirty = false;
       post({ type: 'dirty', dirty: false });
     } else if (msg.type === 'find') {
       var action = editor.getAction('actions.find');
