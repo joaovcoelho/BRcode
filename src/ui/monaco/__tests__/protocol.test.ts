@@ -151,4 +151,14 @@ describe('monaco protocol', () => {
     }
     expect(html).toContain('editContext: false');
   });
+
+  test('revealCaret is an additive host message the WebView handles; the host ignores it inbound', () => {
+    expect(JSON.parse(encodeHostMessage({type: 'revealCaret'}))).toEqual({type: 'revealCaret'});
+    // Host→web only: arriving from the page it is unknown and dropped.
+    expect(parseWebMessage(JSON.stringify({type: 'revealCaret'}))).toBeNull();
+    expect(parseWebMessage(JSON.stringify({type: 'somethingNew', x: 1}))).toBeNull();
+    const {html} = require('../../../../scripts/copy-monaco') as {html: string};
+    expect(html).toContain("msg.type === 'revealCaret'");
+    expect(html).toContain('revealPositionInCenterIfOutsideViewport');
+  });
 });

@@ -4,6 +4,9 @@
  * See LICENSE file in the project root for details.
  */
 
+import {useEffect, useState} from 'react';
+import {Keyboard} from 'react-native';
+
 export type PartId = 'activity' | 'sidebar' | 'editor' | 'panel' | 'status' | 'title';
 export type ActivityId = 'explorer' | 'search' | 'scm' | 'debug' | 'extensions';
 export type Orientation = 'portrait' | 'landscape';
@@ -35,6 +38,12 @@ export const ACTIVITY_IDS: readonly ActivityId[] = [
 export const PANEL_MIN_HEIGHT = 80;
 export const DEFAULT_PANEL_HEIGHT = 160;
 export const PANEL_MAX_FRACTION = 0.5;
+/** KTD14: with the keyboard up the editor keeps this much height, plus the extra-keys row (U7). */
+export const EDITOR_MIN_HEIGHT = 120;
+export const EXTRA_KEYS_HEIGHT = 44;
+/** Title bar, editor tabs, status bar and portrait activity bar. */
+export const WORKBENCH_CHROME_HEIGHT = 48 + 40 + 24 + 44;
+export const TITLE_FILE_MAX = 32;
 export const SIDEBAR_LANDSCAPE_MAX_FRACTION = 0.36;
 export const SIDEBAR_PORTRAIT_FRACTION = 0.78;
 
@@ -65,12 +74,56 @@ export function asActivityId(value: string): ActivityId {
   return (ACTIVITY_IDS as readonly string[]).includes(value) ? (value as ActivityId) : 'explorer';
 }
 
-export function clampPanelHeight(px: number, windowHeight: number): number {
+/**
+ * `windowHeight` is the safe-area content height. With the keyboard shown the panel also yields
+ * to a minimum editor height plus the extra-keys row (KTD14), even below PANEL_MIN_HEIGHT.
+ */
+export function clampPanelHeight(px: number, windowHeight: number, keyboardHeight = 0): number {
   if (!Number.isFinite(px) || !Number.isFinite(windowHeight) || windowHeight <= 0) {
     return PANEL_MIN_HEIGHT;
   }
   const max = Math.max(PANEL_MIN_HEIGHT, Math.floor(windowHeight * PANEL_MAX_FRACTION));
-  return Math.min(max, Math.max(PANEL_MIN_HEIGHT, Math.round(px)));
+  const height = Math.min(max, Math.max(PANEL_MIN_HEIGHT, Math.round(px)));
+  if (!(keyboardHeight > 0)) {
+    return height;
+  }
+  const room =
+    windowHeight - keyboardHeight - WORKBENCH_CHROME_HEIGHT - EDITOR_MIN_HEIGHT - EXTRA_KEYS_HEIGHT;
+  return Math.max(0, Math.min(height, Math.floor(room)));
+}
+
+/** Soft-keyboard height in dp, 0 when hidden. Edge-to-edge disables adjustResize (KTD14). */
+export function useKeyboardInset(): number {
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', e => setHeight(e.endCoordinates.height));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setHeight(0));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+  return height;
+}
+
+function middleTruncate(text: string, max: number): string {
+  if (text.length <= max) {
+    return text;
+  }
+  const head = Math.ceil((max - 1) / 2);
+  return `${text.slice(0, head)}…${text.slice(text.length - (max - 1 - head))}`;
+}
+
+/** Title bar text: `folder › file` (dirty dot after the file), just `folder` with no file open. */
+export function titleFor(
+  folder: string | null | undefined,
+  activeFile: {name: string; dirty: boolean} | null | undefined,
+): string {
+  const base = folder || 'BRcode';
+  if (!activeFile) {
+    return base;
+  }
+  return `${base} › ${middleTruncate(activeFile.name, TITLE_FILE_MAX)}${activeFile.dirty ? ' •' : ''}`;
 }
 
 export function sidebarWidthPx(orientation: Orientation, windowWidth: number): number {

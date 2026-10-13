@@ -258,6 +258,10 @@ require(['vs/editor/editor.main'], function () {
     } else if (msg.type === 'completions' && typeof msg.requestId === 'number' && Array.isArray(msg.items)) {
       pendingCompletions = { requestId: msg.requestId, items: msg.items };
       editor.trigger('brcode', 'editor.action.triggerSuggest', {});
+    } else if (msg.type === 'revealCaret') {
+      editor.layout();
+      var caret = editor.getPosition();
+      if (caret) { editor.revealPositionInCenterIfOutsideViewport(caret); }
     } else if (msg.type === 'blur') {
       if (document.activeElement) { document.activeElement.blur(); }
     } else if (msg.type === 'breakpoints' && Array.isArray(msg.lines)) {

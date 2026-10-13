@@ -8,7 +8,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   BackHandler,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -17,6 +16,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createFileService } from '../services/HeadlessHost';
 import { SyncConflictToast, SyncStatus } from './SyncStatus';
 import { useWorkspaceStore } from '../services/workspaceStore';
@@ -29,7 +29,7 @@ import {
   setSaveBridge,
 } from '../host/commands';
 import { create as createEntry, list, mkdir, read, type FileEntryDTO } from '../host/files';
-import { syncWorkspace } from '../host/mirror';
+import { getMirrorStatus, subscribeMirror, syncWorkspace } from '../host/mirror';
 import { searchFiles } from '../host/search';
 import {
   closeFolder as unpublishFolder,
@@ -110,7 +110,7 @@ import {
   subscribeOutput,
 } from '../host/output';
 import type { MarkerDTO } from './monaco/protocol';
-import { filterCommands, filterFiles, paletteCommands } from './commands';
+import { filterFiles } from './commands';
 import { HoverOverlay } from './hover';
 import { ExtWebView } from './ExtWebView';
 import { EmptyWorkspace } from './EmptyWorkspace';
@@ -136,8 +136,13 @@ import {
   dismissSidebarAfterPick,
   openExplorer,
   orientationOf,
+  titleFor,
   toLayoutDTO,
+  useKeyboardInset,
 } from './layout';
+import { Drawer } from './overlays/Drawer';
+import { Palette } from './overlays/Palette';
+import { SafeModal } from './overlays/SafeModal';
 import { MonacoEditor, type MonacoHandle } from './MonacoEditor';
 import { WelcomeEditor } from './WelcomeEditor';
 import { useEditorTabs, useHotExit } from './useEditorTabs';
@@ -167,6 +172,7 @@ const NAME_TITLE: Record<Exclude<NameKind, null>, string> = {
   goto: 'Go to Line',
 };
 const DEBUG_UNAVAILABLE = 'Debug unavailable · no session';
+const STATUS_TOAST_MS = 4000;
 const MIN_FONT = 10;
 const MAX_FONT = 22;
 
@@ -220,6 +226,13 @@ export function EditorShell() {
   const [panelOpen, setPanelOpen] = useState(false);
   const [activeActivity, setActiveActivity] = useState<ActivityId>('explorer');
   const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const keyboard = useKeyboardInset();
+  const panelHeight = clampPanelHeight(
+    DEFAULT_PANEL_HEIGHT,
+    height - insets.top - insets.bottom,
+    keyboard,
+  );
   const [menuOpen, setMenuOpen] = useState(false);
   const [panelTab, setPanelTab] = useState<PanelTabId>('terminal');
   const [markers, setMarkers] = useState<MarkerDTO[]>([]);
@@ -310,6 +323,44 @@ export function EditorShell() {
     setEntries(await listExplorerRoot(getWorkspaceIdentity()));
   }, []);
 
+  // Any finished sync (open, resume, "Sync Workspace", terminal) can add or drop files: reload
+  // the root and every expanded folder so the explorer matches without a relaunch.
+  useEffect(() => {
+    let wasSyncing = false;
+    return subscribeMirror(() => {
+      const syncing = !!getWorkspaceIdentity() && getMirrorStatus().syncing === true;
+      if (wasSyncing && !syncing) {
+        void (async () => {
+          await refresh().catch(() => {});
+          const expandedNow = useWorkspaceStore.getState().expanded;
+          const open = Object.keys(expandedNow).filter((uri) => expandedNow[uri]);
+          const lists = await Promise.all(
+            open.map((uri) => list(uri).then((kids) => [uri, kids] as const, () => null)),
+          );
+          setChildrenByUri((prev) => {
+            const next = { ...prev };
+            for (const pair of lists) {
+              if (pair) {
+                next[pair[0]] = pair[1];
+              }
+            }
+            return next;
+          });
+        })();
+      }
+      wasSyncing = syncing;
+    });
+  }, [refresh]);
+
+  // Status messages are transient toasts under the title bar.
+  useEffect(() => {
+    if (!status) {
+      return;
+    }
+    const timer = setTimeout(() => setStatus(''), STATUS_TOAST_MS);
+    return () => clearTimeout(timer);
+  }, [status]);
+
   useEffect(() => {
     void (async () => {
       const identity = await resumeFolder();
@@ -353,7 +404,7 @@ export function EditorShell() {
     paletteOpen || quickOpen || menuOpen || !!nameKind || settingsOpen || vsixOpen || taskOpen || !!hover;
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      // Overlays and the portrait drawer are Modals: Android routes Back to their onRequestClose.
+      // Overlays are Modals: Android routes Back to their onRequestClose. The drawer is a plain view.
       switch (backTarget({ overlay: overlayOpen, drawer: sidebarOpen, diff: false, panel: panelOpen })) {
         case 'drawer':
           setSidebarOpen(false);
@@ -405,8 +456,8 @@ export function EditorShell() {
     if (!panelOpen || panelTab !== 'terminal') {
       return;
     }
-    void onPanelMetrics(term.current, width, clampPanelHeight(DEFAULT_PANEL_HEIGHT, height));
-  }, [panelOpen, panelTab, width, height]);
+    void onPanelMetrics(term.current, width, panelHeight);
+  }, [panelOpen, panelTab, width, panelHeight]);
 
   const pullMarkers = useCallback(() => {
     setMarkersOk(markersAvailable());
@@ -1210,7 +1261,7 @@ export function EditorShell() {
     activeActivity,
   });
   const landscape = layout.orientation === 'landscape';
-  const panelSize = layout.panelOpen ? { height: layout.panelHeight } : styles.panelShut;
+  const panelSize = layout.panelOpen ? { height: panelHeight } : styles.panelShut;
 
   const titlePart = (
     <View testID="part-title" style={[styles.toolbar, {backgroundColor: tokens.bg}]}>
@@ -1225,8 +1276,11 @@ export function EditorShell() {
       >
         <Text style={styles.icon}>☰</Text>
       </Pressable>
-      <Text style={styles.title} numberOfLines={1}>
-        {selectedName ?? 'BRcode'}
+      <Text testID="title-text" style={styles.title} numberOfLines={1} ellipsizeMode="head">
+        {titleFor(
+          getWorkspaceIdentity()?.folders[0]?.name,
+          selectedUri && selectedName ? { name: selectedName, dirty } : null,
+        )}
       </Text>
       <Pressable
         onPress={() => {
@@ -1310,7 +1364,6 @@ export function EditorShell() {
         </ScrollView>
       ) : null}
       {error ? <Text style={styles.err}>{error}</Text> : null}
-      {status ? <Text style={styles.status}>{status}</Text> : null}
       {selectedUri && stale[selectedUri] ? (
         <View testID="stale-banner" style={styles.banner}>
           <Text style={styles.bannerText}>This file changed on disk since your unsaved edits.</Text>
@@ -1363,6 +1416,12 @@ export function EditorShell() {
           />
         )}
       </View>
+      {status ? (
+        <Text testID="status-toast" style={styles.toast} numberOfLines={3}>
+          {status}
+        </Text>
+      ) : null}
+      <SyncConflictToast onOpen={(entry) => void loadFile(entry)} />
     </View>
   );
 
@@ -1411,13 +1470,17 @@ export function EditorShell() {
 
   const statusPart = (
     <View testID="part-status" style={[styles.statusBar, {backgroundColor: tokens.status}]}>
-      <Text style={styles.statusText}>
-        Ln {line}, Col {col}
-      </Text>
-      <Text style={styles.statusText}>{dirty ? 'Modified' : 'Saved'}</Text>
+      {selectedUri ? (
+        <>
+          <Text style={styles.statusText}>
+            Ln {line}, Col {col}
+          </Text>
+          <Text style={styles.statusText}>{dirty ? 'Modified' : 'Saved'}</Text>
+        </>
+      ) : null}
       <Text style={styles.statusText}>{wrapOn ? 'Wrap' : 'No wrap'}</Text>
       <Text style={styles.statusText}>{fontSize}px</Text>
-      <Text style={styles.statusText}>{languageLabel(lang)}</Text>
+      {selectedUri ? <Text style={styles.statusText}>{languageLabel(lang)}</Text> : null}
       {scm.branch ? <Text style={styles.statusText}>{scm.branch}</Text> : null}
       <SyncStatus />
     </View>
@@ -1676,10 +1739,17 @@ export function EditorShell() {
 
   const mainColumn = (
     <View style={styles.mainCol}>
-      {titlePart}
-      {editorPart}
-      {panelPart}
-      {statusPart}
+      <View style={styles.mainCol}>
+        {titlePart}
+        {editorPart}
+        {panelPart}
+        {statusPart}
+        {landscape ? null : (
+          <Drawer open={layout.sidebarOpen} onClose={() => setSidebarOpen(false)}>
+            {sidebarInner}
+          </Drawer>
+        )}
+      </View>
       {landscape ? null : activityPart}
     </View>
   );
@@ -1699,28 +1769,8 @@ export function EditorShell() {
       ) : (
         mainColumn
       )}
-      <SyncConflictToast onOpen={(entry) => void loadFile(entry)} />
 
-      {landscape ? null : (
-        <Modal
-          visible={layout.sidebarOpen}
-          animationType="fade"
-          transparent
-          onRequestClose={() => setSidebarOpen(false)}
-        >
-          <View style={styles.overlayRow}>
-            {sidebarInner}
-            <Pressable style={styles.scrim} onPress={() => setSidebarOpen(false)} />
-          </View>
-        </Modal>
-      )}
-
-      <Modal
-        visible={menuOpen}
-        animationType="fade"
-        transparent
-        onRequestClose={() => setMenuOpen(false)}
-      >
+      <SafeModal visible={menuOpen} onRequestClose={() => setMenuOpen(false)}>
         <Pressable style={styles.menuScrim} onPress={() => setMenuOpen(false)}>
           <View style={styles.menu}>
             {[
@@ -1773,33 +1823,17 @@ export function EditorShell() {
             ))}
           </View>
         </Pressable>
-      </Modal>
+      </SafeModal>
 
-      <Modal visible={paletteOpen} animationType="fade" transparent onRequestClose={closePalette}>
-        <Pressable style={styles.centerScrim} onPress={closePalette}>
-          <Pressable style={styles.card} onPress={() => undefined}>
-            <Text style={styles.cardTitle}>Command Palette</Text>
-            <TextInput
-              value={paletteQuery}
-              onChangeText={setPaletteQuery}
-              onKeyPress={onEscapeKey(closePalette)}
-              autoFocus
-              autoCapitalize="none"
-              autoCorrect={false}
-              placeholder="Type a command"
-              placeholderTextColor="#777"
-              style={styles.input}
-            />
-            {filterCommands(paletteQuery, paletteCommands()).map((cmd) => (
-              <Pressable key={cmd.id} style={styles.menuRow} onPress={() => runCommand(cmd.id)}>
-                <Text style={styles.menuLabel}>{cmd.title}</Text>
-              </Pressable>
-            ))}
-          </Pressable>
-        </Pressable>
-      </Modal>
+      <Palette
+        visible={paletteOpen}
+        query={paletteQuery}
+        onQuery={setPaletteQuery}
+        onClose={closePalette}
+        onRun={runCommand}
+      />
 
-      <Modal visible={quickOpen} animationType="fade" transparent onRequestClose={closeQuickOpen}>
+      <SafeModal visible={quickOpen} onRequestClose={closeQuickOpen}>
         <Pressable style={styles.centerScrim} onPress={closeQuickOpen}>
           <Pressable style={styles.card} onPress={() => undefined}>
             <Text style={styles.cardTitle}>Go to File</Text>
@@ -1823,14 +1857,9 @@ export function EditorShell() {
             </ScrollView>
           </Pressable>
         </Pressable>
-      </Modal>
+      </SafeModal>
 
-      <Modal
-        visible={nameKind !== null}
-        animationType="fade"
-        transparent
-        onRequestClose={() => setNameKind(null)}
-      >
+      <SafeModal visible={nameKind !== null} onRequestClose={() => setNameKind(null)}>
         <Pressable style={styles.centerScrim} onPress={() => setNameKind(null)}>
           <Pressable style={styles.card} onPress={() => undefined}>
             <Text style={styles.cardTitle}>
@@ -1854,9 +1883,9 @@ export function EditorShell() {
             </View>
           </Pressable>
         </Pressable>
-      </Modal>
+      </SafeModal>
 
-      <Modal visible={settingsOpen} animationType="fade" transparent onRequestClose={() => setSettingsOpen(false)}>
+      <SafeModal visible={settingsOpen} onRequestClose={() => setSettingsOpen(false)}>
         <Pressable style={styles.centerScrim} onPress={() => setSettingsOpen(false)}>
           <Pressable style={styles.card} onPress={() => undefined}>
             <Text style={styles.cardTitle}>Settings</Text>
@@ -1894,9 +1923,9 @@ export function EditorShell() {
             ))}
           </Pressable>
         </Pressable>
-      </Modal>
+      </SafeModal>
 
-      <Modal visible={vsixOpen} animationType="fade" transparent onRequestClose={() => setVsixOpen(false)}>
+      <SafeModal visible={vsixOpen} onRequestClose={() => setVsixOpen(false)}>
         <Pressable style={styles.centerScrim} onPress={() => setVsixOpen(false)}>
           <Pressable style={styles.card} onPress={() => undefined}>
             <Text style={styles.cardTitle}>Install from VSIX</Text>
@@ -1922,9 +1951,9 @@ export function EditorShell() {
             </View>
           </Pressable>
         </Pressable>
-      </Modal>
+      </SafeModal>
 
-      <Modal visible={taskOpen} animationType="fade" transparent onRequestClose={() => setTaskOpen(false)}>
+      <SafeModal visible={taskOpen} onRequestClose={() => setTaskOpen(false)}>
         <Pressable style={styles.centerScrim} onPress={() => setTaskOpen(false)}>
           <Pressable style={styles.card} onPress={() => undefined}>
             <Text style={styles.cardTitle}>Run Task</Text>
@@ -1940,7 +1969,7 @@ export function EditorShell() {
             ))}
           </Pressable>
         </Pressable>
-      </Modal>
+      </SafeModal>
 
       <HoverOverlay text={hover} onClose={() => setHover(null)} />
     </View>
@@ -1966,7 +1995,20 @@ const styles = StyleSheet.create({
   icon: { color: '#ccc', fontSize: ICON_FONT_SIZE },
   title: { color: '#fff', fontSize: 15, fontWeight: '600', flex: 1 },
   err: { color: '#f66', paddingHorizontal: 12, paddingVertical: 4 },
-  status: { color: '#9f9', paddingHorizontal: 12 },
+  toast: {
+    position: 'absolute',
+    top: 8,
+    left: 12,
+    right: 12,
+    color: '#fff',
+    backgroundColor: '#252526',
+    borderLeftWidth: 3,
+    borderLeftColor: '#007acc',
+    borderRadius: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    elevation: 6,
+  },
   banner: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -2038,7 +2080,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingTop: 4,
   },
-  overlayRow: { flex: 1, flexDirection: 'row' },
   sidebarPane: { backgroundColor: '#252526', paddingTop: 12, overflow: 'hidden' },
   sidebarPortrait: { width: '78%' },
   sidebarLandscape: { width: '36%' },
@@ -2054,10 +2095,8 @@ const styles = StyleSheet.create({
   },
   placeholderBox: {flex: 1, paddingHorizontal: 16, paddingTop: 8},
   placeholderText: {color: '#888', fontSize: 15},
-  scrim: { flex: 1, backgroundColor: '#0008' },
   menuScrim: {
     flex: 1,
-    backgroundColor: '#0008',
     justifyContent: 'flex-start',
     alignItems: 'flex-end',
     paddingTop: 48,
@@ -2066,7 +2105,7 @@ const styles = StyleSheet.create({
   menu: { backgroundColor: '#3c3c3c', minWidth: 200, borderRadius: 4, paddingVertical: 4 },
   menuRow: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 16 },
   menuLabel: { color: '#eee', fontSize: 16 },
-  centerScrim: { flex: 1, backgroundColor: '#0008', justifyContent: 'center', padding: 24 },
+  centerScrim: { flex: 1, justifyContent: 'center', padding: 24 },
   card: { backgroundColor: '#2d2d2d', borderRadius: 6, padding: 16, maxHeight: '80%' },
   cardTitle: { color: '#fff', fontWeight: '600', marginBottom: 12 },
   input: {

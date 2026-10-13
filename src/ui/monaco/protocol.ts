@@ -37,7 +37,9 @@ export type HostToWeb =
   | {type: 'completions'; items: CompletionDTO[]; requestId: number}
   | {type: 'breakpoints'; lines: number[]}
   // The soft keyboard was dismissed: drop editor focus so a scroll does not bring it back.
-  | {type: 'blur'};
+  | {type: 'blur'}
+  // The editor was resized (keyboard inset, panel clamp): scroll the caret back into view (KTD14).
+  | {type: 'revealCaret'};
 
 export type WebToHost =
   | {type: 'ready'}

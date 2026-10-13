@@ -5,7 +5,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import { AppState, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   cancelSync,
   getMirrorStatus,
@@ -15,6 +15,7 @@ import {
 } from '../host/mirror';
 import { getWorkspaceIdentity } from '../host/workspace';
 import { useWorkspaceStore } from '../services/workspaceStore';
+import { SafeModal } from './overlays/SafeModal';
 
 const TOAST_MS = 8000;
 
@@ -77,7 +78,7 @@ export function SyncStatus() {
         <Text style={[styles.item, failing && styles.itemError]}>{syncLabel(status)}</Text>
       </Pressable>
 
-      <Modal visible={!!initial} transparent animationType="fade" onRequestClose={cancelSync}>
+      <SafeModal visible={!!initial} onRequestClose={cancelSync}>
         <View style={styles.scrim}>
           <View style={styles.card}>
             <Text style={styles.title}>Copying folder into the workspace</Text>
@@ -89,14 +90,9 @@ export function SyncStatus() {
             </Pressable>
           </View>
         </View>
-      </Modal>
+      </SafeModal>
 
-      <Modal
-        visible={listOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setListOpen(false)}
-      >
+      <SafeModal visible={listOpen} onRequestClose={() => setListOpen(false)}>
         <View style={styles.scrim}>
           <View style={styles.card}>
             <Text style={styles.title}>Sync problems</Text>
@@ -133,12 +129,12 @@ export function SyncStatus() {
             </View>
           </View>
         </View>
-      </Modal>
+      </SafeModal>
     </>
   );
 }
 
-/** Toast raised by a sync conflict; tapping opens the conflict copy. Place it absolutely in the root. */
+/** Toast raised by a sync conflict; tapping opens the conflict copy. Positioned at the top of its parent (the editor area, below the title bar). */
 export function SyncConflictToast({
   onOpen,
 }: {
@@ -184,7 +180,6 @@ const styles = StyleSheet.create({
   itemError: { fontWeight: '700' },
   scrim: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
     justifyContent: 'center',
     padding: 24,
   },
@@ -201,7 +196,8 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 12,
     right: 12,
-    bottom: 40,
+    top: 8,
+    elevation: 6,
     minHeight: 44,
     justifyContent: 'center',
     backgroundColor: '#252526',

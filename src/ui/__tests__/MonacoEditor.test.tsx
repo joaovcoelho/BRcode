@@ -8,7 +8,10 @@ import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 
 const injected: string[] = [];
-let webProps: {onMessage: (e: {nativeEvent: {data: string}}) => void} | null = null;
+let webProps: {
+  onMessage: (e: {nativeEvent: {data: string}}) => void;
+  onLayout?: () => void;
+} | null = null;
 
 jest.mock('react-native-webview', () => {
   const ReactMock = require('react');
@@ -41,4 +44,16 @@ test('a load sent to a freshly mounted editor (after the welcome state) arrives 
   expect(injected).toHaveLength(1);
   expect(injected[0]).toContain('const a = 1;');
   expect(injected[0]).toContain('content://a.ts');
+});
+
+test('each WebView resize (keyboard inset, panel clamp) asks the page to reveal the caret (KTD14)', async () => {
+  injected.length = 0;
+  await ReactTestRenderer.act(() => {
+    ReactTestRenderer.create(<MonacoEditor saveArmed={false} />);
+  });
+  await ReactTestRenderer.act(() => {
+    webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'ready'})}});
+  });
+  webProps?.onLayout?.();
+  expect(injected.some(s => s.includes('revealCaret'))).toBe(true);
 });

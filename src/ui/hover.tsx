@@ -4,7 +4,8 @@
  * See LICENSE file in the project root for details.
  */
 
-import {Modal, Pressable, StyleSheet, Text, TextInput} from 'react-native';
+import {Pressable, StyleSheet, Text, TextInput} from 'react-native';
+import {SafeModal} from './overlays/SafeModal';
 
 type Props = {
   text: string | null;
@@ -13,7 +14,7 @@ type Props = {
 
 export function HoverOverlay({text, onClose}: Props) {
   return (
-    <Modal visible={!!text} animationType="fade" transparent onRequestClose={onClose}>
+    <SafeModal visible={!!text} onRequestClose={onClose}>
       <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel="Dismiss hover">
         <Pressable style={styles.card} onPress={() => undefined}>
           <Pressable onPress={onClose} style={styles.close} accessibilityLabel="Close hover">
@@ -33,12 +34,12 @@ export function HoverOverlay({text, onClose}: Props) {
           <Text style={styles.body}>{text}</Text>
         </Pressable>
       </Pressable>
-    </Modal>
+    </SafeModal>
   );
 }
 
 const styles = StyleSheet.create({
-  scrim: {flex: 1, backgroundColor: '#0008', justifyContent: 'center', padding: 24},
+  scrim: {flex: 1, justifyContent: 'center', padding: 24},
   card: {backgroundColor: '#2d2d2d', borderRadius: 6, padding: 16, maxHeight: '80%'},
   close: {minHeight: 44, minWidth: 44, alignSelf: 'flex-end', justifyContent: 'center'},
   closeLabel: {color: '#eee', fontSize: 22, textAlign: 'center'},

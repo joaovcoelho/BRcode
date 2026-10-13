@@ -138,6 +138,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     <AnyWebView
       ref={web}
       style={styles.web}
+      onLayout={() => send({type: 'revealCaret'})}
       originWhitelist={['file://*']}
       allowFileAccess
       allowingReadAccessToURL="file:///android_asset/"
