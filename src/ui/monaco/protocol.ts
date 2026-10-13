@@ -23,11 +23,17 @@ export type CompletionDTO = {
   detail?: string;
 };
 
+/** The buffer and versionId a save reply was taken at; echoed in saveResult (#1). Never a save target. */
+export type SaveAck = {uri?: string; versionId?: number};
+
 export type HostToWeb =
   // `uri` names the buffer for `bufferText`; `dirty` restores a hot-exit buffer as unsaved.
   | {type: 'load'; text: string; language?: string; uri?: string; dirty?: boolean}
   | {type: 'saveRequest'}
-  | {type: 'saveResult'; ok: boolean; error?: string}
+  // `uri`/`versionId` echo the save reply's SaveAck; the page stays dirty if either moved on.
+  | {type: 'saveResult'; ok: boolean; error?: string; uri?: string; versionId?: number}
+  // The active buffer was renamed (rename, untitled save-as): later bufferText uses this uri.
+  | {type: 'bufferUri'; uri: string}
   | {type: 'find'}
   | {type: 'replace'}
   | {type: 'goto'; line: number}
@@ -46,7 +52,7 @@ export type HostToWeb =
 export type WebToHost =
   | {type: 'ready'}
   | {type: 'dirty'; dirty: boolean}
-  | {type: 'text'; text: string}
+  | ({type: 'text'; text: string} & SaveAck)
   | {type: 'cursor'; line: number; column: number}
   | {type: 'complete'; requestId: number; position: {line: number; column: number}}
   | {type: 'toggleBreakpoint'; line: number}
@@ -82,7 +88,12 @@ export function parseWebMessage(raw: string): WebToHost | null {
       return {type: 'dirty', dirty: msg.dirty};
     }
     if (msg.type === 'text' && typeof msg.text === 'string') {
-      return {type: 'text', text: msg.text};
+      return {
+        type: 'text',
+        text: msg.text,
+        ...(typeof msg.uri === 'string' ? {uri: msg.uri} : {}),
+        ...(Number.isInteger(msg.versionId) ? {versionId: msg.versionId} : {}),
+      };
     }
     if (msg.type === 'cursor' && typeof msg.line === 'number' && typeof msg.column === 'number') {
       return {type: 'cursor', line: msg.line, column: msg.column};

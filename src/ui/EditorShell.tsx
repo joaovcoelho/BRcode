@@ -65,7 +65,7 @@ import {
   subscribeDebug,
   toggleBreakpoint,
 } from '../host/debug';
-import { startExtHost } from '../host/extHost';
+import { startExtHost, stopExtHost } from '../host/extHost';
 import { completeItems, definitionAt, formatText, hoverAt } from '../host/languageFeatures';
 import {
   listMarkers,
@@ -109,7 +109,7 @@ import {
   outputAvailable,
   subscribeOutput,
 } from '../host/output';
-import type { MarkerDTO } from './monaco/protocol';
+import type { MarkerDTO, SaveAck } from './monaco/protocol';
 import { filterFiles } from './commands';
 import { HoverOverlay } from './hover';
 import { ExtWebView } from './ExtWebView';
@@ -372,12 +372,15 @@ export function EditorShell() {
           await publishFolder(last).catch(() => {});
         }
         setWorkspaceUri(last);
+        // Mount the shell first so SyncStatus can show progress (and Cancel) for the full sync.
+        setBootDone(true);
         await syncWorkspace().catch(() => {}); // only 'no workspace'; sync failures surface in SyncStatus
-        await startExtHost().catch(() => {});
+        void startExtHost().catch(() => {});
         await refresh(last).catch((err) => {
           setError(formatFileError(err));
         });
         await restoreRef.current();
+        return;
       }
       setBootDone(true);
     })();
@@ -524,10 +527,15 @@ export function EditorShell() {
       const uri = await files().pickTree();
       await flushHotExit();
       editorTabs().reset();
+      // The previous folder's file must not stay active (and savable) in the new one.
+      setSelectedUri(null);
+      setDirty(false);
       await publishFolder(uri);
-      await syncWorkspace();
-      await startExtHost().catch(() => {});
+      // The extension host is bound to the previous workspace's posixRoot.
+      await stopExtHost().catch(() => {});
       setWorkspaceUri(uri);
+      await syncWorkspace();
+      void startExtHost().catch(() => {});
       await refresh(uri);
       await restoreSession();
       setError(null);
@@ -661,25 +669,35 @@ export function EditorShell() {
     monaco.current?.requestSave();
   };
 
-  const onText = async (text: string) => {
+  const onText = async (text: string, ack: SaveAck) => {
     setSaveArmed(false);
     if (!selectedUri) {
       return;
     }
+    const uri = selectedUri;
+    // A bufferText newer than this (typed during the save) keeps the tab dirty.
+    const before = editorTabs().dirty[uri];
     try {
-      const result = await saveActive({ uri: selectedUri, text });
+      const result = await saveActive({ uri, text });
       if ('untitled' in result && result.untitled) {
         setNameKind('new');
         setNameValue('untitled.txt');
         return;
       }
-      editorTabs().saved(selectedUri);
-      monaco.current?.saved();
-      setStatus(
-        'conflict' in result && result.conflict
-          ? `Changed outside BRcode: your edits were saved as ${result.conflict}`
-          : 'Saved',
-      );
+      if ('conflict' in result && result.conflict) {
+        // The SAF copy was kept and the user's text went to the conflict file (SyncConflictToast
+        // reports it): show what is on disk now so the next save cannot overwrite the kept copy.
+        editorTabs().saved(uri);
+        monaco.current?.saved(ack);
+        const tab = editorTabs().tabs.find((t) => t.uri === uri);
+        if (tab && selectedUriRef.current === uri) {
+          void loadFile(tab);
+        }
+      } else {
+        editorTabs().saveDone(uri, text, before, await baseStat(uri));
+        monaco.current?.saved(ack);
+        setStatus('Saved');
+      }
       if (workspaceUri) {
         await refresh(workspaceUri);
       }
@@ -733,6 +751,7 @@ export function EditorShell() {
       if (workspaceUri) {
         files().releaseTree(workspaceUri);
       }
+      void stopExtHost().catch(() => {});
       void unpublishFolder();
       reset();
       setEntries([]);
@@ -788,6 +807,7 @@ export function EditorShell() {
           setSelectedUri(created.uri);
           setLang(languageOf(name));
           editorTabs().rename(old, { uri: created.uri, name });
+          monaco.current?.bufferUri(created.uri);
           setSaveArmed(true);
           monaco.current?.requestSave();
         } else {
@@ -799,6 +819,7 @@ export function EditorShell() {
         setSelectedUri(next);
         setLang(languageOf(name));
         editorTabs().rename(selectedUri, { uri: next, name });
+        monaco.current?.bufferUri(next);
         await refresh(workspaceUri);
       } else if (kind === 'copy' && selectedUri) {
         await files().copy(workspaceUri, selectedUri, workspaceUri, name);
@@ -1034,7 +1055,14 @@ export function EditorShell() {
       setStatus('Format unavailable');
       return undefined;
     }
-    monaco.current?.load(text, langRef.current);
+    // Keep the buffer named (hot-exit streaming) and dirty: the formatted text is not on disk.
+    const uri = selectedUriRef.current;
+    monaco.current?.load(text, langRef.current, uri ? { uri, dirty: true } : undefined);
+    // ponytail: a bufferText still pending from before the format lands after this and keeps the
+    // unformatted text for hot exit until the next edit; have the page re-stream dirty loads if it matters.
+    if (uri) {
+      editorTabs().setText(uri, text);
+    }
     return text;
   };
 
@@ -1394,7 +1422,7 @@ export function EditorShell() {
             ref={monaco}
             saveArmed={saveArmed}
             onDirty={setDirty}
-            onText={(text) => void onText(text)}
+            onText={(text, ack) => void onText(text, ack)}
             onBufferText={(uri, text) => editorTabs().setText(uri, text)}
             onCursor={(nextLine, nextCol) => {
               setLine(nextLine);

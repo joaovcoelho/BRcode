@@ -493,10 +493,25 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
             val existing = safChildren(dest, parentId).firstOrNull { it.name == name }
             if (existing?.isDir == true) throw IOException("$destRel is a folder")
             val id = existing?.id ?: createSafDoc(dest, parentId, mimeOf(name), name)
-            // ponytail: in-place "wt" write; a crash mid-stream leaves a partial SAF file. Temp doc + rename if providers allow it.
-            reactApplicationContext.contentResolver
-              .openOutputStream(DocumentsContract.buildDocumentUriUsingTree(dest.tree, id), "wt")
-              ?.use { out -> input.copyTo(out, COPY_BUF) } ?: throw IOException("unwritable: $destRel")
+            val uri = DocumentsContract.buildDocumentUriUsingTree(dest.tree, id)
+            // ponytail: in-place "wt" write. A failed write drops the doc (its old bytes were being
+            // replaced anyway; the next sync re-pushes from POSIX), but a process crash mid-stream
+            // still leaves a partial SAF file that the next sync reads as an edit (POSIX bytes then
+            // survive only as .brcode-conflict). Fix with a temp doc + rename; ExternalStorageProvider
+            // never renames over an existing name, so that needs delete-then-rename and temp-name
+            // exclusion in walkSaf.
+            var touched = existing == null
+            try {
+              val out =
+                reactApplicationContext.contentResolver.openOutputStream(uri, "wt")
+                  ?: throw IOException("unwritable: $destRel")
+              touched = true
+              out.use { input.copyTo(it, COPY_BUF) }
+            } catch (err: Exception) {
+              // Untouched (open failed) existing docs keep their bytes; anything we created or truncated goes.
+              if (touched) runCatching { DocumentsContract.deleteDocument(reactApplicationContext.contentResolver, uri) }
+              throw err
+            }
           }
         }
       }

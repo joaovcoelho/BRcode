@@ -20,12 +20,56 @@ describe('monaco protocol', () => {
     expect(payload.includes('https://')).toBe(false);
   });
 
-  test('URI field in a WebView save payload is ignored', () => {
-    const inbound = parseWebMessage(
-      JSON.stringify({type: 'text', text: 'body', uri: 'content://evil'}),
-    );
-    expect(inbound).toEqual({type: 'text', text: 'body'});
-    expect(inbound && 'uri' in inbound).toBe(false);
+  test('a save payload may carry uri + versionId, only as the ack token for saveResult', () => {
+    expect(parseWebMessage(JSON.stringify({type: 'text', text: 'body'}))).toEqual({
+      type: 'text',
+      text: 'body',
+    });
+    expect(
+      parseWebMessage(JSON.stringify({type: 'text', text: 'b', uri: 'content://a', versionId: 4})),
+    ).toEqual({type: 'text', text: 'b', uri: 'content://a', versionId: 4});
+    // Malformed ack fields are dropped, the text still saves.
+    const bad = parseWebMessage(JSON.stringify({type: 'text', text: 'b', uri: 7, versionId: 1.5}));
+    expect(bad).toEqual({type: 'text', text: 'b'});
+    expect(
+      JSON.parse(encodeHostMessage({type: 'saveResult', ok: true, uri: 'content://a', versionId: 4})),
+    ).toEqual({type: 'saveResult', ok: true, uri: 'content://a', versionId: 4});
+  });
+
+  describe('save acknowledgement in the page (#1)', () => {
+    const {saveAcked, html} = require('../../../../scripts/copy-monaco') as {
+      saveAcked: (msg: object, uri: string | null, version: number) => boolean;
+      html: string;
+    };
+    const ack = {type: 'saveResult', ok: true, uri: 'content://a', versionId: 5};
+
+    test('a result for the saved buffer and version clears dirty', () => {
+      expect(saveAcked(ack, 'content://a', 5)).toBe(true);
+    });
+
+    test('typing between saveRequest and saveResult stays dirty', () => {
+      expect(saveAcked(ack, 'content://a', 6)).toBe(false);
+    });
+
+    test('a saveResult for another uri is ignored', () => {
+      expect(saveAcked(ack, 'content://b', 5)).toBe(false);
+      expect(saveAcked({...ack, ok: false}, 'content://a', 5)).toBe(false);
+    });
+
+    test('the page replies with uri + versionId and re-posts its dirty state', () => {
+      expect(html).toContain('function saveAcked');
+      expect(html).toContain("type: 'text', text: model.getValue(), uri: bufferUri, versionId: bufferVersion");
+      expect(html).toMatch(/saveAcked\(msg, bufferUri, bufferVersion\)/);
+    });
+  });
+
+  test('bufferUri renames the streaming buffer after rename / save-as (#25)', () => {
+    expect(JSON.parse(encodeHostMessage({type: 'bufferUri', uri: 'content://b'}))).toEqual({
+      type: 'bufferUri',
+      uri: 'content://b',
+    });
+    const {html} = require('../../../../scripts/copy-monaco') as {html: string};
+    expect(html).toMatch(/msg\.type === 'bufferUri' && typeof msg\.uri === 'string'\) \{\s*bufferUri = msg\.uri;/);
   });
 
   test('HTML script payload round-trips as plain text', () => {

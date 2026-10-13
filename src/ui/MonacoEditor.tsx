@@ -9,14 +9,17 @@ import {Keyboard, StyleSheet} from 'react-native';
 import {WebView} from 'react-native-webview';
 import type {WebViewMessageEvent} from 'react-native-webview';
 import {acceptBufferVersion, encodeHostMessage, parseWebMessage} from './monaco/protocol';
-import type {CompletionDTO, MarkerDTO} from './monaco/protocol';
+import type {CompletionDTO, MarkerDTO, SaveAck} from './monaco/protocol';
 
 const AnyWebView = WebView as unknown as React.ComponentType<Record<string, unknown>>;
 
 export type MonacoHandle = {
   load: (text: string, language?: string, buffer?: {uri: string; dirty: boolean}) => void;
   requestSave: () => void;
-  saved: () => void;
+  /** Echo the SaveAck from onText; the page stays dirty if the buffer moved on (#1). */
+  saved: (ack?: SaveAck) => void;
+  /** The active buffer was renamed: keep hot-exit streaming under the new uri. */
+  bufferUri: (uri: string) => void;
   find: () => void;
   replace: () => void;
   goto: (line: number) => void;
@@ -31,7 +34,7 @@ export type MonacoHandle = {
 type Props = {
   onReady?: () => void;
   onDirty?: (dirty: boolean) => void;
-  onText?: (text: string) => void;
+  onText?: (text: string, ack: SaveAck) => void;
   onBufferText?: (uri: string, text: string) => void;
   onCursor?: (line: number, column: number) => void;
   onComplete?: (requestId: number, position: {line: number; column: number}) => void;
@@ -79,7 +82,8 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
       send({type: 'load', text, language, ...buffer});
     },
     requestSave: () => send({type: 'saveRequest'}),
-    saved: () => send({type: 'saveResult', ok: true}),
+    saved: (ack?: SaveAck) => send({type: 'saveResult', ok: true, ...ack}),
+    bufferUri: (uri: string) => send({type: 'bufferUri', uri}),
     find: () => send({type: 'find'}),
     replace: () => send({type: 'replace'}),
     goto: (line: number) => send({type: 'goto', line}),
@@ -92,12 +96,14 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     key: (key: string) => send({type: 'key', key}),
   }));
 
+  // Callers pass an inline onReady: a ref keeps this to one call per ready transition.
+  const onReadyRef = useRef(onReady);
+  onReadyRef.current = onReady;
   useEffect(() => {
-    if (!ready) {
-      return;
+    if (ready) {
+      onReadyRef.current?.();
     }
-    onReady?.();
-  }, [ready, onReady]);
+  }, [ready]);
 
   useEffect(() => {
     const sub = Keyboard.addListener('keyboardDidHide', () => send({type: 'blur'}));
@@ -129,7 +135,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
       return;
     }
     if (msg.type === 'text' && saveArmed) {
-      onText?.(msg.text);
+      onText?.(msg.text, {uri: msg.uri, versionId: msg.versionId});
     }
     if (msg.type === 'cursor') {
       onCursor?.(msg.line, msg.column);

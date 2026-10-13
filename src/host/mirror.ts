@@ -21,7 +21,10 @@ export type MirrorFs = {
   list(root: string): Promise<MirrorListing>;
   stat(root: string, rel: string): Promise<MirrorStat | null>;
   sha256(root: string, rel: string): Promise<string>;
-  /** Streams bytes, creating parent dirs. Resolves with the destination stat. */
+  /**
+   * Streams bytes, creating parent dirs. Resolves with the destination stat. On failure the
+   * destination keeps its old bytes or is gone, never partial bytes that would read as an edit.
+   */
   copy(srcRoot: string, srcRel: string, destRoot: string, destRel: string): Promise<MirrorStat>;
   /** Deletes a file or an empty dir; never recursive. */
   remove(root: string, rel: string): Promise<void>;
@@ -213,8 +216,11 @@ function run(
       });
       if (done) {
         await fs.writeTextAtomic(manifestPath, JSON.stringify({version: 1, entries: r.next}));
+      } else {
+        // Partially mirrored: never report "Synced", and a cancelled save stays dirty.
+        report.aborted = 'Sync cancelled';
       }
-      aborted = undefined;
+      aborted = report.aborted;
       if (kind === 'full') {
         errors = new Map();
       } else {

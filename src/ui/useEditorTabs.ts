@@ -42,6 +42,11 @@ type EditorTabsState = {
   setText(uri: string, text: string): void;
   /** Saved, or reloaded from disk: the buffer is clean. */
   saved(uri: string): void;
+  /**
+   * A save of `text` finished and the file now stats as `base`. `before` is the buffer entry when
+   * the save started: a newer one (typed during the save) stays dirty, rebased on `base` (#1, #28).
+   */
+  saveDone(uri: string, text: string, before: HotExitDirty | undefined, base: FileBase | null): void;
   keepEdits(uri: string, base: FileBase | null): void;
   reset(): void;
 };
@@ -57,7 +62,7 @@ function without<T>(rec: Record<string, T>, key: string): Record<string, T> {
   return rest;
 }
 
-export const useEditorTabs = create<EditorTabsState>(set => ({
+export const useEditorTabs = create<EditorTabsState>((set, get) => ({
   ...EMPTY,
   restore: (sessionId, saved, stale) =>
     set({
@@ -108,6 +113,15 @@ export const useEditorTabs = create<EditorTabsState>(set => ({
       };
     }),
   saved: uri => set(s => ({dirty: without(s.dirty, uri), stale: without(s.stale, uri)})),
+  saveDone: (uri, text, before, base) => {
+    const d = get().dirty[uri];
+    get().setBase(uri, base);
+    if (!d || d === before || d.text === text) {
+      get().saved(uri);
+    } else {
+      get().keepEdits(uri, base);
+    }
+  },
   keepEdits: (uri, base) =>
     set(s => {
       const d = s.dirty[uri];

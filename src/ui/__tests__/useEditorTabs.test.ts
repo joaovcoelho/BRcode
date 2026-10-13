@@ -4,6 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
+import {isStale} from '../../host/hotExit';
 import {useEditorTabs} from '../useEditorTabs';
 
 const A = 'content://tree/demo/document/a.ts';
@@ -77,5 +78,39 @@ describe('useEditorTabs', () => {
     tabs().close(B);
     expect(tabs().tabs).toEqual([]);
     expect(tabs().dirty).toEqual({});
+  });
+
+  describe('saveDone (#1, #28)', () => {
+    beforeEach(() => {
+      tabs().restore('ws1', null, []);
+      tabs().open({uri: A, name: 'a.ts'});
+      tabs().setBase(A, {size: 4, mtime: 7});
+    });
+
+    test('a bufferText that arrived during the save stays dirty, against the post-save base', () => {
+      tabs().setText(A, 'saved text');
+      const before = tabs().dirty[A];
+      tabs().setText(A, 'saved text + typed during save');
+      tabs().saveDone(A, 'saved text', before, {size: 10, mtime: 20});
+      expect(tabs().dirty[A]).toEqual({text: 'saved text + typed during save', baseSize: 10, baseMtime: 20});
+    });
+
+    test('an older bufferText from before the save is dropped with the save', () => {
+      tabs().setText(A, 'v3');
+      const before = tabs().dirty[A];
+      tabs().saveDone(A, 'v5', before, {size: 2, mtime: 9});
+      expect(tabs().dirty[A]).toBeUndefined();
+      // The same text streamed during the save is clean too.
+      tabs().setText(A, 'v6');
+      tabs().saveDone(A, 'v6', undefined, {size: 2, mtime: 9});
+      expect(tabs().dirty[A]).toBeUndefined();
+    });
+
+    test('save, edit, process death, restore: the buffer is not flagged stale', () => {
+      const onDisk = {size: 10, mtime: 20};
+      tabs().saveDone(A, 'saved text', undefined, onDisk);
+      tabs().setText(A, 'more edits');
+      expect(isStale(tabs().dirty[A], onDisk)).toBe(false);
+    });
   });
 });

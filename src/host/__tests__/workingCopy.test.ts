@@ -113,4 +113,19 @@ describe('working copy', () => {
     expect(spy).not.toHaveBeenCalled();
     expect(isDirty(buf.uri)).toBe(true);
   });
+
+  test('save in folder B of a file from folder A is refused before any write (#19)', async () => {
+    const spy = jest.spyOn(getServices().get(IFileService), 'write');
+    await openFolder('content://com.android.externalstorage.documents/tree/primary%3AOther');
+    markDirty(NOTE, true);
+    await expect(saveActive({ uri: NOTE, text: 'from A' })).rejects.toThrow(/outside the workspace/);
+    expect(spy).not.toHaveBeenCalled();
+    expect(isDirty(NOTE)).toBe(true);
+  });
+
+  test('a SAF file inside the open folder still saves through the mirror', async () => {
+    const spy = jest.spyOn(getServices().get(IFileService), 'write');
+    await expect(saveActive({ uri: NOTE, text: 'edited' })).resolves.toEqual({ ok: true });
+    expect(spy).toHaveBeenCalledWith({ uri: `file://${POSIX}/note.md`, text: 'edited', encoding: 'utf8' });
+  });
 });

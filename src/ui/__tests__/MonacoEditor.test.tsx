@@ -82,3 +82,50 @@ test('editor text focus changes from the page reach onFocusChange', async () => 
   });
   expect(onFocusChange.mock.calls).toEqual([[true], [false]]);
 });
+
+const ready = () =>
+  ReactTestRenderer.act(() => {
+    webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'ready'})}});
+  });
+
+test('onReady fires once per ready transition, not on every re-render (#26)', async () => {
+  const calls: number[] = [];
+  let root: ReactTestRenderer.ReactTestRenderer | undefined;
+  await ReactTestRenderer.act(() => {
+    root = ReactTestRenderer.create(<MonacoEditor saveArmed={false} onReady={() => calls.push(1)} />);
+  });
+  await ready();
+  for (let i = 0; i < 3; i++) {
+    await ReactTestRenderer.act(() => {
+      root?.update(<MonacoEditor saveArmed={false} onReady={() => calls.push(1)} />);
+    });
+  }
+  expect(calls).toHaveLength(1);
+});
+
+test('the save reply carries uri + versionId to onText and saved() echoes them (#1)', async () => {
+  const onText = jest.fn();
+  const ref = React.createRef<MonacoHandle>();
+  await ReactTestRenderer.act(() => {
+    ReactTestRenderer.create(<MonacoEditor ref={ref} saveArmed onText={onText} />);
+  });
+  await ready();
+  webProps?.onMessage({
+    nativeEvent: {data: JSON.stringify({type: 'text', text: 'x', uri: 'content://a', versionId: 9})},
+  });
+  expect(onText).toHaveBeenCalledWith('x', {uri: 'content://a', versionId: 9});
+  ref.current?.saved(onText.mock.calls[0][1]);
+  expect(injected.at(-1)).toContain(
+    JSON.stringify(JSON.stringify({type: 'saveResult', ok: true, uri: 'content://a', versionId: 9})),
+  );
+});
+
+test('bufferUri() tells the page the buffer was renamed so streaming continues (#25)', async () => {
+  const ref = React.createRef<MonacoHandle>();
+  await ReactTestRenderer.act(() => {
+    ReactTestRenderer.create(<MonacoEditor ref={ref} saveArmed={false} />);
+  });
+  await ready();
+  ref.current?.bufferUri('content://b.ts');
+  expect(injected.at(-1)).toContain(JSON.stringify(JSON.stringify({type: 'bufferUri', uri: 'content://b.ts'})));
+});

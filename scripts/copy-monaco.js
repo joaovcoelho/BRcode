@@ -45,6 +45,12 @@ function applyKey(editor, key) {
   return false;
 }
 
+// Save acknowledgement (#1). Runs in the page (inlined below) and in Jest. The host echoes the
+// {uri, versionId} the page sent with the save text; anything typed since, or a tab switch, keeps dirty.
+function saveAcked(msg, uri, version) {
+  return msg.ok === true && (msg.uri || null) === uri && msg.versionId === version;
+}
+
 const html = `<!doctype html>
 <html>
 <head>
@@ -231,6 +237,7 @@ require(['vs/editor/editor.main'], function () {
     }));
   }
   ${applyKey}
+  ${saveAcked}
   function onHost(raw) {
     var msg;
     try {
@@ -253,12 +260,16 @@ require(['vs/editor/editor.main'], function () {
       editor.focus();
       post({ type: 'dirty', dirty: bufferDirty });
     } else if (msg.type === 'saveRequest') {
-      post({ type: 'text', text: model.getValue() });
-    } else if (msg.type === 'saveResult' && msg.ok) {
-      clearTimeout(bufferTimer);
-      bufferTimer = null;
-      bufferDirty = false;
-      post({ type: 'dirty', dirty: false });
+      post({ type: 'text', text: model.getValue(), uri: bufferUri, versionId: bufferVersion });
+    } else if (msg.type === 'saveResult') {
+      if (saveAcked(msg, bufferUri, bufferVersion)) {
+        clearTimeout(bufferTimer);
+        bufferTimer = null;
+        bufferDirty = false;
+      }
+      post({ type: 'dirty', dirty: bufferDirty });
+    } else if (msg.type === 'bufferUri' && typeof msg.uri === 'string') {
+      bufferUri = msg.uri;
     } else if (msg.type === 'find') {
       var action = editor.getAction('actions.find');
       if (action) { action.run(); }
@@ -313,7 +324,7 @@ require(['vs/editor/editor.main'], function () {
 </html>
 `;
 
-module.exports = {html, applyKey};
+module.exports = {html, applyKey, saveAcked};
 
 if (require.main === module) {
   if (!fs.existsSync(src)) {

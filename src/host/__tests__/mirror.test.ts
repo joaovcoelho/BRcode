@@ -10,7 +10,7 @@ import {registerWorkspace} from '../../core/workspace';
 import {registerWorkingCopy} from '../../core/workingCopy';
 import {closeFolder, openFolder} from '../workspace';
 import {getMirrorStatus, registerMirror, syncPosix, syncWorkspace} from '../mirror';
-import {saveActive} from '../workingCopy';
+import {isDirty, saveActive} from '../workingCopy';
 import {memoryMirror} from './fixtures/memoryMirror';
 
 const FILES = '/data/user/0/com.brcode.app/files';
@@ -127,6 +127,81 @@ describe('G-MIRROR three-way sync', () => {
     expect(files(ROOT_A)).toEqual(['b.txt']);
   });
 
+  test('a SAF delete of a manifested file unchanged in POSIX deletes it in POSIX', async () => {
+    mem.put(TREE_A, 'a.txt', 'A');
+    mem.put(TREE_A, 'b.txt', 'B');
+    await syncWorkspace();
+    mem.del(TREE_A, 'a.txt');
+    const report = await syncWorkspace();
+    expect(report.errors).toEqual([]);
+    expect(files(ROOT_A)).toEqual(['b.txt']);
+    expect(files(TREE_A)).toEqual(['b.txt']);
+  });
+
+  test.each([
+    ['SAF', 'POSIX', TREE_A, ROOT_A],
+    ['POSIX', 'SAF', ROOT_A, TREE_A],
+  ])('deleted in %s while edited in %s: the edit is kept and copied back (R1)', async (_d, _e, gone, edited) => {
+    mem.put(TREE_A, 'a.txt', 'base');
+    await syncWorkspace();
+    mem.del(gone, 'a.txt');
+    mem.put(edited, 'a.txt', 'edited');
+    const report = await syncWorkspace();
+    expect(report.errors).toEqual([]);
+    expect(report.conflicts).toEqual([]);
+    expect(mem.text(TREE_A, 'a.txt')).toBe('edited');
+    expect(mem.text(ROOT_A, 'a.txt')).toBe('edited');
+  });
+
+  test.each([
+    ['SAF', 'POSIX', TREE_A, ROOT_A],
+    ['POSIX', 'SAF', ROOT_A, TREE_A],
+  ])('a dir deleted in %s while it gained a child in %s is kept with no error', async (_d, _g, gone, grew) => {
+    mem.put(TREE_A, 'd/old.txt', 'old');
+    await syncWorkspace();
+    mem.del(gone, 'd');
+    mem.put(grew, 'd/new.txt', 'new');
+    const report = await syncWorkspace();
+    expect(report.errors).toEqual([]);
+    expect(getMirrorStatus().lastSyncError).toBeUndefined();
+    for (const root of [TREE_A, ROOT_A]) {
+      expect(mem.isDir(root, 'd')).toBe(true);
+      expect(files(root)).toEqual(['d/new.txt']);
+    }
+    await syncWorkspace();
+    expect(files(TREE_A)).toEqual(['d/new.txt']);
+    expect(files(ROOT_A)).toEqual(['d/new.txt']);
+    expect(JSON.parse(mem.texts.get(MANIFEST_A) as string).entries.d).toBeTruthy();
+  });
+
+  test('a SAF copy that fails mid-stream never lets partial bytes win the next sync', async () => {
+    mem.put(TREE_A, 'a.txt', 'v1');
+    await syncWorkspace();
+    mem.put(ROOT_A, 'a.txt', 'v2 from the terminal');
+    mem.put(ROOT_A, 'new.txt', 'brand new file');
+    const copy = mem.fs.copy;
+    jest.spyOn(mem.fs, 'copy').mockImplementation(async (sr, rel, dr, drel) => {
+      if (dr !== TREE_A) {
+        return copy(sr, rel, dr, drel);
+      }
+      // What mirrorCopy must leave behind: "wt" truncated the doc, the stream died, the partial doc is dropped.
+      mem.put(dr, drel, 'v2');
+      mem.del(dr, drel);
+      throw new Error('EIO mid-stream');
+    });
+    const failed = await syncWorkspace();
+    expect(failed.errors.map(e => e.path).sort()).toEqual(['a.txt', 'new.txt']);
+    jest.restoreAllMocks();
+
+    const report = await syncWorkspace();
+    expect(report.errors).toEqual([]);
+    expect(report.conflicts).toEqual([]);
+    expect(mem.text(ROOT_A, 'a.txt')).toBe('v2 from the terminal');
+    expect(mem.text(TREE_A, 'a.txt')).toBe('v2 from the terminal');
+    expect(mem.text(ROOT_A, 'new.txt')).toBe('brand new file');
+    expect(mem.text(TREE_A, 'new.txt')).toBe('brand new file');
+  });
+
   test('a SAF file absent from manifest and POSIX is copied, never deleted (R1)', async () => {
     mem.put(TREE_A, 'a.txt', 'A');
     await syncWorkspace();
@@ -215,12 +290,14 @@ describe('G-MIRROR three-way sync', () => {
     });
     const killed = await syncWorkspace({isCancelled: () => copies >= 2});
     expect(killed.cancelled).toBe(true);
+    expect(getMirrorStatus().lastSyncError).toBe('Sync cancelled');
     expect(write).not.toHaveBeenCalled();
     expect(mem.texts.get(MANIFEST_A)).toBe(before);
 
     await syncWorkspace();
     expect(files(TREE_A)).toEqual(['a.txt', 'b.txt', 'c.txt', 'd.txt', 'e.txt', 'f.txt']);
     expect(files(ROOT_A)).toEqual(files(TREE_A));
+    expect(getMirrorStatus().lastSyncError).toBeUndefined();
   });
 
   test('a POSIX subdirectory whose listing throws deletes nothing in SAF', async () => {
@@ -377,5 +454,6 @@ describe('G-MIRROR save path', () => {
     jest.spyOn(mem.fs, 'copy').mockRejectedValue(new Error('ENOSPC'));
     await expect(saveActive({uri: DOC_A, text: 'mine'})).rejects.toThrow('ENOSPC');
     expect(mem.text(TREE_A, 'a.txt')).toBe('v1');
+    expect(isDirty(DOC_A)).toBe(true);
   });
 });

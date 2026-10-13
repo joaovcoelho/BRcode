@@ -145,13 +145,19 @@ export function SyncConflictToast({
   const conflicts = status?.conflicts;
 
   useEffect(() => {
-    if (!conflicts?.length) {
+    if (conflicts?.length) {
+      setShown(conflicts[0]);
+    }
+  }, [conflicts]);
+
+  // Keyed on `shown`: a later sync that reports no conflicts must not cancel the dismissal.
+  useEffect(() => {
+    if (!shown) {
       return;
     }
-    setShown(conflicts[0]);
     const timer = setTimeout(() => setShown(null), TOAST_MS);
     return () => clearTimeout(timer);
-  }, [conflicts]);
+  }, [shown]);
 
   if (!shown || !status) {
     return null;

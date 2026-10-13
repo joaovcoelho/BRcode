@@ -72,15 +72,24 @@ class NativeBRCoreProcModule(reactContext: ReactApplicationContext) :
           withExecEnv(ProcessBuilder(argv))
             .directory(java.io.File(cwd))
             .start()
+        proc.outputStream.close()
+        // Drain both pipes while waiting: a child that fills a 64 KB pipe buffer
+        // would otherwise block forever and hit the timeout (e.g. git status on a big tree).
+        var out = ""
+        var errText = ""
+        val outReader = Thread { out = proc.inputStream.bufferedReader().readText() }.apply { start() }
+        val errReader = Thread { errText = proc.errorStream.bufferedReader().readText() }.apply { start() }
         val done = proc.waitFor(8, TimeUnit.SECONDS)
         if (!done) {
           proc.destroyForcibly()
           promise.reject("TIMEOUT", "command timed out")
           return@Thread
         }
+        outReader.join()
+        errReader.join()
         val row = Arguments.createMap()
-        row.putString("stdout", proc.inputStream.bufferedReader().readText())
-        row.putString("stderr", proc.errorStream.bufferedReader().readText())
+        row.putString("stdout", out)
+        row.putString("stderr", errText)
         row.putInt("exitCode", proc.exitValue())
         promise.resolve(row)
       } catch (err: Exception) {

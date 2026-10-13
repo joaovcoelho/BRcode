@@ -138,9 +138,13 @@ function checkElf(abi, file) {
 async function fetchAbi(abi, spec) {
   const destDir = path.join(jniLibs, abi);
   const dest = path.join(destDir, 'libnode.so');
-  if (fs.existsSync(dest) && sha256(dest) === spec.nodeSha256) {
-    checkElf(abi, dest);
-    return;
+  if (fs.existsSync(dest)) {
+    if (sha256(dest) === spec.nodeSha256) {
+      checkElf(abi, dest);
+      return;
+    }
+    // Never leave an unpinned binary behind if the re-download below fails.
+    fs.rmSync(dest, {force: true});
   }
   const url = `https://github.com/Delusions6515/node-android-build/releases/download/${spec.tag}/${spec.file}`;
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'brcode-node-'));

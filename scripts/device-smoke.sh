@@ -139,10 +139,16 @@ done
 
 # Scan ---------------------------------------------------------------------
 adb logcat -d > "$OUT/logcat.txt"
-grep 'avc: denied' "$OUT/logcat.txt" | grep "$APP" > "$OUT/avc.txt" || true
+# Match denials by the app's SELinux context (uid-scoped categories), not only the
+# package name: denials for child processes (node, git, sh) do not always carry it.
+APP_UID=$(adb shell cmd package list packages -U "$APP" | sed -n 's/.*uid:\([0-9]*\).*/\1/p' | tr -d '\r')
+grep 'avc: denied' "$OUT/logcat.txt" | grep -E "$APP|untrusted_app.*:c$(( (APP_UID - 10000) % 256 ))," > "$OUT/avc.txt" || true
 grep -E ' E ReactNativeJS' "$OUT/logcat.txt" > "$OUT/js-errors.txt" || true
+grep -E "FATAL EXCEPTION|ANR in $APP|Process: $APP" "$OUT/logcat.txt" > "$OUT/crashes.txt" || true
+[ -n "$(adb shell pidof "$APP" | tr -d '\r')" ] || echo "process $APP not running at end of smoke" >> "$OUT/crashes.txt"
 AVC_N=$(wc -l < "$OUT/avc.txt" | tr -d ' ')
 JS_N=$(wc -l < "$OUT/js-errors.txt" | tr -d ' ')
+CRASH_N=$(wc -l < "$OUT/crashes.txt" | tr -d ' ')
 
 {
   echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -150,13 +156,14 @@ JS_N=$(wc -l < "$OUT/js-errors.txt" | tr -d ' ')
   echo "app: $APP"
   echo "avc_denied: $AVC_N"
   echo "reactnativejs_errors: $JS_N"
+  echo "crashes: $CRASH_N"
   echo "logcat: $OUT/logcat.txt"
   echo "screenshots: $(cd "$OUT" && ls ./*.png | tr '\n' ' ')"
 } > "$OUT/summary.txt"
 cat "$OUT/summary.txt"
 
-if [ "$AVC_N" != 0 ] || [ "$JS_N" != 0 ]; then
-  cat "$OUT/avc.txt" "$OUT/js-errors.txt" >&2
-  die "$AVC_N avc denials, $JS_N ReactNativeJS errors"
+if [ "$AVC_N" != 0 ] || [ "$JS_N" != 0 ] || [ "$CRASH_N" != 0 ]; then
+  cat "$OUT/avc.txt" "$OUT/js-errors.txt" "$OUT/crashes.txt" >&2
+  die "$AVC_N avc denials, $JS_N ReactNativeJS errors, $CRASH_N crashes"
 fi
 log "PASS ($OUT)"
