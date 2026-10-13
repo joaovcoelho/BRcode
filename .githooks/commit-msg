@@ -1,0 +1,12 @@
+#!/bin/sh
+# Copyright (c) 2025 João Vitor Coelho
+# Licensed under the Business Source License 1.1 (BSL 1.1).
+# See LICENSE file for details.
+#
+# Strip co-author / AI attribution trailers from every commit message.
+msg="$1"
+tmp="$msg.tmp.$$"
+grep -viE '^[[:space:]]*(co-authored-by:|generated with \[?claude|🤖 generated with)' "$msg" > "$tmp" || true
+# Drop trailing blank lines left behind.
+awk 'NF{for(i=0;i<blank;i++)print "";blank=0;print;next}{blank++}' "$tmp" > "$msg"
+rm -f "$tmp"
