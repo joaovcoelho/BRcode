@@ -427,7 +427,7 @@ async function apply(r: Run, path: string, action: Action): Promise<void> {
         return;
       }
       // Outside .git the SAF copy wins; the POSIX bytes survive as <name>.brcode-conflict on both sides.
-      const copyPath = path + CONFLICT_SUFFIX;
+      const copyPath = await freeConflictPath(r, path);
       const inSaf = await r.fs.copy(r.roots.posix, path, r.roots.saf, copyPath);
       const inPosix = await r.fs.copy(r.roots.saf, copyPath, r.roots.posix, copyPath);
       if (inSaf.size !== action.p.size || inPosix.size !== action.p.size) {
@@ -440,6 +440,20 @@ async function apply(r: Run, path: string, action: Action): Promise<void> {
     }
     case 'keep':
       return;
+  }
+}
+
+// First `<path>.brcode-conflict[-N]` free on both sides, so an earlier conflict copy is never overwritten.
+async function freeConflictPath(r: Run, path: string): Promise<string> {
+  for (let n = 1; ; n++) {
+    const candidate = path + CONFLICT_SUFFIX + (n === 1 ? '' : `-${n}`);
+    const [s, p] = await Promise.all([
+      r.fs.stat(r.roots.saf, candidate),
+      r.fs.stat(r.roots.posix, candidate),
+    ]);
+    if (!s && !p) {
+      return candidate;
+    }
   }
 }
 
