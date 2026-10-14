@@ -1,0 +1,5 @@
+{
+  "name": "@vscode/spdlog",
+  "version": "0.15.8-brcode-js",
+  "main": "index.js"
+}
