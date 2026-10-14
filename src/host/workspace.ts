@@ -5,6 +5,7 @@
  */
 
 import NativeBRCoreFS from '../../specs/NativeBRCoreFS';
+import {posixRootPath, toAbs} from '../core/files';
 import {
   getPublishedIdentity,
   setPublishedIdentity,
@@ -53,6 +54,14 @@ export function toFileUri(uri: string): string {
       : display;
   const rootPath = root.replace(/^file:\/\//, '').replace(/\/$/, '');
   return rel ? `file://${rootPath}${rel.startsWith('/') ? rel : `/${rel}`}` : root;
+}
+
+/** Workspace-relative path of a SAF or file:// uri strictly inside the root, else null. */
+export function relativeToWorkspace(identity: WorkspaceIdentity, uri: string): string | null {
+  const [root, path] = uri.startsWith('file://')
+    ? [posixRootPath(identity), toAbs(uri)]
+    : [toDisplayPath(identity.folders[0].uri).replace(/\/+$/, ''), toDisplayPath(uri)];
+  return path.startsWith(`${root}/`) ? path.slice(root.length + 1) || null : null;
 }
 
 export function toDisplayPath(uri: string): string {

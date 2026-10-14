@@ -96,6 +96,11 @@ export function toAbs(uri: string): string {
   return uri.startsWith('file://') ? decodeURIComponent(uri.slice('file://'.length)) : uri;
 }
 
+/** Absolute posixRoot path without a trailing slash. */
+export function posixRootPath(identity: {posixRoot: string}): string {
+  return toAbs(identity.posixRoot).replace(/\/+$/, '');
+}
+
 export function asFileUri(abs: string): string {
   if (abs.startsWith('file://')) {
     return abs;

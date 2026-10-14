@@ -141,6 +141,7 @@ import {
 } from './layout';
 import { Drawer } from './overlays/Drawer';
 import { Palette } from './overlays/Palette';
+import { CardModal, onEscapeKey } from './overlays/CardModal';
 import { SafeModal } from './overlays/SafeModal';
 import { MonacoEditor, type MonacoHandle } from './MonacoEditor';
 import { WelcomeEditor } from './WelcomeEditor';
@@ -1832,143 +1833,116 @@ export function EditorShell() {
         onRun={runCommand}
       />
 
-      <SafeModal visible={quickOpen} onRequestClose={closeQuickOpen}>
-        <Pressable style={styles.centerScrim} onPress={closeQuickOpen}>
-          <Pressable style={styles.card} onPress={() => undefined}>
-            <Text style={styles.cardTitle}>Go to File</Text>
-            <TextInput
-              value={quickQuery}
-              onChangeText={setQuickQuery}
-              onKeyPress={onEscapeKey(closeQuickOpen)}
-              autoFocus
-              autoCapitalize="none"
-              autoCorrect={false}
-              placeholder="Filename"
-              placeholderTextColor="#777"
-              style={styles.input}
-            />
-            <ScrollView style={styles.quickList} keyboardShouldPersistTaps="handled">
-              {filterFiles(quickQuery, quickFiles).map((file) => (
-                <Pressable key={file.uri} style={styles.menuRow} onPress={() => onOpenFile(file)}>
-                  <Text style={styles.menuLabel}>{file.name}</Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-          </Pressable>
-        </Pressable>
-      </SafeModal>
+      <CardModal visible={quickOpen} onClose={closeQuickOpen} title="Go to File">
+        <TextInput
+          value={quickQuery}
+          onChangeText={setQuickQuery}
+          onKeyPress={onEscapeKey(closeQuickOpen)}
+          autoFocus
+          autoCapitalize="none"
+          autoCorrect={false}
+          placeholder="Filename"
+          placeholderTextColor="#777"
+          style={styles.input}
+        />
+        <ScrollView style={styles.quickList} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+          {filterFiles(quickQuery, quickFiles).map((file) => (
+            <Pressable key={file.uri} style={styles.menuRow} onPress={() => onOpenFile(file)}>
+              <Text style={styles.menuLabel}>{file.name}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      </CardModal>
 
-      <SafeModal visible={nameKind !== null} onRequestClose={() => setNameKind(null)}>
-        <Pressable style={styles.centerScrim} onPress={() => setNameKind(null)}>
-          <Pressable style={styles.card} onPress={() => undefined}>
-            <Text style={styles.cardTitle}>
-              {nameKind ? NAME_TITLE[nameKind] : ''}
+      <CardModal visible={nameKind !== null} onClose={() => setNameKind(null)} title={nameKind ? NAME_TITLE[nameKind] : undefined}>
+        <TextInput
+          value={nameValue}
+          onChangeText={setNameValue}
+          onKeyPress={onEscapeKey(() => setNameKind(null))}
+          autoFocus
+          style={styles.input}
+          placeholderTextColor="#777"
+        />
+        <View style={styles.cardRow}>
+          <Pressable onPress={() => setNameKind(null)} style={styles.cardBtn}>
+            <Text style={styles.menuLabel}>Cancel</Text>
+          </Pressable>
+          <Pressable onPress={() => void runNamed()} style={[styles.cardBtn, styles.cardOk]}>
+            <Text style={styles.primaryLabel}>OK</Text>
+          </Pressable>
+        </View>
+      </CardModal>
+
+      <CardModal visible={settingsOpen} onClose={() => setSettingsOpen(false)} title="Settings">
+        {settingsError ? <Text style={styles.err}>{settingsError}</Text> : null}
+        <Text style={styles.menuLabel}>editor.fontSize · {fontSize}px</Text>
+        <View style={styles.cardRow}>
+          <Pressable
+            onPress={() => bumpFont(-1)}
+            style={styles.cardBtn}
+            accessibilityLabel="Decrease Font Size"
+          >
+            <Text style={styles.menuLabel}>−</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => bumpFont(1)}
+            style={styles.cardBtn}
+            accessibilityLabel="Increase Font Size"
+          >
+            <Text style={styles.menuLabel}>+</Text>
+          </Pressable>
+        </View>
+        <Text style={styles.menuLabel}>Color Theme</Text>
+        {COLOR_THEME_IDS.map(id => (
+          <Pressable
+            key={id}
+            onPress={() => void applyTheme(id)}
+            style={styles.menuRow}
+            accessibilityLabel={id}
+          >
+            <Text style={styles.menuLabel}>
+              {id}
+              {themeId === id ? ' · on' : ''}
             </Text>
-            <TextInput
-              value={nameValue}
-              onChangeText={setNameValue}
-              onKeyPress={onEscapeKey(() => setNameKind(null))}
-              autoFocus
-              style={styles.input}
-              placeholderTextColor="#777"
-            />
-            <View style={styles.cardRow}>
-              <Pressable onPress={() => setNameKind(null)} style={styles.cardBtn}>
-                <Text style={styles.menuLabel}>Cancel</Text>
-              </Pressable>
-              <Pressable onPress={() => void runNamed()} style={[styles.cardBtn, styles.cardOk]}>
-                <Text style={styles.primaryLabel}>OK</Text>
-              </Pressable>
-            </View>
           </Pressable>
-        </Pressable>
-      </SafeModal>
+        ))}
+      </CardModal>
 
-      <SafeModal visible={settingsOpen} onRequestClose={() => setSettingsOpen(false)}>
-        <Pressable style={styles.centerScrim} onPress={() => setSettingsOpen(false)}>
-          <Pressable style={styles.card} onPress={() => undefined}>
-            <Text style={styles.cardTitle}>Settings</Text>
-            {settingsError ? <Text style={styles.err}>{settingsError}</Text> : null}
-            <Text style={styles.menuLabel}>editor.fontSize · {fontSize}px</Text>
-            <View style={styles.cardRow}>
-              <Pressable
-                onPress={() => bumpFont(-1)}
-                style={styles.cardBtn}
-                accessibilityLabel="Decrease Font Size"
-              >
-                <Text style={styles.menuLabel}>−</Text>
-              </Pressable>
-              <Pressable
-                onPress={() => bumpFont(1)}
-                style={styles.cardBtn}
-                accessibilityLabel="Increase Font Size"
-              >
-                <Text style={styles.menuLabel}>+</Text>
-              </Pressable>
-            </View>
-            <Text style={styles.menuLabel}>Color Theme</Text>
-            {COLOR_THEME_IDS.map(id => (
-              <Pressable
-                key={id}
-                onPress={() => void applyTheme(id)}
-                style={styles.menuRow}
-                accessibilityLabel={id}
-              >
-                <Text style={styles.menuLabel}>
-                  {id}
-                  {themeId === id ? ' · on' : ''}
-                </Text>
-              </Pressable>
-            ))}
+      <CardModal visible={vsixOpen} onClose={() => setVsixOpen(false)} title="Install from VSIX">
+        {vsixError ? <Text style={styles.err}>{vsixError}</Text> : null}
+        <TextInput
+          value={vsixPath}
+          onChangeText={setVsixPath}
+          onKeyPress={onEscapeKey(() => setVsixOpen(false))}
+          autoFocus
+          autoCapitalize="none"
+          autoCorrect={false}
+          placeholder="file:// path under workspace"
+          placeholderTextColor="#777"
+          style={styles.input}
+        />
+        <View style={styles.cardRow}>
+          <Pressable onPress={() => setVsixOpen(false)} style={styles.cardBtn}>
+            <Text style={styles.menuLabel}>Cancel</Text>
           </Pressable>
-        </Pressable>
-      </SafeModal>
+          <Pressable onPress={() => void installVsixFromOverlay()} style={[styles.cardBtn, styles.cardOk]}>
+            <Text style={styles.primaryLabel}>Install</Text>
+          </Pressable>
+        </View>
+      </CardModal>
 
-      <SafeModal visible={vsixOpen} onRequestClose={() => setVsixOpen(false)}>
-        <Pressable style={styles.centerScrim} onPress={() => setVsixOpen(false)}>
-          <Pressable style={styles.card} onPress={() => undefined}>
-            <Text style={styles.cardTitle}>Install from VSIX</Text>
-            {vsixError ? <Text style={styles.err}>{vsixError}</Text> : null}
-            <TextInput
-              value={vsixPath}
-              onChangeText={setVsixPath}
-              onKeyPress={onEscapeKey(() => setVsixOpen(false))}
-              autoFocus
-              autoCapitalize="none"
-              autoCorrect={false}
-              placeholder="file:// path under workspace"
-              placeholderTextColor="#777"
-              style={styles.input}
-            />
-            <View style={styles.cardRow}>
-              <Pressable onPress={() => setVsixOpen(false)} style={styles.cardBtn}>
-                <Text style={styles.menuLabel}>Cancel</Text>
-              </Pressable>
-              <Pressable onPress={() => void installVsixFromOverlay()} style={[styles.cardBtn, styles.cardOk]}>
-                <Text style={styles.primaryLabel}>Install</Text>
-              </Pressable>
-            </View>
+      <CardModal visible={taskOpen} onClose={() => setTaskOpen(false)} title="Run Task">
+        {taskChoices.map((task) => (
+          <Pressable
+            key={task.id}
+            style={styles.menuRow}
+            onPress={() => void startWorkspaceTask(task.id)}
+            accessibilityLabel={task.label}
+          >
+            <Text style={styles.menuLabel}>{task.label}</Text>
           </Pressable>
-        </Pressable>
-      </SafeModal>
-
-      <SafeModal visible={taskOpen} onRequestClose={() => setTaskOpen(false)}>
-        <Pressable style={styles.centerScrim} onPress={() => setTaskOpen(false)}>
-          <Pressable style={styles.card} onPress={() => undefined}>
-            <Text style={styles.cardTitle}>Run Task</Text>
-            {taskChoices.map((task) => (
-              <Pressable
-                key={task.id}
-                style={styles.menuRow}
-                onPress={() => void startWorkspaceTask(task.id)}
-                accessibilityLabel={task.label}
-              >
-                <Text style={styles.menuLabel}>{task.label}</Text>
-              </Pressable>
-            ))}
-          </Pressable>
-        </Pressable>
-      </SafeModal>
+        ))}
+      </CardModal>
 
       <HoverOverlay text={hover} onClose={() => setHover(null)} />
     </View>
@@ -2084,9 +2058,6 @@ const styles = StyleSheet.create({
   menu: { backgroundColor: '#3c3c3c', minWidth: 200, borderRadius: 4, paddingVertical: 4 },
   menuRow: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 16 },
   menuLabel: { color: '#eee', fontSize: 16 },
-  centerScrim: { flex: 1, justifyContent: 'center', padding: 24 },
-  card: { backgroundColor: '#2d2d2d', borderRadius: 6, padding: 16, maxHeight: '80%' },
-  cardTitle: { color: '#fff', fontWeight: '600', marginBottom: 12 },
   input: {
     backgroundColor: '#1e1e1e',
     color: '#fff',
@@ -2109,11 +2080,3 @@ const styles = StyleSheet.create({
   },
   primaryLabel: { color: '#fff', fontWeight: '700' },
 });
-
-function onEscapeKey(close: () => void) {
-  return (event: { nativeEvent: { key: string } }) => {
-    if (event.nativeEvent.key === 'Escape') {
-      close();
-    }
-  };
-}

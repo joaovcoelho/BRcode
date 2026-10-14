@@ -5,7 +5,7 @@
  */
 
 import type {MirrorStatNative, Spec as NativeFsSpec} from '../../specs/NativeBRCoreFS';
-import {toAbs} from '../core/files';
+import {posixRootPath} from '../core/files';
 import {getPublishedIdentity, type WorkspaceIdentity} from '../core/workspace';
 
 // KTD4: three-way, manifest-based mirror between the SAF tree and posixRoot.
@@ -166,7 +166,7 @@ export function syncFile(path: string): Promise<SyncReport> {
 /** Stat of a workspace-relative path on the source side (the SAF tree when mirrored). */
 export function statSource(path: string): Promise<MirrorStat | null> {
   const identity = requireIdentity();
-  const root = identity.safTreeUri ?? toAbs(identity.posixRoot).replace(/\/+$/, '');
+  const root = identity.safTreeUri ?? posixRootPath(identity);
   return (fsImpl ?? nativeMirrorFs()).stat(root, path);
 }
 
@@ -188,7 +188,7 @@ function run(
       conflicts = [];
       aborted = undefined;
     }
-    const posixRoot = toAbs(identity.posixRoot).replace(/\/+$/, '');
+    const posixRoot = posixRootPath(identity);
     // filesDir/workspaces/<id>.manifest.json, outside posixRoot so it is never mirrored.
     const manifestPath = `${posixRoot}.manifest.json`;
     const fs = fsImpl ?? nativeMirrorFs();
