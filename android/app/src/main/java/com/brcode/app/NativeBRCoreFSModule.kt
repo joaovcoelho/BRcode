@@ -8,20 +8,34 @@ package com.brcode.app
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.database.Cursor
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.system.Os
+import android.system.OsConstants
+import android.webkit.MimeTypeMap
 import com.brcode.specs.NativeBRCoreFSSpec
 import com.facebook.react.bridge.ActivityEventListener
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.WritableArray
+import com.facebook.react.bridge.WritableMap
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileNotFoundException
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.InputStream
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.util.concurrent.Executors
 
 class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
   NativeBRCoreFSSpec(reactContext), ActivityEventListener {
 
   private var pendingTree: Promise? = null
+  private val mirrorIo = Executors.newSingleThreadExecutor()
 
   init {
     reactContext.addActivityEventListener(this)
@@ -31,6 +45,7 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
     pendingTree?.reject("CANCELLED", "listener teardown")
     pendingTree = null
     reactApplicationContext.removeActivityEventListener(this)
+    mirrorIo.shutdown()
     super.invalidate()
   }
 
@@ -281,6 +296,12 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
           DocumentsContract.Document.MIME_TYPE_DIR,
           name,
         ) ?: throw IllegalStateException("create dir failed")
+      // R13: never report a directory the provider did not make (a 0-byte file instead).
+      if (queryColumn(created, DocumentsContract.Document.COLUMN_MIME_TYPE) !=
+        DocumentsContract.Document.MIME_TYPE_DIR) {
+        DocumentsContract.deleteDocument(reactApplicationContext.contentResolver, created)
+        throw IllegalStateException("provider did not create a directory for $name")
+      }
       promise.resolve(childMap(displayNameOf(created) ?: name, created.toString(), true))
     } catch (err: Exception) {
       promise.reject("CREATE_FAILED", err.message, err)
@@ -394,6 +415,380 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
     promise.resolve(null)
   }
 
+  // ---- KTD4 mirror primitives -------------------------------------------------------------
+  // `root` is a SAF tree URI we hold a persisted grant for, or a POSIX dir under filesDir.
+  // `rel` is a '/'-separated path below it; '.', '..' and empty segments are rejected.
+  // SAF documents are only ever reached through child queries of the granted tree.
+
+  override fun workspacePosixRoot(treeUri: String): String {
+    val id = sha256Hex(treeUri.toByteArray(StandardCharsets.UTF_8).inputStream()).take(16)
+    val dir = File(reactApplicationContext.filesDir, "workspaces/$id")
+    dir.mkdirs()
+    return dir.absolutePath
+  }
+
+  override fun mirrorList(root: String, promise: Promise) =
+    onMirrorIo(promise, "LIST_FAILED") {
+      val entries = Arguments.createArray()
+      val errors = Arguments.createArray()
+      when (val r = mirrorRoot(root)) {
+        is MirrorRoot.Posix -> {
+          val kids =
+            r.dir.takeIf { it.isDirectory }?.listFiles()
+              ?: throw IOException("workspace folder missing or unlistable")
+          walkPosix(kids, "", entries, errors)
+        }
+        is MirrorRoot.Saf -> walkSaf(r, r.rootId, "", entries, errors)
+      }
+      promise.resolve(
+        Arguments.createMap().apply {
+          putArray("entries", entries)
+          putArray("errors", errors)
+        },
+      )
+    }
+
+  override fun mirrorStat(root: String, rel: String, promise: Promise) =
+    onMirrorIo(promise, "STAT_FAILED") { promise.resolve(statOf(mirrorRoot(root), rel)) }
+
+  override fun mirrorSha256(root: String, rel: String, promise: Promise) =
+    onMirrorIo(promise, "HASH_FAILED") {
+      promise.resolve(sha256Hex(openMirrorInput(mirrorRoot(root), rel)))
+    }
+
+  override fun mirrorCopy(
+    srcRoot: String,
+    srcRel: String,
+    destRoot: String,
+    destRel: String,
+    promise: Promise,
+  ) =
+    onMirrorIo(promise, "COPY_FAILED") {
+      val src = mirrorRoot(srcRoot)
+      val dest = mirrorRoot(destRoot)
+      openMirrorInput(src, srcRel).use { input ->
+        when (dest) {
+          is MirrorRoot.Posix -> {
+            val target = posixChild(dest, destRel)
+            if (target.isDirectory) throw IOException("$destRel is a folder")
+            target.parentFile?.mkdirs()
+            // Temp file outside every workspace root (same filesystem, not the cache GID), then
+            // rename: POSIX never holds a partial copy.
+            val tmpDir = File(reactApplicationContext.filesDir, "workspaces/.tmp").apply { mkdirs() }
+            val tmp = File.createTempFile("mirror", ".tmp", tmpDir)
+            try {
+              FileOutputStream(tmp).use { out ->
+                input.copyTo(out, COPY_BUF)
+                out.fd.sync()
+              }
+              if (!tmp.renameTo(target)) throw IOException("rename into $destRel failed")
+            } finally {
+              tmp.delete()
+            }
+          }
+          is MirrorRoot.Saf -> {
+            val segs = segmentsOf(destRel)
+            val parentId = ensureSafDir(dest, segs.dropLast(1))
+            val name = segs.last()
+            val existing = safChildren(dest, parentId).firstOrNull { it.name == name }
+            if (existing?.isDir == true) throw IOException("$destRel is a folder")
+            val id = existing?.id ?: createSafDoc(dest, parentId, mimeOf(name), name)
+            val uri = DocumentsContract.buildDocumentUriUsingTree(dest.tree, id)
+            // ponytail: in-place "wt" write. A failed write drops the doc (its old bytes were being
+            // replaced anyway; the next sync re-pushes from POSIX), but a process crash mid-stream
+            // still leaves a partial SAF file that the next sync reads as an edit (POSIX bytes then
+            // survive only as .brcode-conflict). Fix with a temp doc + rename; ExternalStorageProvider
+            // never renames over an existing name, so that needs delete-then-rename and temp-name
+            // exclusion in walkSaf.
+            var touched = existing == null
+            try {
+              val out =
+                reactApplicationContext.contentResolver.openOutputStream(uri, "wt")
+                  ?: throw IOException("unwritable: $destRel")
+              touched = true
+              out.use { input.copyTo(it, COPY_BUF) }
+            } catch (err: Exception) {
+              // Untouched (open failed) existing docs keep their bytes; anything we created or truncated goes.
+              if (touched) runCatching { DocumentsContract.deleteDocument(reactApplicationContext.contentResolver, uri) }
+              throw err
+            }
+          }
+        }
+      }
+      promise.resolve(statOf(dest, destRel) ?: throw IOException("missing after copy: $destRel"))
+    }
+
+  override fun mirrorRemove(root: String, rel: String, promise: Promise) =
+    onMirrorIo(promise, "DELETE_FAILED") {
+      when (val r = mirrorRoot(root)) {
+        is MirrorRoot.Posix -> {
+          val f = posixChild(r, rel)
+          if (f.exists() || isSymlink(f)) {
+            if (f.isDirectory && !f.list().isNullOrEmpty()) throw IOException("NOT_EMPTY $rel")
+            if (!f.delete()) throw IOException("delete failed: $rel")
+          }
+        }
+        is MirrorRoot.Saf -> {
+          val doc = findSafDoc(r, rel)
+          if (doc != null) {
+            if (doc.isDir && safChildren(r, doc.id).isNotEmpty()) throw IOException("NOT_EMPTY $rel")
+            val uri = DocumentsContract.buildDocumentUriUsingTree(r.tree, doc.id)
+            if (!DocumentsContract.deleteDocument(reactApplicationContext.contentResolver, uri)) {
+              throw IOException("delete failed: $rel")
+            }
+          }
+        }
+      }
+      promise.resolve(null)
+    }
+
+  override fun mirrorMkdir(root: String, rel: String, promise: Promise) =
+    onMirrorIo(promise, "MKDIR_FAILED") {
+      when (val r = mirrorRoot(root)) {
+        is MirrorRoot.Posix -> {
+          val dir = posixChild(r, rel)
+          if (!dir.mkdirs() && !dir.isDirectory) throw IOException("mkdir failed: $rel")
+        }
+        is MirrorRoot.Saf -> ensureSafDir(r, segmentsOf(rel))
+      }
+      promise.resolve(null)
+    }
+
+  override fun posixReadText(path: String, promise: Promise) =
+    onMirrorIo(promise, "READ_FAILED") {
+      val f = posixOf(path) ?: throw SecurityException("not a posix path")
+      promise.resolve(if (f.isFile) f.readText(StandardCharsets.UTF_8) else null)
+    }
+
+  override fun posixWriteTextAtomic(path: String, text: String, promise: Promise) =
+    onMirrorIo(promise, "WRITE_FAILED") {
+      val f = posixOf(path) ?: throw SecurityException("not a posix path")
+      f.parentFile?.mkdirs()
+      val tmp = File("${f.path}.tmp")
+      FileOutputStream(tmp).use { out ->
+        out.write(text.toByteArray(StandardCharsets.UTF_8))
+        out.fd.sync()
+      }
+      if (!tmp.renameTo(f)) {
+        tmp.delete()
+        throw IOException("rename failed: $path")
+      }
+      promise.resolve(null)
+    }
+
+  private sealed class MirrorRoot {
+    class Posix(val dir: File) : MirrorRoot()
+
+    class Saf(val tree: Uri, val rootId: String) : MirrorRoot()
+  }
+
+  private data class SafDoc(
+    val id: String,
+    val name: String,
+    val isDir: Boolean,
+    val size: Long,
+    val mtime: Long,
+  )
+
+  private fun onMirrorIo(promise: Promise, code: String, block: () -> Unit) {
+    mirrorIo.execute {
+      try {
+        block()
+      } catch (err: Exception) {
+        promise.reject(code, err.message ?: err.javaClass.simpleName, err)
+      }
+    }
+  }
+
+  private fun mirrorRoot(root: String): MirrorRoot {
+    posixOf(root)?.let { return MirrorRoot.Posix(it) }
+    val tree = Uri.parse(root)
+    if (treeIdOf(tree) == null || !hasPersistedPermission(root)) {
+      throw SecurityException("no persisted grant for tree")
+    }
+    return MirrorRoot.Saf(tree, DocumentsContract.getTreeDocumentId(tree))
+  }
+
+  private fun segmentsOf(rel: String): List<String> {
+    val segs = rel.split('/')
+    if (rel.isEmpty() || segs.any { it.isEmpty() || it == "." || it == ".." }) {
+      throw SecurityException("bad path: $rel")
+    }
+    return segs
+  }
+
+  private fun posixChild(r: MirrorRoot.Posix, rel: String): File {
+    segmentsOf(rel)
+    val root = r.dir.canonicalFile
+    val file = File(r.dir, rel)
+    val canon = file.canonicalFile
+    if (!canon.path.startsWith("${root.path}/")) throw SecurityException("foreign path: $rel")
+    return file
+  }
+
+  private fun isSymlink(f: File): Boolean =
+    try {
+      OsConstants.S_ISLNK(Os.lstat(f.path).st_mode)
+    } catch (_: Exception) {
+      false
+    }
+
+  private fun mirrorEntry(rel: String, size: Long, mtime: Long, isDir: Boolean): WritableMap =
+    Arguments.createMap().apply {
+      putString("path", rel)
+      putDouble("size", size.toDouble())
+      putDouble("mtime", mtime.toDouble())
+      putBoolean("isDir", isDir)
+    }
+
+  private fun mirrorError(rel: String, reason: String?): WritableMap =
+    Arguments.createMap().apply {
+      putString("path", rel)
+      putString("reason", reason ?: "unlistable")
+    }
+
+  private fun walkPosix(kids: Array<File>, prefix: String, out: WritableArray, errs: WritableArray) {
+    for (kid in kids) {
+      val rel = if (prefix.isEmpty()) kid.name else "$prefix/${kid.name}"
+      when {
+        rel == MIRROR_EXCLUDED -> Unit
+        // Reported, never followed: everything under it stays "unknown", so nothing is deleted.
+        isSymlink(kid) -> errs.pushMap(mirrorError(rel, "symlink is not mirrored"))
+        kid.isDirectory -> {
+          out.pushMap(mirrorEntry(rel, 0, kid.lastModified(), true))
+          val sub = kid.listFiles()
+          if (sub == null) errs.pushMap(mirrorError(rel, "unlistable")) else walkPosix(sub, rel, out, errs)
+        }
+        else -> out.pushMap(mirrorEntry(rel, kid.length(), kid.lastModified(), false))
+      }
+    }
+  }
+
+  private fun walkSaf(
+    r: MirrorRoot.Saf,
+    parentId: String,
+    prefix: String,
+    out: WritableArray,
+    errs: WritableArray,
+  ) {
+    val kids =
+      try {
+        safChildren(r, parentId)
+      } catch (err: Exception) {
+        if (prefix.isEmpty()) throw err
+        errs.pushMap(mirrorError(prefix, err.message))
+        return
+      }
+    for (doc in kids) {
+      val rel = if (prefix.isEmpty()) doc.name else "$prefix/${doc.name}"
+      if (rel == MIRROR_EXCLUDED) continue
+      out.pushMap(mirrorEntry(rel, if (doc.isDir) 0 else doc.size, doc.mtime, doc.isDir))
+      if (doc.isDir) walkSaf(r, doc.id, rel, out, errs)
+    }
+  }
+
+  private fun safChildren(r: MirrorRoot.Saf, parentId: String): List<SafDoc> {
+    val uri = DocumentsContract.buildChildDocumentsUriUsingTree(r.tree, parentId)
+    val cursor =
+      reactApplicationContext.contentResolver.query(uri, SAF_COLUMNS, null, null, null)
+        ?: throw IOException("unlistable")
+    return cursor.use { c ->
+      val docs = ArrayList<SafDoc>()
+      while (c.moveToNext()) docs.add(safDocOf(c))
+      docs
+    }
+  }
+
+  private fun safDocOf(c: Cursor) =
+    SafDoc(
+      id = c.getString(0),
+      name = c.getString(1) ?: "",
+      isDir = c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR,
+      size = if (c.isNull(3)) 0 else c.getLong(3),
+      mtime = if (c.isNull(4)) 0 else c.getLong(4),
+    )
+
+  private fun findSafDoc(r: MirrorRoot.Saf, rel: String): SafDoc? {
+    var parentId = r.rootId
+    var found: SafDoc? = null
+    for (seg in segmentsOf(rel)) {
+      if (found != null && !found.isDir) return null
+      found = safChildren(r, parentId).firstOrNull { it.name == seg } ?: return null
+      parentId = found.id
+    }
+    return found
+  }
+
+  private fun ensureSafDir(r: MirrorRoot.Saf, segs: List<String>): String {
+    var parentId = r.rootId
+    for (seg in segs) {
+      val existing = safChildren(r, parentId).firstOrNull { it.name == seg }
+      parentId =
+        when {
+          existing == null ->
+            createSafDoc(r, parentId, DocumentsContract.Document.MIME_TYPE_DIR, seg)
+          existing.isDir -> existing.id
+          else -> throw IOException("$seg is a file")
+        }
+    }
+    return parentId
+  }
+
+  private fun createSafDoc(r: MirrorRoot.Saf, parentId: String, mime: String, name: String): String {
+    val parent = DocumentsContract.buildDocumentUriUsingTree(r.tree, parentId)
+    val created =
+      DocumentsContract.createDocument(reactApplicationContext.contentResolver, parent, mime, name)
+        ?: throw IOException("create failed: $name")
+    val actual = displayNameOf(created)
+    if (actual != name) {
+      // The provider renamed it (collision or MIME extension): never leave a stray file behind.
+      DocumentsContract.deleteDocument(reactApplicationContext.contentResolver, created)
+      throw IOException("provider renamed $name to $actual")
+    }
+    return DocumentsContract.getDocumentId(created)
+  }
+
+  private fun mimeOf(name: String): String =
+    MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
+      ?: "application/octet-stream"
+
+  private fun statOf(r: MirrorRoot, rel: String): WritableMap? =
+    when (r) {
+      is MirrorRoot.Posix -> {
+        val f = posixChild(r, rel)
+        if (!f.exists()) null else mirrorEntry(rel, if (f.isDirectory) 0 else f.length(), f.lastModified(), f.isDirectory)
+      }
+      is MirrorRoot.Saf -> findSafDoc(r, rel)?.let { mirrorEntry(rel, if (it.isDir) 0 else it.size, it.mtime, it.isDir) }
+    }
+
+  private fun openMirrorInput(r: MirrorRoot, rel: String): InputStream =
+    when (r) {
+      is MirrorRoot.Posix -> {
+        val f = posixChild(r, rel)
+        if (!f.isFile) throw FileNotFoundException(rel)
+        FileInputStream(f)
+      }
+      is MirrorRoot.Saf -> {
+        val doc = findSafDoc(r, rel)?.takeIf { !it.isDir } ?: throw FileNotFoundException(rel)
+        reactApplicationContext.contentResolver.openInputStream(
+          DocumentsContract.buildDocumentUriUsingTree(r.tree, doc.id),
+        ) ?: throw IOException("unreadable: $rel")
+      }
+    }
+
+  private fun sha256Hex(input: InputStream): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    input.use {
+      val buf = ByteArray(COPY_BUF)
+      while (true) {
+        val n = it.read(buf)
+        if (n < 0) break
+        digest.update(buf, 0, n)
+      }
+    }
+    return digest.digest().joinToString("") { "%02x".format(it) }
+  }
+
   private fun posixOf(uri: String): File? {
     val path =
       when {
@@ -416,15 +811,13 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
       putBoolean("isDirectory", isDir)
     }
 
-  private fun displayNameOf(uri: Uri): String? {
+  private fun displayNameOf(uri: Uri): String? =
+    queryColumn(uri, DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+
+  private fun queryColumn(uri: Uri, column: String): String? {
     val cursor =
-      reactApplicationContext.contentResolver.query(
-        uri,
-        arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
-        null,
-        null,
-        null,
-      ) ?: return null
+      reactApplicationContext.contentResolver.query(uri, arrayOf(column), null, null, null)
+        ?: return null
     cursor.use {
       return if (it.moveToFirst()) it.getString(0) else null
     }
@@ -446,6 +839,16 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
     private const val MAX_BYTES = 2 * 1024 * 1024
     private const val PREFS = "brcode"
     private const val KEY_LAST_TREE = "last_tree_uri"
+    private const val MIRROR_EXCLUDED = ".brcode/cache"
+    private const val COPY_BUF = 64 * 1024
+    private val SAF_COLUMNS =
+      arrayOf(
+        DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+        DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+        DocumentsContract.Document.COLUMN_MIME_TYPE,
+        DocumentsContract.Document.COLUMN_SIZE,
+        DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+      )
 
     fun treeIdOf(uri: Uri): String? {
       val segs = uri.pathSegments

@@ -18,8 +18,14 @@ export type Json =
 
 export type ConfigFs = {
   read(path: string): string | null;
-  write(path: string, contents: string): void;
+  write(path: string, contents: string): void | Promise<void>;
   mkdir(path: string): void;
+};
+
+export type AsyncTextIo = {
+  read(path: string): Promise<string | null>;
+  /** Atomic, creating parent dirs. */
+  write(path: string, text: string): Promise<void>;
 };
 
 export type ConfigurationInit = {
@@ -44,7 +50,6 @@ const DEFAULTS: {[key: string]: Json} = {
   workbench: {colorTheme: 'Default Dark Modern'},
 };
 
-// ponytail: memory map in RN; C-FILE posix adapter when Core/03 lands
 export function memoryFs(files: Map<string, string> = new Map()): ConfigFs {
   return {
     read: path => files.get(path) ?? null,
@@ -53,6 +58,56 @@ export function memoryFs(files: Map<string, string> = new Map()): ConfigFs {
     },
     mkdir: () => {},
   };
+}
+
+/**
+ * KTD11: real files behind the sync ConfigFs seam. `paths` are read once up front;
+ * reads hit that cache, writes go to the cache and then to disk.
+ */
+export async function posixConfigFs(io: AsyncTextIo, paths: string[]): Promise<ConfigFs> {
+  const files = new Map<string, string>();
+  await Promise.all(
+    paths.map(async path => {
+      const text = await io.read(path).catch(() => null);
+      if (text != null) {
+        files.set(path, text);
+      }
+    }),
+  );
+  // ponytail: only preloaded paths read back; workspace settings follow when posixRoot is per-workspace at boot.
+  return {
+    read: path => files.get(path) ?? null,
+    write: (path, contents) => {
+      files.set(path, contents);
+      return io.write(path, contents);
+    },
+    mkdir: () => {},
+  };
+}
+
+/** posixConfigFs on NativeBRCoreFS under filesDir/user; undefined (memory) when native is absent. */
+export async function nativeConfigFs(): Promise<ConfigFs | undefined> {
+  try {
+    const NativeBRCoreFS = require('../../specs/NativeBRCoreFS').default;
+    const user = nativeUserDataPath();
+    if (!user) {
+      return undefined;
+    }
+    const posix = toPosix(nativePosixRoot());
+    const paths = [join(user, 'user-settings.json'), join(user, 'storage.json')];
+    if (posix) {
+      paths.push(join(posix, '.brcode', 'settings.json'), join(posix, '.brcode', 'storage.json'));
+    }
+    return await posixConfigFs(
+      {
+        read: path => NativeBRCoreFS.posixReadText(path),
+        write: (path, text) => NativeBRCoreFS.posixWriteTextAtomic(path, text),
+      },
+      paths,
+    );
+  } catch {
+    return undefined;
+  }
 }
 
 export class ConfigurationService implements IConfigurationService {
@@ -99,7 +154,7 @@ export class ConfigurationService implements IConfigurationService {
     }
     const layer = this.readObject(file);
     setPath(layer, key, value);
-    this.writeJson(file, layer);
+    await this.writeJson(file, layer);
   }
 
   storageGet(key: string, scope: StorageScope): Json | null {
@@ -119,7 +174,7 @@ export class ConfigurationService implements IConfigurationService {
     }
     const bag = this.readObject(file);
     bag[key] = value;
-    this.writeJson(file, bag);
+    await this.writeJson(file, bag);
   }
 
   private userSettingsPath(): string {
@@ -158,9 +213,9 @@ export class ConfigurationService implements IConfigurationService {
     }
   }
 
-  private writeJson(file: string, value: {[key: string]: Json}): void {
+  private async writeJson(file: string, value: {[key: string]: Json}): Promise<void> {
     this.fs.mkdir(dirname(file));
-    this.fs.write(file, JSON.stringify(value, null, 2));
+    await this.fs.write(file, JSON.stringify(value, null, 2));
   }
 }
 

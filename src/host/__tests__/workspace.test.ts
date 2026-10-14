@@ -14,6 +14,9 @@ jest.mock('../../../specs/NativeBRCoreFS', () => ({
     getLastTreeUri: jest.fn(() => ''),
     hasPersistedPermission: jest.fn(() => false),
     posixRoot: jest.fn(() => '/data/user/0/com.brcode.app/files'),
+    workspacePosixRoot: jest.fn(
+      () => '/data/user/0/com.brcode.app/files/workspaces/0123456789abcdef',
+    ),
   },
 }));
 
@@ -30,12 +33,14 @@ import {
 const GRANT =
   'content://com.android.externalstorage.documents/tree/primary%3AMyProject';
 const CHILD = 'brcode-saf:/MyProject/src/app.ts';
-const POSIX = '/data/user/0/com.brcode.app/files';
+const FILES = '/data/user/0/com.brcode.app/files';
+const POSIX = `${FILES}/workspaces/0123456789abcdef`;
 
 const fs = NativeBRCoreFS as unknown as {
   getLastTreeUri: jest.Mock;
   hasPersistedPermission: jest.Mock;
   posixRoot: jest.Mock;
+  workspacePosixRoot: jest.Mock;
 };
 
 describe('G-URI', () => {
@@ -47,7 +52,8 @@ describe('G-URI', () => {
     useWorkspaceStore.getState().reset();
     fs.getLastTreeUri.mockReturnValue('');
     fs.hasPersistedPermission.mockReturnValue(false);
-    fs.posixRoot.mockReturnValue(POSIX);
+    fs.posixRoot.mockReturnValue(FILES);
+    fs.workspacePosixRoot.mockReturnValue(POSIX);
   });
 
   afterEach(async () => {
@@ -75,10 +81,31 @@ describe('G-URI', () => {
     expect(identity).toEqual({
       id: identity.id,
       folders: [{uri: 'brcode-saf:/MyProject', name: 'MyProject', index: 0}],
-      posixRoot: 'file:///data/user/0/com.brcode.app/files',
+      posixRoot: `file://${POSIX}`,
       safTreeUri: GRANT,
       policy: 'mirror',
     });
+  });
+
+  test('a nested tree URI names the workspace after its last segment (R4)', async () => {
+    const tree =
+      'content://com.android.externalstorage.documents/tree/primary%3ADownload%2Fdemo';
+    const identity = await openFolder(tree);
+    expect(identity.folders[0]).toEqual({uri: 'brcode-saf:/Download/demo', name: 'demo', index: 0});
+    expect(toDisplayPath(`${tree}/document/primary%3ADownload%2Fdemo%2Fsrc%2Fa.ts`)).toBe(
+      '/Download/demo/src/a.ts',
+    );
+    expect(toFileUri(`${tree}/document/primary%3ADownload%2Fdemo%2Fsrc%2Fa.ts`)).toBe(
+      `file://${POSIX}/src/a.ts`,
+    );
+  });
+
+  test('posixRoot is the per-workspace dir, never the shared filesDir', async () => {
+    const identity = await openFolder(GRANT);
+    expect(fs.workspacePosixRoot).toHaveBeenCalledWith(GRANT);
+    expect(identity.posixRoot).toBe(`file://${POSIX}`);
+    expect(identity.posixRoot).not.toBe(`file://${FILES}`);
+    expect(identity.id).toBe('0123456789abcdef');
   });
 
   test('resume republishes the same id', async () => {

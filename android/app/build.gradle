@@ -120,11 +120,19 @@ android {
             path "src/main/jni/CMakeLists.txt"
         }
     }
+    // Bundled executables (libnode.so, ...) ship in jniLibs and must be extracted to
+    // nativeLibraryDir: it is the only exec path SELinux allows at targetSdk >= 29.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
 }
 
 dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
+    testImplementation("junit:junit:4.13.2")
 
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")

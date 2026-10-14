@@ -95,7 +95,8 @@ export async function submitTerm(
   const text = line.endsWith('\n') ? line : `${line}\n`;
   if (bind.mode === 'exited' || bind.mode === 'idle') {
     const note = await openTerm(bind, opts.size);
-    if (bind.mode !== 'pty') {
+    // openTerm mutates bind.mode; widen past the narrowing above.
+    if ((bind.mode as TermMode) !== 'pty') {
       return note + (await runProbe(bind, line, opts.probe));
     }
   }
@@ -132,7 +133,7 @@ export function startPump(bind: TermBind, onEvent: (event: PtyEvent) => void): (
         return;
       }
       if (event.type === 'data' && !event.bytes) {
-        await new Promise(resolve => setTimeout(resolve, 50));
+        await new Promise<void>(resolve => setTimeout(resolve, 50));
         continue;
       }
       onEvent(event);

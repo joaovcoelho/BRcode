@@ -19,6 +19,30 @@ export type CommandResult = {
   exitCode: number;
 };
 
+// mtime 0 means the provider reports none.
+export type MirrorStatNative = {
+  size: number;
+  mtime: number;
+  isDir: boolean;
+};
+
+export type MirrorEntryNative = {
+  path: string;
+  size: number;
+  mtime: number;
+  isDir: boolean;
+};
+
+export type MirrorPathErrorNative = {
+  path: string;
+  reason: string;
+};
+
+export type MirrorListingNative = {
+  entries: Array<MirrorEntryNative>;
+  errors: Array<MirrorPathErrorNative>;
+};
+
 export interface Spec extends TurboModule {
   openDocumentTree(): Promise<string>;
   takePersistablePermission(uri: string): void;
@@ -43,6 +67,22 @@ export interface Spec extends TurboModule {
   clearLastTreeUri(): void;
   posixRoot(): string;
   mirrorSync(): Promise<void>;
+  // Byte-level mirror primitives. `root` is a SAF tree URI or a POSIX dir under
+  // filesDir; `rel` is a '/'-separated path below it.
+  workspacePosixRoot(treeUri: string): string;
+  mirrorList(root: string): Promise<MirrorListingNative>;
+  mirrorStat(root: string, rel: string): Promise<MirrorStatNative | null>;
+  mirrorSha256(root: string, rel: string): Promise<string>;
+  mirrorCopy(
+    srcRoot: string,
+    srcRel: string,
+    destRoot: string,
+    destRel: string,
+  ): Promise<MirrorStatNative>;
+  mirrorRemove(root: string, rel: string): Promise<void>;
+  mirrorMkdir(root: string, rel: string): Promise<void>;
+  posixReadText(path: string): Promise<string | null>;
+  posixWriteTextAtomic(path: string, text: string): Promise<void>;
 }
 
 export default TurboModuleRegistry.getEnforcing<Spec>('NativeBRCoreFS');

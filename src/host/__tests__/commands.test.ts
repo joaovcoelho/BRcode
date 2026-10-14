@@ -83,6 +83,7 @@ describe('G-CMD', () => {
       'workbench.action.openSettings',
       'workbench.action.selectTheme',
       'copyFilePath',
+      'brcode.syncWorkspace',
     ]);
   });
 

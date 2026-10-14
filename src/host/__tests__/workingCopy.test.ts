@@ -5,11 +5,13 @@
  */
 
 import { bootServices, disposeServices, getServices } from '../../core';
-import { FileError, IFileService, memoryPosix, registerFiles } from '../../core/files';
+import { FileError, IFileService, registerFiles } from '../../core/files';
 import { registerWorkspace } from '../../core/workspace';
 import { registerWorkingCopy } from '../../core/workingCopy';
 import { closeFolder, openFolder } from '../workspace';
 import { isDirty, isUntitled, markDirty, openUntitled, saveActive } from '../workingCopy';
+import { registerMirror } from '../mirror';
+import { memoryMirror } from './fixtures/memoryMirror';
 
 const GRANT = 'content://com.android.externalstorage.documents/tree/primary%3AProj';
 const POSIX = '/data/user/0/com.brcode.app/files';
@@ -21,6 +23,7 @@ jest.mock('../../../specs/NativeBRCoreFS', () => ({
     getLastTreeUri: jest.fn(() => ''),
     hasPersistedPermission: jest.fn(() => false),
     posixRoot: jest.fn(() => '/data/user/0/com.brcode.app/files'),
+    workspacePosixRoot: jest.fn(() => '/data/user/0/com.brcode.app/files'),
   },
 }));
 
@@ -61,7 +64,11 @@ describe('working copy', () => {
     disposeServices();
     bootServices();
     registerWorkspace();
-    registerFiles({ saf: fakeSaf(), posix: memoryPosix(POSIX) });
+    const mem = memoryMirror();
+    mem.root(GRANT);
+    mem.root(POSIX);
+    registerMirror(mem.fs);
+    registerFiles({ saf: fakeSaf(), posix: mem.posix });
     registerWorkingCopy();
     await openFolder(GRANT);
   });
@@ -105,5 +112,20 @@ describe('working copy', () => {
     });
     expect(spy).not.toHaveBeenCalled();
     expect(isDirty(buf.uri)).toBe(true);
+  });
+
+  test('save in folder B of a file from folder A is refused before any write (#19)', async () => {
+    const spy = jest.spyOn(getServices().get(IFileService), 'write');
+    await openFolder('content://com.android.externalstorage.documents/tree/primary%3AOther');
+    markDirty(NOTE, true);
+    await expect(saveActive({ uri: NOTE, text: 'from A' })).rejects.toThrow(/outside the workspace/);
+    expect(spy).not.toHaveBeenCalled();
+    expect(isDirty(NOTE)).toBe(true);
+  });
+
+  test('a SAF file inside the open folder still saves through the mirror', async () => {
+    const spy = jest.spyOn(getServices().get(IFileService), 'write');
+    await expect(saveActive({ uri: NOTE, text: 'edited' })).resolves.toEqual({ ok: true });
+    expect(spy).toHaveBeenCalledWith({ uri: `file://${POSIX}/note.md`, text: 'edited', encoding: 'utf8' });
   });
 });

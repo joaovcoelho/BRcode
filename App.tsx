@@ -13,6 +13,7 @@ import {SafeAreaProvider, useSafeAreaInsets} from 'react-native-safe-area-contex
 import {StyleSheet, View} from 'react-native';
 import {bootHost} from './src/host';
 import {EditorShell} from './src/ui/EditorShell';
+import {useKeyboardInset} from './src/ui/layout';
 
 function App() {
   return (
@@ -24,6 +25,8 @@ function App() {
 
 function AppContent() {
   const insets = useSafeAreaInsets();
+  // KTD14: edge-to-edge disables adjustResize, so the root lifts its content above the IME.
+  const keyboard = useKeyboardInset();
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
@@ -41,7 +44,7 @@ function AppContent() {
   }, []);
 
   return (
-    <View style={[styles.root, {paddingTop: insets.top, paddingBottom: insets.bottom}]}>
+    <View style={[styles.root, {paddingTop: insets.top, paddingBottom: insets.bottom + keyboard}]}>
       {ready ? <EditorShell /> : null}
     </View>
   );

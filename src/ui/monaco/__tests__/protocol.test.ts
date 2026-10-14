@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-import {encodeHostMessage, parseWebMessage} from '../protocol';
+import {acceptBufferVersion, encodeHostMessage, parseWebMessage} from '../protocol';
 
 describe('monaco protocol', () => {
   test('load then saveRequest yields the edited string', () => {
@@ -20,12 +20,56 @@ describe('monaco protocol', () => {
     expect(payload.includes('https://')).toBe(false);
   });
 
-  test('URI field in a WebView save payload is ignored', () => {
-    const inbound = parseWebMessage(
-      JSON.stringify({type: 'text', text: 'body', uri: 'content://evil'}),
-    );
-    expect(inbound).toEqual({type: 'text', text: 'body'});
-    expect(inbound && 'uri' in inbound).toBe(false);
+  test('a save payload may carry uri + versionId, only as the ack token for saveResult', () => {
+    expect(parseWebMessage(JSON.stringify({type: 'text', text: 'body'}))).toEqual({
+      type: 'text',
+      text: 'body',
+    });
+    expect(
+      parseWebMessage(JSON.stringify({type: 'text', text: 'b', uri: 'content://a', versionId: 4})),
+    ).toEqual({type: 'text', text: 'b', uri: 'content://a', versionId: 4});
+    // Malformed ack fields are dropped, the text still saves.
+    const bad = parseWebMessage(JSON.stringify({type: 'text', text: 'b', uri: 7, versionId: 1.5}));
+    expect(bad).toEqual({type: 'text', text: 'b'});
+    expect(
+      JSON.parse(encodeHostMessage({type: 'saveResult', ok: true, uri: 'content://a', versionId: 4})),
+    ).toEqual({type: 'saveResult', ok: true, uri: 'content://a', versionId: 4});
+  });
+
+  describe('save acknowledgement in the page (#1)', () => {
+    const {saveAcked, html} = require('../../../../scripts/copy-monaco') as {
+      saveAcked: (msg: object, uri: string | null, version: number) => boolean;
+      html: string;
+    };
+    const ack = {type: 'saveResult', ok: true, uri: 'content://a', versionId: 5};
+
+    test('a result for the saved buffer and version clears dirty', () => {
+      expect(saveAcked(ack, 'content://a', 5)).toBe(true);
+    });
+
+    test('typing between saveRequest and saveResult stays dirty', () => {
+      expect(saveAcked(ack, 'content://a', 6)).toBe(false);
+    });
+
+    test('a saveResult for another uri is ignored', () => {
+      expect(saveAcked(ack, 'content://b', 5)).toBe(false);
+      expect(saveAcked({...ack, ok: false}, 'content://a', 5)).toBe(false);
+    });
+
+    test('the page replies with uri + versionId and re-posts its dirty state', () => {
+      expect(html).toContain('function saveAcked');
+      expect(html).toContain("type: 'text', text: model.getValue(), uri: bufferUri, versionId: bufferVersion");
+      expect(html).toMatch(/saveAcked\(msg, bufferUri, bufferVersion\)/);
+    });
+  });
+
+  test('bufferUri renames the streaming buffer after rename / save-as (#25)', () => {
+    expect(JSON.parse(encodeHostMessage({type: 'bufferUri', uri: 'content://b'}))).toEqual({
+      type: 'bufferUri',
+      uri: 'content://b',
+    });
+    const {html} = require('../../../../scripts/copy-monaco') as {html: string};
+    expect(html).toMatch(/msg\.type === 'bufferUri' && typeof msg\.uri === 'string'\) \{\s*bufferUri = msg\.uri;/);
   });
 
   test('HTML script payload round-trips as plain text', () => {
@@ -111,6 +155,101 @@ describe('monaco protocol', () => {
       type: 'cursor',
       line: 1,
       column: 1,
+    });
+  });
+
+  test('bufferText carries uri, text and an integer versionId', () => {
+    const raw = {type: 'bufferText', uri: 'content://a', text: 'x', versionId: 3};
+    expect(parseWebMessage(JSON.stringify(raw))).toEqual(raw);
+    expect(parseWebMessage(JSON.stringify({...raw, versionId: 1.5}))).toBeNull();
+    expect(parseWebMessage(JSON.stringify({...raw, uri: 7}))).toBeNull();
+  });
+
+  test('versionIds from a bufferText stream must increase; older ones are dropped', () => {
+    const seen: Record<string, number> = {};
+    expect(acceptBufferVersion(seen, 'a', 1)).toBe(true);
+    expect(acceptBufferVersion(seen, 'a', 2)).toBe(true);
+    expect(acceptBufferVersion(seen, 'a', 2)).toBe(false);
+    expect(acceptBufferVersion(seen, 'a', 1)).toBe(false);
+    expect(acceptBufferVersion(seen, 'b', 1)).toBe(true);
+  });
+
+  test('load can name the buffer uri and restore it dirty (additive fields)', () => {
+    const load = JSON.parse(
+      encodeHostMessage({type: 'load', text: 't', language: 'ts', uri: 'content://a', dirty: true}),
+    );
+    expect(load).toEqual({type: 'load', text: 't', language: 'ts', uri: 'content://a', dirty: true});
+  });
+
+  test('requestFocus (tap without Android focus) parses; extra fields are dropped', () => {
+    expect(parseWebMessage(JSON.stringify({type: 'requestFocus', x: 1}))).toEqual({type: 'requestFocus'});
+  });
+
+  test('generated editor HTML has no full-size inputarea rule that takes taps (R5)', () => {
+    const {html} = require('../../../../scripts/copy-monaco') as {html: string};
+    const rules = html.match(/[^{}]*inputarea[^{}]*\{[^}]*\}/g) ?? [];
+    for (const rule of rules) {
+      const body = rule.replace(/\s/g, '');
+      const fullSize = /inset:0|width:100%|height:100%/.test(body);
+      expect(fullSize && !body.includes('pointer-events:none')).toBe(false);
+    }
+    expect(html).toContain('editContext: false');
+  });
+
+  test('revealCaret is an additive host message the WebView handles; the host ignores it inbound', () => {
+    expect(JSON.parse(encodeHostMessage({type: 'revealCaret'}))).toEqual({type: 'revealCaret'});
+    // Host→web only: arriving from the page it is unknown and dropped.
+    expect(parseWebMessage(JSON.stringify({type: 'revealCaret'}))).toBeNull();
+    expect(parseWebMessage(JSON.stringify({type: 'somethingNew', x: 1}))).toBeNull();
+    const {html} = require('../../../../scripts/copy-monaco') as {html: string};
+    expect(html).toContain("msg.type === 'revealCaret'");
+    expect(html).toContain('revealPositionInCenterIfOutsideViewport');
+  });
+  describe('extra-keys `key` message (U7)', () => {
+    const {applyKey} = require('../../../../scripts/copy-monaco') as {
+      applyKey: (editor: {trigger: (...a: unknown[]) => void}, key: unknown) => boolean;
+    };
+    const run = (key: unknown) => {
+      const trigger = jest.fn();
+      const handled = applyKey({trigger}, key);
+      return {handled, calls: trigger.mock.calls};
+    };
+
+    test('is an additive host message the page handles', () => {
+      expect(JSON.parse(encodeHostMessage({type: 'key', key: 'Tab'}))).toEqual({type: 'key', key: 'Tab'});
+      const {html} = require('../../../../scripts/copy-monaco') as {html: string};
+      expect(html).toContain("msg.type === 'key'");
+      expect(html).toContain('function applyKey');
+      // Gboard's open composition is committed first, or Monaco draws the stale word over the edit.
+      expect(html).toMatch(/msg\.type === 'key'\) \{[^}]*inputArea\.blur\(\); inputArea\.focus\(\);/);
+    });
+
+    test('Tab runs the tab command (indent or insert at the caret)', () => {
+      expect(run('Tab')).toEqual({handled: true, calls: [['keyboard', 'tab', null]]});
+    });
+
+    test('arrows run the cursor commands', () => {
+      expect(run('ArrowLeft').calls).toEqual([['keyboard', 'cursorLeft', null]]);
+      expect(run('ArrowRight').calls).toEqual([['keyboard', 'cursorRight', null]]);
+      expect(run('ArrowUp').calls).toEqual([['keyboard', 'cursorUp', null]]);
+      expect(run('ArrowDown').calls).toEqual([['keyboard', 'cursorDown', null]]);
+    });
+
+    test('Escape closes the suggest and find widgets', () => {
+      const ids = run('Escape').calls.map(c => c[1]);
+      expect(ids).toEqual(expect.arrayContaining(['hideSuggestWidget', 'closeFindWidget']));
+    });
+
+    test('symbols are typed so auto-closing brackets apply', () => {
+      expect(run('{').calls).toEqual([['keyboard', 'type', {text: '{'}]]);
+      expect(run('\\').calls).toEqual([['keyboard', 'type', {text: '\\'}]]);
+    });
+
+    test('unknown key names are ignored (forward compatible)', () => {
+      expect(run('F13')).toEqual({handled: false, calls: []});
+      expect(run('Hyper+Tab')).toEqual({handled: false, calls: []});
+      expect(run(42)).toEqual({handled: false, calls: []});
+      expect(run('toString')).toEqual({handled: false, calls: []});
     });
   });
 });

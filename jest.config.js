@@ -18,7 +18,10 @@ module.exports = {
       '<rootDir>/src/core/vscode-shims/empty.js',
     '^(\\.{1,2}/.*)\\.js$': '$1',
   },
+  // Overriding `haste` replaces the preset's; keep its platforms or `./Platform` self-resolves.
   haste: {
+    defaultPlatform: 'android',
+    platforms: ['android', 'ios', 'native'],
     throwOnModuleCollision: false,
   },
 };

@@ -77,10 +77,12 @@ function publish(next: WorkspaceIdentity | null): void {
 function buildIdentity(safTreeUri: string): WorkspaceIdentity {
   const display = toDisplayPath(safTreeUri);
   const name = display.split('/').filter(Boolean).pop() ?? 'folder';
+  // filesDir/workspaces/<first 16 hex of sha256(treeUri)>, created natively.
+  const posixRoot = NativeBRCoreFS.workspacePosixRoot(safTreeUri);
   return {
-    id: stableId(safTreeUri),
+    id: posixRoot.split('/').filter(Boolean).pop() ?? '',
     folders: [{uri: `brcode-saf:${display}`, name, index: 0}],
-    posixRoot: asFileUri(NativeBRCoreFS.posixRoot()),
+    posixRoot: asFileUri(posixRoot),
     safTreeUri,
     // ponytail: always mirror; posix-direct when Native/02 can stat a real path
     policy: 'mirror',
@@ -95,18 +97,8 @@ function asFileUri(absPath: string): string {
 }
 
 function contentDisplayPath(uri: string): string {
-  const decoded = decodeURIComponent(uri.slice('content://'.length));
-  const document = decoded.match(/\/document\/(.+)$/);
-  const tree = decoded.match(/\/tree\/([^/]+)/);
-  const raw = document?.[1] ?? tree?.[1] ?? decoded;
-  return raw.replace(/^[^:]+:/, '');
-}
-
-// ponytail: 31-hash; crypto.subtle if collisions matter
-function stableId(seed: string): string {
-  let hash = 0;
-  for (let i = 0; i < seed.length; i++) {
-    hash = (hash * 31 + seed.charCodeAt(i)) % 0x100000000;
-  }
-  return hash.toString(16).padStart(8, '0');
+  // Match on the encoded URI, then decode: a decoded tree id holds '/' itself.
+  const raw = uri.slice('content://'.length);
+  const id = raw.match(/\/document\/([^/]+)$/)?.[1] ?? raw.match(/\/tree\/([^/]+)/)?.[1];
+  return id ? decodeURIComponent(id).replace(/^[^:]+:/, '') : decodeURIComponent(raw);
 }

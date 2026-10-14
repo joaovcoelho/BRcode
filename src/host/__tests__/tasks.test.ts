@@ -16,6 +16,7 @@ jest.mock('../../../specs/NativeBRCoreFS', () => ({
     getLastTreeUri: jest.fn(() => ''),
     hasPersistedPermission: jest.fn(() => false),
     posixRoot: jest.fn(() => '/data/user/0/com.brcode.app/files'),
+    workspacePosixRoot: jest.fn(() => '/data/user/0/com.brcode.app/files'),
   },
 }));
 

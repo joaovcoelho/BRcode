@@ -8,7 +8,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   BackHandler,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -17,7 +16,9 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createFileService } from '../services/HeadlessHost';
+import { SyncConflictToast, SyncStatus } from './SyncStatus';
 import { useWorkspaceStore } from '../services/workspaceStore';
 import type { FileEntry } from '../services/vscode-types';
 import {
@@ -27,8 +28,8 @@ import {
   listCommands,
   setSaveBridge,
 } from '../host/commands';
-import { create as createEntry, list, mkdir, read, type FileEntryDTO } from '../host/files';
-import { syncFromSaf } from '../host/mirror';
+import { list, read, type FileEntryDTO } from '../host/files';
+import { getMirrorStatus, subscribeMirror, syncWorkspace } from '../host/mirror';
 import { searchFiles } from '../host/search';
 import {
   closeFolder as unpublishFolder,
@@ -64,7 +65,7 @@ import {
   subscribeDebug,
   toggleBreakpoint,
 } from '../host/debug';
-import { startExtHost } from '../host/extHost';
+import { startExtHost, stopExtHost } from '../host/extHost';
 import { completeItems, definitionAt, formatText, hoverAt } from '../host/languageFeatures';
 import {
   listMarkers,
@@ -91,7 +92,8 @@ import {
   runTest,
   type TestItemDTO,
 } from '../host/testing';
-import { clipboard } from '../host/app';
+import { clipboard, moveTaskToBack } from '../host/app';
+import { baseStat, flushHotExit, loadHotExit, scheduleHotExit, staleUris } from '../host/hotExit';
 import {
   chordFromNativeEvent,
   commandIdForKey,
@@ -107,35 +109,43 @@ import {
   outputAvailable,
   subscribeOutput,
 } from '../host/output';
-import type { MarkerDTO } from './monaco/protocol';
-import { filterCommands, filterFiles, paletteCommands } from './commands';
+import type { MarkerDTO, SaveAck } from './monaco/protocol';
+import { filterFiles } from './commands';
 import { HoverOverlay } from './hover';
 import { ExtWebView } from './ExtWebView';
 import { EmptyWorkspace } from './EmptyWorkspace';
 import {
-  EXPLORER_HEADER,
+  createNamed,
   editorTab,
   explorerRootUri,
   formatFileError,
   listExplorerRoot,
 } from './explorer';
-import { FileTree } from './FileTree';
+import { ActivityBar } from './ActivityBar';
+import { ExplorerActions, FileTree } from './FileTree';
+import { Icon } from './Icon';
 import { languageLabel, languageOf } from './languageOf';
 import {
-  ACTIVITY_GLYPH,
-  ACTIVITY_IDS,
   ACTIVITY_LABEL,
   DEFAULT_PANEL_HEIGHT,
-  ICON_FONT_SIZE,
   WRAP_DEFAULT_ON,
   type ActivityId,
+  backTarget,
   clampPanelHeight,
   dismissSidebarAfterPick,
   openExplorer,
   orientationOf,
+  titleFor,
   toLayoutDTO,
+  useKeyboardInset,
 } from './layout';
+import { Drawer } from './overlays/Drawer';
+import { Palette } from './overlays/Palette';
+import { SafeModal } from './overlays/SafeModal';
 import { MonacoEditor, type MonacoHandle } from './MonacoEditor';
+import { WelcomeEditor } from './WelcomeEditor';
+import { ExtraKeys } from './ExtraKeys';
+import { useEditorTabs, useHotExit } from './useEditorTabs';
 import { PanelHost, toggleTerminalPanel, type PanelTabId } from './panelHost';
 import { MAX_SEARCH_HITS, type SearchHit } from './searchHits';
 import {
@@ -162,7 +172,7 @@ const NAME_TITLE: Record<Exclude<NameKind, null>, string> = {
   goto: 'Go to Line',
 };
 const DEBUG_UNAVAILABLE = 'Debug unavailable · no session';
-type Tab = { uri: string; name: string };
+const STATUS_TOAST_MS = 4000;
 const MIN_FONT = 10;
 const MAX_FONT = 22;
 
@@ -216,6 +226,13 @@ export function EditorShell() {
   const [panelOpen, setPanelOpen] = useState(false);
   const [activeActivity, setActiveActivity] = useState<ActivityId>('explorer');
   const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const keyboard = useKeyboardInset();
+  const panelHeight = clampPanelHeight(
+    DEFAULT_PANEL_HEIGHT,
+    height - insets.top - insets.bottom,
+    keyboard,
+  );
   const [menuOpen, setMenuOpen] = useState(false);
   const [panelTab, setPanelTab] = useState<PanelTabId>('terminal');
   const [markers, setMarkers] = useState<MarkerDTO[]>([]);
@@ -239,8 +256,23 @@ export function EditorShell() {
   const [nameValue, setNameValue] = useState('');
   const [lang, setLang] = useState('plaintext');
   const [bootDone, setBootDone] = useState(false);
-  const [tabs, setTabs] = useState<Array<Tab>>([]);
+  const tabs = useEditorTabs((s) => s.tabs);
+  const dirtyBuffers = useEditorTabs((s) => s.dirty);
+  const stale = useEditorTabs((s) => s.stale);
+  const editorTabs = useEditorTabs.getState;
+  useHotExit();
+  const restoreRef = useRef(async () => {});
+  // Monaco is unmounted while the welcome view shows; work for it waits here until it is ready.
+  const pendingEditor = useRef<((m: MonacoHandle) => void) | null>(null);
+  const withEditor = (fn: (m: MonacoHandle) => void) => {
+    if (monaco.current) {
+      fn(monaco.current);
+    } else {
+      pendingEditor.current = fn;
+    }
+  };
   const [line, setLine] = useState(1);
+  const [editorFocused, setEditorFocused] = useState(false);
   const [col, setCol] = useState(1);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState('');
@@ -292,6 +324,45 @@ export function EditorShell() {
     setEntries(await listExplorerRoot(getWorkspaceIdentity()));
   }, []);
 
+  // Any finished sync (open, resume, "Sync Workspace", terminal) can add or drop files: reload
+  // the root and every expanded folder so the explorer matches without a relaunch.
+  const reloadTree = useCallback(async () => {
+    await refresh().catch(() => {});
+    const expandedNow = useWorkspaceStore.getState().expanded;
+    const open = Object.keys(expandedNow).filter((uri) => expandedNow[uri]);
+    const lists = await Promise.all(
+      open.map((uri) => list(uri).then((kids) => [uri, kids] as const, () => null)),
+    );
+    setChildrenByUri((prev) => {
+      const next = { ...prev };
+      for (const pair of lists) {
+        if (pair) {
+          next[pair[0]] = pair[1];
+        }
+      }
+      return next;
+    });
+  }, [refresh]);
+  useEffect(() => {
+    let wasSyncing = false;
+    return subscribeMirror(() => {
+      const syncing = !!getWorkspaceIdentity() && getMirrorStatus().syncing === true;
+      if (wasSyncing && !syncing) {
+        void reloadTree();
+      }
+      wasSyncing = syncing;
+    });
+  }, [reloadTree]);
+
+  // Status messages are transient toasts under the title bar.
+  useEffect(() => {
+    if (!status) {
+      return;
+    }
+    const timer = setTimeout(() => setStatus(''), STATUS_TOAST_MS);
+    return () => clearTimeout(timer);
+  }, [status]);
+
   useEffect(() => {
     void (async () => {
       const identity = await resumeFolder();
@@ -301,11 +372,15 @@ export function EditorShell() {
           await publishFolder(last).catch(() => {});
         }
         setWorkspaceUri(last);
-        await syncFromSaf().catch(() => {});
-        await startExtHost().catch(() => {});
+        // Mount the shell first so SyncStatus can show progress (and Cancel) for the full sync.
+        setBootDone(true);
+        await syncWorkspace().catch(() => {}); // only 'no workspace'; sync failures surface in SyncStatus
+        void startExtHost().catch(() => {});
         await refresh(last).catch((err) => {
           setError(formatFileError(err));
         });
+        await restoreRef.current();
+        return;
       }
       setBootDone(true);
     })();
@@ -330,16 +405,28 @@ export function EditorShell() {
       });
   }, [workspaceUri]);
 
+  const overlayOpen =
+    paletteOpen || quickOpen || menuOpen || !!nameKind || settingsOpen || vsixOpen || taskOpen || !!hover;
   useEffect(() => {
-    if (!panelOpen) {
-      return;
-    }
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      setPanelOpen(false);
+      // Overlays are Modals: Android routes Back to their onRequestClose. The drawer is a plain view.
+      switch (backTarget({ overlay: overlayOpen, drawer: sidebarOpen, diff: false, panel: panelOpen })) {
+        case 'drawer':
+          setSidebarOpen(false);
+          break;
+        case 'panel':
+          setPanelOpen(false);
+          break;
+        case 'background':
+          // Buffers are already in hot exit; never finish the activity.
+          void flushHotExit();
+          moveTaskToBack();
+          break;
+      }
       return true;
     });
     return () => sub.remove();
-  }, [panelOpen]);
+  }, [overlayOpen, sidebarOpen, panelOpen]);
 
   useEffect(() => {
     if (!panelOpen || panelTab !== 'terminal' || term.current.mode !== 'idle') {
@@ -374,8 +461,8 @@ export function EditorShell() {
     if (!panelOpen || panelTab !== 'terminal') {
       return;
     }
-    void onPanelMetrics(term.current, width, clampPanelHeight(DEFAULT_PANEL_HEIGHT, height));
-  }, [panelOpen, panelTab, width, height]);
+    void onPanelMetrics(term.current, width, panelHeight);
+  }, [panelOpen, panelTab, width, panelHeight]);
 
   const pullMarkers = useCallback(() => {
     setMarkersOk(markersAvailable());
@@ -438,12 +525,19 @@ export function EditorShell() {
   const openFolder = async () => {
     try {
       const uri = await files().pickTree();
+      await flushHotExit();
+      editorTabs().reset();
+      // The previous folder's file must not stay active (and savable) in the new one.
+      setSelectedUri(null);
+      setDirty(false);
       await publishFolder(uri);
-      await syncFromSaf().catch(() => {});
-      await startExtHost().catch(() => {});
+      // The extension host is bound to the previous workspace's posixRoot.
+      await stopExtHost().catch(() => {});
       setWorkspaceUri(uri);
-      setTabs([]);
+      await syncWorkspace();
+      void startExtHost().catch(() => {});
       await refresh(uri);
+      await restoreSession();
       setError(null);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -454,9 +548,32 @@ export function EditorShell() {
     }
   };
 
+  const restoreSession = async () => {
+    const id = getWorkspaceIdentity()?.id;
+    if (!id) {
+      return;
+    }
+    const saved = await loadHotExit(id);
+    const changed = saved ? await staleUris(saved.dirty) : [];
+    const active = saved?.tabs.find((t) => t.uri === saved.activeUri);
+    if (active) {
+      setSelectedUri(active.uri);
+    }
+    editorTabs().restore(id, saved, changed);
+    if (active) {
+      void loadFile(active);
+    }
+  };
+
+  restoreRef.current = restoreSession;
+
   const loadFile = async (entry: { uri: string; name: string }, line?: number) => {
     try {
-      const loaded = await read(entry.uri);
+      const buffered = editorTabs().dirty[entry.uri];
+      const loaded = buffered ?? (await read(entry.uri));
+      if (!buffered) {
+        void baseStat(entry.uri).then((base) => editorTabs().setBase(entry.uri, base));
+      }
       const nextLang = contributedLanguage(entry.name) ?? languageOf(entry.name);
       if (matchesCustomEditor(entry.name, customEditorPatterns())) {
         const wv = createWebview(entry.name, customEditorHtml(entry.uri));
@@ -468,46 +585,36 @@ export function EditorShell() {
           dismissSidebarAfterPick(orientationOf(width, height), open),
         );
         setQuickOpen(false);
-        setTabs((prev) =>
-          prev.some((t) => t.uri === entry.uri) ? prev : [...prev, editorTab(entry)],
-        );
+        editorTabs().open(editorTab(entry));
         setError(null);
         return;
       }
       setActiveWebview(null);
-      monaco.current?.load(loaded.text, nextLang);
-      if (line && line > 0) {
-        monaco.current?.goto(line);
-      }
+      const lines = getBreakpoints(entry.uri);
+      withEditor((m) => {
+        m.load(loaded.text, nextLang, { uri: entry.uri, dirty: !!buffered });
+        if (line && line > 0) {
+          m.goto(line);
+        }
+        m.breakpoints(lines);
+      });
       setLang(nextLang);
       setSelectedUri(entry.uri);
-      const lines = getBreakpoints(entry.uri);
       setBreakLines(lines);
-      monaco.current?.breakpoints(lines);
-      setDirty(false);
+      setDirty(!!buffered);
       setSidebarOpen((open) =>
         dismissSidebarAfterPick(orientationOf(width, height), open),
       );
       setQuickOpen(false);
-      setTabs((prev) =>
-        prev.some((t) => t.uri === entry.uri) ? prev : [...prev, editorTab(entry)],
-      );
+      editorTabs().open(editorTab(entry));
       setError(null);
     } catch (err) {
       setError(formatFileError(err));
     }
   };
 
-  const onOpenFile = (entry: FileEntryDTO) => {
-    if (dirty) {
-      Alert.alert('Discard changes?', 'Unsaved edits will be lost.', [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Discard', style: 'destructive', onPress: () => void loadFile(entry) },
-      ]);
-      return;
-    }
-    void loadFile(entry);
-  };
+  // Switching keeps the dirty buffer: the WebView flushes its bufferText before loading the next file.
+  const onOpenFile = (entry: FileEntryDTO) => void loadFile(entry);
 
   const closeTab = (uri: string) => {
     if (activeWebview) {
@@ -515,7 +622,7 @@ export function EditorShell() {
       setActiveWebview(null);
     }
     const next = tabs.filter((t) => t.uri !== uri);
-    setTabs(next);
+    editorTabs().close(uri);
     if (selectedUri !== uri) {
       return;
     }
@@ -525,7 +632,6 @@ export function EditorShell() {
       return;
     }
     setSelectedUri(null);
-    monaco.current?.load('', 'plaintext');
     setLang('plaintext');
     setDirty(false);
   };
@@ -547,6 +653,10 @@ export function EditorShell() {
   };
 
   const onSave = () => {
+    if (selectedUri && stale[selectedUri]) {
+      setStatus('Changed on disk: pick "Keep my edits" or "Reload from disk" first');
+      return;
+    }
     if (selectedUri && isUntitled(selectedUri)) {
       setNameKind('new');
       setNameValue('untitled.txt');
@@ -559,19 +669,35 @@ export function EditorShell() {
     monaco.current?.requestSave();
   };
 
-  const onText = async (text: string) => {
+  const onText = async (text: string, ack: SaveAck) => {
     setSaveArmed(false);
     if (!selectedUri) {
       return;
     }
+    const uri = selectedUri;
+    // A bufferText newer than this (typed during the save) keeps the tab dirty.
+    const before = editorTabs().dirty[uri];
     try {
-      const result = await saveActive({ uri: selectedUri, text });
+      const result = await saveActive({ uri, text });
       if ('untitled' in result && result.untitled) {
         setNameKind('new');
         setNameValue('untitled.txt');
         return;
       }
-      setStatus('Saved');
+      if ('conflict' in result && result.conflict) {
+        // The SAF copy was kept and the user's text went to the conflict file (SyncConflictToast
+        // reports it): show what is on disk now so the next save cannot overwrite the kept copy.
+        editorTabs().saved(uri);
+        monaco.current?.saved(ack);
+        const tab = editorTabs().tabs.find((t) => t.uri === uri);
+        if (tab && selectedUriRef.current === uri) {
+          void loadFile(tab);
+        }
+      } else {
+        editorTabs().saveDone(uri, text, before, await baseStat(uri));
+        monaco.current?.saved(ack);
+        setStatus('Saved');
+      }
       if (workspaceUri) {
         await refresh(workspaceUri);
       }
@@ -581,8 +707,8 @@ export function EditorShell() {
     }
   };
 
-  const confirmIfDirty = (action: () => void) => {
-    if (!dirty) {
+  const confirmIfDirty = (action: () => void, isDirty = dirty) => {
+    if (!isDirty) {
       action();
       return;
     }
@@ -592,32 +718,47 @@ export function EditorShell() {
     ]);
   };
 
+  const onKeepEdits = async (uri: string) => {
+    setStatus('');
+    editorTabs().keepEdits(uri, await baseStat(uri));
+  };
+
+  const onReloadFromDisk = (uri: string) => {
+    setStatus('');
+    const tab = tabs.find((t) => t.uri === uri);
+    editorTabs().saved(uri);
+    if (tab) {
+      void loadFile(tab);
+    }
+  };
+
   const onNewUntitled = () => {
-    confirmIfDirty(() => {
-      const buf = openUntitled();
-      monaco.current?.load('', languageOf(buf.name));
-      setSelectedUri(buf.uri);
-      setLang(languageOf(buf.name));
-      setTabs((prev) =>
-        prev.some((t) => t.uri === buf.uri) ? prev : [...prev, { uri: buf.uri, name: buf.name }],
-      );
-      setDirty(false);
-    });
+    const buf = openUntitled();
+    withEditor((m) => m.load('', languageOf(buf.name), { uri: buf.uri, dirty: false }));
+    setSelectedUri(buf.uri);
+    setLang(languageOf(buf.name));
+    editorTabs().open({ uri: buf.uri, name: buf.name });
+    setDirty(false);
   };
 
   const closeFolder = () => {
     confirmIfDirty(() => {
+      const id = editorTabs().sessionId;
+      editorTabs().reset();
+      if (id) {
+        scheduleHotExit(id, { tabs: [], activeUri: null, dirty: {} }, true);
+      }
       if (workspaceUri) {
         files().releaseTree(workspaceUri);
       }
+      void stopExtHost().catch(() => {});
       void unpublishFolder();
       reset();
       setEntries([]);
       setChildrenByUri({});
       setSelectedDirUri(null);
-      setTabs([]);
       setLang('plaintext');
-    });
+    }, dirty || Object.keys(dirtyBuffers).length > 0);
   };
 
   const runNamed = async () => {
@@ -654,10 +795,10 @@ export function EditorShell() {
     };
     try {
       if (kind === 'file' && parent) {
-        const created = await createEntry(parent, name);
+        const created = await createNamed('file', parent, name);
         await Promise.all([revealParent(parent), loadFile(created)]);
       } else if (kind === 'folder' && parent) {
-        await mkdir(parent, name);
+        await createNamed('folder', parent, name);
         await revealParent(parent);
       } else if (kind === 'new') {
         const created = await files().create(workspaceUri, workspaceUri, name);
@@ -665,7 +806,8 @@ export function EditorShell() {
           const old = selectedUri;
           setSelectedUri(created.uri);
           setLang(languageOf(name));
-          setTabs((prev) => prev.map((t) => (t.uri === old ? { uri: created.uri, name } : t)));
+          editorTabs().rename(old, { uri: created.uri, name });
+          monaco.current?.bufferUri(created.uri);
           setSaveArmed(true);
           monaco.current?.requestSave();
         } else {
@@ -676,7 +818,8 @@ export function EditorShell() {
         const next = await files().rename(workspaceUri, selectedUri, name);
         setSelectedUri(next);
         setLang(languageOf(name));
-        setTabs((prev) => prev.map((t) => (t.uri === selectedUri ? { uri: next, name } : t)));
+        editorTabs().rename(selectedUri, { uri: next, name });
+        monaco.current?.bufferUri(next);
         await refresh(workspaceUri);
       } else if (kind === 'copy' && selectedUri) {
         await files().copy(workspaceUri, selectedUri, workspaceUri, name);
@@ -701,9 +844,8 @@ export function EditorShell() {
           void (async () => {
             try {
               await files().remove(workspaceUri, selectedUri);
-              setTabs((prev) => prev.filter((t) => t.uri !== selectedUri));
+              editorTabs().close(selectedUri);
               setSelectedUri(null);
-              monaco.current?.load('', 'plaintext');
               setLang('plaintext');
               setDirty(false);
               await refresh(workspaceUri);
@@ -913,7 +1055,14 @@ export function EditorShell() {
       setStatus('Format unavailable');
       return undefined;
     }
-    monaco.current?.load(text, langRef.current);
+    // Keep the buffer named (hot-exit streaming) and dirty: the formatted text is not on disk.
+    const uri = selectedUriRef.current;
+    monaco.current?.load(text, langRef.current, uri ? { uri, dirty: true } : undefined);
+    // ponytail: a bufferText still pending from before the format lands after this and keeps the
+    // unformatted text for hot exit until the next edit; have the page re-stream dirty loads if it matters.
+    if (uri) {
+      editorTabs().setText(uri, text);
+    }
     return text;
   };
 
@@ -1025,6 +1174,8 @@ export function EditorShell() {
       setVsixError('');
       setVsixPath('');
       setVsixOpen(true);
+    } else if (id === 'brcode.syncWorkspace') {
+      void syncWorkspace();
     } else if (id === 'copyFilePath') {
       const uri = selectedUriRef.current;
       if (uri) {
@@ -1140,7 +1291,7 @@ export function EditorShell() {
     activeActivity,
   });
   const landscape = layout.orientation === 'landscape';
-  const panelSize = layout.panelOpen ? { height: layout.panelHeight } : styles.panelShut;
+  const panelSize = layout.panelOpen ? { height: panelHeight } : styles.panelShut;
 
   const titlePart = (
     <View testID="part-title" style={[styles.toolbar, {backgroundColor: tokens.bg}]}>
@@ -1153,10 +1304,13 @@ export function EditorShell() {
         style={styles.iconBtn}
         accessibilityLabel="Files"
       >
-        <Text style={styles.icon}>☰</Text>
+        <Icon name="menu" />
       </Pressable>
-      <Text style={styles.title} numberOfLines={1}>
-        {selectedName ?? 'BRcode'}
+      <Text testID="title-text" style={styles.title} numberOfLines={1} ellipsizeMode="head">
+        {titleFor(
+          getWorkspaceIdentity()?.folders[0]?.name,
+          selectedUri && selectedName ? { name: selectedName, dirty } : null,
+        )}
       </Text>
       <Pressable
         onPress={() => {
@@ -1166,7 +1320,7 @@ export function EditorShell() {
         style={styles.iconBtn}
         accessibilityLabel="Command palette"
       >
-        <Text style={styles.icon}>⌘</Text>
+        <Icon name="keyboard" />
       </Pressable>
       <Pressable
         testID="run-active"
@@ -1174,7 +1328,7 @@ export function EditorShell() {
         style={styles.iconBtn}
         accessibilityLabel="Run"
       >
-        <Text style={styles.icon}>▶</Text>
+        <Icon name="play" />
       </Pressable>
       {debugStopped ? (
         <>
@@ -1183,14 +1337,14 @@ export function EditorShell() {
             style={styles.iconBtn}
             accessibilityLabel="Continue"
           >
-            <Text style={styles.icon}>⏭</Text>
+            <Icon name="debug-continue" />
           </Pressable>
           <Pressable
             onPress={() => stopDebug()}
             style={styles.iconBtn}
             accessibilityLabel="Stop"
           >
-            <Text style={styles.icon}>■</Text>
+            <Icon name="debug-stop" />
           </Pressable>
         </>
       ) : null}
@@ -1203,10 +1357,10 @@ export function EditorShell() {
         style={styles.iconBtn}
         accessibilityLabel="Terminal"
       >
-        <Text style={styles.icon}>{'>_'}</Text>
+        <Icon name="terminal" />
       </Pressable>
       <Pressable onPress={() => setMenuOpen(true)} style={styles.iconBtn} accessibilityLabel="Menu">
-        <Text style={styles.icon}>⋮</Text>
+        <Icon name="kebab-vertical" />
       </Pressable>
     </View>
   );
@@ -1220,37 +1374,56 @@ export function EditorShell() {
               <Pressable onPress={() => onOpenFile({ ...tab, type: 'file' })} style={styles.tabHit}>
                 <Text style={styles.tabLabel} numberOfLines={1}>
                   {tab.name}
-                  {dirty && tab.uri === selectedUri ? ' •' : ''}
+                  {(tab.uri === selectedUri ? dirty : !!dirtyBuffers[tab.uri]) ? ' •' : ''}
                 </Text>
               </Pressable>
               <Pressable
-                onPress={() => {
-                  if (tab.uri === selectedUri) {
-                    confirmIfDirty(() => closeTab(tab.uri));
-                    return;
-                  }
-                  closeTab(tab.uri);
-                }}
+                onPress={() =>
+                  confirmIfDirty(
+                    () => closeTab(tab.uri),
+                    tab.uri === selectedUri ? dirty : !!dirtyBuffers[tab.uri],
+                  )
+                }
                 accessibilityLabel={`Close ${tab.name}`}
                 style={styles.tabClose}
               >
-                <Text style={styles.tabCloseLabel}>×</Text>
+                <Icon name="close" size={16} color="#888888" />
               </Pressable>
             </View>
           ))}
         </ScrollView>
       ) : null}
       {error ? <Text style={styles.err}>{error}</Text> : null}
-      {status ? <Text style={styles.status}>{status}</Text> : null}
+      {selectedUri && stale[selectedUri] ? (
+        <View testID="stale-banner" style={styles.banner}>
+          <Text style={styles.bannerText}>This file changed on disk since your unsaved edits.</Text>
+          <Pressable style={styles.bannerBtn} onPress={() => void onKeepEdits(selectedUri)}>
+            <Text style={styles.bannerBtnLabel}>Keep my edits</Text>
+          </Pressable>
+          <Pressable style={styles.bannerBtn} onPress={() => onReloadFromDisk(selectedUri)}>
+            <Text style={styles.bannerBtnLabel}>Reload from disk</Text>
+          </Pressable>
+        </View>
+      ) : null}
       <View style={styles.editor}>
         {activeWebview ? (
           <ExtWebView dto={activeWebview} />
+        ) : !selectedUri ? (
+          <WelcomeEditor
+            onOpenFile={() => {
+              setActiveActivity('explorer');
+              setSidebarOpen(true);
+            }}
+            onQuickOpen={() => void openQuickOpen()}
+            onNewFile={onNewUntitled}
+          />
         ) : (
           <MonacoEditor
             ref={monaco}
             saveArmed={saveArmed}
             onDirty={setDirty}
-            onText={(text) => void onText(text)}
+            onText={(text, ack) => void onText(text, ack)}
+            onBufferText={(uri, text) => editorTabs().setText(uri, text)}
             onCursor={(nextLine, nextCol) => {
               setLine(nextLine);
               setCol(nextCol);
@@ -1261,10 +1434,25 @@ export function EditorShell() {
               });
             }}
             onToggleBreakpoint={onToggleBreakpoint}
-            onReady={() => monaco.current?.wrap(wrapOn)}
+            onFocusChange={setEditorFocused}
+            onReady={() => {
+              monaco.current?.wrap(wrapOn);
+              monaco.current?.font(fontSize);
+              const pending = pendingEditor.current;
+              pendingEditor.current = null;
+              if (pending && monaco.current) {
+                pending(monaco.current);
+              }
+            }}
           />
         )}
       </View>
+      {status ? (
+        <Text testID="status-toast" style={styles.toast} numberOfLines={3}>
+          {status}
+        </Text>
+      ) : null}
+      <SyncConflictToast onOpen={(entry) => void loadFile(entry)} />
     </View>
   );
 
@@ -1275,6 +1463,7 @@ export function EditorShell() {
       pointerEvents={layout.panelOpen ? 'auto' : 'none'}
     >
       <PanelHost
+        open={layout.panelOpen}
         activeTab={panelTab}
         onSelectTab={setPanelTab}
         onClose={() => setPanelOpen(false)}
@@ -1312,49 +1501,40 @@ export function EditorShell() {
 
   const statusPart = (
     <View testID="part-status" style={[styles.statusBar, {backgroundColor: tokens.status}]}>
-      <Text style={styles.statusText}>
-        Ln {line}, Col {col}
-      </Text>
-      <Text style={styles.statusText}>{dirty ? 'Modified' : 'Saved'}</Text>
+      {selectedUri ? (
+        <>
+          <Text style={styles.statusText}>
+            Ln {line}, Col {col}
+          </Text>
+          <Text style={styles.statusText}>{dirty ? 'Modified' : 'Saved'}</Text>
+        </>
+      ) : null}
       <Text style={styles.statusText}>{wrapOn ? 'Wrap' : 'No wrap'}</Text>
       <Text style={styles.statusText}>{fontSize}px</Text>
-      <Text style={styles.statusText}>{languageLabel(lang)}</Text>
+      {selectedUri ? <Text style={styles.statusText}>{languageLabel(lang)}</Text> : null}
       {scm.branch ? <Text style={styles.statusText}>{scm.branch}</Text> : null}
+      <SyncStatus />
     </View>
   );
 
   const activityPart = (
-    <View testID="part-activity" style={landscape ? [styles.activityRail, {backgroundColor: tokens.activity}] : [styles.activityBar, {backgroundColor: tokens.activity}]}>
-      {ACTIVITY_IDS.map((id) => (
-        <Pressable
-          key={id}
-          onPress={() => {
-            if (id === activeActivity && sidebarOpen) {
-              setSidebarOpen(false);
-              return;
-            }
-            setActiveActivity(id);
-            setSidebarOpen(true);
-          }}
-          style={[
-            styles.iconBtn,
-            activeActivity === id && sidebarOpen && {backgroundColor: tokens.accent},
-          ]}
-          accessibilityLabel={ACTIVITY_LABEL[id]}
-          accessibilityState={{ selected: activeActivity === id && sidebarOpen }}
-        >
-          <Text style={styles.icon}>{ACTIVITY_GLYPH[id]}</Text>
-        </Pressable>
-      ))}
-      <Pressable
-        onPress={() => setPanelOpen((open) => !open)}
-          style={[styles.iconBtn, panelOpen && {backgroundColor: tokens.accent}]}
-        accessibilityLabel="Panel"
-        accessibilityState={{ selected: panelOpen }}
-      >
-        <Text style={styles.icon}>{panelOpen ? '▾' : '▴'}</Text>
-      </Pressable>
-    </View>
+    <ActivityBar
+      landscape={landscape}
+      active={activeActivity}
+      sidebarOpen={sidebarOpen}
+      panelOpen={panelOpen}
+      scmCount={scm.changes.length}
+      tokens={tokens}
+      onActivity={(id) => {
+        if (id === activeActivity && sidebarOpen) {
+          setSidebarOpen(false);
+          return;
+        }
+        setActiveActivity(id);
+        setSidebarOpen(true);
+      }}
+      onTogglePanel={() => setPanelOpen((open) => !open)}
+    />
   );
 
   const sidebarInner = (
@@ -1378,45 +1558,21 @@ export function EditorShell() {
             : ACTIVITY_LABEL[activeActivity]}
         </Text>
         {activeActivity === 'explorer' ? (
-          <View style={styles.explorerActions}>
-            <Pressable
-              testID={EXPLORER_HEADER.newFile}
-              onPress={() => {
-                setNameKind('file');
-                setNameValue('');
-              }}
-              style={styles.iconBtn}
-              accessibilityLabel="New File"
-            >
-              <Text style={styles.icon}>＋</Text>
-            </Pressable>
-            <Pressable
-              testID={EXPLORER_HEADER.newFolder}
-              onPress={() => {
-                setNameKind('folder');
-                setNameValue('');
-              }}
-              style={styles.iconBtn}
-              accessibilityLabel="New Folder"
-            >
-              <Text style={styles.icon}>▣</Text>
-            </Pressable>
-            <Pressable
-              testID={EXPLORER_HEADER.collapse}
-              onPress={() => collapseExpanded()}
-              style={styles.iconBtn}
-              accessibilityLabel="Collapse Folders"
-            >
-              <Text style={styles.icon}>⊟</Text>
-            </Pressable>
-          </View>
+          <ExplorerActions
+            onNew={(kind) => {
+              setNameKind(kind);
+              setNameValue('');
+            }}
+            onRefresh={() => void reloadTree()}
+            onCollapse={() => collapseExpanded()}
+          />
         ) : null}
         <Pressable
           onPress={() => setSidebarOpen(false)}
           style={styles.iconBtn}
           accessibilityLabel="Close sidebar"
         >
-          <Text style={styles.icon}>✕</Text>
+          <Icon name="close" />
         </Pressable>
       </View>
       {activeActivity === 'explorer' ? (
@@ -1502,7 +1658,7 @@ export function EditorShell() {
                 style={styles.menuRow}
                 onPress={() => {
                   const entry = {uri: hit.uri, name: hit.name, type: 'file' as const};
-                  confirmIfDirty(() => void loadFile(entry, hit.line));
+                  void loadFile(entry, hit.line);
                 }}
               >
                 <Text style={styles.menuLabel}>
@@ -1576,10 +1732,17 @@ export function EditorShell() {
 
   const mainColumn = (
     <View style={styles.mainCol}>
-      {titlePart}
-      {editorPart}
-      {panelPart}
-      {statusPart}
+      <View style={styles.mainCol}>
+        {titlePart}
+        {editorPart}
+        {panelPart}
+        {statusPart}
+        {landscape ? null : (
+          <Drawer open={layout.sidebarOpen} onClose={() => setSidebarOpen(false)}>
+            {sidebarInner}
+          </Drawer>
+        )}
+      </View>
       {landscape ? null : activityPart}
     </View>
   );
@@ -1599,27 +1762,14 @@ export function EditorShell() {
       ) : (
         mainColumn
       )}
+      <ExtraKeys
+        mode="editor"
+        keyboardHeight={keyboard}
+        focused={editorFocused && !!selectedUri && !activeWebview}
+        onKey={(key) => monaco.current?.key(key)}
+      />
 
-      {landscape ? null : (
-        <Modal
-          visible={layout.sidebarOpen}
-          animationType="fade"
-          transparent
-          onRequestClose={() => setSidebarOpen(false)}
-        >
-          <View style={styles.overlayRow}>
-            {sidebarInner}
-            <Pressable style={styles.scrim} onPress={() => setSidebarOpen(false)} />
-          </View>
-        </Modal>
-      )}
-
-      <Modal
-        visible={menuOpen}
-        animationType="fade"
-        transparent
-        onRequestClose={() => setMenuOpen(false)}
-      >
+      <SafeModal visible={menuOpen} onRequestClose={() => setMenuOpen(false)}>
         <Pressable style={styles.menuScrim} onPress={() => setMenuOpen(false)}>
           <View style={styles.menu}>
             {[
@@ -1672,33 +1822,17 @@ export function EditorShell() {
             ))}
           </View>
         </Pressable>
-      </Modal>
+      </SafeModal>
 
-      <Modal visible={paletteOpen} animationType="fade" transparent onRequestClose={closePalette}>
-        <Pressable style={styles.centerScrim} onPress={closePalette}>
-          <Pressable style={styles.card} onPress={() => undefined}>
-            <Text style={styles.cardTitle}>Command Palette</Text>
-            <TextInput
-              value={paletteQuery}
-              onChangeText={setPaletteQuery}
-              onKeyPress={onEscapeKey(closePalette)}
-              autoFocus
-              autoCapitalize="none"
-              autoCorrect={false}
-              placeholder="Type a command"
-              placeholderTextColor="#777"
-              style={styles.input}
-            />
-            {filterCommands(paletteQuery, paletteCommands()).map((cmd) => (
-              <Pressable key={cmd.id} style={styles.menuRow} onPress={() => runCommand(cmd.id)}>
-                <Text style={styles.menuLabel}>{cmd.title}</Text>
-              </Pressable>
-            ))}
-          </Pressable>
-        </Pressable>
-      </Modal>
+      <Palette
+        visible={paletteOpen}
+        query={paletteQuery}
+        onQuery={setPaletteQuery}
+        onClose={closePalette}
+        onRun={runCommand}
+      />
 
-      <Modal visible={quickOpen} animationType="fade" transparent onRequestClose={closeQuickOpen}>
+      <SafeModal visible={quickOpen} onRequestClose={closeQuickOpen}>
         <Pressable style={styles.centerScrim} onPress={closeQuickOpen}>
           <Pressable style={styles.card} onPress={() => undefined}>
             <Text style={styles.cardTitle}>Go to File</Text>
@@ -1722,14 +1856,9 @@ export function EditorShell() {
             </ScrollView>
           </Pressable>
         </Pressable>
-      </Modal>
+      </SafeModal>
 
-      <Modal
-        visible={nameKind !== null}
-        animationType="fade"
-        transparent
-        onRequestClose={() => setNameKind(null)}
-      >
+      <SafeModal visible={nameKind !== null} onRequestClose={() => setNameKind(null)}>
         <Pressable style={styles.centerScrim} onPress={() => setNameKind(null)}>
           <Pressable style={styles.card} onPress={() => undefined}>
             <Text style={styles.cardTitle}>
@@ -1753,9 +1882,9 @@ export function EditorShell() {
             </View>
           </Pressable>
         </Pressable>
-      </Modal>
+      </SafeModal>
 
-      <Modal visible={settingsOpen} animationType="fade" transparent onRequestClose={() => setSettingsOpen(false)}>
+      <SafeModal visible={settingsOpen} onRequestClose={() => setSettingsOpen(false)}>
         <Pressable style={styles.centerScrim} onPress={() => setSettingsOpen(false)}>
           <Pressable style={styles.card} onPress={() => undefined}>
             <Text style={styles.cardTitle}>Settings</Text>
@@ -1793,9 +1922,9 @@ export function EditorShell() {
             ))}
           </Pressable>
         </Pressable>
-      </Modal>
+      </SafeModal>
 
-      <Modal visible={vsixOpen} animationType="fade" transparent onRequestClose={() => setVsixOpen(false)}>
+      <SafeModal visible={vsixOpen} onRequestClose={() => setVsixOpen(false)}>
         <Pressable style={styles.centerScrim} onPress={() => setVsixOpen(false)}>
           <Pressable style={styles.card} onPress={() => undefined}>
             <Text style={styles.cardTitle}>Install from VSIX</Text>
@@ -1821,9 +1950,9 @@ export function EditorShell() {
             </View>
           </Pressable>
         </Pressable>
-      </Modal>
+      </SafeModal>
 
-      <Modal visible={taskOpen} animationType="fade" transparent onRequestClose={() => setTaskOpen(false)}>
+      <SafeModal visible={taskOpen} onRequestClose={() => setTaskOpen(false)}>
         <Pressable style={styles.centerScrim} onPress={() => setTaskOpen(false)}>
           <Pressable style={styles.card} onPress={() => undefined}>
             <Text style={styles.cardTitle}>Run Task</Text>
@@ -1839,7 +1968,7 @@ export function EditorShell() {
             ))}
           </Pressable>
         </Pressable>
-      </Modal>
+      </SafeModal>
 
       <HoverOverlay text={hover} onClose={() => setHover(null)} />
     </View>
@@ -1862,10 +1991,34 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   iconBtn: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  icon: { color: '#ccc', fontSize: ICON_FONT_SIZE },
   title: { color: '#fff', fontSize: 15, fontWeight: '600', flex: 1 },
   err: { color: '#f66', paddingHorizontal: 12, paddingVertical: 4 },
-  status: { color: '#9f9', paddingHorizontal: 12 },
+  toast: {
+    position: 'absolute',
+    top: 8,
+    left: 12,
+    right: 12,
+    color: '#fff',
+    backgroundColor: '#252526',
+    borderLeftWidth: 3,
+    borderLeftColor: '#007acc',
+    borderRadius: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    elevation: 6,
+  },
+  banner: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    backgroundColor: '#5a3e00',
+  },
+  bannerText: { color: '#fff', flexBasis: '100%' },
+  bannerBtn: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, backgroundColor: '#007acc' },
+  bannerBtnLabel: { color: '#fff', fontWeight: '600' },
   editor: { flex: 1, minWidth: 0 },
   tabBar: {
     maxHeight: 40,
@@ -1891,7 +2044,6 @@ const styles = StyleSheet.create({
   tabHit: { maxWidth: 140, minHeight: 36, justifyContent: 'center' },
   tabLabel: { color: '#ccc', fontSize: 13 },
   tabClose: { minWidth: 32, minHeight: 36, alignItems: 'center', justifyContent: 'center' },
-  tabCloseLabel: { color: '#888', fontSize: 18 },
   panel: {
     backgroundColor: '#1e1e1e',
     overflow: 'hidden',
@@ -1908,30 +2060,11 @@ const styles = StyleSheet.create({
     backgroundColor: '#007acc',
   },
   statusText: { color: '#fff', fontSize: 12 },
-  activityBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-around',
-    minHeight: 44,
-    backgroundColor: '#333',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#111',
-  },
-  activityRail: {
-    width: 44,
-    backgroundColor: '#333',
-    borderRightWidth: StyleSheet.hairlineWidth,
-    borderRightColor: '#111',
-    alignItems: 'center',
-    paddingTop: 4,
-  },
-  overlayRow: { flex: 1, flexDirection: 'row' },
   sidebarPane: { backgroundColor: '#252526', paddingTop: 12, overflow: 'hidden' },
   sidebarPortrait: { width: '78%' },
   sidebarLandscape: { width: '36%' },
   sidebarShut: { width: 0 },
   drawerHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  explorerActions: { flexDirection: 'row', alignItems: 'center' },
   drawerTitle: {
     color: '#fff',
     fontWeight: '700',
@@ -1941,10 +2074,8 @@ const styles = StyleSheet.create({
   },
   placeholderBox: {flex: 1, paddingHorizontal: 16, paddingTop: 8},
   placeholderText: {color: '#888', fontSize: 15},
-  scrim: { flex: 1, backgroundColor: '#0008' },
   menuScrim: {
     flex: 1,
-    backgroundColor: '#0008',
     justifyContent: 'flex-start',
     alignItems: 'flex-end',
     paddingTop: 48,
@@ -1953,7 +2084,7 @@ const styles = StyleSheet.create({
   menu: { backgroundColor: '#3c3c3c', minWidth: 200, borderRadius: 4, paddingVertical: 4 },
   menuRow: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 16 },
   menuLabel: { color: '#eee', fontSize: 16 },
-  centerScrim: { flex: 1, backgroundColor: '#0008', justifyContent: 'center', padding: 24 },
+  centerScrim: { flex: 1, justifyContent: 'center', padding: 24 },
   card: { backgroundColor: '#2d2d2d', borderRadius: 6, padding: 16, maxHeight: '80%' },
   cardTitle: { color: '#fff', fontWeight: '600', marginBottom: 12 },
   input: {

@@ -151,6 +151,7 @@ android/app/src/main/assets/index.android.bundle
 *.keystore
 android/app/debug.keystore
 android/app/src/main/assets/monaco/
+android/app/src/main/assets/fonts/codicon.ttf
 android/app/src/main/assets/node/
 android/app/src/main/assets/eh-bootstrap.js
 android/app/src/main/assets/vsix-unpack.js
@@ -167,3 +168,8 @@ src/bridge/build/
 # --- System ---
 .DS_Store
 Thumbs.db
+
+# Generated build artifacts (fetched or built by scripts/)
+/build/
+android/app/src/main/jniLibs/
+android/app/src/main/assets/eh/

@@ -7,6 +7,7 @@
 import {createDecorator, getServices} from './instantiation';
 import {asFileUri, toAbs} from './files';
 import type {MarkerDTO} from './markers';
+import type {Spec as ProcSpec} from '../../specs/NativeBRCoreProc';
 import {getPublishedIdentity} from './workspace';
 
 export type ExtHostStartDTO = {
@@ -438,6 +439,8 @@ async function nativeSpawn(req: ExtHostSpawnRequest): Promise<ExtHostSpawnHandle
   }
   const spawned = await proc.spawn(req.execPath, req.args, req.cwd);
   let alive = true;
+  // A read returns whatever bytes arrived, so a line can straddle two reads.
+  let carry = '';
   const pump = setInterval(() => {
     if (!alive) {
       return;
@@ -447,7 +450,9 @@ async function nativeSpawn(req: ExtHostSpawnRequest): Promise<ExtHostSpawnHandle
         if (!chunk) {
           return;
         }
-        for (const line of chunk.split('\n')) {
+        const lines = (carry + chunk).split('\n');
+        carry = lines.pop() ?? '';
+        for (const line of lines) {
           if (line) {
             req.onStdout(line);
           }
@@ -459,6 +464,10 @@ async function nativeSpawn(req: ExtHostSpawnRequest): Promise<ExtHostSpawnHandle
         }
         alive = false;
         clearInterval(pump);
+        if (carry) {
+          req.onStdout(carry);
+          carry = '';
+        }
         req.onExit(1);
       },
     );
@@ -476,22 +485,7 @@ async function nativeSpawn(req: ExtHostSpawnRequest): Promise<ExtHostSpawnHandle
   };
 }
 
-function loadProc(): {
-  which(name: string): Promise<string>;
-  execFile(
-    file: string,
-    args: readonly string[],
-    cwd: string,
-  ): Promise<{stdout: string; stderr: string; exitCode: number}>;
-  spawn?(
-    file: string,
-    args: readonly string[],
-    cwd: string,
-  ): Promise<{id: string; pid: number}>;
-  write?(id: string, data: string): Promise<void>;
-  read?(id: string): Promise<string>;
-  kill?(id: string): Promise<void>;
-} {
+function loadProc(): ProcSpec {
   return require('../../specs/NativeBRCoreProc').default;
 }
 

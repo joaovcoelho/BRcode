@@ -1,0 +1,16 @@
+BRcode third-party notices
+
+BRcode's own code is licensed under BSL 1.1 (see LICENSE). The APK also ships the
+following third-party assets.
+
+Codicons (android/app/src/main/assets/fonts/codicon.ttf)
+  The VS Code icon font, copied from the monaco-editor npm package by
+  scripts/copy-monaco.js.
+  Copyright (c) Microsoft Corporation.
+  Licensed under the Creative Commons Attribution 4.0 International License (CC BY 4.0).
+  https://github.com/microsoft/vscode-codicons
+  https://creativecommons.org/licenses/by/4.0/
+
+Monaco Editor (android/app/src/main/assets/monaco/)
+  Copyright (c) Microsoft Corporation. MIT License.
+  https://github.com/microsoft/monaco-editor

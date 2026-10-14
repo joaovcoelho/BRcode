@@ -5,7 +5,7 @@
  */
 
 import {bootServices, disposeServices, getServices, ILogService} from '../../core';
-import {registerConfiguration, type ConfigFs} from '../../core/configuration';
+import {posixConfigFs, registerConfiguration, type ConfigFs} from '../../core/configuration';
 import {
   getConfiguration,
   storageGet,
@@ -136,5 +136,28 @@ describe('G-CFG', () => {
       posixRoot: paths.posixRoot,
     });
     expect(storageGet('x', 'app')).toBe(1);
+  });
+
+  test('editor.fontSize survives teardown and re-boot through the posix ConfigFs', async () => {
+    // Async read/write, like NativeBRCoreFS.posixReadText / posixWriteTextAtomic.
+    const io = {
+      read: async (file: string) => nodeFs().read(file),
+      write: async (file: string, text: string) => {
+        fs.mkdirSync(require('path').dirname(file), {recursive: true});
+        fs.writeFileSync(file, text, 'utf8');
+      },
+    };
+    const files = [
+      path.join(paths.userDataPath, 'user-settings.json'),
+      path.join(paths.userDataPath, 'storage.json'),
+    ];
+    const init = {userDataPath: paths.userDataPath, posixRoot: paths.posixRoot};
+    registerConfiguration({...init, fs: await posixConfigFs(io, files)});
+    await updateConfiguration('editor.fontSize', 18, 'user');
+    disposeServices();
+
+    bootServices();
+    registerConfiguration({...init, fs: await posixConfigFs(io, files)});
+    expect(getConfiguration('editor.fontSize')).toBe(18);
   });
 });

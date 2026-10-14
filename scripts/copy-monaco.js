@@ -3,6 +3,9 @@ const path = require('path');
 
 const src = path.join(__dirname, '..', 'node_modules', 'monaco-editor', 'min', 'vs');
 const dest = path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'assets', 'monaco', 'vs');
+// KTD13: RN Android loads assets/fonts/<name>.ttf as fontFamily '<name>'.
+const codiconSrc = path.join(__dirname, '..', 'node_modules', 'monaco-editor', 'esm', 'vs', 'base', 'browser', 'ui', 'codicons', 'codicon', 'codicon.ttf');
+const codiconDest = path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'assets', 'fonts', 'codicon.ttf');
 
 function copyDir(from, to) {
   fs.mkdirSync(to, {recursive: true});
@@ -17,13 +20,36 @@ function copyDir(from, to) {
   }
 }
 
-if (!fs.existsSync(src)) {
-  console.warn('monaco-editor min/vs missing; skip copy');
-  process.exit(0);
+// Extra-keys row (U7). Runs in the page (inlined below via toString) and in Jest.
+// Named keys run Monaco commands; one character is typed so auto-closing brackets apply.
+// Anything else is ignored so new key names stay forward compatible (C-EDITOR).
+// ponytail: Esc closes every transient widget at once, not just the topmost as desktop does.
+function applyKey(editor, key) {
+  var commands = {
+    Tab: ['tab'],
+    Escape: ['hideSuggestWidget', 'closeParameterHints', 'closeFindWidget', 'removeSecondaryCursors', 'cancelSelection'],
+    ArrowLeft: ['cursorLeft'],
+    ArrowRight: ['cursorRight'],
+    ArrowUp: ['cursorUp'],
+    ArrowDown: ['cursorDown']
+  };
+  if (typeof key !== 'string') { return false; }
+  if (Object.prototype.hasOwnProperty.call(commands, key)) {
+    commands[key].forEach(function (id) { editor.trigger('keyboard', id, null); });
+    return true;
+  }
+  if (key.length === 1) {
+    editor.trigger('keyboard', 'type', { text: key });
+    return true;
+  }
+  return false;
 }
 
-fs.rmSync(path.dirname(dest), {recursive: true, force: true});
-copyDir(src, dest);
+// Save acknowledgement (#1). Runs in the page (inlined below) and in Jest. The host echoes the
+// {uri, versionId} the page sent with the save text; anything typed since, or a tab switch, keeps dirty.
+function saveAcked(msg, uri, version) {
+  return msg.ok === true && (msg.uri || null) === uri && msg.versionId === version;
+}
 
 const html = `<!doctype html>
 <html>
@@ -32,11 +58,6 @@ const html = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"/>
 <style>
 html,body,#ed{height:100%;margin:0;background:#1e1e1e;overflow:hidden}
-/* ponytail: Monaco's 1x1 .inputarea is invisible to Android IME; cover the editor so typing works. Ceiling: composition/IME quirks on some OEM keyboards — upgrade: dedicated mobile input overlay. */
-.monaco-editor textarea.inputarea{
-  position:absolute!important;inset:0!important;width:100%!important;height:100%!important;
-  opacity:0!important;font-size:16px!important;z-index:5!important;
-}
 .brcode-breakpoint{background:#e51400;border-radius:50%;width:10px!important;height:10px!important;margin-left:6px;margin-top:6px}
 </style>
 </head>
@@ -66,7 +87,9 @@ require(['vs/editor/editor.main'], function () {
     lineHeight: 18,
     lineNumbers: 'on',
     glyphMargin: true,
-    mouseWheelZoom: false
+    mouseWheelZoom: false,
+    // Pin the textarea input path: EditContext (WebView 121+) is untested with Gboard here.
+    editContext: false
   });
   var completeRequestId = 0;
   var pendingCompletions = null;
@@ -107,13 +130,79 @@ require(['vs/editor/editor.main'], function () {
   function post(msg) {
     window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify(msg));
   }
+  // Hot exit (R2): stream the dirty model's text, debounced, with a versionId that
+  // increases on every change for the whole page lifetime (KTD9).
+  var bufferUri = null;
+  var bufferDirty = false;
+  var bufferVersion = 0;
+  var bufferTimer = null;
+  var loading = false;
+  function flushBuffer() {
+    if (!bufferTimer) { return; }
+    clearTimeout(bufferTimer);
+    bufferTimer = null;
+    if (bufferDirty && bufferUri) {
+      post({ type: 'bufferText', uri: bufferUri, text: model.getValue(), versionId: bufferVersion });
+    }
+  }
   editor.onDidChangeModelContent(function () {
+    if (loading) { return; }
+    bufferVersion++;
+    bufferDirty = true;
     post({ type: 'dirty', dirty: true });
+    clearTimeout(bufferTimer);
+    bufferTimer = setTimeout(flushBuffer, 300);
   });
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { flushBuffer(); }
+  });
+  editor.onDidFocusEditorText(function () { post({ type: 'focus', focused: true }); });
+  editor.onDidBlurEditorText(function () { post({ type: 'focus', focused: false }); });
   editor.onDidChangeCursorPosition(function (e) {
     post({ type: 'cursor', line: e.position.lineNumber, column: e.position.column });
   });
-  document.getElementById('ed').addEventListener('click', function () { editor.focus(); });
+  // Monaco's own touch handling places the caret (R5), but its focus() runs inside a
+  // preventDefault-ed touchend, so Android never raises the soft keyboard. Re-focusing
+  // after Monaco's tap (still within the user activation) does. Swipes are not taps.
+  // Without Android focus on the WebView (tap on non-editable content) ask the host for it
+  // and raise the keyboard once it lands.
+  // ponytail: blur+focus per tap; Gboard verified on API 34. Other IMEs: re-run the KTD12 spike.
+  function raiseKeyboard() {
+    var ta = document.activeElement;
+    if (ta && ta.classList.contains('inputarea')) { ta.blur(); ta.focus(); }
+  }
+  document.getElementById('ed').addEventListener('-monaco-gesturetap', function () {
+    if (document.hasFocus()) {
+      setTimeout(raiseKeyboard, 0);
+      return;
+    }
+    var tapAt = Date.now();
+    window.addEventListener('focus', function () {
+      if (Date.now() - tapAt < 1000) { raiseKeyboard(); }
+    }, {once: true});
+    post({ type: 'requestFocus' });
+  }, true);
+  // On Android Monaco mirrors only the current word into the textarea. With the caret at
+  // its start Gboard sends a real Backspace keydown, which Monaco drops while it thinks a
+  // composition is open (Gboard's composing region from the tap). The textarea has nothing
+  // to delete there anyway, so delete in the model.
+  var inputArea = editor.getDomNode().querySelector('textarea.inputarea');
+  inputArea.addEventListener('keydown', function (e) {
+    if (e.keyCode === 8 && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey
+        && inputArea.selectionStart === 0 && inputArea.selectionEnd === 0) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      editor.trigger('keyboard', 'deleteLeft', null);
+    }
+  }, true);
+  // Long-press selects the word under the finger; the context menu then copies/cuts it.
+  editor.onContextMenu(function (e) {
+    var p = e.target.position;
+    var word = p && model.getWordAtPosition(p);
+    if (word) {
+      editor.setSelection(new monaco.Selection(p.lineNumber, word.startColumn, p.lineNumber, word.endColumn));
+    }
+  });
   editor.onMouseDown(function (e) {
     if (e.target.type === monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN && e.target.position) {
       post({ type: 'toggleBreakpoint', line: e.target.position.lineNumber });
@@ -147,6 +236,8 @@ require(['vs/editor/editor.main'], function () {
       };
     }));
   }
+  ${applyKey}
+  ${saveAcked}
   function onHost(raw) {
     var msg;
     try {
@@ -158,15 +249,27 @@ require(['vs/editor/editor.main'], function () {
       return;
     }
     if (msg.type === 'load') {
+      flushBuffer();
       var lang = msg.language || 'plaintext';
       monaco.editor.setModelLanguage(model, lang);
+      loading = true;
       model.setValue(String(msg.text || ''));
+      loading = false;
+      bufferUri = typeof msg.uri === 'string' ? msg.uri : null;
+      bufferDirty = msg.dirty === true;
       editor.focus();
-      post({ type: 'dirty', dirty: false });
+      post({ type: 'dirty', dirty: bufferDirty });
     } else if (msg.type === 'saveRequest') {
-      post({ type: 'text', text: model.getValue() });
-    } else if (msg.type === 'saveResult' && msg.ok) {
-      post({ type: 'dirty', dirty: false });
+      post({ type: 'text', text: model.getValue(), uri: bufferUri, versionId: bufferVersion });
+    } else if (msg.type === 'saveResult') {
+      if (saveAcked(msg, bufferUri, bufferVersion)) {
+        clearTimeout(bufferTimer);
+        bufferTimer = null;
+        bufferDirty = false;
+      }
+      post({ type: 'dirty', dirty: bufferDirty });
+    } else if (msg.type === 'bufferUri' && typeof msg.uri === 'string') {
+      bufferUri = msg.uri;
     } else if (msg.type === 'find') {
       var action = editor.getAction('actions.find');
       if (action) { action.run(); }
@@ -197,6 +300,17 @@ require(['vs/editor/editor.main'], function () {
     } else if (msg.type === 'completions' && typeof msg.requestId === 'number' && Array.isArray(msg.items)) {
       pendingCompletions = { requestId: msg.requestId, items: msg.items };
       editor.trigger('brcode', 'editor.action.triggerSuggest', {});
+    } else if (msg.type === 'revealCaret') {
+      editor.layout();
+      var caret = editor.getPosition();
+      if (caret) { editor.revealPositionInCenterIfOutsideViewport(caret); }
+    } else if (msg.type === 'key') {
+      // Gboard keeps a composing region on the word at the caret. A model edit inside it leaves
+      // Monaco drawing the stale composed word; blur+focus in one task commits it and keeps the IME up.
+      if (document.activeElement === inputArea) { inputArea.blur(); inputArea.focus(); }
+      applyKey(editor, msg.key);
+    } else if (msg.type === 'blur') {
+      if (document.activeElement) { document.activeElement.blur(); }
     } else if (msg.type === 'breakpoints' && Array.isArray(msg.lines)) {
       updateBreakpointDecorations(msg.lines.filter(function (line) { return typeof line === 'number'; }));
     }
@@ -210,5 +324,17 @@ require(['vs/editor/editor.main'], function () {
 </html>
 `;
 
-fs.writeFileSync(path.join(path.dirname(dest), 'index.html'), html);
-console.log('copied monaco assets');
+module.exports = {html, applyKey, saveAcked};
+
+if (require.main === module) {
+  if (!fs.existsSync(src)) {
+    console.warn('monaco-editor min/vs missing; skip copy');
+    process.exit(0);
+  }
+  fs.rmSync(path.dirname(dest), {recursive: true, force: true});
+  copyDir(src, dest);
+  fs.writeFileSync(path.join(path.dirname(dest), 'index.html'), html);
+  fs.mkdirSync(path.dirname(codiconDest), {recursive: true});
+  fs.copyFileSync(codiconSrc, codiconDest);
+  console.log('copied monaco assets and codicon font');
+}

@@ -87,6 +87,11 @@ class NativeBRCoreAppModule(reactContext: ReactApplicationContext) :
     }
   }
 
+  override fun moveTaskToBack() {
+    val activity = reactApplicationContext.currentActivity ?: return
+    activity.runOnUiThread { activity.moveTaskToBack(true) }
+  }
+
   companion object {
     const val NAME = NativeBRCoreAppSpec.NAME
   }

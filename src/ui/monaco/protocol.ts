@@ -23,10 +23,17 @@ export type CompletionDTO = {
   detail?: string;
 };
 
+/** The buffer and versionId a save reply was taken at; echoed in saveResult (#1). Never a save target. */
+export type SaveAck = {uri?: string; versionId?: number};
+
 export type HostToWeb =
-  | {type: 'load'; text: string; language?: string}
+  // `uri` names the buffer for `bufferText`; `dirty` restores a hot-exit buffer as unsaved.
+  | {type: 'load'; text: string; language?: string; uri?: string; dirty?: boolean}
   | {type: 'saveRequest'}
-  | {type: 'saveResult'; ok: boolean; error?: string}
+  // `uri`/`versionId` echo the save reply's SaveAck; the page stays dirty if either moved on.
+  | {type: 'saveResult'; ok: boolean; error?: string; uri?: string; versionId?: number}
+  // The active buffer was renamed (rename, untitled save-as): later bufferText uses this uri.
+  | {type: 'bufferUri'; uri: string}
   | {type: 'find'}
   | {type: 'replace'}
   | {type: 'goto'; line: number}
@@ -34,15 +41,27 @@ export type HostToWeb =
   | {type: 'font'; size: number}
   | {type: 'diagnostics'; items: MarkerDTO[]}
   | {type: 'completions'; items: CompletionDTO[]; requestId: number}
-  | {type: 'breakpoints'; lines: number[]};
+  | {type: 'breakpoints'; lines: number[]}
+  // The soft keyboard was dismissed: drop editor focus so a scroll does not bring it back.
+  | {type: 'blur'}
+  // The editor was resized (keyboard inset, panel clamp): scroll the caret back into view (KTD14).
+  | {type: 'revealCaret'}
+  // Extra-keys row (U7): a DOM KeyboardEvent.key name ('Tab', 'ArrowLeft', '{'). Unknown names are ignored.
+  | {type: 'key'; key: string};
 
 export type WebToHost =
   | {type: 'ready'}
   | {type: 'dirty'; dirty: boolean}
-  | {type: 'text'; text: string}
+  | ({type: 'text'; text: string} & SaveAck)
   | {type: 'cursor'; line: number; column: number}
   | {type: 'complete'; requestId: number; position: {line: number; column: number}}
-  | {type: 'toggleBreakpoint'; line: number};
+  | {type: 'toggleBreakpoint'; line: number}
+  // A tap in the editor while the WebView lacks Android focus (it cannot raise the keyboard).
+  | {type: 'requestFocus'}
+  // Monaco's text input gained or lost focus; the extra-keys row shows only while focused (U7).
+  | {type: 'focus'; focused: boolean}
+  // Debounced full text of a dirty model; versionId increases on every change (KTD9).
+  | {type: 'bufferText'; uri: string; text: string; versionId: number};
 
 export function parseWebMessage(raw: string): WebToHost | null {
   try {
@@ -53,11 +72,13 @@ export function parseWebMessage(raw: string): WebToHost | null {
     const msg = parsed as {
       type: string;
       dirty?: boolean;
+      focused?: boolean;
       text?: string;
       uri?: string;
       line?: number;
       column?: number;
       requestId?: number;
+      versionId?: number;
       position?: {line?: number; column?: number};
     };
     if (msg.type === 'ready') {
@@ -67,7 +88,12 @@ export function parseWebMessage(raw: string): WebToHost | null {
       return {type: 'dirty', dirty: msg.dirty};
     }
     if (msg.type === 'text' && typeof msg.text === 'string') {
-      return {type: 'text', text: msg.text};
+      return {
+        type: 'text',
+        text: msg.text,
+        ...(typeof msg.uri === 'string' ? {uri: msg.uri} : {}),
+        ...(Number.isInteger(msg.versionId) ? {versionId: msg.versionId} : {}),
+      };
     }
     if (msg.type === 'cursor' && typeof msg.line === 'number' && typeof msg.column === 'number') {
       return {type: 'cursor', line: msg.line, column: msg.column};
@@ -88,6 +114,20 @@ export function parseWebMessage(raw: string): WebToHost | null {
     if (msg.type === 'toggleBreakpoint' && typeof msg.line === 'number') {
       return {type: 'toggleBreakpoint', line: msg.line};
     }
+    if (msg.type === 'requestFocus') {
+      return {type: 'requestFocus'};
+    }
+    if (msg.type === 'focus' && typeof msg.focused === 'boolean') {
+      return {type: 'focus', focused: msg.focused};
+    }
+    if (
+      msg.type === 'bufferText' &&
+      typeof msg.uri === 'string' &&
+      typeof msg.text === 'string' &&
+      Number.isInteger(msg.versionId)
+    ) {
+      return {type: 'bufferText', uri: msg.uri, text: msg.text, versionId: msg.versionId as number};
+    }
     return null;
   } catch {
     return null;
@@ -96,4 +136,17 @@ export function parseWebMessage(raw: string): WebToHost | null {
 
 export function encodeHostMessage(msg: HostToWeb): string {
   return JSON.stringify(msg);
+}
+
+/** Records `versionId` for `uri`; false when it is not newer than the last one seen. */
+export function acceptBufferVersion(
+  seen: Record<string, number>,
+  uri: string,
+  versionId: number,
+): boolean {
+  if (versionId <= (seen[uri] ?? -Infinity)) {
+    return false;
+  }
+  seen[uri] = versionId;
+  return true;
 }

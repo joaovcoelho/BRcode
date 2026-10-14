@@ -5,17 +5,21 @@
  */
 
 import React, {forwardRef, useEffect, useImperativeHandle, useRef, useState} from 'react';
-import {StyleSheet} from 'react-native';
+import {Keyboard, StyleSheet} from 'react-native';
 import {WebView} from 'react-native-webview';
 import type {WebViewMessageEvent} from 'react-native-webview';
-import {encodeHostMessage, parseWebMessage} from './monaco/protocol';
-import type {CompletionDTO, MarkerDTO} from './monaco/protocol';
+import {acceptBufferVersion, encodeHostMessage, parseWebMessage} from './monaco/protocol';
+import type {CompletionDTO, MarkerDTO, SaveAck} from './monaco/protocol';
 
 const AnyWebView = WebView as unknown as React.ComponentType<Record<string, unknown>>;
 
 export type MonacoHandle = {
-  load: (text: string, language?: string) => void;
+  load: (text: string, language?: string, buffer?: {uri: string; dirty: boolean}) => void;
   requestSave: () => void;
+  /** Echo the SaveAck from onText; the page stays dirty if the buffer moved on (#1). */
+  saved: (ack?: SaveAck) => void;
+  /** The active buffer was renamed: keep hot-exit streaming under the new uri. */
+  bufferUri: (uri: string) => void;
   find: () => void;
   replace: () => void;
   goto: (line: number) => void;
@@ -24,37 +28,62 @@ export type MonacoHandle = {
   diagnostics: (items: MarkerDTO[]) => void;
   completions: (items: CompletionDTO[], requestId: number) => void;
   breakpoints: (lines: number[]) => void;
+  key: (key: string) => void;
 };
 
 type Props = {
   onReady?: () => void;
   onDirty?: (dirty: boolean) => void;
-  onText?: (text: string) => void;
+  onText?: (text: string, ack: SaveAck) => void;
+  onBufferText?: (uri: string, text: string) => void;
   onCursor?: (line: number, column: number) => void;
   onComplete?: (requestId: number, position: {line: number; column: number}) => void;
   onToggleBreakpoint?: (line: number) => void;
+  onFocusChange?: (focused: boolean) => void;
   saveArmed: boolean;
 };
 
 export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEditor(
-  {onReady, onDirty, onText, onCursor, onComplete, onToggleBreakpoint, saveArmed},
+  {
+    onReady,
+    onDirty,
+    onText,
+    onBufferText,
+    onCursor,
+    onComplete,
+    onToggleBreakpoint,
+    onFocusChange,
+    saveArmed,
+  },
   ref,
 ) {
-  const web = useRef<{injectJavaScript: (s: string) => void} | null>(null);
+  const web = useRef<{injectJavaScript: (s: string) => void; requestFocus?: () => void} | null>(
+    null,
+  );
   const [ready, setReady] = useState(false);
-  const send = (msg: Parameters<typeof encodeHostMessage>[0]) => {
+  const versions = useRef<Record<string, number>>({});
+  // Messages sent before the page posts `ready` (a fresh mount after the welcome view) would be lost.
+  const queued = useRef<string[] | null>([]);
+  const inject = (payload: string) =>
     web.current?.injectJavaScript(
-      `window.dispatchEvent(new MessageEvent('message',{data:${JSON.stringify(
-        encodeHostMessage(msg),
-      )}})); true;`,
+      `window.dispatchEvent(new MessageEvent('message',{data:${JSON.stringify(payload)}})); true;`,
     );
+  const send = (msg: Parameters<typeof encodeHostMessage>[0]) => {
+    const payload = encodeHostMessage(msg);
+    if (queued.current) {
+      queued.current.push(payload);
+    } else {
+      inject(payload);
+    }
   };
 
   useImperativeHandle(ref, () => ({
-    load: (text: string, language = 'plaintext') => {
-      send({type: 'load', text, language});
+    load: (text: string, language = 'plaintext', buffer?: {uri: string; dirty: boolean}) => {
+      send({type: 'load', text, language, ...buffer});
     },
     requestSave: () => send({type: 'saveRequest'}),
+    saved: (ack?: SaveAck) => send({type: 'saveResult', ok: true, ...ack}),
+    bufferUri: (uri: string) => send({type: 'bufferUri', uri}),
     find: () => send({type: 'find'}),
     replace: () => send({type: 'replace'}),
     goto: (line: number) => send({type: 'goto', line}),
@@ -64,14 +93,23 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     completions: (items: CompletionDTO[], requestId: number) =>
       send({type: 'completions', items, requestId}),
     breakpoints: (lines: number[]) => send({type: 'breakpoints', lines}),
+    key: (key: string) => send({type: 'key', key}),
   }));
 
+  // Callers pass an inline onReady: a ref keeps this to one call per ready transition.
+  const onReadyRef = useRef(onReady);
+  onReadyRef.current = onReady;
   useEffect(() => {
-    if (!ready) {
-      return;
+    if (ready) {
+      onReadyRef.current?.();
     }
-    onReady?.();
-  }, [ready, onReady]);
+  }, [ready]);
+
+  useEffect(() => {
+    const sub = Keyboard.addListener('keyboardDidHide', () => send({type: 'blur'}));
+    return () => sub.remove();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- send only reads refs
+  }, []);
 
   const onMessage = (event: WebViewMessageEvent) => {
     const msg = parseWebMessage(event.nativeEvent.data);
@@ -79,6 +117,10 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
       return;
     }
     if (msg.type === 'ready') {
+      versions.current = {}; // a reloaded page restarts its versionIds
+      const pending = queued.current ?? [];
+      queued.current = null;
+      pending.forEach(inject);
       setReady(true);
       return;
     }
@@ -86,8 +128,14 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
       onDirty?.(msg.dirty);
       return;
     }
+    if (msg.type === 'bufferText') {
+      if (acceptBufferVersion(versions.current, msg.uri, msg.versionId)) {
+        onBufferText?.(msg.uri, msg.text);
+      }
+      return;
+    }
     if (msg.type === 'text' && saveArmed) {
-      onText?.(msg.text);
+      onText?.(msg.text, {uri: msg.uri, versionId: msg.versionId});
     }
     if (msg.type === 'cursor') {
       onCursor?.(msg.line, msg.column);
@@ -95,8 +143,16 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     if (msg.type === 'complete') {
       onComplete?.(msg.requestId, msg.position);
     }
+    if (msg.type === 'focus') {
+      onFocusChange?.(msg.focused);
+    }
     if (msg.type === 'toggleBreakpoint') {
       onToggleBreakpoint?.(msg.line);
+    }
+    if (msg.type === 'requestFocus') {
+      // A tap on non-editable page content never gives the WebView Android focus, and
+      // without it the page cannot raise the soft keyboard (KTD12 spike).
+      web.current?.requestFocus?.();
     }
   };
 
@@ -104,6 +160,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     <AnyWebView
       ref={web}
       style={styles.web}
+      onLayout={() => send({type: 'revealCaret'})}
       originWhitelist={['file://*']}
       allowFileAccess
       allowingReadAccessToURL="file:///android_asset/"
