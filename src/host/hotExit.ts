@@ -4,7 +4,6 @@
  * See LICENSE file in the project root for details.
  */
 
-import {toAbs} from '../core/files';
 
 // KTD11 hot exit: open tabs and unsaved buffer text per workspace, in
 // filesDir/user/hot-exit/<workspaceId>.json. Survives Back, app switch and process death.
@@ -146,15 +145,11 @@ function nativeIo(): HotExitIo {
     read: path => fs.posixReadText(path),
     write: (path, text) => fs.posixWriteTextAtomic(path, text),
     stat: async uri => {
-      const {getWorkspaceIdentity, toFileUri} = require('./workspace');
+      const {getWorkspaceIdentity, relativeToWorkspace} = require('./workspace');
       const {statSource} = require('./mirror');
       const identity = getWorkspaceIdentity();
-      if (!identity) {
-        return null;
-      }
-      const root = toAbs(identity.posixRoot).replace(/\/+$/, '');
-      const abs = toAbs(toFileUri(uri));
-      return abs.startsWith(`${root}/`) ? statSource(abs.slice(root.length + 1)) : null;
+      const rel = identity ? relativeToWorkspace(identity, uri) : null;
+      return rel === null ? null : statSource(rel);
     },
   };
 }

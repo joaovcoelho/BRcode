@@ -123,6 +123,15 @@ describe('working copy', () => {
     expect(isDirty(NOTE)).toBe(true);
   });
 
+  test('a file:// uri outside posixRoot is refused before any write and stays dirty', async () => {
+    const spy = jest.spyOn(getServices().get(IFileService), 'write');
+    const outside = 'file:///data/user/0/com.brcode.app/cache/a.txt';
+    markDirty(outside, true);
+    await expect(saveActive({ uri: outside, text: 'x' })).rejects.toThrow(/outside the workspace/);
+    expect(spy).not.toHaveBeenCalled();
+    expect(isDirty(outside)).toBe(true);
+  });
+
   test('a SAF file inside the open folder still saves through the mirror', async () => {
     const spy = jest.spyOn(getServices().get(IFileService), 'write');
     await expect(saveActive({ uri: NOTE, text: 'edited' })).resolves.toEqual({ ok: true });

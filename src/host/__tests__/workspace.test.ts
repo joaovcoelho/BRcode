@@ -25,6 +25,7 @@ import {
   closeFolder,
   getWorkspaceIdentity,
   openFolder,
+  relativeToWorkspace,
   resumeFolder,
   toDisplayPath,
   toFileUri,
@@ -146,5 +147,30 @@ describe('G-URI', () => {
     );
     expect(toDisplayPath(CHILD).includes('content://')).toBe(false);
     expect(toFileUri(CHILD)).toBe(`file://${POSIX}/src/app.ts`);
+  });
+
+  test('relativeToWorkspace: SAF and file:// inside, null outside', async () => {
+    const identity = await openFolder(GRANT);
+    expect(relativeToWorkspace(identity, CHILD)).toBe('src/app.ts');
+    expect(
+      relativeToWorkspace(identity, `${GRANT}/document/primary%3AMyProject%2Fsrc%2Fapp.ts`),
+    ).toBe('src/app.ts');
+    expect(relativeToWorkspace(identity, `file://${POSIX}/src/app.ts`)).toBe('src/app.ts');
+    expect(relativeToWorkspace(identity, 'brcode-saf:/Other/app.ts')).toBeNull();
+    expect(relativeToWorkspace(identity, `file://${FILES}/other.ts`)).toBeNull();
+    expect(relativeToWorkspace(identity, 'brcode-saf:/MyProject')).toBeNull();
+  });
+
+  test('relativeToWorkspace rejects sibling-prefix roots', () => {
+    const identity = {
+      id: 'ab',
+      folders: [{uri: 'brcode-saf:/ab', name: 'ab', index: 0}],
+      posixRoot: `file://${FILES}/workspaces/ab`,
+      safTreeUri: GRANT,
+      policy: 'mirror' as const,
+    };
+    expect(relativeToWorkspace(identity, `file://${FILES}/workspaces/abc/x.ts`)).toBeNull();
+    expect(relativeToWorkspace(identity, 'brcode-saf:/abc/x.ts')).toBeNull();
+    expect(relativeToWorkspace(identity, `file://${FILES}/workspaces/ab/x.ts`)).toBe('x.ts');
   });
 });

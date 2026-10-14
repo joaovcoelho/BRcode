@@ -29,6 +29,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
@@ -36,6 +37,8 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
 
   private var pendingTree: Promise? = null
   private val mirrorIo = Executors.newSingleThreadExecutor()
+  // KTD21: hot-exit backups must not queue behind a long mirror sync.
+  private val posixIo = Executors.newSingleThreadExecutor()
 
   init {
     reactContext.addActivityEventListener(this)
@@ -46,6 +49,7 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
     pendingTree = null
     reactApplicationContext.removeActivityEventListener(this)
     mirrorIo.shutdown()
+    posixIo.shutdown()
     super.invalidate()
   }
 
@@ -555,13 +559,13 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
     }
 
   override fun posixReadText(path: String, promise: Promise) =
-    onMirrorIo(promise, "READ_FAILED") {
+    onIo(posixIo, promise, "READ_FAILED") {
       val f = posixOf(path) ?: throw SecurityException("not a posix path")
       promise.resolve(if (f.isFile) f.readText(StandardCharsets.UTF_8) else null)
     }
 
   override fun posixWriteTextAtomic(path: String, text: String, promise: Promise) =
-    onMirrorIo(promise, "WRITE_FAILED") {
+    onIo(posixIo, promise, "WRITE_FAILED") {
       val f = posixOf(path) ?: throw SecurityException("not a posix path")
       f.parentFile?.mkdirs()
       val tmp = File("${f.path}.tmp")
@@ -590,8 +594,11 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
     val mtime: Long,
   )
 
-  private fun onMirrorIo(promise: Promise, code: String, block: () -> Unit) {
-    mirrorIo.execute {
+  private fun onMirrorIo(promise: Promise, code: String, block: () -> Unit) =
+    onIo(mirrorIo, promise, code, block)
+
+  private fun onIo(io: ExecutorService, promise: Promise, code: String, block: () -> Unit) {
+    io.execute {
       try {
         block()
       } catch (err: Exception) {

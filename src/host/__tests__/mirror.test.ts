@@ -234,6 +234,23 @@ describe('G-MIRROR three-way sync', () => {
     expect(getMirrorStatus().conflicts).toEqual(['a.txt.brcode-conflict']);
   });
 
+  test('a second conflict never overwrites an existing conflict copy', async () => {
+    mem.put(TREE_A, 'a.txt', 'base');
+    await syncWorkspace();
+    mem.put(TREE_A, 'a.txt', 'saf 1');
+    mem.put(ROOT_A, 'a.txt', 'posix 1!');
+    await syncWorkspace();
+    mem.put(TREE_A, 'a.txt', 'saf 2');
+    mem.put(ROOT_A, 'a.txt', 'posix 2!!');
+    const report = await syncWorkspace();
+
+    expect(mem.text(TREE_A, 'a.txt.brcode-conflict')).toBe('posix 1!');
+    expect(mem.text(ROOT_A, 'a.txt.brcode-conflict')).toBe('posix 1!');
+    expect(mem.text(TREE_A, 'a.txt.brcode-conflict-2')).toBe('posix 2!!');
+    expect(mem.text(ROOT_A, 'a.txt.brcode-conflict-2')).toBe('posix 2!!');
+    expect(report.conflicts).toEqual(['a.txt.brcode-conflict-2']);
+  });
+
   test('an unreadable SAF file records a per-path error and the rest still sync', async () => {
     mem.put(TREE_A, 'bad.bin', 'locked');
     mem.put(TREE_A, 'good.txt', 'ok');

@@ -6,10 +6,9 @@
 
 import { getServices } from '../core';
 import { IWorkingCopyService, type UntitledBuffer } from '../core/workingCopy';
-import { toAbs } from '../core/files';
 import { write } from './files';
 import { syncFile } from './mirror';
-import { getWorkspaceIdentity, toDisplayPath, toFileUri, type WorkspaceIdentity } from './workspace';
+import { getWorkspaceIdentity, relativeToWorkspace, toFileUri } from './workspace';
 import { useWorkspaceStore } from '../services/workspaceStore';
 
 /** `conflict`: the SAF copy changed underneath; the buffer was saved as this workspace-relative path. */
@@ -44,7 +43,9 @@ export async function saveActive(req: { uri: string; text: string }): Promise<Sa
   const identity = getWorkspaceIdentity();
   const mirrored = identity?.policy === 'mirror' && !!identity.safTreeUri;
   // Fail closed before writing: a tab from a previously open folder must not land in this one.
-  if (mirrored && !inWorkspace(req.uri, identity)) {
+  // Check the source uri: toFileUri maps a SAF uri outside the folder to posixRoot + its whole path.
+  const rel = mirrored ? relativeToWorkspace(identity, req.uri) : null;
+  if (mirrored && rel === null) {
     markDirty(req.uri, true);
     throw new Error(`outside the workspace: ${req.uri}`);
   }
@@ -55,12 +56,11 @@ export async function saveActive(req: { uri: string; text: string }): Promise<Sa
     markDirty(req.uri, true);
     throw err;
   }
-  if (!mirrored) {
+  if (rel === null) {
     markDirty(req.uri, false);
     return { ok: true };
   }
-  const root = toAbs(identity.posixRoot).replace(/\/+$/, '');
-  const report = await syncFile(toAbs(target).slice(root.length + 1));
+  const report = await syncFile(rel);
   const failure = report.aborted ?? report.errors[0]?.reason;
   if (failure) {
     markDirty(req.uri, true);
@@ -68,13 +68,4 @@ export async function saveActive(req: { uri: string; text: string }): Promise<Sa
   }
   markDirty(req.uri, false);
   return report.conflicts[0] ? { ok: true, conflict: report.conflicts[0] } : { ok: true };
-}
-
-// toFileUri maps a SAF uri outside the folder to posixRoot + its whole path, so check the source uri.
-function inWorkspace(uri: string, identity: WorkspaceIdentity): boolean {
-  if (uri.startsWith('file://')) {
-    return toAbs(uri).startsWith(`${toAbs(identity.posixRoot).replace(/\/+$/, '')}/`);
-  }
-  const folder = toDisplayPath(identity.folders[0].uri).replace(/\/+$/, '');
-  return toDisplayPath(uri).startsWith(`${folder}/`);
 }
