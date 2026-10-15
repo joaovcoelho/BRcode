@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   BackHandler,
+  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -127,7 +128,9 @@ import { Icon } from './Icon';
 import { languageLabel, languageOf } from './languageOf';
 import {
   ACTIVITY_LABEL,
+  DEFAULT_PANEL_FRACTION,
   DEFAULT_PANEL_HEIGHT,
+  TERM_CHROME_HEIGHT,
   WRAP_DEFAULT_ON,
   type ActivityId,
   backTarget,
@@ -234,9 +237,12 @@ export function EditorShell() {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardInset();
+  const usableHeight = height - insets.top - insets.bottom;
+  // ponytail: dragged height lives in state only; persist it in user settings if people ask.
+  const [panelPx, setPanelPx] = useState<number | null>(null);
   const panelHeight = clampPanelHeight(
-    DEFAULT_PANEL_HEIGHT,
-    height - insets.top - insets.bottom,
+    panelPx ?? Math.round(usableHeight * DEFAULT_PANEL_FRACTION),
+    usableHeight,
     keyboard,
   );
   const [menuOpen, setMenuOpen] = useState(false);
@@ -250,6 +256,18 @@ export function EditorShell() {
   const [termLog, setTermLog] = useState('');
   const [termMode, setTermMode] = useState<TermMode>('idle');
   const [termSessionId, setTermSessionId] = useState<string | null>(null);
+  const panelDrag = useRef({ start: 0, height: 0 });
+  panelDrag.current.height = panelHeight;
+  const panelResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onPanResponderGrant: () => {
+        panelDrag.current.start = panelDrag.current.height;
+      },
+      onPanResponderMove: (_e, g) => setPanelPx(panelDrag.current.start - g.dy),
+    }),
+  ).current;
+
   const term = useRef(createTermBind());
   const termScreen = useRef(createScreen());
   const onCommandEnd = useRef(commandEndSync());
@@ -455,7 +473,9 @@ export function EditorShell() {
     }
     void (async () => {
       try {
-        const note = await openTerm(term.current, ptySize(width, DEFAULT_PANEL_HEIGHT));
+        // Latest height via the ref: a drag must not re-run this effect and race a second spawn.
+        const rows = panelDrag.current.height - TERM_CHROME_HEIGHT;
+        const note = await openTerm(term.current, ptySize(width, rows));
         if (note) {
           appendTerm(note);
         }
@@ -485,7 +505,11 @@ export function EditorShell() {
     if (!panelOpen || panelTab !== 'terminal') {
       return;
     }
-    void onPanelMetrics(term.current, width, panelHeight);
+    // Debounced: a drag fires many heights and the native resizes can land out of order.
+    const timer = setTimeout(() => {
+      void onPanelMetrics(term.current, width, panelHeight - TERM_CHROME_HEIGHT);
+    }, 150);
+    return () => clearTimeout(timer);
   }, [panelOpen, panelTab, width, panelHeight]);
 
   const pullMarkers = useCallback(() => {
@@ -892,7 +916,7 @@ export function EditorShell() {
     setTermCmd('');
     try {
       const extra = await submitTerm(term.current, cmd, {
-        size: ptySize(width, DEFAULT_PANEL_HEIGHT),
+        size: ptySize(width, panelHeight - TERM_CHROME_HEIGHT),
         probe: (probeCmd) => files().runCommand(probeCmd),
       });
       if (extra) {
@@ -932,7 +956,7 @@ export function EditorShell() {
 
   const onRestartTerm = async () => {
     try {
-      const note = await restartTerm(term.current, ptySize(width, DEFAULT_PANEL_HEIGHT));
+      const note = await restartTerm(term.current, ptySize(width, panelHeight - TERM_CHROME_HEIGHT));
       termScreen.current = createScreen();
       appendTerm(note);
       syncTermChrome();
@@ -1007,7 +1031,7 @@ export function EditorShell() {
     syncTermChrome();
     setPanelOpen(true);
     setPanelTab('terminal');
-    void onPanelMetrics(term.current, width, panelHeight);
+    void onPanelMetrics(term.current, width, panelHeight - TERM_CHROME_HEIGHT);
   };
 
   const onRunTask = async () => {
@@ -1049,7 +1073,7 @@ export function EditorShell() {
     syncTermChrome();
     setPanelOpen(true);
     setPanelTab('terminal');
-    void onPanelMetrics(term.current, width, panelHeight);
+    void onPanelMetrics(term.current, width, panelHeight - TERM_CHROME_HEIGHT);
   };
 
   const refreshTests = async () => {
@@ -1519,6 +1543,18 @@ export function EditorShell() {
     </View>
   );
 
+  const panelHandle = layout.panelOpen ? (
+    <View
+      testID="panel-resize"
+      accessibilityLabel="Resize panel"
+      hitSlop={{ top: 15, bottom: 15 }}
+      style={styles.panelHandle}
+      {...panelResponder.panHandlers}
+    >
+      <View style={styles.panelGrip} />
+    </View>
+  ) : null;
+
   const panelPart = (
     <View
       testID="part-panel"
@@ -1799,6 +1835,7 @@ export function EditorShell() {
       <View style={styles.mainCol}>
         {titlePart}
         {editorPart}
+        {panelHandle}
         {panelPart}
         {statusPart}
         {landscape ? null : (
@@ -2098,6 +2135,8 @@ const styles = StyleSheet.create({
     borderTopColor: '#111',
   },
   panelShut: { height: 0 },
+  panelHandle: { height: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: '#252526' },
+  panelGrip: { width: 36, height: 4, borderRadius: 2, backgroundColor: '#5a5a5a' },
   statusBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',

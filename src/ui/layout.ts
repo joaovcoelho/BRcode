@@ -38,7 +38,11 @@ export const ACTIVITY_IDS: readonly ActivityId[] = [
 
 export const PANEL_MIN_HEIGHT = 80;
 export const DEFAULT_PANEL_HEIGHT = 160;
-export const PANEL_MAX_FRACTION = 0.5;
+export const PANEL_MAX_FRACTION = 0.75;
+/** Initial panel height as a share of the usable window height; the drag handle changes it. */
+export const DEFAULT_PANEL_FRACTION = 0.4;
+/** Panel tabs + cwd line + input row: what the terminal text does not get. */
+export const TERM_CHROME_HEIGHT = 128;
 /** KTD14: with the keyboard up the editor keeps this much height, plus the extra-keys row (U7). */
 export const EDITOR_MIN_HEIGHT = 120;
 export const EXTRA_KEYS_HEIGHT = 44;

@@ -55,7 +55,7 @@ describe('layout', () => {
   test('clamps panel height and survives bad input', () => {
     expect(clampPanelHeight(50, 800)).toBe(PANEL_MIN_HEIGHT);
     expect(clampPanelHeight(160, 800)).toBe(160);
-    expect(clampPanelHeight(10_000, 800)).toBe(400);
+    expect(clampPanelHeight(10_000, 800)).toBe(600);
     expect(clampPanelHeight(Number.NaN, 800)).toBe(PANEL_MIN_HEIGHT);
     expect(clampPanelHeight(200, 0)).toBe(PANEL_MIN_HEIGHT);
     expect(clampPanelHeight(200, Number.NaN)).toBe(PANEL_MIN_HEIGHT);
@@ -81,7 +81,7 @@ describe('layout', () => {
       orientation: 'portrait',
       sidebarOpen: false,
       panelOpen: false,
-      panelHeight: 400,
+      panelHeight: 600,
       activeActivity: 'explorer',
     });
     expect(orientationOf(800, 360)).toBe('landscape');
@@ -150,7 +150,7 @@ describe('layout', () => {
     );
   });
 
-  test('clampPanelHeight stays within 80 px and half the window on small and tall windows', () => {
+  test('clampPanelHeight stays within 80 px and three quarters of the window on small and tall windows', () => {
     for (const h of [320, 480, 914, 1400]) {
       for (const px of [0, 80, DEFAULT_PANEL_HEIGHT, 600, 5000]) {
         const got = clampPanelHeight(px, h);
