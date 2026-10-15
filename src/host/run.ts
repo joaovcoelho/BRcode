@@ -5,27 +5,37 @@
  */
 
 import {bindCommand} from '../core/commands';
-import {toAbs} from '../core/files';
 import {getPublishedIdentity} from '../core/workspace';
 import {listTasks, runTask} from './tasks';
 import {spawn, write, type TerminalSessionDTO} from './pty';
 
+export const RUN_UNSUPPORTED = 'Run supports .js, .mjs, .cjs, .ts, .mts, .cts, .py and .sh files';
+
 let lastError: string | undefined;
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHAR = /[\x00-\x1f\x7f]/;
 
 export function lastRunError(): string | undefined {
   return lastError;
 }
 
-export function cmdlineForFile(name: string): string | undefined {
-  const lower = name.toLowerCase();
-  if (lower.endsWith('.sh') || lower.endsWith('.bash')) {
-    return `/system/bin/sh ${name}`;
+/** `rel` is workspace-relative; Node 24 strips TypeScript types natively; python3 is CPython for Android. */
+export function cmdlineForFile(rel: string): string | undefined {
+  // The line is typed into a TTY: ^U/^C/^D in a name act before the shell parses the quotes.
+  if (CONTROL_CHAR.test(rel)) {
+    return undefined;
   }
-  if (/\.(mjs|cjs|js)$/.test(lower)) {
-    return `node ${name}`;
+  const lower = rel.toLowerCase();
+  // A leading '-' would reach node/sh/python3 as an option.
+  const arg = shellQuote(rel.startsWith('-') ? `./${rel}` : rel);
+  if (lower.endsWith('.sh')) {
+    return `/system/bin/sh ${arg}`;
+  }
+  if (/\.(m|c)?(js|ts)$/.test(lower)) {
+    return `node ${arg}`;
   }
   if (lower.endsWith('.py')) {
-    return `python3 ${name} || python ${name}`;
+    return `python3 ${arg}`;
   }
   return undefined;
 }
@@ -41,11 +51,20 @@ export async function runActive(uri?: string): Promise<TerminalSessionDTO | unde
     lastError = 'no workspace';
     return undefined;
   }
-  const name = uri?.split('/').pop() ?? '';
-  const rel = uri ? relUnderRoot(uri, identity.posixRoot, name) : '';
+  // Lazy: './workspace' and './mirror' load native specs that boot-time importers must not need.
+  const {relativeToWorkspace} = require('./workspace') as typeof import('./workspace');
+  const rel = uri ? relativeToWorkspace(identity, uri) : null;
+  if (rel && CONTROL_CHAR.test(rel)) {
+    lastError = 'Run refuses file names with control characters';
+    return undefined;
+  }
   const line = rel ? cmdlineForFile(rel) : undefined;
-  if (line) {
+  if (rel && line) {
     try {
+      // Run what SAF holds: pulls an external edit of this one file into POSIX (cheap, one path).
+      const {syncFile} = require('./mirror') as typeof import('./mirror');
+      await syncFile(rel).catch(() => {});
+      // The panel's attachTerm kills the session this one replaces (a single terminal binding).
       const session = await spawn({cwd: identity.posixRoot});
       await write(session.id, `${line}\n`);
       return {...session, title: 'Run'};
@@ -58,7 +77,7 @@ export async function runActive(uri?: string): Promise<TerminalSessionDTO | unde
   if (tasks.length === 1) {
     return runTask(tasks[0].id);
   }
-  lastError = tasks.length ? 'pick a task' : 'nothing to run';
+  lastError = tasks.length ? 'pick a task' : RUN_UNSUPPORTED;
   return undefined;
 }
 
@@ -67,14 +86,6 @@ export function registerRun(): void {
   bindCommand('workbench.action.debug.run', () => runActive());
 }
 
-function relUnderRoot(uri: string, posixRoot: string, fallback: string): string {
-  const abs = toAbs(uri);
-  const root = toAbs(posixRoot);
-  if (abs === root) {
-    return fallback;
-  }
-  if (abs.startsWith(`${root}/`)) {
-    return abs.slice(root.length + 1);
-  }
-  return fallback;
+function shellQuote(text: string): string {
+  return /^[\w./-]+$/.test(text) ? text : `'${text.replace(/'/g, "'\\''")}'`;
 }

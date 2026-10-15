@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   BackHandler,
+  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -127,7 +128,9 @@ import { Icon } from './Icon';
 import { languageLabel, languageOf } from './languageOf';
 import {
   ACTIVITY_LABEL,
+  DEFAULT_PANEL_FRACTION,
   DEFAULT_PANEL_HEIGHT,
+  TERM_CHROME_HEIGHT,
   WRAP_DEFAULT_ON,
   type ActivityId,
   backTarget,
@@ -145,7 +148,7 @@ import { CardModal, onEscapeKey } from './overlays/CardModal';
 import { SafeModal } from './overlays/SafeModal';
 import { MonacoEditor, type MonacoHandle } from './MonacoEditor';
 import { WelcomeEditor } from './WelcomeEditor';
-import { ExtraKeys } from './ExtraKeys';
+import { ExtraKeys, terminalKeyBytes } from './ExtraKeys';
 import { useEditorTabs, useHotExit } from './useEditorTabs';
 import { PanelHost, toggleTerminalPanel, type PanelTabId } from './panelHost';
 import { MAX_SEARCH_HITS, type SearchHit } from './searchHits';
@@ -160,8 +163,13 @@ import {
   startPump,
   submitTerm,
   attachTerm,
+  commandEndSync,
+  createScreen,
+  feedScreen,
+  screenText,
   type TermMode,
 } from './terminal';
+import { write as ptyWrite } from '../host/pty';
 
 type NameKind = 'new' | 'file' | 'folder' | 'rename' | 'copy' | 'goto' | null;
 const NAME_TITLE: Record<Exclude<NameKind, null>, string> = {
@@ -229,9 +237,12 @@ export function EditorShell() {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardInset();
+  const usableHeight = height - insets.top - insets.bottom;
+  // ponytail: dragged height lives in state only; persist it in user settings if people ask.
+  const [panelPx, setPanelPx] = useState<number | null>(null);
   const panelHeight = clampPanelHeight(
-    DEFAULT_PANEL_HEIGHT,
-    height - insets.top - insets.bottom,
+    panelPx ?? Math.round(usableHeight * DEFAULT_PANEL_FRACTION),
+    usableHeight,
     keyboard,
   );
   const [menuOpen, setMenuOpen] = useState(false);
@@ -245,7 +256,34 @@ export function EditorShell() {
   const [termLog, setTermLog] = useState('');
   const [termMode, setTermMode] = useState<TermMode>('idle');
   const [termSessionId, setTermSessionId] = useState<string | null>(null);
+  const panelDrag = useRef({ start: 0, height: 0 });
+  panelDrag.current.height = panelHeight;
+  const panelResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onPanResponderGrant: () => {
+        panelDrag.current.start = panelDrag.current.height;
+      },
+      onPanResponderMove: (_e, g) => setPanelPx(panelDrag.current.start - g.dy),
+    }),
+  ).current;
+
   const term = useRef(createTermBind());
+  const termScreen = useRef(createScreen());
+  const onCommandEnd = useRef(commandEndSync());
+  const runAfterSave = useRef<string | null>(null);
+  const appendTerm = useCallback((text: string) => {
+    feedScreen(termScreen.current, text, onCommandEnd.current);
+    setTermLog(screenText(termScreen.current));
+  }, []);
+  const [termFocused, setTermFocused] = useState(false);
+  const [ctrlArmed, setCtrlArmed] = useState(false);
+  const termBytes = (bytes: string) => {
+    const session = term.current.session;
+    if (term.current.mode === 'pty' && session) {
+      void ptyWrite(session.id, bytes).catch(() => {});
+    }
+  };
   const syncTermChrome = () => {
     setTermMode(term.current.mode);
     setTermSessionId(term.current.session?.id ?? null);
@@ -435,34 +473,43 @@ export function EditorShell() {
     }
     void (async () => {
       try {
-        const note = await openTerm(term.current, ptySize(width, DEFAULT_PANEL_HEIGHT));
+        // Latest height via the ref: a drag must not re-run this effect and race a second spawn.
+        const rows = panelDrag.current.height - TERM_CHROME_HEIGHT;
+        const note = await openTerm(term.current, ptySize(width, rows));
         if (note) {
-          setTermLog((prev) => `${prev}${note}`);
+          appendTerm(note);
         }
         syncTermChrome();
       } catch (err) {
-        setTermLog((prev) => `${prev}${err instanceof Error ? err.message : String(err)}\n${PROBE_LABEL}\n`);
+        appendTerm(`${err instanceof Error ? err.message : String(err)}\n${PROBE_LABEL}\n`);
         syncTermChrome();
       }
     })();
-  }, [panelOpen, panelTab, workspaceUri, width]);
+  }, [panelOpen, panelTab, workspaceUri, width, appendTerm]);
 
   useEffect(() => {
     if (!panelOpen || panelTab !== 'terminal' || termMode !== 'pty' || !termSessionId) {
       return;
     }
     return startPump(term.current, (event) => {
-      setTermLog((prev) => `${prev}${formatPtyEvent(event)}`);
+      appendTerm(formatPtyEvent(event));
+      if (event.type === 'exit') {
+        onCommandEnd.current();
+      }
       setTermMode(term.current.mode);
       setTermSessionId(term.current.session?.id ?? null);
     });
-  }, [panelOpen, panelTab, termMode, termSessionId]);
+  }, [panelOpen, panelTab, termMode, termSessionId, appendTerm]);
 
   useEffect(() => {
     if (!panelOpen || panelTab !== 'terminal') {
       return;
     }
-    void onPanelMetrics(term.current, width, panelHeight);
+    // Debounced: a drag fires many heights and the native resizes can land out of order.
+    const timer = setTimeout(() => {
+      void onPanelMetrics(term.current, width, panelHeight - TERM_CHROME_HEIGHT);
+    }, 150);
+    return () => clearTimeout(timer);
   }, [panelOpen, panelTab, width, panelHeight]);
 
   const pullMarkers = useCallback(() => {
@@ -678,6 +725,8 @@ export function EditorShell() {
     const uri = selectedUri;
     // A bufferText newer than this (typed during the save) keeps the tab dirty.
     const before = editorTabs().dirty[uri];
+    const runNext = runAfterSave.current === uri;
+    runAfterSave.current = null;
     try {
       const result = await saveActive({ uri, text });
       if ('untitled' in result && result.untitled) {
@@ -698,6 +747,9 @@ export function EditorShell() {
         editorTabs().saveDone(uri, text, before, await baseStat(uri));
         monaco.current?.saved(ack);
         setStatus('Saved');
+        if (runNext) {
+          void onRunActive(uri);
+        }
       }
       if (workspaceUri) {
         await refresh(workspaceUri);
@@ -864,29 +916,53 @@ export function EditorShell() {
     setTermCmd('');
     try {
       const extra = await submitTerm(term.current, cmd, {
-        size: ptySize(width, DEFAULT_PANEL_HEIGHT),
+        size: ptySize(width, panelHeight - TERM_CHROME_HEIGHT),
         probe: (probeCmd) => files().runCommand(probeCmd),
       });
       if (extra) {
-        setTermLog((prev) => `${prev}${extra}`);
+        appendTerm(extra);
       }
       syncTermChrome();
       setError(null);
     } catch (err) {
-      setTermLog(
-        (prev) => `${prev}${err instanceof Error ? err.message : String(err)}\n`,
-      );
+      appendTerm(`${err instanceof Error ? err.message : String(err)}\n`);
       syncTermChrome();
+    }
+  };
+
+  // Sticky Ctrl: the next letter typed into the terminal input becomes a control byte.
+  const onTermCmd = (next: string) => {
+    if (ctrlArmed && next.length === termCmd.length + 1 && next.startsWith(termCmd)) {
+      setCtrlArmed(false);
+      termBytes(terminalKeyBytes(next.slice(-1), true));
+      return;
+    }
+    setTermCmd(next);
+  };
+
+  const onTermKey = (key: string) => {
+    if (key === 'Ctrl') {
+      setCtrlArmed((on) => !on);
+    } else if (key === 'Tab') {
+      // ponytail: line-mode input; Tab hands the typed prefix to the shell for completion.
+      termBytes(`${termCmd}\t`);
+      setTermCmd('');
+    } else if (key.length === 1) {
+      setTermCmd((cmd) => cmd + key);
+    } else {
+      termBytes(terminalKeyBytes(key));
     }
   };
 
   const onRestartTerm = async () => {
     try {
-      const note = await restartTerm(term.current, ptySize(width, DEFAULT_PANEL_HEIGHT));
-      setTermLog(note);
+      const note = await restartTerm(term.current, ptySize(width, panelHeight - TERM_CHROME_HEIGHT));
+      termScreen.current = createScreen();
+      appendTerm(note);
       syncTermChrome();
     } catch (err) {
-      setTermLog(err instanceof Error ? err.message : String(err));
+      termScreen.current = createScreen();
+      appendTerm(err instanceof Error ? err.message : String(err));
       syncTermChrome();
     }
   };
@@ -955,6 +1031,7 @@ export function EditorShell() {
     syncTermChrome();
     setPanelOpen(true);
     setPanelTab('terminal');
+    void onPanelMetrics(term.current, width, panelHeight - TERM_CHROME_HEIGHT);
   };
 
   const onRunTask = async () => {
@@ -976,8 +1053,22 @@ export function EditorShell() {
     setTaskOpen(true);
   };
 
-  const onRunActive = async () => {
-    const session = await runActive(selectedUriRef.current ?? undefined);
+  /** `savedUri`: called from onText after the pre-run save of exactly that file. */
+  const onRunActive = async (savedUri?: string) => {
+    const uri = savedUri ?? selectedUriRef.current;
+    // Same guard as onSave: saving a stale buffer would overwrite the external edit.
+    if (!savedUri && uri && editorTabs().stale[uri]) {
+      setStatus('Changed on disk: pick "Keep my edits" or "Reload from disk" first');
+      return;
+    }
+    // Run what the editor shows: save the dirty buffer (POSIX, then SAF) and run from onText.
+    if (!savedUri && uri && useWorkspaceStore.getState().dirty && !isUntitled(uri)) {
+      runAfterSave.current = uri;
+      setSaveArmed(true);
+      monaco.current?.requestSave();
+      return;
+    }
+    const session = await runActive(uri ?? undefined);
     if (!session) {
       setPanelOpen(true);
       setPanelTab('terminal');
@@ -988,6 +1079,7 @@ export function EditorShell() {
     syncTermChrome();
     setPanelOpen(true);
     setPanelTab('terminal');
+    void onPanelMetrics(term.current, width, panelHeight - TERM_CHROME_HEIGHT);
   };
 
   const refreshTests = async () => {
@@ -1457,6 +1549,18 @@ export function EditorShell() {
     </View>
   );
 
+  const panelHandle = layout.panelOpen ? (
+    <View
+      testID="panel-resize"
+      accessibilityLabel="Resize panel"
+      hitSlop={{ top: 15, bottom: 15 }}
+      style={styles.panelHandle}
+      {...panelResponder.panHandlers}
+    >
+      <View style={styles.panelGrip} />
+    </View>
+  ) : null;
+
   const panelPart = (
     <View
       testID="part-panel"
@@ -1470,7 +1574,8 @@ export function EditorShell() {
         onClose={() => setPanelOpen(false)}
         termCmd={termCmd}
         termLog={termLog}
-        onTermCmd={setTermCmd}
+        onTermCmd={onTermCmd}
+        onTermFocus={setTermFocused}
         onRun={() => void runTerm()}
         termPlaceholder={termMode === 'probe' ? PROBE_LABEL : ''}
         termCwd={term.current.session?.cwd ?? getWorkspaceIdentity()?.posixRoot ?? ''}
@@ -1736,6 +1841,7 @@ export function EditorShell() {
       <View style={styles.mainCol}>
         {titlePart}
         {editorPart}
+        {panelHandle}
         {panelPart}
         {statusPart}
         {landscape ? null : (
@@ -1763,12 +1869,22 @@ export function EditorShell() {
       ) : (
         mainColumn
       )}
-      <ExtraKeys
-        mode="editor"
-        keyboardHeight={keyboard}
-        focused={editorFocused && !!selectedUri && !activeWebview}
-        onKey={(key) => monaco.current?.key(key)}
-      />
+      {termFocused && layout.panelOpen && panelTab === 'terminal' ? (
+        <ExtraKeys
+          mode="terminal"
+          keyboardHeight={keyboard}
+          focused
+          ctrlActive={ctrlArmed}
+          onKey={onTermKey}
+        />
+      ) : (
+        <ExtraKeys
+          mode="editor"
+          keyboardHeight={keyboard}
+          focused={editorFocused && !!selectedUri && !activeWebview}
+          onKey={(key) => monaco.current?.key(key)}
+        />
+      )}
 
       <SafeModal visible={menuOpen} onRequestClose={() => setMenuOpen(false)}>
         <Pressable style={styles.menuScrim} onPress={() => setMenuOpen(false)}>
@@ -2025,6 +2141,8 @@ const styles = StyleSheet.create({
     borderTopColor: '#111',
   },
   panelShut: { height: 0 },
+  panelHandle: { height: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: '#252526' },
+  panelGrip: { width: 36, height: 4, borderRadius: 2, backgroundColor: '#5a5a5a' },
   statusBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',

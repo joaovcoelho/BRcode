@@ -22,6 +22,19 @@ jest.mock('../../../specs/NativeBRCore', () => ({
   },
 }));
 
+jest.mock('../../../specs/NativeBRCoreApp', () => ({
+  __esModule: true,
+  default: {
+    appDirs: jest.fn(() => ({
+      appRoot: '/files',
+      tmpDir: '/cache',
+      userDataPath: '/files/user',
+      extensionsPath: '/files/extensions',
+      nativeLibDir: '/lib',
+    })),
+  },
+}));
+
 jest.mock('../../../specs/NativeBRCorePty', () => ({
   __esModule: true,
   default: {
@@ -30,6 +43,7 @@ jest.mock('../../../specs/NativeBRCorePty', () => ({
     resize: jest.fn(),
     kill: jest.fn(),
     read: jest.fn(),
+    waitFor: jest.fn(() => new Promise(() => {})),
   },
 }));
 

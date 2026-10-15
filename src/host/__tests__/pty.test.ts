@@ -26,6 +26,21 @@ jest.mock('../../../specs/NativeBRCorePty', () => ({
     resize: jest.fn(),
     kill: jest.fn(),
     read: jest.fn(),
+    waitFor: jest.fn(),
+  },
+}));
+
+const FILES = '/data/user/0/com.brcode.app/files';
+jest.mock('../../../specs/NativeBRCoreApp', () => ({
+  __esModule: true,
+  default: {
+    appDirs: jest.fn(() => ({
+      appRoot: '/data/user/0/com.brcode.app/files',
+      tmpDir: '/data/user/0/com.brcode.app/cache',
+      userDataPath: '/data/user/0/com.brcode.app/files/user',
+      extensionsPath: '/data/user/0/com.brcode.app/files/extensions',
+      nativeLibDir: '/data/app/x/lib/arm64',
+    })),
   },
 }));
 
@@ -41,6 +56,18 @@ const pty = NativeBRCorePty as unknown as {
   resize: jest.Mock;
   kill: jest.Mock;
   read: jest.Mock;
+  waitFor: jest.Mock;
+};
+
+const ENV = {
+  PATH: `${FILES}/bin:/system/bin`,
+  HOME: `${FILES}/home`,
+  TMPDIR: '/data/user/0/com.brcode.app/cache',
+  LD_LIBRARY_PATH: '/data/app/x/lib/arm64',
+  ENV: `${FILES}/etc/mkshrc`,
+  TERM: 'xterm-256color',
+  PYTHONHOME: `${FILES}/python`,
+  SSL_CERT_FILE: `${FILES}/etc/cacert.pem`,
 };
 
 describe('G-PTY', () => {
@@ -54,6 +81,7 @@ describe('G-PTY', () => {
     pty.resize.mockReset().mockResolvedValue(undefined);
     pty.kill.mockReset().mockResolvedValue(undefined);
     pty.read.mockReset().mockResolvedValue('hi');
+    pty.waitFor.mockReset().mockReturnValue(new Promise(() => {}));
     await openFolder(GRANT);
   });
 
@@ -65,16 +93,36 @@ describe('G-PTY', () => {
   test('spawn uses posixRoot and echo hi returns data', async () => {
     const session = await spawn();
     expect(session).toEqual({id: 'sess-1', title: 'sh', cwd: POSIX});
-    expect(pty.spawn).toHaveBeenCalledWith(POSIX, 80, 24, {}, '/system/bin/sh');
+    expect(pty.spawn).toHaveBeenCalledWith(POSIX, 80, 24, ENV, '/system/bin/sh');
     await write(session.id, 'echo hi\n');
     expect(pty.write).toHaveBeenCalledWith('sess-1', 'echo hi\n');
     await expect(read(session.id)).resolves.toEqual({type: 'data', bytes: 'hi'});
     await expect(kill(session.id)).resolves.toEqual({type: 'exit', code: 0});
   });
 
-  test('env is forwarded on spawn', async () => {
+  test('env is forwarded on spawn over the shell env', async () => {
     await spawn({env: {FOO: 'bar'}});
-    expect(pty.spawn).toHaveBeenCalledWith(POSIX, 80, 24, {FOO: 'bar'}, '/system/bin/sh');
+    expect(pty.spawn).toHaveBeenCalledWith(POSIX, 80, 24, {...ENV, FOO: 'bar'}, '/system/bin/sh');
+  });
+
+  test('shell env: PATH starts with filesDir/bin; HOME, TMPDIR, LD_LIBRARY_PATH, ENV set', async () => {
+    await spawn();
+    const env = pty.spawn.mock.calls[0][3];
+    expect(env.PATH.startsWith(`${FILES}/bin:`)).toBe(true);
+    expect(env.HOME).toBe(`${FILES}/home`);
+    expect(env.TMPDIR).toBeTruthy();
+    expect(env.LD_LIBRARY_PATH).toBe('/data/app/x/lib/arm64');
+    expect(env.ENV).toBe(`${FILES}/etc/mkshrc`);
+  });
+
+  test('exit is reported with its code after output drains', async () => {
+    pty.waitFor.mockResolvedValue(3);
+    pty.read.mockResolvedValueOnce('bye\n').mockResolvedValue('');
+    const session = await spawn();
+    await Promise.resolve();
+    await expect(read(session.id)).resolves.toEqual({type: 'data', bytes: 'bye\n'});
+    await expect(read(session.id)).resolves.toEqual({type: 'exit', code: 3});
+    expect(pty.kill).toHaveBeenCalledWith('sess-1');
   });
 
   test('FOREIGN cwd is rejected', async () => {

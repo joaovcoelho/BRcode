@@ -97,6 +97,7 @@ Filesystem model (C-URI / C-MIRROR):
 - Version format is `{VSCODE_VERSION}-r{REVISION}` with no `v` prefix in config (`package.json`, gradle). Currently `1.133.0-r1`.
 - Branch names: `<type>/<scope>-<desc>`. PR titles: Conventional Commits `type(scope): description`, lowercase. CI lints the PR title. Scopes are `core|ui|bridge|android|infra|deps`.
 - `ponytail:` comments mark deliberate shortcuts with a known ceiling. Keep them accurate when you touch that code.
+- No emoji anywhere: code, comments, UI strings, tests, docs, commit messages, PR titles, bodies and comments. Use plain text; for test data that needs non-BMP characters, use escaped code points.
 - Commit messages and PR descriptions never carry `Co-Authored-By:` or any AI attribution. `.githooks/commit-msg` strips them (`npm install` sets `core.hooksPath` via `prepare`).
 - Claude file writes are limited to this checkout, temp dirs and its memory dir by `.claude/hooks/guard-paths.py`.
 

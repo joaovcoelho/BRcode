@@ -20,6 +20,8 @@ export interface Spec extends TurboModule {
   kill(sessionId: string): Promise<void>;
   /** C-PTY data pump until Terminal/01 — drain pending utf8; not a second module. */
   read(sessionId: string): Promise<string>;
+  /** Resolves once the shell exits: exit status, or 128 + signal. */
+  waitFor(sessionId: string): Promise<number>;
 }
 
 export default TurboModuleRegistry.getEnforcing<Spec>('NativeBRCorePty');

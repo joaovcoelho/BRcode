@@ -5,10 +5,16 @@
  */
 package com.brcode.app
 
+import android.content.Context
+import android.os.Build
+import android.system.Os
+import java.io.File
+import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.CharBuffer
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
+import java.util.zip.ZipInputStream
 
 /** Decodes a UTF-8 byte stream read in chunks, carrying a split multibyte sequence to the next chunk. */
 class Utf8Stream {
@@ -45,3 +51,127 @@ fun execStamp(nativeLibraryDir: String, lastUpdateTime: Long): String =
   "$nativeLibraryDir|$lastUpdateTime"
 
 fun farmStale(stored: String?, current: String): Boolean = stored != current
+
+// filesDir/bin/<name> -> nativeLibraryDir/lib<target>.so, linked when packaged.
+private val EXECUTABLES =
+  listOf("node" to "node", "git" to "git", "python3" to "python3_exec", "python" to "python3_exec")
+private val SCRIPTS = listOf("eh-bootstrap.js", "vsix-unpack.js")
+private const val PREFS = "brcode.exec"
+private const val STAMP_KEY = "binStamp"
+private val execLock = Any()
+
+/**
+ * Default interactive profile, passed as ENV to /system/bin/sh (mksh). The prompt starts with
+ * the command-end marker OSC 633;D (KTD23), hidden from mksh's width count by the \1 delimiters.
+ */
+val MKSHRC =
+  """
+  # BRcode shell profile (ENV). Rewritten on every app update.
+  PS1=${'$'}'\1\r\1\e]633;D\a\1''${'$'}{PWD##*/} ${'$'} '
+  """.trimIndent() + "\n"
+
+/**
+ * filesDir/bin: fixed names for executables shipped as jniLibs (`node` -> nativeLibraryDir/libnode.so)
+ * plus the JS assets Node runs (sibling of `node`, see extHost.ts and extensions.ts).
+ * SELinux checks the symlink target, so exec through it is allowed. Also writes filesDir/etc/mkshrc
+ * and creates filesDir/home. Rebuilt when the install stamp changes; shared by Proc and Pty.
+ */
+fun prepareExecDirs(ctx: Context): File =
+  synchronized(execLock) {
+    val libDir = ctx.applicationInfo.nativeLibraryDir
+    val bin = File(ctx.filesDir, "bin")
+    File(ctx.filesDir, "home").mkdirs()
+    @Suppress("DEPRECATION")
+    val installed = ctx.packageManager.getPackageInfo(ctx.packageName, 0).lastUpdateTime
+    val stamp = execStamp(libDir, installed)
+    val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    if (!farmStale(prefs.getString(STAMP_KEY, null), stamp)) {
+      return bin
+    }
+    bin.deleteRecursively()
+    // Pre-jniLibs Node copy: SELinux refuses to exec it (execute_no_trans) and it is ~118 MB.
+    File(ctx.filesDir, "node").deleteRecursively()
+    bin.mkdirs()
+    for ((name, target) in EXECUTABLES) {
+      val lib = File(libDir, "lib$target.so")
+      if (lib.exists()) {
+        Os.symlink(lib.path, File(bin, name).path)
+      }
+    }
+    for (asset in SCRIPTS) {
+      try {
+        ctx.assets.open(asset).use { input -> File(bin, asset).outputStream().use { input.copyTo(it) } }
+      } catch (_: Exception) {
+      }
+    }
+    File(ctx.filesDir, "etc").mkdirs()
+    File(ctx.filesDir, "etc/mkshrc").writeText(MKSHRC)
+    writeCaBundle(File(ctx.filesDir, CA_BUNDLE))
+    extractPython(ctx)
+    prefs.edit().putString(STAMP_KEY, stamp).commit()
+    bin
+  }
+
+/** OpenSSL CA file (SSL_CERT_FILE): Android names its store by the pre-1.0 subject hash, so CApath cannot use it. */
+const val CA_BUNDLE = "etc/cacert.pem"
+
+// ponytail: system CAs only; user-installed CAs (/data/misc/user/0/cacerts-added) are ignored.
+private fun writeCaBundle(dest: File) {
+  val certs = File("/system/etc/security/cacerts").listFiles()?.sortedBy { it.name } ?: return
+  dest.writeText(certs.joinToString("") { runCatching { it.readText() }.getOrDefault("") + "\n" })
+}
+
+/**
+ * filesDir/python is PYTHONHOME: the shared stdlib.zip plus this ABI's python-<abi>.zip (lib-dynload,
+ * sysconfigdata), re-extracted when assets/python/stamp changes. dlopen from filesDir is allowed;
+ * only exec is not, which is why the interpreter itself is libpython3_exec.so in nativeLibraryDir.
+ */
+private fun extractPython(ctx: Context) {
+  val stamp =
+    runCatching { ctx.assets.open("python/stamp").bufferedReader().use { it.readText().trim() } }.getOrNull() ?: return
+  val home = File(ctx.filesDir, "python")
+  val mark = File(home, ".stamp")
+  if (mark.exists() && mark.readText() == stamp) {
+    return
+  }
+  val abiZip =
+    Build.SUPPORTED_ABIS.map { "python/python-$it.zip" }
+      .firstOrNull { runCatching { ctx.assets.open(it).close() }.isSuccess } ?: return
+  // ponytail: wipes pip-installed site-packages too; move them to a user dir when packages matter.
+  home.deleteRecursively()
+  for (asset in listOf("python/stdlib.zip", abiZip)) {
+    ctx.assets.open(asset).use { unzipTo(it, home) }
+  }
+  mark.writeText(stamp)
+}
+
+/** Extracts a zip stream under dest; an entry that would land outside dest throws. */
+fun unzipTo(input: InputStream, dest: File) {
+  val root = dest.canonicalFile
+  ZipInputStream(input.buffered()).use { zip ->
+    while (true) {
+      val entry = zip.nextEntry ?: break
+      val out = File(root, entry.name).canonicalFile
+      require(out.path.startsWith(root.path + File.separator)) { "zip entry escapes: ${entry.name}" }
+      if (entry.isDirectory) {
+        out.mkdirs()
+      } else {
+        out.parentFile?.mkdirs()
+        out.outputStream().use { zip.copyTo(it) }
+      }
+    }
+  }
+}
+
+private val ENV_KEY = Regex("[A-Za-z_][A-Za-z0-9_]*")
+
+/** Child environment: the app's own env (ANDROID_*, BOOTCLASSPATH) overlaid with valid caller keys. */
+fun mergeEnv(base: Map<String, String>, overlay: Map<String, Any?>): Array<String> {
+  val env = LinkedHashMap(base)
+  for ((key, value) in overlay) {
+    if (ENV_KEY.matches(key)) {
+      env[key] = value?.toString() ?: ""
+    }
+  }
+  return env.map { (k, v) -> "$k=$v" }.toTypedArray()
+}

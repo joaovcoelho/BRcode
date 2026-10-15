@@ -60,17 +60,18 @@ log "install"
 adb install -r "$APK" > "$OUT/install.log" 2>&1 || die "install failed, see $OUT/install.log"
 
 # Metro --------------------------------------------------------------------
-if ! curl -fs http://localhost:8081/status | grep -q running; then
-  log "starting Metro (log: $OUT/metro.log)"
-  # exec + full redirection so Metro holds none of this script's fds (callers may pipe us).
-  (cd "$ROOT" && exec nohup npx react-native start < /dev/null > "$OUT/metro.log" 2>&1) &
-  disown
-  for _ in $(seq 1 60); do
-    curl -fs http://localhost:8081/status | grep -q running && break
-    sleep 1
-  done
-  curl -fs http://localhost:8081/status | grep -q running || die "Metro did not come up on 8081"
-fi
+# Always a fresh Metro: without watchman a running one can keep serving a stale bundle.
+pkill -f 'react-native start' 2> /dev/null || true
+for _ in $(seq 1 10); do curl -fs http://localhost:8081/status > /dev/null || break; sleep 1; done
+log "starting Metro (log: $OUT/metro.log)"
+# exec + full redirection so Metro holds none of this script's fds (callers may pipe us).
+(cd "$ROOT" && exec nohup npx react-native start --reset-cache < /dev/null > "$OUT/metro.log" 2>&1) &
+disown
+for _ in $(seq 1 60); do
+  curl -fs http://localhost:8081/status | grep -q running && break
+  sleep 1
+done
+curl -fs http://localhost:8081/status | grep -q running || die "Metro did not come up on 8081"
 adb reverse tcp:8081 tcp:8081 > /dev/null
 
 # Demo project -------------------------------------------------------------

@@ -84,6 +84,7 @@ class NativeBRCoreAppModule(reactContext: ReactApplicationContext) :
       putString("tmpDir", ctx.cacheDir.absolutePath)
       putString("userDataPath", userData.absolutePath)
       putString("extensionsPath", extensions.absolutePath)
+      putString("nativeLibDir", ctx.applicationInfo.nativeLibraryDir)
     }
   }
 
