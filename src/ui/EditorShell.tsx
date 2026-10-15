@@ -253,6 +253,7 @@ export function EditorShell() {
   const term = useRef(createTermBind());
   const termScreen = useRef(createScreen());
   const onCommandEnd = useRef(commandEndSync());
+  const runAfterSave = useRef<string | null>(null);
   const appendTerm = useCallback((text: string) => {
     feedScreen(termScreen.current, text, onCommandEnd.current);
     setTermLog(screenText(termScreen.current));
@@ -472,6 +473,9 @@ export function EditorShell() {
     }
     return startPump(term.current, (event) => {
       appendTerm(formatPtyEvent(event));
+      if (event.type === 'exit') {
+        onCommandEnd.current();
+      }
       setTermMode(term.current.mode);
       setTermSessionId(term.current.session?.id ?? null);
     });
@@ -697,6 +701,8 @@ export function EditorShell() {
     const uri = selectedUri;
     // A bufferText newer than this (typed during the save) keeps the tab dirty.
     const before = editorTabs().dirty[uri];
+    const runNext = runAfterSave.current === uri;
+    runAfterSave.current = null;
     try {
       const result = await saveActive({ uri, text });
       if ('untitled' in result && result.untitled) {
@@ -717,6 +723,9 @@ export function EditorShell() {
         editorTabs().saveDone(uri, text, before, await baseStat(uri));
         monaco.current?.saved(ack);
         setStatus('Saved');
+        if (runNext) {
+          void onRunActive(true);
+        }
       }
       if (workspaceUri) {
         await refresh(workspaceUri);
@@ -998,6 +1007,7 @@ export function EditorShell() {
     syncTermChrome();
     setPanelOpen(true);
     setPanelTab('terminal');
+    void onPanelMetrics(term.current, width, panelHeight);
   };
 
   const onRunTask = async () => {
@@ -1019,8 +1029,16 @@ export function EditorShell() {
     setTaskOpen(true);
   };
 
-  const onRunActive = async () => {
-    const session = await runActive(selectedUriRef.current ?? undefined);
+  const onRunActive = async (saved = false) => {
+    const uri = selectedUriRef.current;
+    // Run what the editor shows: save the dirty buffer (POSIX, then SAF) and run from onText.
+    if (!saved && uri && useWorkspaceStore.getState().dirty && !isUntitled(uri)) {
+      runAfterSave.current = uri;
+      setSaveArmed(true);
+      monaco.current?.requestSave();
+      return;
+    }
+    const session = await runActive(uri ?? undefined);
     if (!session) {
       setPanelOpen(true);
       setPanelTab('terminal');
@@ -1031,6 +1049,7 @@ export function EditorShell() {
     syncTermChrome();
     setPanelOpen(true);
     setPanelTab('terminal');
+    void onPanelMetrics(term.current, width, panelHeight);
   };
 
   const refreshTests = async () => {

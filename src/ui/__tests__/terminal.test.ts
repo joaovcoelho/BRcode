@@ -115,6 +115,20 @@ describe('G-PTY from UI', () => {
     expect(resize).toHaveBeenCalledTimes(1);
   });
 
+  test('a read from a session replaced by attachTerm is dropped', async () => {
+    const bind = createTermBind();
+    await openTerm(bind, SIZE);
+    let fail: (err: Error) => void = () => {};
+    read.mockReturnValueOnce(new Promise((_res, rej) => (fail = rej)));
+    kill.mockResolvedValue({type: 'exit', code: 0});
+    const pending = pumpTerm(bind);
+    attachTerm(bind, {id: 'run-2', title: 'Run', cwd: POSIX});
+    fail(new Error('no session'));
+    await expect(pending).resolves.toBeNull();
+    expect(bind.mode).toBe('pty');
+    expect(bind.session?.id).toBe('run-2');
+  });
+
   test('exit shows restart path; next type spawns again', async () => {
     const bind = createTermBind();
     await openTerm(bind, SIZE);

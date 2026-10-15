@@ -8,7 +8,7 @@ import {bootServices, disposeServices} from '../../core';
 import {memoryPosix, registerFiles} from '../../core/files';
 import {registerWorkspace} from '../../core/workspace';
 import {closeFolder, openFolder} from '../workspace';
-import {cmdlineForFile, lastRunError, runActive, runKeepsSidebarOpen} from '../run';
+import {RUN_UNSUPPORTED, cmdlineForFile, lastRunError, registerRun, runActive, runKeepsSidebarOpen} from '../run';
 
 const GRANT = 'content://com.android.externalstorage.documents/tree/primary%3AProj';
 const POSIX = '/data/user/0/com.brcode.app/files';
@@ -26,6 +26,10 @@ jest.mock('../../../specs/NativeBRCoreFS', () => ({
 jest.mock('../pty', () => ({
   spawn: jest.fn(async () => ({id: 's1', title: 'sh', cwd: `file://${POSIX}`})),
   write: jest.fn(async () => undefined),
+}));
+
+jest.mock('../mirror', () => ({
+  syncFile: jest.fn(async () => ({})),
 }));
 
 jest.mock('../tasks', () => ({
@@ -55,6 +59,8 @@ describe('run active file', () => {
     registerWorkspace();
     registerFiles({saf: fakeSaf(), posix: memoryPosix(POSIX)});
     await openFolder(GRANT);
+    registerRun();
+    jest.clearAllMocks();
   });
 
   afterEach(async () => {
@@ -63,9 +69,38 @@ describe('run active file', () => {
   });
 
   test('maps extensions to interpreters', () => {
-    expect(cmdlineForFile('a.py')).toBe('python3 a.py || python a.py');
+    expect(cmdlineForFile('a.py')).toBeUndefined();
     expect(cmdlineForFile('a.js')).toBe('node a.js');
+    expect(cmdlineForFile('src/index.ts')).toBe('node src/index.ts');
     expect(cmdlineForFile('a.sh')).toBe('/system/bin/sh a.sh');
+    expect(cmdlineForFile("my dir/it's.mjs")).toBe("node 'my dir/it'\\''s.mjs'");
+  });
+
+  test('a nested ts file runs by its workspace-relative path', async () => {
+    const pty = require('../pty') as {spawn: jest.Mock; write: jest.Mock};
+    await runActive(`file://${POSIX}/src/index.ts`);
+    expect(pty.write).toHaveBeenCalledWith('s1', 'node src/index.ts\n');
+  });
+
+  test('Run reconciles the file with SAF before spawning', async () => {
+    const pty = require('../pty') as {spawn: jest.Mock};
+    const mirror = require('../mirror') as {syncFile: jest.Mock};
+    await runActive(`file://${POSIX}/src/index.ts`);
+    expect(mirror.syncFile).toHaveBeenCalledWith('src/index.ts');
+    expect(mirror.syncFile.mock.invocationCallOrder[0]).toBeLessThan(pty.spawn.mock.invocationCallOrder[0]);
+  });
+
+  test('a SAF uri maps to the same relative path', async () => {
+    const pty = require('../pty') as {write: jest.Mock};
+    await runActive(`${GRANT}/document/primary%3AProj%2Fsrc%2Findex.ts`);
+    expect(pty.write).toHaveBeenCalledWith('s1', 'node src/index.ts\n');
+  });
+
+  test('main.py shows the unsupported message and spawns nothing', async () => {
+    const pty = require('../pty') as {spawn: jest.Mock};
+    await expect(runActive(`file://${POSIX}/main.py`)).resolves.toBeUndefined();
+    expect(lastRunError()).toBe(RUN_UNSUPPORTED);
+    expect(pty.spawn).not.toHaveBeenCalled();
   });
 
   test('js file writes node into the workspace PTY', async () => {
@@ -77,7 +112,7 @@ describe('run active file', () => {
 
   test('unknown extension with no tasks sets lastRunError', async () => {
     await expect(runActive(`file://${POSIX}/note.md`)).resolves.toBeUndefined();
-    expect(lastRunError()).toBe('nothing to run');
+    expect(lastRunError()).toBe(RUN_UNSUPPORTED);
   });
 
   test('run does not open the debug sidebar', () => {

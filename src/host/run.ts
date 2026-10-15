@@ -5,10 +5,11 @@
  */
 
 import {bindCommand} from '../core/commands';
-import {toAbs} from '../core/files';
 import {getPublishedIdentity} from '../core/workspace';
 import {listTasks, runTask} from './tasks';
 import {spawn, write, type TerminalSessionDTO} from './pty';
+
+export const RUN_UNSUPPORTED = 'Run supports .js, .mjs, .cjs, .ts, .mts, .cts and .sh files';
 
 let lastError: string | undefined;
 
@@ -16,16 +17,15 @@ export function lastRunError(): string | undefined {
   return lastError;
 }
 
-export function cmdlineForFile(name: string): string | undefined {
-  const lower = name.toLowerCase();
-  if (lower.endsWith('.sh') || lower.endsWith('.bash')) {
-    return `/system/bin/sh ${name}`;
+/** `rel` is workspace-relative; Node 24 strips TypeScript types natively. */
+export function cmdlineForFile(rel: string): string | undefined {
+  const lower = rel.toLowerCase();
+  const arg = shellQuote(rel);
+  if (lower.endsWith('.sh')) {
+    return `/system/bin/sh ${arg}`;
   }
-  if (/\.(mjs|cjs|js)$/.test(lower)) {
-    return `node ${name}`;
-  }
-  if (lower.endsWith('.py')) {
-    return `python3 ${name} || python ${name}`;
+  if (/\.(m|c)?(js|ts)$/.test(lower)) {
+    return `node ${arg}`;
   }
   return undefined;
 }
@@ -41,11 +41,16 @@ export async function runActive(uri?: string): Promise<TerminalSessionDTO | unde
     lastError = 'no workspace';
     return undefined;
   }
-  const name = uri?.split('/').pop() ?? '';
-  const rel = uri ? relUnderRoot(uri, identity.posixRoot, name) : '';
+  // Lazy: './workspace' and './mirror' load native specs that boot-time importers must not need.
+  const {relativeToWorkspace} = require('./workspace') as typeof import('./workspace');
+  const rel = uri ? relativeToWorkspace(identity, uri) : null;
   const line = rel ? cmdlineForFile(rel) : undefined;
-  if (line) {
+  if (rel && line) {
     try {
+      // Run what SAF holds: pulls an external edit of this one file into POSIX (cheap, one path).
+      const {syncFile} = require('./mirror') as typeof import('./mirror');
+      await syncFile(rel).catch(() => {});
+      // The panel's attachTerm kills the session this one replaces (a single terminal binding).
       const session = await spawn({cwd: identity.posixRoot});
       await write(session.id, `${line}\n`);
       return {...session, title: 'Run'};
@@ -58,7 +63,7 @@ export async function runActive(uri?: string): Promise<TerminalSessionDTO | unde
   if (tasks.length === 1) {
     return runTask(tasks[0].id);
   }
-  lastError = tasks.length ? 'pick a task' : 'nothing to run';
+  lastError = tasks.length ? 'pick a task' : RUN_UNSUPPORTED;
   return undefined;
 }
 
@@ -67,14 +72,6 @@ export function registerRun(): void {
   bindCommand('workbench.action.debug.run', () => runActive());
 }
 
-function relUnderRoot(uri: string, posixRoot: string, fallback: string): string {
-  const abs = toAbs(uri);
-  const root = toAbs(posixRoot);
-  if (abs === root) {
-    return fallback;
-  }
-  if (abs.startsWith(`${root}/`)) {
-    return abs.slice(root.length + 1);
-  }
-  return fallback;
+function shellQuote(text: string): string {
+  return /^[\w./-]+$/.test(text) ? text : `'${text.replace(/'/g, "'\\''")}'`;
 }

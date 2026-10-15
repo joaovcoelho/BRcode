@@ -111,16 +111,21 @@ export async function pumpTerm(bind: TermBind): Promise<PtyEvent | null> {
   if (bind.mode !== 'pty' || !bind.session) {
     return null;
   }
+  const id = bind.session.id;
+  let event: PtyEvent;
   try {
-    const event = await read(bind.session.id);
-    if (event.type === 'exit' || event.type === 'error') {
-      bind.mode = 'exited';
-    }
-    return event;
+    event = await read(id);
   } catch (err) {
-    bind.mode = 'exited';
-    return {type: 'error', message: formatBindError(err)};
+    event = {type: 'error', message: formatBindError(err)};
   }
+  // attachTerm swapped in a new session (and killed this one) while the read was in flight.
+  if (bind.session?.id !== id) {
+    return null;
+  }
+  if (event.type === 'exit' || event.type === 'error') {
+    bind.mode = 'exited';
+  }
+  return event;
 }
 
 /** ponytail: poll host read(); native has no event bus yet. */
@@ -195,6 +200,9 @@ export function attachTerm(bind: TermBind, session: TerminalSessionDTO): void {
   }
   bind.session = session;
   bind.mode = 'pty';
+  // Forces the next onPanelMetrics to size the new session to the panel.
+  bind.cols = 0;
+  bind.rows = 0;
 }
 
 function formatBindError(err: unknown): string {
