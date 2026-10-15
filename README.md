@@ -1,4 +1,4 @@
-# 🚌 BRcode
+# BRcode
 ### Bus Reinforced Development
 
 > **"Development reinforced by the reality of metropolitan commuting."**
@@ -17,30 +17,30 @@ O objetivo central é democratizar o acesso à robustez de uma IDE moderna em di
 
 ---
 
-## 📄 Documentation
+## Documentation
 For a deep dive into the engineering decisions and architecture:
-👉 **[Read the full Technical Design Document (PDF)](./TDD%20-%20BRcode.pdf)**
+**[Read the full Technical Design Document (PDF)](./TDD%20-%20BRcode.pdf)**
 
 ---
 
-## 🏗️ Technical Architecture
+## Technical Architecture
 BRcode utilizes a **Headless Core Architecture** to overcome the limitations of mobile environments, decoupling the VS Code logic from Electron.
 
 
 
-* **🧠 Core Layer:** The VS Code business logic runs in a background thread.
-* **📱 UI Layer:** A Native Android interface built with **React Native (Fabric)**.
-* **⚡ JSI Bridge:** High-performance synchronous communication between logic and native modules.
+* **Core Layer:** The VS Code business logic runs in a background thread.
+* **UI Layer:** A Native Android interface built with **React Native (Fabric)**.
+* **JSI Bridge:** High-performance synchronous communication between logic and native modules.
 
 ---
 
-## 🗺️ Project Roadmap & Status
+## Project Roadmap & Status
 Current development progress:
 
-- [x] 📝 Technical Design Document (TDD) completed
-- [x] ⚖️ Governance and AI Coding Instructions established
-- [x] 🛠️ Repository structure and CI/CD pipelines initialized
-- [x] 🧪 **MVP host:** Bare RN 0.87, C++ TurboModule ping, SAF folder, Monaco edit/save (Android)
+- [x] Technical Design Document (TDD) completed
+- [x] Governance and AI Coding Instructions established
+- [x] Repository structure and CI/CD pipelines initialized
+- [x] **MVP host:** Bare RN 0.87, C++ TurboModule ping, SAF folder, Monaco edit/save (Android)
 - [x] **Portrait chrome:** burger file tree, syntax highlighting, command menu, in-app terminal probe
 - [x] **Mobile IDE slice:** resume last folder, tabs, command palette, quick open, find, status bar
 - [x] **Editor power tools:** search in files, go to line, replace, word wrap, font size
@@ -63,13 +63,13 @@ Out of current shipping: VS Code Extension Host, native PTY/Termux, iOS. The in-
 
 ---
 
-## 📜 Licensing (BSL 1.1)
+## Licensing (BSL 1.1)
 BRcode is licensed under the **Business Source License 1.1 (BSL 1.1)**.
 
-* ✅ **Free for Non-Production:** Students, hobbyists, and personal use.
-* ✅ **Free for Small Business:** Entities with **< $5M USD** annual revenue.
-* 💰 **Commercial License Required:** Entities with **> $5M USD** annual revenue.
-* 🔓 **Future Open Source:** Converts to **Apache 2.0** after 4 years.
+* **Free for Non-Production:** Students, hobbyists, and personal use.
+* **Free for Small Business:** Entities with **< $5M USD** annual revenue.
+* **Commercial License Required:** Entities with **> $5M USD** annual revenue.
+* **Future Open Source:** Converts to **Apache 2.0** after 4 years.
 
 ### Source Code Header
 Every new file in this repository must include the following header:

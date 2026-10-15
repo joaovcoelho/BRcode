@@ -131,16 +131,16 @@ ALL PR titles MUST follow the **Conventional Commits** format:
 - Case: Use lowercase for type and description
 
 **Examples (VALID):**
-- ✅ `feat(ui): add file explorer icons`
-- ✅ `fix(bridge): resolve JSI memory leak`
-- ✅ `chore(infra): sanitize project infrastructure`
-- ✅ `chore: initialize BRCore Expo module with Phase 1 corrections`
-- ✅ `docs: update architecture documentation`
+- `feat(ui): add file explorer icons`
+- `fix(bridge): resolve JSI memory leak`
+- `chore(infra): sanitize project infrastructure`
+- `chore: initialize BRCore Expo module with Phase 1 corrections`
+- `docs: update architecture documentation`
 
 **Examples (INVALID - Will fail CI):**
-- ❌ `[CORE] Add new feature` (wrong format)
-- ❌ `Initialize BRCore Expo module` (no type)
-- ❌ `Feat(UI): Add feature` (wrong case)
+- `[CORE] Add new feature` (wrong format)
+- `Initialize BRCore Expo module` (no type)
+- `Feat(UI): Add feature` (wrong case)
 
 **Additional PR Guidelines:**
 - Keep PRs focused on a single concern
