@@ -33,6 +33,10 @@ export const CODICON = {
   folder: 0xea83,
   'folder-opened': 0xeaf7,
   file: 0xea7b,
+  add: 0xea60,
+  remove: 0xeb3b,
+  discard: 0xeae2,
+  check: 0xeab2,
 } as const;
 
 export type IconName = keyof typeof CODICON;

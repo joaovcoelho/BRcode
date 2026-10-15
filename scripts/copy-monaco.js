@@ -57,12 +57,13 @@ const html = `<!doctype html>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"/>
 <style>
-html,body,#ed{height:100%;margin:0;background:#1e1e1e;overflow:hidden}
+html,body,#ed,#diff{height:100%;margin:0;background:#1e1e1e;overflow:hidden}
 .brcode-breakpoint{background:#e51400;border-radius:50%;width:10px!important;height:10px!important;margin-left:6px;margin-top:6px}
 </style>
 </head>
 <body>
 <div id="ed"></div>
+<div id="diff" style="display:none"></div>
 <script>
 self.MonacoEnvironment = {
   getWorkerUrl: function () {
@@ -236,6 +237,37 @@ require(['vs/editor/editor.main'], function () {
       };
     }));
   }
+  // SCM diff (U5): inline, read-only, shown over the hidden buffer editor so its model survives.
+  var diffEditor = null;
+  function closeDiff() {
+    if (!diffEditor) { return; }
+    var models = diffEditor.getModel();
+    diffEditor.dispose();
+    diffEditor = null;
+    if (models) { models.original.dispose(); models.modified.dispose(); }
+    document.getElementById('diff').style.display = 'none';
+    document.getElementById('ed').style.display = '';
+    editor.layout();
+  }
+  function openDiff(msg) {
+    closeDiff();
+    document.getElementById('ed').style.display = 'none';
+    var host = document.getElementById('diff');
+    host.style.display = '';
+    diffEditor = monaco.editor.createDiffEditor(host, {
+      theme: 'vs-dark',
+      automaticLayout: true,
+      readOnly: true,
+      renderSideBySide: false,
+      minimap: { enabled: false },
+      fontSize: editor.getOption(monaco.editor.EditorOption.fontSize)
+    });
+    var lang = msg.language || 'plaintext';
+    diffEditor.setModel({
+      original: monaco.editor.createModel(String(msg.original || ''), lang),
+      modified: monaco.editor.createModel(String(msg.modified || ''), lang)
+    });
+  }
   ${applyKey}
   ${saveAcked}
   function onHost(raw) {
@@ -249,6 +281,7 @@ require(['vs/editor/editor.main'], function () {
       return;
     }
     if (msg.type === 'load') {
+      closeDiff();
       flushBuffer();
       var lang = msg.language || 'plaintext';
       monaco.editor.setModelLanguage(model, lang);
@@ -311,6 +344,10 @@ require(['vs/editor/editor.main'], function () {
       applyKey(editor, msg.key);
     } else if (msg.type === 'blur') {
       if (document.activeElement) { document.activeElement.blur(); }
+    } else if (msg.type === 'diff') {
+      openDiff(msg);
+    } else if (msg.type === 'diffClose') {
+      closeDiff();
     } else if (msg.type === 'breakpoints' && Array.isArray(msg.lines)) {
       updateBreakpointDecorations(msg.lines.filter(function (line) { return typeof line === 'number'; }));
     }

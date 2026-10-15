@@ -74,10 +74,12 @@ import {
   subscribeMarkers,
 } from '../host/markers';
 import {
+  diff as scmDiff,
   getScmState,
   initScm,
   refreshScm,
   subscribeScm,
+  type ScmChangeDTO,
   type ScmStateDTO,
 } from '../host/scm';
 import { lastRunError, runActive } from '../host/run';
@@ -148,6 +150,7 @@ import { CardModal, onEscapeKey } from './overlays/CardModal';
 import { SafeModal } from './overlays/SafeModal';
 import { MonacoEditor, type MonacoHandle } from './MonacoEditor';
 import { WelcomeEditor } from './WelcomeEditor';
+import { ScmView, nameOf } from './ScmView';
 import { ExtraKeys, terminalKeyBytes } from './ExtraKeys';
 import { useEditorTabs, useHotExit } from './useEditorTabs';
 import { PanelHost, toggleTerminalPanel, type PanelTabId } from './panelHost';
@@ -342,6 +345,8 @@ export function EditorShell() {
   const [testOutcomes, setTestOutcomes] = useState<{[id: string]: string}>({});
   const [hover, setHover] = useState<string | null>(null);
   const [scm, setScm] = useState<ScmStateDTO>(getScmState());
+  // Transient "<file> (Diff)" tab over the buffer editor (U5); Back closes it.
+  const [diffName, setDiffName] = useState<string | null>(null);
   const [debugStopped, setDebugStopped] = useState(getStopped());
   const [debugNote, setDebugNote] = useState(DEBUG_UNAVAILABLE);
   const [breakLines, setBreakLines] = useState<number[]>([]);
@@ -449,9 +454,12 @@ export function EditorShell() {
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       // Overlays are Modals: Android routes Back to their onRequestClose. The drawer is a plain view.
-      switch (backTarget({ overlay: overlayOpen, drawer: sidebarOpen, diff: false, panel: panelOpen })) {
+      switch (backTarget({ overlay: overlayOpen, drawer: sidebarOpen, diff: diffName !== null, panel: panelOpen })) {
         case 'drawer':
           setSidebarOpen(false);
+          break;
+        case 'diff':
+          closeDiff();
           break;
         case 'panel':
           setPanelOpen(false);
@@ -465,7 +473,7 @@ export function EditorShell() {
       return true;
     });
     return () => sub.remove();
-  }, [overlayOpen, sidebarOpen, panelOpen]);
+  }, [overlayOpen, sidebarOpen, panelOpen, diffName]);
 
   useEffect(() => {
     if (!panelOpen || panelTab !== 'terminal' || term.current.mode !== 'idle') {
@@ -616,6 +624,7 @@ export function EditorShell() {
   restoreRef.current = restoreSession;
 
   const loadFile = async (entry: { uri: string; name: string }, line?: number) => {
+    setDiffName(null); // the page drops its diff on the next load
     try {
       const buffered = editorTabs().dirty[entry.uri];
       const loaded = buffered ?? (await read(entry.uri));
@@ -655,6 +664,25 @@ export function EditorShell() {
       );
       setQuickOpen(false);
       editorTabs().open(editorTab(entry));
+      setError(null);
+    } catch (err) {
+      setError(formatFileError(err));
+    }
+  };
+
+  const closeDiff = () => {
+    setDiffName(null);
+    monaco.current?.closeDiff();
+  };
+
+  const openDiff = async (change: ScmChangeDTO) => {
+    try {
+      const d = await scmDiff(change);
+      const name = nameOf(change);
+      setActiveWebview(null);
+      withEditor((m) => m.diff(d.original, d.modified, contributedLanguage(name) ?? languageOf(name)));
+      setDiffName(`${name} (Diff)`);
+      setSidebarOpen((open) => dismissSidebarAfterPick(orientationOf(width, height), open));
       setError(null);
     } catch (err) {
       setError(formatFileError(err));
@@ -1460,10 +1488,21 @@ export function EditorShell() {
 
   const editorPart = (
     <View testID="part-editor" style={styles.editorCol}>
-      {tabs.length ? (
+      {tabs.length || diffName ? (
         <ScrollView horizontal style={[styles.tabBar, {backgroundColor: tokens.sidebar}]} contentContainerStyle={styles.tabRow}>
+          {/* First, so the transient tab is on screen however many tabs are open. */}
+          {diffName ? (
+            <View style={[styles.tab, styles.tabActive]}>
+              <Text style={[styles.tabLabel, styles.tabHit]} numberOfLines={1}>
+                {diffName}
+              </Text>
+              <Pressable onPress={closeDiff} accessibilityLabel={`Close ${diffName}`} style={styles.tabClose}>
+                <Icon name="close" size={16} color="#888888" />
+              </Pressable>
+            </View>
+          ) : null}
           {tabs.map((tab) => (
-            <View key={tab.uri} style={[styles.tab, tab.uri === selectedUri && styles.tabActive]}>
+            <View key={tab.uri} style={[styles.tab, !diffName && tab.uri === selectedUri && styles.tabActive]}>
               <Pressable onPress={() => onOpenFile({ ...tab, type: 'file' })} style={styles.tabHit}>
                 <Text style={styles.tabLabel} numberOfLines={1}>
                   {tab.name}
@@ -1501,7 +1540,7 @@ export function EditorShell() {
       <View style={styles.editor}>
         {activeWebview ? (
           <ExtWebView dto={activeWebview} />
-        ) : !selectedUri ? (
+        ) : !selectedUri && !diffName ? (
           <WelcomeEditor
             onOpenFile={() => {
               setActiveActivity('explorer');
@@ -1692,36 +1731,7 @@ export function EditorShell() {
           />
         </ScrollView>
       ) : activeActivity === 'scm' ? (
-        <ScrollView testID="activity-scm" style={styles.placeholderBox}>
-          <Text style={styles.placeholderText}>
-            {scm.error ?? (scm.branch ? scm.branch : 'no repository')}
-          </Text>
-          <Pressable onPress={() => void refreshScm()} style={styles.menuRow} accessibilityLabel="Git: Refresh">
-            <Text style={styles.menuLabel}>Refresh</Text>
-          </Pressable>
-          <Pressable onPress={() => void initScm()} style={styles.menuRow} accessibilityLabel="Git: Initialize Repository">
-            <Text style={styles.menuLabel}>Initialize Repository</Text>
-          </Pressable>
-          {scm.changes.map((change) => (
-            <Pressable
-              key={change.uri}
-              testID={`scm-change-${change.uri}`}
-              onPress={() =>
-                void onOpenFile({
-                  uri: change.uri,
-                  name: change.uri.split('/').pop() ?? change.uri,
-                  type: 'file',
-                })
-              }
-              style={styles.menuRow}
-              accessibilityLabel={`${change.status} ${change.uri}`}
-            >
-              <Text style={styles.menuLabel}>
-                {change.status} {change.uri.split('/').pop()}
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
+        <ScmView scm={scm} onOpenDiff={(change) => void openDiff(change)} onStatus={setStatus} />
       ) : activeActivity === 'search' ? (
         <View testID="activity-search" style={styles.placeholderBox}>
           <TextInput
