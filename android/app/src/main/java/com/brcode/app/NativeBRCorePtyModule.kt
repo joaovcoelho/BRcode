@@ -77,7 +77,13 @@ class NativeBRCorePtyModule(reactContext: ReactApplicationContext) :
         val session = Session(fd, pid[0])
         sessions[id] = session
         val tag = "pty:$id"
-        SessionService.acquire(reactApplicationContext, tag)
+        // Acquire before start so a shell that exits at once cannot release before it acquires.
+        try {
+          SessionService.acquire(reactApplicationContext, tag)
+        } catch (err: Exception) {
+          // The shell is already running: keep it, just without background protection.
+          android.util.Log.w("BRCorePty", "foreground service refused: ${err.message}")
+        }
         session.start { SessionService.release(reactApplicationContext, tag) }
         promise.resolve(id)
       } catch (err: Throwable) {

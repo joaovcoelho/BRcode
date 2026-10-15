@@ -134,7 +134,14 @@ export function startPump(bind: TermBind, onEvent: (event: PtyEvent) => void): (
   const loop = async () => {
     while (!cancelled && bind.mode === 'pty' && bind.session) {
       const event = await pumpTerm(bind);
-      if (cancelled || !event) {
+      if (!event) {
+        return;
+      }
+      if (cancelled) {
+        // read() already consumed these bytes (and an exit for good): deliver them, then stop.
+        if (event.type !== 'data' || event.bytes) {
+          onEvent(event);
+        }
         return;
       }
       if (event.type === 'data' && !event.bytes) {

@@ -17,8 +17,8 @@ import android.os.Build
 import android.os.IBinder
 
 /**
- * specialUse foreground service alive while any holder (PTY session, sidecar, debug session) is
- * (KTD24). Android 12+ otherwise freezes or kills the app's child processes in the background.
+ * specialUse foreground service alive while any holder is (KTD24). Holders today are PTY sessions;
+ * the extension host sidecar and debug sessions join in later phases. Android 12+ otherwise freezes or kills the app's child processes in the background.
  */
 class SessionService : Service() {
 
@@ -51,7 +51,13 @@ class SessionService : Service() {
       if (first) {
         // Only called from a user action in the foreground, where FGS start is allowed.
         val intent = Intent(app, SessionService::class.java)
-        if (Build.VERSION.SDK_INT >= 26) app.startForegroundService(intent) else app.startService(intent)
+        try {
+          if (Build.VERSION.SDK_INT >= 26) app.startForegroundService(intent) else app.startService(intent)
+        } catch (err: Exception) {
+          // Not a holder after all, so the next acquire retries the start instead of only refreshing.
+          synchronized(holders) { holders.remove(tag) }
+          throw err
+        }
       } else {
         refresh(app)
       }

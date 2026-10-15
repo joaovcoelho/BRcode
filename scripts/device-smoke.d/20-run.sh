@@ -7,10 +7,14 @@
 # U3 Run journey, sourced after 10-terminal.sh (reuses ui_center / term_wait / term_text).
 # Copies the demo project into the app's granted folder, opens demo/src/index.ts from
 # the explorer, taps Run twice and asserts the greeting with no stale-session error.
+# Per-run nonces prove the pushed SAF bytes ran, not a POSIX copy left by an earlier run.
 
 tree=$(adb logcat -d -s ReactNativeJS:I | grep -o '"safTreeUri":"[^"]*"' | tail -1 | sed 's/.*tree\/primary%3A//; s/"$//')
 [ -n "$tree" ] || die "no primary: workspace grant in logcat"
 GRANT_DIR="/sdcard/$(python3 -c 'import sys, urllib.parse; print(urllib.parse.unquote(sys.argv[1]))' "$tree")"
+NONCE1="nonce-$(basename "$OUT")-1"
+NONCE2="nonce-$(basename "$OUT")-2"
+echo "console.log('$NONCE1');" >> "$OUT/demo/src/index.ts"
 adb shell rm -rf "$GRANT_DIR/demo"
 adb push "$OUT/demo" "$GRANT_DIR/demo" > /dev/null
 
@@ -29,16 +33,14 @@ tap_ui 'text="demo"'
 tap_ui 'text="src"'
 tap_ui 'text="index.ts"'
 tap_ui 'resource-id="run-active"'
-term_wait 'Hello, Ana (30)'
-# A second Run replaces the first session; the killed one must not leak an error line.
-sleep 8
+term_wait "^$NONCE1\$"
+# An external edit (new bytes in the SAF folder, editor not dirty) must be what the next Run runs.
+sed "s/$NONCE1/$NONCE2/" "$OUT/demo/src/index.ts" > "$OUT/index-edited.ts"
+adb push "$OUT/index-edited.ts" "$GRANT_DIR/demo/src/index.ts" > /dev/null
+# The second Run also replaces the first session; the killed one must not leak an error line.
 tap_ui 'resource-id="run-active"'
-sleep 8
+term_wait "^$NONCE2\$"
 term_text > "$OUT/run.txt"
-[ "$(grep -c 'Hello, Ana (30)' "$OUT/run.txt")" -ge 2 ] || { cat "$OUT/run.txt" >&2; die "second Run printed no greeting"; }
-# Only the pushed SAF copy may run: a stale POSIX copy from an earlier edit would print more.
-grep -qv -e 'Hello, Ana (30)' -e ' \$' -e '^\[exit' -e '^smoke-42$' -e '^$' "$OUT/run.txt" \
-  && { cat "$OUT/run.txt" >&2; die "Run printed output the pushed index.ts does not produce"; }
 grep -q '\[error' "$OUT/run.txt" && { cat "$OUT/run.txt" >&2; die "stale session error after a second Run"; }
 shot run-index-ts
-log "run: demo/src/index.ts printed the greeting twice"
+log "run: demo/src/index.ts ran the pushed bytes, then the externally edited ones"

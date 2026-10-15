@@ -36,6 +36,7 @@ import {
   restartTerm,
   submitTerm,
   attachTerm,
+  startPump,
   SCROLLBACK,
   createScreen,
   feedScreen,
@@ -113,6 +114,20 @@ describe('G-PTY from UI', () => {
     expect(resize).toHaveBeenCalledWith('sess-1', 80, 10);
     await resizeTerm(bind, {cols: 80, rows: 10});
     expect(resize).toHaveBeenCalledTimes(1);
+  });
+
+  test('an exit read while the pump is being cancelled is still delivered', async () => {
+    const bind = createTermBind();
+    await openTerm(bind, SIZE);
+    let finish: (e: unknown) => void = () => {};
+    read.mockReturnValueOnce(new Promise(res => (finish = res)));
+    const events: unknown[] = [];
+    const stop = startPump(bind, e => events.push(e));
+    stop();
+    finish({type: 'exit', code: 0});
+    await new Promise<void>(r => setTimeout(r, 0));
+    expect(events).toEqual([{type: 'exit', code: 0}]);
+    expect(bind.mode).toBe('exited');
   });
 
   test('a read from a session replaced by attachTerm is dropped', async () => {

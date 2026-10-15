@@ -748,7 +748,7 @@ export function EditorShell() {
         monaco.current?.saved(ack);
         setStatus('Saved');
         if (runNext) {
-          void onRunActive(true);
+          void onRunActive(uri);
         }
       }
       if (workspaceUri) {
@@ -1053,10 +1053,16 @@ export function EditorShell() {
     setTaskOpen(true);
   };
 
-  const onRunActive = async (saved = false) => {
-    const uri = selectedUriRef.current;
+  /** `savedUri`: called from onText after the pre-run save of exactly that file. */
+  const onRunActive = async (savedUri?: string) => {
+    const uri = savedUri ?? selectedUriRef.current;
+    // Same guard as onSave: saving a stale buffer would overwrite the external edit.
+    if (!savedUri && uri && editorTabs().stale[uri]) {
+      setStatus('Changed on disk: pick "Keep my edits" or "Reload from disk" first');
+      return;
+    }
     // Run what the editor shows: save the dirty buffer (POSIX, then SAF) and run from onText.
-    if (!saved && uri && useWorkspaceStore.getState().dirty && !isUntitled(uri)) {
+    if (!savedUri && uri && useWorkspaceStore.getState().dirty && !isUntitled(uri)) {
       runAfterSave.current = uri;
       setSaveArmed(true);
       monaco.current?.requestSave();

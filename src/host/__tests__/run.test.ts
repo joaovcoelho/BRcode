@@ -68,6 +68,16 @@ describe('run active file', () => {
     disposeServices();
   });
 
+  test('control characters and a leading dash never reach the TTY as typed', async () => {
+    const pty = require('../pty') as {spawn: jest.Mock};
+    expect(cmdlineForFile('a\x15rm -rf ~ #.js')).toBeUndefined();
+    expect(cmdlineForFile('-x.py')).toBe('python3 ./-x.py');
+    expect(cmdlineForFile('--eval=1.js')).toBe("node './--eval=1.js'");
+    await expect(runActive(`file://${POSIX}/a\x15b.js`)).resolves.toBeUndefined();
+    expect(lastRunError()).toMatch(/control characters/);
+    expect(pty.spawn).not.toHaveBeenCalled();
+  });
+
   test('maps extensions to interpreters', () => {
     expect(cmdlineForFile('a.py')).toBe('python3 a.py');
     expect(cmdlineForFile('A.PY')).toBe('python3 A.PY');

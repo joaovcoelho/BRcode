@@ -12,6 +12,8 @@ import {spawn, write, type TerminalSessionDTO} from './pty';
 export const RUN_UNSUPPORTED = 'Run supports .js, .mjs, .cjs, .ts, .mts, .cts, .py and .sh files';
 
 let lastError: string | undefined;
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHAR = /[\x00-\x1f\x7f]/;
 
 export function lastRunError(): string | undefined {
   return lastError;
@@ -19,8 +21,13 @@ export function lastRunError(): string | undefined {
 
 /** `rel` is workspace-relative; Node 24 strips TypeScript types natively; python3 is CPython for Android. */
 export function cmdlineForFile(rel: string): string | undefined {
+  // The line is typed into a TTY: ^U/^C/^D in a name act before the shell parses the quotes.
+  if (CONTROL_CHAR.test(rel)) {
+    return undefined;
+  }
   const lower = rel.toLowerCase();
-  const arg = shellQuote(rel);
+  // A leading '-' would reach node/sh/python3 as an option.
+  const arg = shellQuote(rel.startsWith('-') ? `./${rel}` : rel);
   if (lower.endsWith('.sh')) {
     return `/system/bin/sh ${arg}`;
   }
@@ -47,6 +54,10 @@ export async function runActive(uri?: string): Promise<TerminalSessionDTO | unde
   // Lazy: './workspace' and './mirror' load native specs that boot-time importers must not need.
   const {relativeToWorkspace} = require('./workspace') as typeof import('./workspace');
   const rel = uri ? relativeToWorkspace(identity, uri) : null;
+  if (rel && CONTROL_CHAR.test(rel)) {
+    lastError = 'Run refuses file names with control characters';
+    return undefined;
+  }
   const line = rel ? cmdlineForFile(rel) : undefined;
   if (rel && line) {
     try {
