@@ -183,6 +183,7 @@ class NativeBRCoreProcModule(reactContext: ReactApplicationContext) :
     env["PATH"] = "${File(reactApplicationContext.filesDir, "bin").path}:${env["PATH"] ?: "/system/bin"}"
     env["PYTHONHOME"] = File(reactApplicationContext.filesDir, "python").path
     env["SSL_CERT_FILE"] = File(reactApplicationContext.filesDir, CA_BUNDLE).path
+    env.putAll(gitEnv(reactApplicationContext.filesDir))
     return builder
   }
 

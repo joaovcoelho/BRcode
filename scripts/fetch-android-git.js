@@ -24,12 +24,17 @@ const root = path.join(__dirname, '..');
 const localRoot = path.join(root, 'build', 'android-git', 'out');
 const destRoot = path.join(root, 'android', 'app', 'src', 'main', 'jniLibs');
 
-function download(url, dest) {
+const REPO = 'joaovcoelho/BRcode';
+const TAG = `android-git-${GIT_VERSION}`;
+const TOKEN = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
+
+// `headers` go to the first hop only: the asset redirect is a pre-signed URL that rejects auth.
+function download(url, dest, headers = {}) {
   return new Promise((resolve, reject) => {
     const tmp = `${dest}.part`;
     const out = fs.createWriteStream(tmp);
     https
-      .get(url, {headers: {'User-Agent': 'brcode-fetch-android-git'}}, res => {
+      .get(url, {headers: {'User-Agent': 'brcode-fetch-android-git', ...headers}}, res => {
         if (res.statusCode != null && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
           out.close();
           fs.rmSync(tmp, {force: true});
@@ -55,6 +60,39 @@ function download(url, dest) {
         reject(err);
       });
   });
+}
+
+function getJson(url) {
+  return new Promise((resolve, reject) => {
+    const headers = {
+      'User-Agent': 'brcode-fetch-android-git',
+      Accept: 'application/vnd.github+json',
+      Authorization: `Bearer ${TOKEN}`,
+    };
+    https
+      .get(url, {headers}, res => {
+        let body = '';
+        res.on('data', chunk => (body += chunk));
+        res.on('end', () =>
+          res.statusCode === 200 ? resolve(JSON.parse(body)) : reject(new Error(`${url} -> ${res.statusCode}`)),
+        );
+      })
+      .on('error', reject);
+  });
+}
+
+// The release sits on a private repo until it goes public: with a token, go through the API.
+async function downloadAsset(abi, dest) {
+  const name = `libgit-${abi}.so`;
+  if (!TOKEN) {
+    return download(`https://github.com/${REPO}/releases/download/${TAG}/${name}`, dest);
+  }
+  const release = await getJson(`https://api.github.com/repos/${REPO}/releases/tags/${TAG}`);
+  const asset = (release.assets || []).find(a => a.name === name);
+  if (!asset) {
+    throw new Error(`${TAG} has no asset ${name}`);
+  }
+  return download(asset.url, dest, {Accept: 'application/octet-stream', Authorization: `Bearer ${TOKEN}`});
 }
 
 const sha256 = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
@@ -99,10 +137,9 @@ async function fetchAbi(abi, readelf) {
     if (fs.existsSync(local)) {
       console.log(`android git ${abi}: using local build ${path.relative(root, local)}`);
     } else {
-      const url = `https://github.com/joaovcoelho/BRcode/releases/download/android-git-${GIT_VERSION}/libgit-${abi}.so`;
       candidate = path.join(tmpDir, 'libgit.so');
       console.log(`fetch android git ${abi} (${GIT_VERSION})`);
-      await download(url, candidate);
+      await downloadAsset(abi, candidate);
       const actual = sha256(candidate);
       if (actual !== SHA256[abi]) {
         throw Object.assign(new Error(`sha256 mismatch for ${abi}: expected ${SHA256[abi]}, got ${actual}`), {fatal: true});

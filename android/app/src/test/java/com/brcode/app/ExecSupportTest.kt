@@ -11,6 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.nio.file.Files
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -51,6 +52,17 @@ class ExecSupportTest {
     val env = mergeEnv(mapOf("PATH" to "/system/bin", "ANDROID_DATA" to "/data"),
       mapOf("PATH" to "/f/bin:/system/bin", "bad key" to "x", "HOME" to null))
     assertEquals(listOf("PATH=/f/bin:/system/bin", "ANDROID_DATA=/data", "HOME="), env.toList())
+  }
+
+  @Test
+  fun gitEnvPointsGitAtAppPrivateDirsAndNeverPrompts() {
+    val env = gitEnv(File("/data/user/0/com.brcode.app/files"))
+    assertEquals("/data/user/0/com.brcode.app/files/bin", env["GIT_EXEC_PATH"])
+    assertEquals("1", env["GIT_CONFIG_NOSYSTEM"])
+    assertEquals("/data/user/0/com.brcode.app/files/etc/git-templates", env["GIT_TEMPLATE_DIR"])
+    assertEquals("cat", env["GIT_PAGER"])
+    assertEquals("true", env["GIT_EDITOR"])
+    assertEquals("/data/user/0/com.brcode.app/files/home", env["HOME"])
   }
 
   @Test

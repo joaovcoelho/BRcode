@@ -104,7 +104,7 @@ fun prepareExecDirs(ctx: Context): File =
       } catch (_: Exception) {
       }
     }
-    File(ctx.filesDir, "etc").mkdirs()
+    File(ctx.filesDir, GIT_TEMPLATES).mkdirs()
     File(ctx.filesDir, "etc/mkshrc").writeText(MKSHRC)
     writeCaBundle(File(ctx.filesDir, CA_BUNDLE))
     extractPython(ctx)
@@ -164,6 +164,22 @@ fun unzipTo(input: InputStream, dest: File) {
 }
 
 private val ENV_KEY = Regex("[A-Za-z_][A-Za-z0-9_]*")
+
+/**
+ * Bundled git (libgit.so, NO_CURL) for Proc and PTY children: no /etc/gitconfig, an empty template
+ * dir instead of the missing /usr/share/git-core/templates, no pager or editor that would hang a pipe.
+ */
+fun gitEnv(filesDir: File): Map<String, String> =
+  mapOf(
+    "GIT_EXEC_PATH" to File(filesDir, "bin").path,
+    "GIT_CONFIG_NOSYSTEM" to "1",
+    "GIT_TEMPLATE_DIR" to File(filesDir, GIT_TEMPLATES).path,
+    "GIT_PAGER" to "cat",
+    "GIT_EDITOR" to "true",
+    "HOME" to File(filesDir, "home").path,
+  )
+
+const val GIT_TEMPLATES = "etc/git-templates"
 
 /** Child environment: the app's own env (ANDROID_*, BOOTCLASSPATH) overlaid with valid caller keys. */
 fun mergeEnv(base: Map<String, String>, overlay: Map<String, Any?>): Array<String> {
