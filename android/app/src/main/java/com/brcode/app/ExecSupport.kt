@@ -6,12 +6,15 @@
 package com.brcode.app
 
 import android.content.Context
+import android.os.Build
 import android.system.Os
 import java.io.File
+import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.CharBuffer
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
+import java.util.zip.ZipInputStream
 
 /** Decodes a UTF-8 byte stream read in chunks, carrying a split multibyte sequence to the next chunk. */
 class Utf8Stream {
@@ -49,8 +52,9 @@ fun execStamp(nativeLibraryDir: String, lastUpdateTime: Long): String =
 
 fun farmStale(stored: String?, current: String): Boolean = stored != current
 
-// jniLibs/<abi>/lib<name>.so, linked as filesDir/bin/<name> when packaged.
-private val EXECUTABLES = listOf("node", "git")
+// filesDir/bin/<name> -> nativeLibraryDir/lib<target>.so, linked when packaged.
+private val EXECUTABLES =
+  listOf("node" to "node", "git" to "git", "python3" to "python3_exec", "python" to "python3_exec")
 private val SCRIPTS = listOf("eh-bootstrap.js", "vsix-unpack.js")
 private const val PREFS = "brcode.exec"
 private const val STAMP_KEY = "binStamp"
@@ -88,8 +92,8 @@ fun prepareExecDirs(ctx: Context): File =
     // Pre-jniLibs Node copy: SELinux refuses to exec it (execute_no_trans) and it is ~118 MB.
     File(ctx.filesDir, "node").deleteRecursively()
     bin.mkdirs()
-    for (name in EXECUTABLES) {
-      val lib = File(libDir, "lib$name.so")
+    for ((name, target) in EXECUTABLES) {
+      val lib = File(libDir, "lib$target.so")
       if (lib.exists()) {
         Os.symlink(lib.path, File(bin, name).path)
       }
@@ -102,9 +106,62 @@ fun prepareExecDirs(ctx: Context): File =
     }
     File(ctx.filesDir, "etc").mkdirs()
     File(ctx.filesDir, "etc/mkshrc").writeText(MKSHRC)
+    writeCaBundle(File(ctx.filesDir, CA_BUNDLE))
+    extractPython(ctx)
     prefs.edit().putString(STAMP_KEY, stamp).commit()
     bin
   }
+
+/** OpenSSL CA file (SSL_CERT_FILE): Android names its store by the pre-1.0 subject hash, so CApath cannot use it. */
+const val CA_BUNDLE = "etc/cacert.pem"
+
+// ponytail: system CAs only; user-installed CAs (/data/misc/user/0/cacerts-added) are ignored.
+private fun writeCaBundle(dest: File) {
+  val certs = File("/system/etc/security/cacerts").listFiles()?.sortedBy { it.name } ?: return
+  dest.writeText(certs.joinToString("") { runCatching { it.readText() }.getOrDefault("") + "\n" })
+}
+
+/**
+ * filesDir/python is PYTHONHOME: the shared stdlib.zip plus this ABI's python-<abi>.zip (lib-dynload,
+ * sysconfigdata), re-extracted when assets/python/stamp changes. dlopen from filesDir is allowed;
+ * only exec is not, which is why the interpreter itself is libpython3_exec.so in nativeLibraryDir.
+ */
+private fun extractPython(ctx: Context) {
+  val stamp =
+    runCatching { ctx.assets.open("python/stamp").bufferedReader().use { it.readText().trim() } }.getOrNull() ?: return
+  val home = File(ctx.filesDir, "python")
+  val mark = File(home, ".stamp")
+  if (mark.exists() && mark.readText() == stamp) {
+    return
+  }
+  val abiZip =
+    Build.SUPPORTED_ABIS.map { "python/python-$it.zip" }
+      .firstOrNull { runCatching { ctx.assets.open(it).close() }.isSuccess } ?: return
+  // ponytail: wipes pip-installed site-packages too; move them to a user dir when packages matter.
+  home.deleteRecursively()
+  for (asset in listOf("python/stdlib.zip", abiZip)) {
+    ctx.assets.open(asset).use { unzipTo(it, home) }
+  }
+  mark.writeText(stamp)
+}
+
+/** Extracts a zip stream under dest; an entry that would land outside dest throws. */
+fun unzipTo(input: InputStream, dest: File) {
+  val root = dest.canonicalFile
+  ZipInputStream(input.buffered()).use { zip ->
+    while (true) {
+      val entry = zip.nextEntry ?: break
+      val out = File(root, entry.name).canonicalFile
+      require(out.path.startsWith(root.path + File.separator)) { "zip entry escapes: ${entry.name}" }
+      if (entry.isDirectory) {
+        out.mkdirs()
+      } else {
+        out.parentFile?.mkdirs()
+        out.outputStream().use { zip.copyTo(it) }
+      }
+    }
+  }
+}
 
 private val ENV_KEY = Regex("[A-Za-z_][A-Za-z0-9_]*")
 

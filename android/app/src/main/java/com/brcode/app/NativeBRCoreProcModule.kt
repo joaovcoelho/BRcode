@@ -181,6 +181,8 @@ class NativeBRCoreProcModule(reactContext: ReactApplicationContext) :
     val libDir = reactApplicationContext.applicationInfo.nativeLibraryDir
     env["LD_LIBRARY_PATH"] = listOfNotNull(libDir, env["LD_LIBRARY_PATH"]).joinToString(":")
     env["PATH"] = "${File(reactApplicationContext.filesDir, "bin").path}:${env["PATH"] ?: "/system/bin"}"
+    env["PYTHONHOME"] = File(reactApplicationContext.filesDir, "python").path
+    env["SSL_CERT_FILE"] = File(reactApplicationContext.filesDir, CA_BUNDLE).path
     return builder
   }
 

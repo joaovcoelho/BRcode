@@ -44,6 +44,9 @@ export function shellEnv(): {[k: string]: string} {
     LD_LIBRARY_PATH: dirs.nativeLibDir,
     ENV: `${files}/etc/mkshrc`,
     TERM: 'xterm-256color',
+    // Written by ExecSupport.kt prepareExecDirs.
+    PYTHONHOME: `${files}/python`,
+    SSL_CERT_FILE: `${files}/etc/cacert.pem`,
   };
 }
 

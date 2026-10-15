@@ -66,6 +66,8 @@ const ENV = {
   LD_LIBRARY_PATH: '/data/app/x/lib/arm64',
   ENV: `${FILES}/etc/mkshrc`,
   TERM: 'xterm-256color',
+  PYTHONHOME: `${FILES}/python`,
+  SSL_CERT_FILE: `${FILES}/etc/cacert.pem`,
 };
 
 describe('G-PTY', () => {

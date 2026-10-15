@@ -69,7 +69,8 @@ describe('run active file', () => {
   });
 
   test('maps extensions to interpreters', () => {
-    expect(cmdlineForFile('a.py')).toBeUndefined();
+    expect(cmdlineForFile('a.py')).toBe('python3 a.py');
+    expect(cmdlineForFile('A.PY')).toBe('python3 A.PY');
     expect(cmdlineForFile('a.js')).toBe('node a.js');
     expect(cmdlineForFile('src/index.ts')).toBe('node src/index.ts');
     expect(cmdlineForFile('a.sh')).toBe('/system/bin/sh a.sh');
@@ -96,11 +97,10 @@ describe('run active file', () => {
     expect(pty.write).toHaveBeenCalledWith('s1', 'node src/index.ts\n');
   });
 
-  test('main.py shows the unsupported message and spawns nothing', async () => {
-    const pty = require('../pty') as {spawn: jest.Mock};
-    await expect(runActive(`file://${POSIX}/main.py`)).resolves.toBeUndefined();
-    expect(lastRunError()).toBe(RUN_UNSUPPORTED);
-    expect(pty.spawn).not.toHaveBeenCalled();
+  test('main.py writes python3 into the workspace PTY', async () => {
+    const pty = require('../pty') as {write: jest.Mock};
+    await expect(runActive(`file://${POSIX}/main.py`)).resolves.toMatchObject({id: 's1'});
+    expect(pty.write).toHaveBeenCalledWith('s1', 'python3 main.py\n');
   });
 
   test('js file writes node into the workspace PTY', async () => {

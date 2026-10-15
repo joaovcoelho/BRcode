@@ -21,8 +21,9 @@ print((int(m[1]) + int(m[3])) // 2, (int(m[2]) + int(m[4])) // 2) if m else prin
 term_text() {
   ui_dump | python3 -c '
 import html, re, sys
-m = re.search(r"<node [^>]*?text=\"([^\"]*)\"[^>]*resource-id=\"term-text\"", sys.stdin.read())
-print(html.unescape(m[1]) if m else "")
+# uiautomator single-quotes the text attribute when it holds a double quote.
+m = re.search(r"<node [^>]*?text=(?:\"([^\"]*)\"|\x27([^\x27]*)\x27)[^>]*resource-id=\"term-text\"", sys.stdin.read())
+print(html.unescape(m[1] if m[1] is not None else m[2]) if m else "")
 '
 }
 term_wait() {

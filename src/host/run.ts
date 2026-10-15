@@ -9,7 +9,7 @@ import {getPublishedIdentity} from '../core/workspace';
 import {listTasks, runTask} from './tasks';
 import {spawn, write, type TerminalSessionDTO} from './pty';
 
-export const RUN_UNSUPPORTED = 'Run supports .js, .mjs, .cjs, .ts, .mts, .cts and .sh files';
+export const RUN_UNSUPPORTED = 'Run supports .js, .mjs, .cjs, .ts, .mts, .cts, .py and .sh files';
 
 let lastError: string | undefined;
 
@@ -17,7 +17,7 @@ export function lastRunError(): string | undefined {
   return lastError;
 }
 
-/** `rel` is workspace-relative; Node 24 strips TypeScript types natively. */
+/** `rel` is workspace-relative; Node 24 strips TypeScript types natively; python3 is CPython for Android. */
 export function cmdlineForFile(rel: string): string | undefined {
   const lower = rel.toLowerCase();
   const arg = shellQuote(rel);
@@ -26,6 +26,9 @@ export function cmdlineForFile(rel: string): string | undefined {
   }
   if (/\.(m|c)?(js|ts)$/.test(lower)) {
     return `node ${arg}`;
+  }
+  if (lower.endsWith('.py')) {
+    return `python3 ${arg}`;
   }
   return undefined;
 }

@@ -9,6 +9,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.nio.file.Files
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 class ExecSupportTest {
   @Test
@@ -53,5 +58,31 @@ class ExecSupportTest {
     assertTrue(MKSHRC.contains("PS1="))
     assertTrue(MKSHRC.contains("\\e]633;D\\a"))
     assertTrue(MKSHRC.contains("PWD##*/"))
+  }
+
+  private fun zipOf(vararg entries: Pair<String, String>): ByteArrayInputStream {
+    val bytes = ByteArrayOutputStream()
+    ZipOutputStream(bytes).use { zip ->
+      for ((name, text) in entries) {
+        zip.putNextEntry(ZipEntry(name))
+        zip.write(text.toByteArray())
+        zip.closeEntry()
+      }
+    }
+    return ByteArrayInputStream(bytes.toByteArray())
+  }
+
+  @Test
+  fun unzipToExtractsNestedEntriesAndRejectsEscapes() {
+    val dest = Files.createTempDirectory("unzip").toFile()
+    try {
+      unzipTo(zipOf("lib/python3.14/os.py" to "x = 1\n"), dest)
+      assertEquals("x = 1\n", dest.resolve("lib/python3.14/os.py").readText())
+      val escaped = runCatching { unzipTo(zipOf("../evil" to "x"), dest) }
+      assertTrue(escaped.exceptionOrNull() is IllegalArgumentException)
+      assertFalse(dest.resolveSibling("evil").exists())
+    } finally {
+      dest.deleteRecursively()
+    }
   }
 }

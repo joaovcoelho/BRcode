@@ -153,6 +153,7 @@ android/app/debug.keystore
 android/app/src/main/assets/monaco/
 android/app/src/main/assets/fonts/codicon.ttf
 android/app/src/main/assets/node/
+android/app/src/main/assets/python/
 android/app/src/main/assets/eh-bootstrap.js
 android/app/src/main/assets/vsix-unpack.js
 

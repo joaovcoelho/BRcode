@@ -23,3 +23,29 @@ Termux terminal-emulator (android/app/src/main/jni/pty.cpp)
   Licensed under the Apache License, Version 2.0.
   https://github.com/termux/termux-app/blob/master/terminal-emulator/src/main/jni/termux.c
   https://www.apache.org/licenses/LICENSE-2.0
+
+CPython for Android 3.14.8 (android/app/src/main/jniLibs/<abi>/libpython3*.so,
+android/app/src/main/assets/python/)
+  The official python.org Android build, fetched by scripts/fetch-android-python.js.
+  The interpreter launcher libpython3_exec.so is built from a one-line main that calls
+  Py_BytesMain. The standard library ships trimmed (no test, idlelib, tkinter, turtledemo).
+  Copyright (c) 2001 Python Software Foundation. All rights reserved.
+  Licensed under the Python Software Foundation License Version 2.
+  https://www.python.org/
+  https://docs.python.org/3/license.html
+
+OpenSSL (jniLibs/<abi>/libssl_python.so, libcrypto_python.so)
+  Shipped inside the CPython for Android build.
+  Copyright (c) The OpenSSL Project Authors.
+  Licensed under the Apache License, Version 2.0.
+  https://www.openssl.org/
+
+SQLite (jniLibs/<abi>/libsqlite3_python.so)
+  Shipped inside the CPython for Android build. Public domain.
+  https://www.sqlite.org/copyright.html
+
+libffi, zlib, bzip2, xz (liblzma), zstd, expat, HACL* and mpdecimal
+  Statically linked into the CPython for Android extension modules
+  (assets/python/python-<abi>.zip, lib-dynload). Their license texts are reproduced in
+  "Licenses and Acknowledgements for Incorporated Software":
+  https://docs.python.org/3/license.html#licenses-and-acknowledgements-for-incorporated-software
