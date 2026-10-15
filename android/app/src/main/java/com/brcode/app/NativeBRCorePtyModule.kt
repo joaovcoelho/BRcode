@@ -5,14 +5,46 @@
  */
 package com.brcode.app
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.ParcelFileDescriptor
+import android.system.Os
+import android.system.OsConstants
 import com.brcode.specs.NativeBRCorePtySpec
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.nio.charset.StandardCharsets
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+
+/** JNI in jni/pty.cpp, linked into appmodules (KTD5). */
+object Pty {
+  init {
+    System.loadLibrary("appmodules")
+  }
+
+  /** Returns the PTY master fd; pid[0] receives the child pid. */
+  @JvmStatic
+  external fun spawn(
+    cmd: String,
+    cwd: String,
+    argv: Array<String>,
+    env: Array<String>,
+    pid: IntArray,
+    rows: Int,
+    cols: Int,
+  ): Int
+
+  @JvmStatic external fun resize(fd: Int, rows: Int, cols: Int)
+
+  /** Blocks until exit: status, or 128 + signal. */
+  @JvmStatic external fun waitFor(pid: Int): Int
+}
 
 class NativeBRCorePtyModule(reactContext: ReactApplicationContext) :
   NativeBRCorePtySpec(reactContext) {
@@ -32,26 +64,23 @@ class NativeBRCorePtyModule(reactContext: ReactApplicationContext) :
       promise.reject("FOREIGN", "outside posixRoot")
       return
     }
+    askNotificationsOnce()
     Thread {
       try {
+        prepareExecDirs(reactApplicationContext)
         val sh = shell.ifBlank { DEFAULT_SHELL }
-        // ponytail: pipes not full termios; upgrade to ptmx/JNI if apps need job control
-        val builder =
-          ProcessBuilder(sh)
-            .directory(dir)
-            .redirectErrorStream(true)
-        val exports = applyEnv(builder, env)
-        val proc = builder.start()
+        val pid = IntArray(1)
+        val envp = mergeEnv(System.getenv(), env.toHashMap())
+        // argv[0] "-sh"-style login is not needed: mksh reads $ENV for interactive shells.
+        val fd = Pty.spawn(sh, dir.path, arrayOf(sh), envp, pid, rows.toInt(), cols.toInt())
         val id = UUID.randomUUID().toString()
-        val session = Session(proc, cols.toInt(), rows.toInt())
+        val session = Session(fd, pid[0])
         sessions[id] = session
-        session.startReader()
-        if (exports.isNotEmpty()) {
-          proc.outputStream.write(exports.toByteArray(StandardCharsets.UTF_8))
-          proc.outputStream.flush()
-        }
+        val tag = "pty:$id"
+        SessionService.acquire(reactApplicationContext, tag)
+        session.start { SessionService.release(reactApplicationContext, tag) }
         promise.resolve(id)
-      } catch (err: Exception) {
+      } catch (err: Throwable) {
         promise.reject("SPAWN_FAILED", err.message, err)
       }
     }.start()
@@ -64,8 +93,8 @@ class NativeBRCorePtyModule(reactContext: ReactApplicationContext) :
       return
     }
     try {
-      session.process.outputStream.write(bytes.toByteArray(StandardCharsets.UTF_8))
-      session.process.outputStream.flush()
+      session.output.write(bytes.toByteArray(StandardCharsets.UTF_8))
+      session.output.flush()
       promise.resolve(null)
     } catch (err: Exception) {
       promise.reject("WRITE_FAILED", err.message, err)
@@ -78,8 +107,9 @@ class NativeBRCorePtyModule(reactContext: ReactApplicationContext) :
       promise.reject("DEAD", "no session")
       return
     }
-    session.cols = cols.toInt()
-    session.rows = rows.toInt()
+    if (session.exitCode == null) {
+      Pty.resize(session.pfd.fd, rows.toInt(), cols.toInt())
+    }
     promise.resolve(null)
   }
 
@@ -89,7 +119,7 @@ class NativeBRCorePtyModule(reactContext: ReactApplicationContext) :
       promise.reject("DEAD", "no session")
       return
     }
-    session.process.destroyForcibly()
+    session.hangup()
     promise.resolve(null)
   }
 
@@ -102,12 +132,37 @@ class NativeBRCorePtyModule(reactContext: ReactApplicationContext) :
     promise.resolve(session.drain())
   }
 
+  override fun waitFor(sessionId: String, promise: Promise) {
+    val session = sessions[sessionId]
+    if (session == null) {
+      promise.reject("DEAD", "no session")
+      return
+    }
+    session.onExit { code -> promise.resolve(code.toDouble()) }
+  }
+
   override fun invalidate() {
     for (session in sessions.values) {
-      session.process.destroyForcibly()
+      session.hangup()
     }
     sessions.clear()
     super.invalidate()
+  }
+
+  /** API 33+: ask once per process before the first session; the service runs either way. */
+  private fun askNotificationsOnce() {
+    if (Build.VERSION.SDK_INT < 33 || asked) {
+      return
+    }
+    asked = true
+    val activity = reactApplicationContext.currentActivity ?: return
+    if (activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+      PackageManager.PERMISSION_GRANTED
+    ) {
+      activity.runOnUiThread {
+        activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
+      }
+    }
   }
 
   private fun resolveCwd(cwd: String): File? {
@@ -125,43 +180,72 @@ class NativeBRCorePtyModule(reactContext: ReactApplicationContext) :
     return file
   }
 
-  private fun applyEnv(builder: ProcessBuilder, env: ReadableMap): String {
-    val environ = builder.environment()
-    val exports = StringBuilder()
-    for ((rawKey, rawVal) in env.toHashMap()) {
-      val key = rawKey as? String ?: continue
-      if (!ENV_KEY.matches(key)) {
-        continue
-      }
-      val value = rawVal?.toString() ?: ""
-      environ[key] = value
-      exports.append("export ").append(key).append('=').append(shellQuote(value)).append('\n')
-    }
-    return exports.toString()
-  }
-
-  private class Session(val process: Process, var cols: Int, var rows: Int) {
-    private val lock = Any()
+  private class Session(fd: Int, val pid: Int) {
+    val pfd: ParcelFileDescriptor = ParcelFileDescriptor.adoptFd(fd)
+    val output = FileOutputStream(pfd.fileDescriptor)
+    private val lock = Object()
     private val out = StringBuilder()
+    private val exitListeners = mutableListOf<(Int) -> Unit>()
+    @Volatile var exitCode: Int? = null
 
-    fun startReader() {
-      Thread {
-        val buf = ByteArray(4096)
-        val utf8 = Utf8Stream()
-        try {
-          while (true) {
-            val n = process.inputStream.read(buf)
-            if (n < 0) {
-              break
+    fun start(onDone: () -> Unit) {
+      val reader =
+        Thread {
+          val input = FileInputStream(pfd.fileDescriptor)
+          val buf = ByteArray(4096)
+          val utf8 = Utf8Stream()
+          try {
+            while (true) {
+              val n = input.read(buf)
+              if (n < 0) {
+                break
+              }
+              val text = utf8.decode(buf, n)
+              synchronized(lock) { out.append(text) }
             }
-            val text = utf8.decode(buf, n)
-            synchronized(lock) { out.append(text) }
+          } catch (_: Exception) {
+            // EIO once the last slave fd closes.
           }
+          val tail = utf8.finish()
+          synchronized(lock) { out.append(tail) }
+        }
+      reader.start()
+      Thread {
+        val code = Pty.waitFor(pid)
+        // Let the reader drain the final output; a background child holding the slave open must not block exit.
+        reader.join(500)
+        val listeners =
+          synchronized(lock) {
+            exitCode = code
+            exitListeners.toList().also { exitListeners.clear() }
+          }
+        listeners.forEach { it(code) }
+        onDone()
+      }.start()
+    }
+
+    fun onExit(fn: (Int) -> Unit) {
+      val code =
+        synchronized(lock) {
+          exitCode ?: run {
+            exitListeners.add(fn)
+            return
+          }
+        }
+      fn(code)
+    }
+
+    fun hangup() {
+      if (exitCode == null) {
+        try {
+          Os.kill(pid, OsConstants.SIGHUP)
         } catch (_: Exception) {
         }
-        val tail = utf8.finish()
-        synchronized(lock) { out.append(tail) }
-      }.start()
+      }
+      try {
+        pfd.close()
+      } catch (_: Exception) {
+      }
     }
 
     fun drain(): String {
@@ -176,8 +260,6 @@ class NativeBRCorePtyModule(reactContext: ReactApplicationContext) :
   companion object {
     const val NAME = NativeBRCorePtySpec.NAME
     private const val DEFAULT_SHELL = "/system/bin/sh"
-    private val ENV_KEY = Regex("[A-Za-z_][A-Za-z0-9_]*")
-
-    fun shellQuote(text: String): String = "'" + text.replace("'", "'\\''") + "'"
+    @Volatile private var asked = false
   }
 }

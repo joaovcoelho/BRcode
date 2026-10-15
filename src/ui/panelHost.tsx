@@ -7,6 +7,7 @@
 import {Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
 import type {TestItemDTO} from '../host/testing';
 import {Icon} from './Icon';
+import {TerminalView} from './TerminalView';
 import type {MarkerDTO} from './monaco/protocol';
 
 export const PANEL_TABS = ['terminal', 'problems', 'output', 'debug', 'testing'] as const;
@@ -41,6 +42,8 @@ export function PanelHost(props: {
   termLog: string;
   onTermCmd: (cmd: string) => void;
   onRun: () => void;
+  /** Terminal input focus drives the terminal-mode extra keys. */
+  onTermFocus?: (focused: boolean) => void;
   termPlaceholder?: string;
   termCwd?: string;
   showRestart?: boolean;
@@ -111,15 +114,17 @@ export function PanelHost(props: {
               {termCwd}
             </Text>
           ) : null}
-          <ScrollView style={styles.termLog}>
-            <Text style={styles.termText}>{termLog || termPlaceholder}</Text>
-          </ScrollView>
+          <TerminalView text={termLog || termPlaceholder} />
           <View style={styles.termInputRow}>
             <TextInput
               editable={props.open !== false}
               value={termCmd}
               onChangeText={onTermCmd}
               onSubmitEditing={onRun}
+              submitBehavior="submit"
+              onFocus={() => props.onTermFocus?.(true)}
+              onBlur={() => props.onTermFocus?.(false)}
+              testID="term-input"
               autoCapitalize="none"
               autoCorrect={false}
               style={styles.termInput}

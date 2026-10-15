@@ -12,6 +12,8 @@ export type AppDirs = {
   tmpDir: string;
   userDataPath: string;
   extensionsPath: string;
+  /** Where jniLibs executables live; LD_LIBRARY_PATH for spawned processes. */
+  nativeLibDir: string;
 };
 
 export interface Spec extends TurboModule {

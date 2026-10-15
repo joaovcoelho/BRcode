@@ -11,8 +11,7 @@ import {EXTRA_KEYS_HEIGHT} from './layout';
 /** `key` is a DOM KeyboardEvent.key name, sent as the C-EDITOR `{type:'key', key}` message. */
 export type ExtraKey = {key: string; label: string; a11y: string};
 
-// U9 adds 'terminal' (Ctrl, ^C, ^D, escape sequences).
-export type ExtraKeysMode = 'editor';
+export type ExtraKeysMode = 'editor' | 'terminal';
 
 export const EDITOR_KEYS: readonly ExtraKey[] = [
   {key: 'Escape', label: 'Esc', a11y: 'Escape'},
@@ -46,7 +45,43 @@ export const EDITOR_KEYS: readonly ExtraKey[] = [
   ).map(([key, a11y]) => ({key, label: key, a11y})),
 ];
 
-const KEYS: Record<ExtraKeysMode, readonly ExtraKey[]> = {editor: EDITOR_KEYS};
+/** Terminal mode: `Ctrl` is sticky (applies to the next typed letter); the rest write PTY bytes. */
+export const TERMINAL_KEYS: readonly ExtraKey[] = [
+  {key: 'Ctrl', label: 'Ctrl', a11y: 'Control, applies to next key'},
+  {key: '^C', label: '^C', a11y: 'Interrupt'},
+  {key: '^D', label: '^D', a11y: 'End of input'},
+  {key: 'Escape', label: 'Esc', a11y: 'Escape'},
+  {key: 'Tab', label: 'Tab', a11y: 'Tab'},
+  {key: 'ArrowLeft', label: '←', a11y: 'Left arrow'},
+  {key: 'ArrowUp', label: '↑', a11y: 'Up arrow'},
+  {key: 'ArrowDown', label: '↓', a11y: 'Down arrow'},
+  {key: 'ArrowRight', label: '→', a11y: 'Right arrow'},
+  ...(['|', '/', '-', '~', '&', '>'] as const).map(key => ({key, label: key, a11y: key})),
+];
+
+const TERMINAL_BYTES: {[key: string]: string} = {
+  '^C': '\x03',
+  '^D': '\x04',
+  Escape: '\x1b',
+  Tab: '\t',
+  ArrowUp: '\x1b[A',
+  ArrowDown: '\x1b[B',
+  ArrowRight: '\x1b[C',
+  ArrowLeft: '\x1b[D',
+};
+
+/** Bytes a terminal-mode key writes to the PTY; `ctrl` maps a letter to its control byte. */
+export function terminalKeyBytes(key: string, ctrl = false): string {
+  if (ctrl && /^[a-z]$/i.test(key)) {
+    return String.fromCharCode(key.toUpperCase().charCodeAt(0) - 64);
+  }
+  return TERMINAL_BYTES[key] ?? key;
+}
+
+const KEYS: Record<ExtraKeysMode, readonly ExtraKey[]> = {
+  editor: EDITOR_KEYS,
+  terminal: TERMINAL_KEYS,
+};
 
 type Props = {
   mode: ExtraKeysMode;
@@ -54,10 +89,12 @@ type Props = {
   /** The target (Monaco's text input) holds focus; the row is useless otherwise. */
   focused: boolean;
   onKey: (key: string) => void;
+  /** Terminal mode: sticky Ctrl is armed. */
+  ctrlActive?: boolean;
 };
 
 /** Coding keys directly above the soft keyboard (R6). Taps never take focus from the WebView. */
-export function ExtraKeys({mode, keyboardHeight, focused, onKey}: Props) {
+export function ExtraKeys({mode, keyboardHeight, focused, onKey, ctrlActive}: Props) {
   if (!(keyboardHeight > 0) || !focused) {
     return null;
   }
@@ -75,8 +112,12 @@ export function ExtraKeys({mode, keyboardHeight, focused, onKey}: Props) {
           focusable={false}
           accessibilityRole="button"
           accessibilityLabel={k.a11y}
+          accessibilityState={k.key === 'Ctrl' ? {selected: !!ctrlActive} : undefined}
           onPress={() => onKey(k.key)}
-          style={({pressed}) => [styles.key, pressed && styles.pressed]}
+          style={({pressed}) => [
+            styles.key,
+            (pressed || (k.key === 'Ctrl' && ctrlActive)) && styles.pressed,
+          ]}
         >
           <Text style={styles.label}>{k.label}</Text>
         </Pressable>

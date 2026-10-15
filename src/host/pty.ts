@@ -4,6 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
+import NativeBRCoreApp from '../../specs/NativeBRCoreApp';
 import NativeBRCorePty from '../../specs/NativeBRCorePty';
 import {FileError, toAbs} from '../core/files';
 import {getPublishedIdentity} from '../core/workspace';
@@ -29,6 +30,23 @@ export type TerminalSessionDTO = {
 
 const DEFAULT_SHELL = '/system/bin/sh';
 
+/** Exit codes reported by native waitFor, consumed by read() once output is drained. */
+const exits = new Map<string, number>();
+
+/** KTD5 shell env: bundled bin first, app-private HOME/TMPDIR, mkshrc with the OSC 633;D prompt. */
+export function shellEnv(): {[k: string]: string} {
+  const dirs = NativeBRCoreApp.appDirs();
+  const files = dirs.appRoot;
+  return {
+    PATH: `${files}/bin:/system/bin`,
+    HOME: `${files}/home`,
+    TMPDIR: dirs.tmpDir,
+    LD_LIBRARY_PATH: dirs.nativeLibDir,
+    ENV: `${files}/etc/mkshrc`,
+    TERM: 'xterm-256color',
+  };
+}
+
 export async function spawn(dto: Partial<PtySpawnDTO> = {}): Promise<TerminalSessionDTO> {
   const identity = getPublishedIdentity();
   if (!identity) {
@@ -40,9 +58,13 @@ export async function spawn(dto: Partial<PtySpawnDTO> = {}): Promise<TerminalSes
   }
   const cols = dto.cols ?? 80;
   const rows = dto.rows ?? 24;
-  const env = dto.env ?? {};
+  const env = {...shellEnv(), ...dto.env};
   const shell = dto.shell ?? DEFAULT_SHELL;
   const id = await NativeBRCorePty.spawn(cwd, cols, rows, env, shell);
+  NativeBRCorePty.waitFor(id).then(
+    code => exits.set(id, code),
+    () => {},
+  );
   return {id, title: shellName(shell), cwd};
 }
 
@@ -53,6 +75,13 @@ export async function write(sessionId: string, bytes: string): Promise<void> {
 /** C-PTY data pump until Terminal/01. */
 export async function read(sessionId: string): Promise<PtyEvent> {
   const bytes = await NativeBRCorePty.read(sessionId);
+  const code = exits.get(sessionId);
+  if (!bytes && code !== undefined) {
+    exits.delete(sessionId);
+    // Frees the native session; the process is already reaped, so nothing is signalled.
+    NativeBRCorePty.kill(sessionId).catch(() => {});
+    return {type: 'exit', code};
+  }
   return {type: 'data', bytes};
 }
 

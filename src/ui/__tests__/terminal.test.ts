@@ -18,6 +18,10 @@ jest.mock('../../host/workspace', () => ({
   getWorkspaceIdentity: jest.fn(),
 }));
 
+jest.mock('../../host/mirror', () => ({
+  syncPosix: jest.fn(() => Promise.resolve({})),
+}));
+
 import {getWorkspaceIdentity} from '../../host/workspace';
 import * as pty from '../../host/pty';
 import {
@@ -32,7 +36,14 @@ import {
   restartTerm,
   submitTerm,
   attachTerm,
+  SCROLLBACK,
+  createScreen,
+  feedScreen,
+  screenText,
+  commandEndSync,
 } from '../terminal';
+import {syncPosix} from '../../host/mirror';
+import {terminalKeyBytes} from '../ExtraKeys';
 
 const POSIX = 'file:///data/user/0/com.brcode.app/files/ws';
 const FILES_DIR = '/data/user/0/com.brcode.app/files';
@@ -69,8 +80,7 @@ describe('G-PTY from UI', () => {
       cwd: POSIX,
       cols: SIZE.cols,
       rows: SIZE.rows,
-      env: {},
-      shell: '/system/bin/sh',
+        shell: '/system/bin/sh',
     });
     expect(spawn.mock.calls[0][0].cwd).not.toBe(FILES_DIR);
     await submitTerm(bind, 'echo hi\n', {size: SIZE, probe: runCommand});
@@ -128,5 +138,72 @@ describe('G-PTY from UI', () => {
     attachTerm(bind, {id: 'sess-task', title: 'echo', cwd: POSIX});
     expect(bind.mode).toBe('pty');
     expect(bind.session?.title).toBe('echo');
+  });
+});
+
+function render(...chunks: string[]): string {
+  const screen = createScreen();
+  for (const c of chunks) {
+    feedScreen(screen, c);
+  }
+  return screenText(screen);
+}
+
+describe('line-mode renderer (KTD6)', () => {
+  test('strips SGR and cursor CSI codes', () => {
+    expect(render('\x1b[1;32mgreen\x1b[0m \x1b[2Aup\x1b[K')).toBe('green up');
+  });
+
+  test('\\r overwrites from column 0, \\r\\n is a plain newline', () => {
+    expect(render('50%\r100%\r\nnext')).toBe('100%\nnext');
+    expect(render('abcdef\rXY')).toBe('XYcdef');
+  });
+
+  test('\\b moves back so the next char overwrites', () => {
+    expect(render('abc\b\bZ')).toBe('aZc');
+    expect(render('ab\b \b')).toBe('a ');
+  });
+
+  test('escape split across chunks is still stripped', () => {
+    expect(render('a\x1b[3', '1mb', '\x1b]633;', 'D\x07c')).toBe('abc');
+  });
+
+  test('clear screen empties the buffer', () => {
+    expect(render('old\nlines\n\x1b[H\x1b[2Jnew')).toBe('new');
+  });
+
+  test('scrollback caps at 5000 lines', () => {
+    const screen = createScreen();
+    feedScreen(screen, Array.from({length: SCROLLBACK + 50}, (_, i) => `l${i}`).join('\n'));
+    const lines = screenText(screen).split('\n');
+    expect(SCROLLBACK).toBe(5000);
+    expect(lines.length).toBe(SCROLLBACK);
+    expect(lines[lines.length - 1]).toBe(`l${SCROLLBACK + 49}`);
+  });
+
+  test('OSC 633;D is stripped and fires one debounced syncPosix', () => {
+    jest.useFakeTimers();
+    (syncPosix as jest.Mock).mockClear();
+    const onEnd = commandEndSync();
+    const screen = createScreen();
+    feedScreen(screen, '\x1b]633;D\x07ws $ ls\r\nx\r\n\x1b]633;D\x07ws $ ', onEnd);
+    expect(screenText(screen)).toBe('ws $ ls\nx\nws $ ');
+    expect(syncPosix).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(1000);
+    expect(syncPosix).toHaveBeenCalledTimes(1);
+    jest.useRealTimers();
+  });
+});
+
+describe('terminal-mode extra keys', () => {
+  test('arrows are escape sequences, ^C and ^D control bytes, Ctrl+letter', () => {
+    expect(terminalKeyBytes('ArrowUp')).toBe('\x1b[A');
+    expect(terminalKeyBytes('ArrowLeft')).toBe('\x1b[D');
+    expect(terminalKeyBytes('^C')).toBe('\x03');
+    expect(terminalKeyBytes('^D')).toBe('\x04');
+    expect(terminalKeyBytes('Escape')).toBe('\x1b');
+    expect(terminalKeyBytes('d', true)).toBe('\x04');
+    expect(terminalKeyBytes('C', true)).toBe('\x03');
+    expect(terminalKeyBytes('d')).toBe('d');
   });
 });

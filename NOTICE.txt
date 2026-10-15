@@ -14,3 +14,12 @@ Codicons (android/app/src/main/assets/fonts/codicon.ttf)
 Monaco Editor (android/app/src/main/assets/monaco/)
   Copyright (c) Microsoft Corporation. MIT License.
   https://github.com/microsoft/monaco-editor
+
+Termux terminal-emulator (android/app/src/main/jni/pty.cpp)
+  The PTY spawn sequence (ptmx setup, fork, signal unblock, setsid, fd cleanup,
+  clearenv/putenv, execvp) is derived from termux.c in the Termux terminal-emulator
+  library.
+  Copyright (c) Termux contributors.
+  Licensed under the Apache License, Version 2.0.
+  https://github.com/termux/termux-app/blob/master/terminal-emulator/src/main/jni/termux.c
+  https://www.apache.org/licenses/LICENSE-2.0

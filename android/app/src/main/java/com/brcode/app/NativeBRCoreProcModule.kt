@@ -5,8 +5,6 @@
  */
 package com.brcode.app
 
-import android.content.Context
-import android.system.Os
 import com.brcode.specs.NativeBRCoreProcSpec
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
@@ -176,43 +174,7 @@ class NativeBRCoreProcModule(reactContext: ReactApplicationContext) :
     super.invalidate()
   }
 
-  /**
-   * filesDir/bin: fixed names for executables shipped as jniLibs (`node` -> nativeLibraryDir/libnode.so)
-   * plus the JS assets Node runs (sibling of `node`, see extHost.ts and extensions.ts).
-   * SELinux checks the symlink target, so exec through it is allowed. Rebuilt per install.
-   */
-  private val binDir: File by lazy { prepareBin() }
-
-  private fun prepareBin(): File {
-    val ctx = reactApplicationContext
-    val libDir = ctx.applicationInfo.nativeLibraryDir
-    val bin = File(ctx.filesDir, "bin")
-    @Suppress("DEPRECATION")
-    val installed = ctx.packageManager.getPackageInfo(ctx.packageName, 0).lastUpdateTime
-    val stamp = execStamp(libDir, installed)
-    val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    if (!farmStale(prefs.getString(STAMP_KEY, null), stamp)) {
-      return bin
-    }
-    bin.deleteRecursively()
-    // Pre-jniLibs Node copy: SELinux refuses to exec it (execute_no_trans) and it is ~118 MB.
-    File(ctx.filesDir, "node").deleteRecursively()
-    bin.mkdirs()
-    for (name in EXECUTABLES) {
-      val lib = File(libDir, "lib$name.so")
-      if (lib.exists()) {
-        Os.symlink(lib.path, File(bin, name).path)
-      }
-    }
-    for (asset in SCRIPTS) {
-      try {
-        ctx.assets.open(asset).use { input -> File(bin, asset).outputStream().use { input.copyTo(it) } }
-      } catch (_: Exception) {
-      }
-    }
-    prefs.edit().putString(STAMP_KEY, stamp).commit()
-    return bin
-  }
+  private val binDir: File by lazy { prepareExecDirs(reactApplicationContext) }
 
   private fun withExecEnv(builder: ProcessBuilder): ProcessBuilder {
     val env = builder.environment()
@@ -278,11 +240,6 @@ class NativeBRCoreProcModule(reactContext: ReactApplicationContext) :
 
   companion object {
     const val NAME = NativeBRCoreProcSpec.NAME
-    private const val PREFS = "brcode.exec"
-    private const val STAMP_KEY = "binStamp"
-    // jniLibs/<abi>/lib<name>.so, linked as filesDir/bin/<name> when packaged.
-    private val EXECUTABLES = listOf("node", "git")
-    private val SCRIPTS = listOf("eh-bootstrap.js", "vsix-unpack.js")
 
     private fun shellQuote(text: String): String =
       "'" + text.replace("'", "'\\''") + "'"

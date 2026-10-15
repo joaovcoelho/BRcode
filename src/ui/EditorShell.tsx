@@ -145,7 +145,7 @@ import { CardModal, onEscapeKey } from './overlays/CardModal';
 import { SafeModal } from './overlays/SafeModal';
 import { MonacoEditor, type MonacoHandle } from './MonacoEditor';
 import { WelcomeEditor } from './WelcomeEditor';
-import { ExtraKeys } from './ExtraKeys';
+import { ExtraKeys, terminalKeyBytes } from './ExtraKeys';
 import { useEditorTabs, useHotExit } from './useEditorTabs';
 import { PanelHost, toggleTerminalPanel, type PanelTabId } from './panelHost';
 import { MAX_SEARCH_HITS, type SearchHit } from './searchHits';
@@ -160,8 +160,13 @@ import {
   startPump,
   submitTerm,
   attachTerm,
+  commandEndSync,
+  createScreen,
+  feedScreen,
+  screenText,
   type TermMode,
 } from './terminal';
+import { write as ptyWrite } from '../host/pty';
 
 type NameKind = 'new' | 'file' | 'folder' | 'rename' | 'copy' | 'goto' | null;
 const NAME_TITLE: Record<Exclude<NameKind, null>, string> = {
@@ -246,6 +251,20 @@ export function EditorShell() {
   const [termMode, setTermMode] = useState<TermMode>('idle');
   const [termSessionId, setTermSessionId] = useState<string | null>(null);
   const term = useRef(createTermBind());
+  const termScreen = useRef(createScreen());
+  const onCommandEnd = useRef(commandEndSync());
+  const appendTerm = useCallback((text: string) => {
+    feedScreen(termScreen.current, text, onCommandEnd.current);
+    setTermLog(screenText(termScreen.current));
+  }, []);
+  const [termFocused, setTermFocused] = useState(false);
+  const [ctrlArmed, setCtrlArmed] = useState(false);
+  const termBytes = (bytes: string) => {
+    const session = term.current.session;
+    if (term.current.mode === 'pty' && session) {
+      void ptyWrite(session.id, bytes).catch(() => {});
+    }
+  };
   const syncTermChrome = () => {
     setTermMode(term.current.mode);
     setTermSessionId(term.current.session?.id ?? null);
@@ -437,26 +456,26 @@ export function EditorShell() {
       try {
         const note = await openTerm(term.current, ptySize(width, DEFAULT_PANEL_HEIGHT));
         if (note) {
-          setTermLog((prev) => `${prev}${note}`);
+          appendTerm(note);
         }
         syncTermChrome();
       } catch (err) {
-        setTermLog((prev) => `${prev}${err instanceof Error ? err.message : String(err)}\n${PROBE_LABEL}\n`);
+        appendTerm(`${err instanceof Error ? err.message : String(err)}\n${PROBE_LABEL}\n`);
         syncTermChrome();
       }
     })();
-  }, [panelOpen, panelTab, workspaceUri, width]);
+  }, [panelOpen, panelTab, workspaceUri, width, appendTerm]);
 
   useEffect(() => {
     if (!panelOpen || panelTab !== 'terminal' || termMode !== 'pty' || !termSessionId) {
       return;
     }
     return startPump(term.current, (event) => {
-      setTermLog((prev) => `${prev}${formatPtyEvent(event)}`);
+      appendTerm(formatPtyEvent(event));
       setTermMode(term.current.mode);
       setTermSessionId(term.current.session?.id ?? null);
     });
-  }, [panelOpen, panelTab, termMode, termSessionId]);
+  }, [panelOpen, panelTab, termMode, termSessionId, appendTerm]);
 
   useEffect(() => {
     if (!panelOpen || panelTab !== 'terminal') {
@@ -868,25 +887,49 @@ export function EditorShell() {
         probe: (probeCmd) => files().runCommand(probeCmd),
       });
       if (extra) {
-        setTermLog((prev) => `${prev}${extra}`);
+        appendTerm(extra);
       }
       syncTermChrome();
       setError(null);
     } catch (err) {
-      setTermLog(
-        (prev) => `${prev}${err instanceof Error ? err.message : String(err)}\n`,
-      );
+      appendTerm(`${err instanceof Error ? err.message : String(err)}\n`);
       syncTermChrome();
+    }
+  };
+
+  // Sticky Ctrl: the next letter typed into the terminal input becomes a control byte.
+  const onTermCmd = (next: string) => {
+    if (ctrlArmed && next.length === termCmd.length + 1 && next.startsWith(termCmd)) {
+      setCtrlArmed(false);
+      termBytes(terminalKeyBytes(next.slice(-1), true));
+      return;
+    }
+    setTermCmd(next);
+  };
+
+  const onTermKey = (key: string) => {
+    if (key === 'Ctrl') {
+      setCtrlArmed((on) => !on);
+    } else if (key === 'Tab') {
+      // ponytail: line-mode input; Tab hands the typed prefix to the shell for completion.
+      termBytes(`${termCmd}\t`);
+      setTermCmd('');
+    } else if (key.length === 1) {
+      setTermCmd((cmd) => cmd + key);
+    } else {
+      termBytes(terminalKeyBytes(key));
     }
   };
 
   const onRestartTerm = async () => {
     try {
       const note = await restartTerm(term.current, ptySize(width, DEFAULT_PANEL_HEIGHT));
-      setTermLog(note);
+      termScreen.current = createScreen();
+      appendTerm(note);
       syncTermChrome();
     } catch (err) {
-      setTermLog(err instanceof Error ? err.message : String(err));
+      termScreen.current = createScreen();
+      appendTerm(err instanceof Error ? err.message : String(err));
       syncTermChrome();
     }
   };
@@ -1470,7 +1513,8 @@ export function EditorShell() {
         onClose={() => setPanelOpen(false)}
         termCmd={termCmd}
         termLog={termLog}
-        onTermCmd={setTermCmd}
+        onTermCmd={onTermCmd}
+        onTermFocus={setTermFocused}
         onRun={() => void runTerm()}
         termPlaceholder={termMode === 'probe' ? PROBE_LABEL : ''}
         termCwd={term.current.session?.cwd ?? getWorkspaceIdentity()?.posixRoot ?? ''}
@@ -1763,12 +1807,22 @@ export function EditorShell() {
       ) : (
         mainColumn
       )}
-      <ExtraKeys
-        mode="editor"
-        keyboardHeight={keyboard}
-        focused={editorFocused && !!selectedUri && !activeWebview}
-        onKey={(key) => monaco.current?.key(key)}
-      />
+      {termFocused && layout.panelOpen && panelTab === 'terminal' ? (
+        <ExtraKeys
+          mode="terminal"
+          keyboardHeight={keyboard}
+          focused
+          ctrlActive={ctrlArmed}
+          onKey={onTermKey}
+        />
+      ) : (
+        <ExtraKeys
+          mode="editor"
+          keyboardHeight={keyboard}
+          focused={editorFocused && !!selectedUri && !activeWebview}
+          onKey={(key) => monaco.current?.key(key)}
+        />
+      )}
 
       <SafeModal visible={menuOpen} onRequestClose={() => setMenuOpen(false)}>
         <Pressable style={styles.menuScrim} onPress={() => setMenuOpen(false)}>

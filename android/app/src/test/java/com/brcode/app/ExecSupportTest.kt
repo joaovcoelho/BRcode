@@ -13,14 +13,14 @@ import org.junit.Test
 class ExecSupportTest {
   @Test
   fun multibyteSplitAcrossChunksDecodes() {
-    val bytes = "a€b😀c".toByteArray(Charsets.UTF_8)
+    val bytes = "a\u20ACb\uD83D\uDE00c".toByteArray(Charsets.UTF_8)
     for (cut in 0..bytes.size) {
       val stream = Utf8Stream()
       val text =
         stream.decode(bytes.copyOfRange(0, cut), cut) +
           stream.decode(bytes.copyOfRange(cut, bytes.size), bytes.size - cut) +
           stream.finish()
-      assertEquals("cut=$cut", "a€b😀c", text)
+      assertEquals("cut=$cut", "a\u20ACb\uD83D\uDE00c", text)
     }
   }
 
@@ -39,5 +39,19 @@ class ExecSupportTest {
     assertFalse(farmStale(current, current))
     assertTrue(farmStale(execStamp("/data/app/~~B/com.brcode.app-2/lib/x86_64", 100L), current))
     assertTrue(farmStale(execStamp("/data/app/~~A/com.brcode.app-1/lib/x86_64", 99L), current))
+  }
+
+  @Test
+  fun mergeEnvOverlaysValidKeysOnly() {
+    val env = mergeEnv(mapOf("PATH" to "/system/bin", "ANDROID_DATA" to "/data"),
+      mapOf("PATH" to "/f/bin:/system/bin", "bad key" to "x", "HOME" to null))
+    assertEquals(listOf("PATH=/f/bin:/system/bin", "ANDROID_DATA=/data", "HOME="), env.toList())
+  }
+
+  @Test
+  fun mkshrcPromptEmitsCommandEndMarker() {
+    assertTrue(MKSHRC.contains("PS1="))
+    assertTrue(MKSHRC.contains("\\e]633;D\\a"))
+    assertTrue(MKSHRC.contains("PWD##*/"))
   }
 }
