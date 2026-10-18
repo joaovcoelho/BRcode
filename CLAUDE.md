@@ -38,6 +38,7 @@ cd android && ./gradlew :app:assembleDebug   # APK -> android/app/build/outputs/
 Asset prep (also run by `preandroid`) writes into `android/app/src/main/assets/`:
 - `scripts/copy-monaco.js` copies `monaco-editor` and generates the editor HTML.
 - `scripts/copy-eh-bootstrap.js` copies `src/host/eh-bootstrap.js` and `vsix-unpack.js`.
+- `scripts/build-eh.js --skip-install --android` (not in `preandroid`: needs vendor `npm ci`) bundles the vendor extension host and `src/sidecar` into `assets/eh/dist.zip`. Without it the APK falls back to the `eh-bootstrap.js` shim.
 - `scripts/fetch-android-node.js` downloads Node 24 for arm64 and x86_64 into `android/app/src/main/jniLibs/<abi>/libnode.so` (sha256-pinned). Android only allows exec from `nativeLibraryDir`, so `NativeBRCoreProcModule` links `filesDir/bin/node` to it.
 
 Local toolchain on this machine:

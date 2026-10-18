@@ -1,0 +1,134 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file for details.
+ */
+
+/// <reference types="node" />
+
+// Desktop integration: the bundled sidecar forks the real vendor extension host, reaches
+// Initialized, activates the brcode-noop fixture and runs its command. Needs the vendor EH
+// bundle (node scripts/build-eh.js); skips with a message when it is absent (CI quality job).
+
+import {execFileSync, spawn, type ChildProcess} from 'child_process';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+
+const ROOT = path.resolve(__dirname, '../../..');
+const VENDOR_EH = path.join(ROOT, 'vendor/vscode/out-brcode-eh');
+const FIXTURE = path.join(ROOT, 'src/host/__tests__/fixtures/brcode-noop');
+const HAVE_VENDOR = fs.existsSync(VENDOR_EH);
+
+if (!HAVE_VENDOR) {
+  console.log(`sidecar integration tests skipped: ${VENDOR_EH} is absent (run node scripts/build-eh.js)`);
+}
+
+type Msg = {type: string; [key: string]: unknown};
+
+let tmp = '';
+let dist = '';
+
+function startSidecar(trusted: boolean, preArgs: string[] = []) {
+  const files = fs.mkdtempSync(path.join(tmp, 'f'));
+  const posixRoot = path.join(files, 'workspaces', 'abc123');
+  const extensionsDir = path.join(files, 'extensions');
+  fs.mkdirSync(posixRoot, {recursive: true});
+  fs.cpSync(FIXTURE, path.join(extensionsDir, 'brcode.brcode-noop-0.0.1'), {recursive: true});
+  const child: ChildProcess = spawn(process.execPath, [...preArgs, path.join(dist, 'sidecar.js')], {
+    cwd: posixRoot,
+    stdio: ['pipe', 'pipe', 'inherit'],
+  });
+  const msgs: Msg[] = [];
+  let carry = '';
+  child.stdout!.setEncoding('utf8');
+  child.stdout!.on('data', (chunk: string) => {
+    const lines = (carry + chunk).split('\n');
+    carry = lines.pop() ?? '';
+    for (const line of lines) {
+      try {
+        msgs.push(JSON.parse(line));
+      } catch {
+        // not a protocol line
+      }
+    }
+  });
+  const send = (msg: object) => child.stdin!.write(JSON.stringify(msg) + '\n');
+  const waitFor = async (pred: (m: Msg) => boolean, ms = 20000): Promise<Msg> => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      const hit = msgs.find(pred);
+      if (hit) {
+        return hit;
+      }
+      await new Promise<void>(r => setTimeout(r, 25));
+    }
+    throw new Error(`timed out; got ${JSON.stringify(msgs.map(m => m.type))}`);
+  };
+  send({
+    type: 'start',
+    posixRoot,
+    extensionsDir,
+    stateDir: path.join(files, 'eh'),
+    trusted,
+    disabledExtensionIds: [],
+    quality: 'stable',
+  });
+  return {child, msgs, send, waitFor, files};
+}
+
+const children: ChildProcess[] = [];
+
+(HAVE_VENDOR ? describe : describe.skip)('sidecar + vendor extension host', () => {
+  beforeAll(() => {
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'brs-'));
+    dist = path.join(tmp, 'dist');
+    execFileSync(process.execPath, [path.join(ROOT, 'scripts/build-eh.js'), '--out', dist, '--skip-install'], {
+      stdio: 'ignore',
+    });
+  }, 180000);
+
+  afterEach(() => {
+    children.splice(0).forEach(c => c.kill());
+  });
+
+  afterAll(() => {
+    fs.rmSync(tmp, {recursive: true, force: true});
+  });
+
+  test('reaches initialized, activates the * fixture and runs its command', async () => {
+    const s = startSidecar(true);
+    children.push(s.child);
+    const cmds = await s.waitFor(m => m.type === 'commands');
+    expect(cmds.items).toEqual([{id: 'brcodeNoop.hello', title: 'BRcode Noop: Hello'}]);
+    const init = await s.waitFor(m => m.type === 'initialized');
+    expect(init.extensions).toBe(1);
+    // The socket lives under stateDir/run (filesDir/eh/run on device), never /tmp.
+    expect(String(init.socket).startsWith(path.join(s.files, 'eh', 'run') + path.sep)).toBe(true);
+    await s.waitFor(m => m.type === 'activated' && m.id === 'brcode.brcode-noop');
+    s.send({type: 'rpc', id: 1, name: 'executeContributedCommand', args: 'brcodeNoop.hello'});
+    const res = await s.waitFor(m => m.type === 'rpcResult' && m.id === 1);
+    expect(res.result).toBe('hello 1');
+    // Unbuilt services answer and say so instead of hanging the host.
+    expect(s.msgs.some(m => m.type === 'log' && /not supported in BRcode/.test(String(m.text)))).toBe(true);
+  }, 30000);
+
+  test('under the preload the host reads linux and BRCODE_REAL_PLATFORM=android', async () => {
+    const fake = path.join(tmp, 'fake-android.cjs');
+    fs.writeFileSync(fake, "Object.defineProperty(process, 'platform', {value: 'android'});\n");
+    const s = startSidecar(true, ['--require', fake, '--require', path.join(dist, 'eh-preload.cjs')]);
+    children.push(s.child);
+    const line = await s.waitFor(m => m.type === 'log' && /brcode-noop activated/.test(String(m.text)));
+    expect(line.text).toContain('platform=linux os=linux real=android');
+  }, 30000);
+
+  test('an untrusted workspace runs in restricted mode', async () => {
+    const s = startSidecar(false);
+    children.push(s.child);
+    const init = await s.waitFor(m => m.type === 'initialized');
+    expect(init).toMatchObject({extensions: 0, restricted: 1});
+    expect((await s.waitFor(m => m.type === 'commands')).items).toEqual([]);
+    await new Promise<void>(r => setTimeout(r, 500));
+    expect(s.msgs.some(m => m.type === 'activated')).toBe(false);
+  }, 30000);
+});

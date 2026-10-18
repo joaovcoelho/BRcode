@@ -33,6 +33,16 @@ jest.mock('../../../specs/NativeBRCoreFS', () => ({
   },
 }));
 
+jest.mock('../../../specs/NativeBRCoreApp', () => ({
+  __esModule: true,
+  default: {
+    appDirs: jest.fn(() => ({
+      appRoot: '/data/user/0/com.brcode.app/files',
+      extensionsPath: '/data/user/0/com.brcode.app/files/extensions',
+    })),
+  },
+}));
+
 jest.mock('../../../specs/NativeBRCoreProc', () => ({
   __esModule: true,
   default: {
@@ -90,7 +100,7 @@ describe('G-EXT', () => {
       version: '1.0.0',
       name: 'Fixture',
       enablement: 'enabled',
-      location: 'file:///data/user/0/com.brcode.app/files/.brcode/ext/brcode.fixture-1.0.0',
+      location: 'file:///data/user/0/com.brcode.app/files/extensions/brcode.fixture-1.0.0',
     });
     expect(listExtensions()).toEqual([dto]);
   });
@@ -118,7 +128,7 @@ describe('G-EXT', () => {
       version: '1.0.0',
       name: 'Fixture',
       enablement: 'enabled',
-      location: 'file:///data/user/0/com.brcode.app/files/.brcode/ext/brcode.fixture-1.0.0',
+      location: 'file:///data/user/0/com.brcode.app/files/extensions/brcode.fixture-1.0.0',
     });
     expect(listExtensions()).toHaveLength(1);
   });

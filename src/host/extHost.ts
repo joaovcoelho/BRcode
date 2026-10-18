@@ -5,6 +5,8 @@
  */
 
 import {getServices} from '../core';
+import {contributeCommand} from '../core/commands';
+import {getPublishedIdentity} from '../core/workspace';
 import {
   IExtHostService,
   type ExtHostSpawnAdapter,
@@ -13,6 +15,7 @@ import {
   type ExtHostStatusDTO,
   type SidecarHooks,
 } from '../core/extHost';
+import {storageGet, storageSet} from './configuration';
 import {setMarkers} from './markers';
 import {appendOutput} from './output';
 
@@ -24,6 +27,40 @@ export type {
   SidecarHooks,
 };
 
+export const RESTART_EXT_HOST_COMMAND_ID = 'workbench.action.restartExtensionHost';
+export const EXT_HOST_STATUS_COMMAND_ID = 'brcode.extensionHost.showStatus';
+export const TRUST_WORKSPACE_COMMAND_ID = 'brcode.workspace.trust';
+export const RESTRICT_WORKSPACE_COMMAND_ID = 'brcode.workspace.restrict';
+
+const TRUST_KEY = 'workspace.trust';
+
+/** Trust is stored per posixRoot in app storage; a folder starts untrusted (restricted mode). */
+export function isWorkspaceTrusted(posixRoot: string): boolean {
+  let bag;
+  try {
+    bag = storageGet(TRUST_KEY, 'app');
+  } catch {
+    return false; // no configuration service (unit tests): fail closed
+  }
+  return bag !== null && typeof bag === 'object' && !Array.isArray(bag) && bag[posixRoot] === true;
+}
+
+export async function setWorkspaceTrust(trusted: boolean): Promise<ExtHostStatusDTO> {
+  const posixRoot = getPublishedIdentity()?.posixRoot;
+  if (!posixRoot) {
+    throw new Error('no workspace');
+  }
+  const raw = storageGet(TRUST_KEY, 'app');
+  const bag = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? {...raw} : {};
+  if (trusted) {
+    bag[posixRoot] = true;
+  } else {
+    delete bag[posixRoot];
+  }
+  await storageSet(TRUST_KEY, bag, 'app');
+  return restartExtHost();
+}
+
 export function startExtHost(dto?: Partial<ExtHostStartDTO>): Promise<ExtHostStatusDTO> {
   let disabled = dto?.disabledExtensionIds;
   if (!disabled) {
@@ -33,7 +70,31 @@ export function startExtHost(dto?: Partial<ExtHostStartDTO>): Promise<ExtHostSta
       disabled = [];
     }
   }
-  return getServices().get(IExtHostService).start({...dto, disabledExtensionIds: disabled});
+  const posixRoot = dto?.posixRoot ?? getPublishedIdentity()?.posixRoot;
+  const trusted = dto?.trusted ?? (posixRoot ? isWorkspaceTrusted(posixRoot) : false);
+  return getServices().get(IExtHostService).start({...dto, disabledExtensionIds: disabled, trusted});
+}
+
+/** R31 Restart action: also resets the auto-restart budget. */
+export async function restartExtHost(): Promise<ExtHostStatusDTO> {
+  await stopExtHost();
+  return startExtHost();
+}
+
+export function describeExtHostStatus(status: ExtHostStatusDTO): string {
+  const posixRoot = getPublishedIdentity()?.posixRoot;
+  const mode = posixRoot && !isWorkspaceTrusted(posixRoot) ? ', restricted mode' : '';
+  const pid = status.pid != null ? ` (pid ${status.pid})` : '';
+  const error = status.lastError ? `: ${status.lastError}` : '';
+  return `Extension host ${status.state}${pid}${mode}${error}`;
+}
+
+/** Palette entries; EditorShell dispatches them so it can show the resulting status. */
+export function registerExtHostCommands(): void {
+  contributeCommand({id: RESTART_EXT_HOST_COMMAND_ID, title: 'Developer: Restart Extension Host'});
+  contributeCommand({id: EXT_HOST_STATUS_COMMAND_ID, title: 'Developer: Show Extension Host Status'});
+  contributeCommand({id: TRUST_WORKSPACE_COMMAND_ID, title: 'Workspaces: Trust This Folder'});
+  contributeCommand({id: RESTRICT_WORKSPACE_COMMAND_ID, title: 'Workspaces: Restrict This Folder'});
 }
 
 export function stopExtHost(): Promise<void> {

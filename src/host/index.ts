@@ -16,7 +16,7 @@ import {registerWorkspace} from '../core/workspace';
 import {registerDebug} from './debug';
 import {registerRun} from './run';
 import {registerExtensions} from './extensions';
-import {wireExtHostSidecar} from './extHost';
+import {registerExtHostCommands, wireExtHostSidecar} from './extHost';
 import {registerLanguageFeatures} from './languageFeatures';
 import {registerOutput} from './output';
 import {registerScm} from './scm';
@@ -61,6 +61,7 @@ function startHost(configFs?: ConfigFs): HostHandle {
     registerMarkers();
     registerOutput();
     wireExtHostSidecar();
+    registerExtHostCommands();
     registerScm();
     registerDebug();
     registerRun();

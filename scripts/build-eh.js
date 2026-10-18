@@ -6,13 +6,18 @@
 
 // Builds the vendor Extension Host (U13, KTD8) and assembles a reh-style layout:
 //   <out>/package.json, <out>/product.json, <out>/out/{bootstrap-fork.js,
-//   vs/workbench/api/node/extensionHostProcess.js}, <out>/node_modules (JS only)
+//   vs/workbench/api/node/extensionHostProcess.js}, <out>/node_modules (JS only),
+//   <out>/sidecar.js (src/sidecar bundled against vendor src, KTD19),
+//   <out>/eh-preload.cjs (KTD18 platform preload)
 //
-// usage: node scripts/build-eh.js [--out <dir>] [--skip-install] [--minify]
-//   default --out is android/app/src/main/assets/eh
+// usage: node scripts/build-eh.js [--out <dir>] [--skip-install] [--minify] [--android]
+//   default --out is build/eh
+//   --android also writes android/app/src/main/assets/eh/{dist.zip,stamp}; the app unzips it
+//   to filesDir/eh/dist when the stamp changes (KTD25). Node cannot read APK assets.
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const {execFileSync} = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -20,6 +25,7 @@ const VENDOR = path.join(ROOT, 'vendor', 'vscode');
 const REMOTE_NM = path.join(VENDOR, 'remote', 'node_modules');
 const SHIMS = path.join(__dirname, 'eh-shims');
 const BUNDLE_DIR = path.join(VENDOR, 'out-brcode-eh'); // gitignored by vendor's /out*/
+const ANDROID_ASSETS = path.join(ROOT, 'android/app/src/main/assets/eh');
 
 const ENTRY_FILES = [
   'bootstrap-fork.js',
@@ -149,6 +155,40 @@ function injectShims(out) {
   }
 }
 
+// KTD19: one esbuild pass over src/sidecar against vendor src, so the RPC proxy ids match the
+// host bundled from the same pin. esbuild comes from vendor build/ (installed by vendor npm ci).
+function bundleSidecar(out, minify) {
+  const esbuild = require(path.join(VENDOR, 'build', 'node_modules', 'esbuild'));
+  esbuild.buildSync({
+    entryPoints: [path.join(ROOT, 'src/sidecar/main.ts')],
+    outfile: path.join(out, 'sidecar.js'),
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    target: 'node22',
+    minify,
+    logLevel: 'warning',
+    tsconfigRaw: {compilerOptions: {experimentalDecorators: true, useDefineForClassFields: false}},
+  });
+  fs.copyFileSync(path.join(__dirname, 'eh-preload.cjs'), path.join(out, 'eh-preload.cjs'));
+}
+
+function contentStamp(dir) {
+  const hash = crypto.createHash('sha256');
+  for (const f of listFiles(dir).sort()) {
+    hash.update(path.relative(dir, f)).update('\0').update(fs.readFileSync(f));
+  }
+  return hash.digest('hex').slice(0, 16);
+}
+
+function writeAndroidAssets(out) {
+  fs.rmSync(ANDROID_ASSETS, {recursive: true, force: true});
+  fs.mkdirSync(ANDROID_ASSETS, {recursive: true});
+  execFileSync('zip', ['-qrX', path.join(ANDROID_ASSETS, 'dist.zip'), '.'], {cwd: out, stdio: 'inherit'});
+  fs.writeFileSync(path.join(ANDROID_ASSETS, 'stamp'), contentStamp(out) + '\n');
+  console.log(`[build-eh] ${ANDROID_ASSETS}: dist.zip ${sizeMB(ANDROID_ASSETS)}`);
+}
+
 function listFiles(dir) {
   return fs.readdirSync(dir, {recursive: true, withFileTypes: true})
     .filter(e => e.isFile())
@@ -168,11 +208,12 @@ function sizeMB(dir) {
 }
 
 function main() {
-  const out = path.resolve(arg('--out') ?? path.join(ROOT, 'android/app/src/main/assets/eh'));
+  const out = path.resolve(arg('--out') ?? path.join(ROOT, 'build/eh'));
+  const minify = process.argv.includes('--minify');
   if (!process.argv.includes('--skip-install')) {
     installVendor();
   }
-  bundleVendor(process.argv.includes('--minify'));
+  bundleVendor(minify);
 
   fs.rmSync(out, {recursive: true, force: true});
   fs.mkdirSync(out, {recursive: true});
@@ -180,9 +221,13 @@ function main() {
   writeManifests(out);
   const count = copyNodeModules(out);
   injectShims(out);
+  bundleSidecar(out, minify);
   assertNoNativeAddons(out);
 
   console.log(`[build-eh] ${out}: out/ ${sizeMB(path.join(out, 'out'))}, node_modules ${sizeMB(path.join(out, 'node_modules'))} (${count} packages), total ${sizeMB(out)}`);
+  if (process.argv.includes('--android')) {
+    writeAndroidAssets(out);
+  }
 }
 
 if (require.main === module) {

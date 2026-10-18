@@ -66,7 +66,18 @@ import {
   subscribeDebug,
   toggleBreakpoint,
 } from '../host/debug';
-import { startExtHost, stopExtHost } from '../host/extHost';
+import {
+  EXT_HOST_STATUS_COMMAND_ID,
+  RESTART_EXT_HOST_COMMAND_ID,
+  RESTRICT_WORKSPACE_COMMAND_ID,
+  TRUST_WORKSPACE_COMMAND_ID,
+  describeExtHostStatus,
+  getExtHostStatus,
+  restartExtHost,
+  setWorkspaceTrust,
+  startExtHost,
+  stopExtHost,
+} from '../host/extHost';
 import { completeItems, definitionAt, formatText, hoverAt } from '../host/languageFeatures';
 import {
   listMarkers,
@@ -1327,6 +1338,16 @@ export function EditorShell() {
           await onRunOneTest(first.id);
         }
       });
+    } else if (id === RESTART_EXT_HOST_COMMAND_ID) {
+      setStatus('Restarting extension host');
+      return restartExtHost().then((s) => setStatus(describeExtHostStatus(s)));
+    } else if (id === EXT_HOST_STATUS_COMMAND_ID) {
+      setStatus(describeExtHostStatus(getExtHostStatus()));
+    } else if (id === TRUST_WORKSPACE_COMMAND_ID || id === RESTRICT_WORKSPACE_COMMAND_ID) {
+      return setWorkspaceTrust(id === TRUST_WORKSPACE_COMMAND_ID).then(
+        (s) => setStatus(describeExtHostStatus(s)),
+        (err) => setStatus(err instanceof Error ? err.message : String(err)),
+      );
     } else if (id === 'workbench.action.openSettings' || id === 'workbench.action.selectTheme') {
       setSettingsError('');
       setSettingsOpen(true);

@@ -33,6 +33,11 @@ export interface Spec extends TurboModule {
   write(id: string, data: string): Promise<void>;
   read(id: string): Promise<string>;
   kill(id: string): Promise<void>;
+  /**
+   * KTD25: unzips assets/eh to filesDir/eh/dist when its stamp changes and resolves that dir,
+   * or '' when the APK ships no assets/eh. Rejects (MISSING) when the tree lacks sidecar.js.
+   */
+  prepareEh(): Promise<string>;
 }
 
 export default TurboModuleRegistry.getEnforcing<Spec>('NativeBRCoreProc');

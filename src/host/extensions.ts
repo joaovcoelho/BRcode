@@ -9,6 +9,7 @@ import {contributeConfigurationDefaults} from '../core/configuration';
 import {asFileUri, toAbs} from '../core/files';
 import {getPublishedIdentity} from '../core/workspace';
 import {storageGet, storageSet} from './configuration';
+import {extHostDirs} from '../core/extHost';
 import {invokeMainThread, startExtHost, stopExtHost} from './extHost';
 
 export type ExtensionId = string;
@@ -84,7 +85,7 @@ export async function installExtension(vsixPath: string): Promise<ExtensionDTO> 
     throw new Error('no workspace');
   }
   const vsixAbs = toAbs(vsixPath);
-  const destRoot = extensionsDirAbs(identity.posixRoot);
+  const destRoot = extensionsDirAbs();
   if (!under(vsixAbs, toAbs(identity.posixRoot)) && !unpackAdapter) {
     throw new Error('FOREIGN');
   }
@@ -133,7 +134,7 @@ export async function reloadExtensions(): Promise<void> {
   }
   await startExtHost({
     posixRoot: identity.posixRoot,
-    extensionsDir: asFileUri(`${extensionsDirAbs(identity.posixRoot)}`),
+    extensionsDir: asFileUri(extensionsDirAbs()),
     disabledExtensionIds: listDisabledExtensionIds(),
   });
 }
@@ -289,8 +290,9 @@ function enablementOf(id: string): 'enabled' | 'disabled' {
   return enablementBag()[id] === 'disabled' ? 'disabled' : 'enabled';
 }
 
-function extensionsDirAbs(posixRoot: string): string {
-  return `${toAbs(posixRoot)}/.brcode/ext`;
+/** KTD22: filesDir/extensions, shared by every workspace and never mirrored to the SAF folder. */
+function extensionsDirAbs(): string {
+  return extHostDirs().extensionsDir;
 }
 
 function extensionId(pkg: Record<string, unknown>): string {

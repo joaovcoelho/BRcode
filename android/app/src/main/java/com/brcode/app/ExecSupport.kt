@@ -145,6 +145,30 @@ private fun extractPython(ctx: Context) {
   mark.writeText(stamp)
 }
 
+/**
+ * KTD25: assets/eh/dist.zip (scripts/build-eh.js --android) unzipped to filesDir/eh/dist when
+ * assets/eh/stamp changes. Null when the APK ships no assets/eh (the legacy shim runs instead).
+ * Throws when the extracted tree has no sidecar.js.
+ */
+fun extractEh(ctx: Context): File? =
+  synchronized(execLock) {
+    val stamp =
+      runCatching { ctx.assets.open("eh/stamp").bufferedReader().use { it.readText().trim() } }.getOrNull()
+        ?: return null
+    val dist = File(ctx.filesDir, "eh/dist")
+    val mark = File(dist, ".stamp")
+    if (!(mark.exists() && mark.readText() == stamp)) {
+      dist.deleteRecursively()
+      ctx.assets.open("eh/dist.zip").use { unzipTo(it, dist) }
+      mark.writeText(stamp)
+    }
+    val sidecar = File(dist, "sidecar.js")
+    if (!sidecar.exists()) {
+      throw IllegalStateException("missing ${sidecar.path}")
+    }
+    dist
+  }
+
 /** Extracts a zip stream under dest; an entry that would land outside dest throws. */
 fun unzipTo(input: InputStream, dest: File) {
   val root = dest.canonicalFile

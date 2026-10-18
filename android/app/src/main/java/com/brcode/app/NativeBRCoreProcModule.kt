@@ -116,7 +116,14 @@ class NativeBRCoreProcModule(reactContext: ReactApplicationContext) :
         val id = UUID.randomUUID().toString()
         val session = Session(proc)
         sessions[id] = session
-        session.startReader()
+        // KTD24: a spawned child (the extension host sidecar) keeps SessionService up while it lives.
+        val tag = "proc:$id"
+        try {
+          SessionService.acquire(reactApplicationContext, tag)
+        } catch (err: Exception) {
+          android.util.Log.w("BRCoreProc", "foreground service refused: ${err.message}")
+        }
+        session.startReader { SessionService.release(reactApplicationContext, tag) }
         val row = Arguments.createMap()
         row.putString("id", id)
         row.putInt("pid", pidOf(proc))
@@ -166,6 +173,17 @@ class NativeBRCoreProcModule(reactContext: ReactApplicationContext) :
     promise.resolve(null)
   }
 
+  override fun prepareEh(promise: Promise) {
+    Thread {
+      try {
+        prepareExecDirs(reactApplicationContext)
+        promise.resolve(extractEh(reactApplicationContext)?.path ?: "")
+      } catch (err: Exception) {
+        promise.reject("MISSING", err.message, err)
+      }
+    }.start()
+  }
+
   override fun invalidate() {
     for (session in sessions.values) {
       session.process.destroyForcibly()
@@ -183,6 +201,8 @@ class NativeBRCoreProcModule(reactContext: ReactApplicationContext) :
     env["PATH"] = "${File(reactApplicationContext.filesDir, "bin").path}:${env["PATH"] ?: "/system/bin"}"
     env["PYTHONHOME"] = File(reactApplicationContext.filesDir, "python").path
     env["SSL_CERT_FILE"] = File(reactApplicationContext.filesDir, CA_BUNDLE).path
+    // os.tmpdir() falls back to /tmp, which Android does not have.
+    env["TMPDIR"] = reactApplicationContext.cacheDir.path
     env.putAll(gitEnv(reactApplicationContext.filesDir))
     return builder
   }
@@ -210,7 +230,7 @@ class NativeBRCoreProcModule(reactContext: ReactApplicationContext) :
     val pending: String
       get() = synchronized(lock) { out.toString() }
 
-    fun startReader() {
+    fun startReader(onEnd: () -> Unit) {
       Thread {
         val buf = ByteArray(4096)
         val utf8 = Utf8Stream()
@@ -228,6 +248,7 @@ class NativeBRCoreProcModule(reactContext: ReactApplicationContext) :
           val tail = utf8.finish()
           synchronized(lock) { out.append(tail) }
           dead = true
+          onEnd()
         }
       }.start()
     }

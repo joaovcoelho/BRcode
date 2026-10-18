@@ -118,6 +118,8 @@ shot() { adb exec-out screencap -p > "$OUT/$1.png"; log "shot $OUT/$1.png"; }
 type() { adb shell input text "$(printf '%s' "$1" | sed 's/ /%s/g')"; sleep 0.5; }
 
 # Launch -------------------------------------------------------------------
+# The default 256 KB ring rotates mid-run; the scan below and the EH cold-start line need it all.
+adb logcat -G 16M > /dev/null
 adb logcat -c
 adb shell am force-stop "$APP"
 log "launch $APP"

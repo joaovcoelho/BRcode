@@ -15,6 +15,18 @@ Monaco Editor (android/app/src/main/assets/monaco/)
   Copyright (c) Microsoft Corporation. MIT License.
   https://github.com/microsoft/monaco-editor
 
+Visual Studio Code 1.133.0 extension host (android/app/src/main/assets/eh/dist.zip)
+  bootstrap-fork.js and extensionHostProcess.js bundled from the unmodified vendor/vscode
+  submodule by scripts/build-eh.js; the BRcode sidecar (sidecar.js) also bundles vendor
+  protocol modules from the same source.
+  Copyright (c) Microsoft Corporation. MIT License.
+  https://github.com/microsoft/vscode
+  Its runtime npm packages ship alongside it as unmodified JavaScript, each with its own
+  license file: @tootallnate/once, @vscode/iconv-lite-umd, @vscode/proxy-agent, agent-base,
+  debug, http-proxy-agent, https-proxy-agent, ip-address, minimist, ms, smart-buffer, socks,
+  socks-proxy-agent, undici, vscode-regexpp (MIT); jschardet (LGPL-2.1-or-later, shipped as
+  source so it can be replaced). @vscode/spdlog is replaced by a BRcode JS shim.
+
 Termux terminal-emulator (android/app/src/main/jni/pty.cpp)
   The PTY spawn sequence (ptmx setup, fork, signal unblock, setsid, fd cleanup,
   clearenv/putenv, execvp) is derived from termux.c in the Termux terminal-emulator

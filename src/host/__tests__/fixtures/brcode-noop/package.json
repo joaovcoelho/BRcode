@@ -1,5 +1,11 @@
 {
   "name": "brcode-noop",
+  "publisher": "brcode",
+  "version": "0.0.1",
+  "engines": {"vscode": "*"},
   "main": "./extension.js",
-  "activationEvents": ["*"]
+  "activationEvents": ["*"],
+  "contributes": {
+    "commands": [{"command": "brcodeNoop.hello", "title": "BRcode Noop: Hello"}]
+  }
 }

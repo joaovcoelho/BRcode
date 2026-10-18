@@ -6,12 +6,14 @@ module.exports = {
     '/android/',
     '/ios/',
     '/__tests__/fixtures/',
+    '<rootDir>/build/',
   ],
   modulePathIgnorePatterns: [
     '<rootDir>/vendor/vscode/extensions',
     '<rootDir>/vendor/vscode/test',
     '<rootDir>/vendor/vscode/out',
     '<rootDir>/vendor/vscode/build',
+    '<rootDir>/build/',
   ],
   moduleNameMapper: {
     'observableInternal/logging/debugger/debuggerApi(\\.js)?$':

@@ -63,7 +63,7 @@ function onLine(line) {
   }
   if (!started) {
     started = true;
-    disabledIds = Array.isArray(msg.brcodeDisabled) ? msg.brcodeDisabled : [];
+    disabledIds = Array.isArray(msg.disabledExtensionIds) ? msg.disabledExtensionIds : [];
     activateAll(extensionsDir);
     emit({type: 'initialized', pid: process.pid});
     return;
