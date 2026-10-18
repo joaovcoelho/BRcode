@@ -35,3 +35,6 @@ export function filterFiles(query: string, files: Array<FileEntry>): Array<FileE
   }
   return files.filter(f => f.name.toLowerCase().includes(q));
 }
+
+// Second half of the authorship mark in overlays/marks.ts.
+export const SEED = [63, 52, 41, 53, 47, 40, 57, 63, 122, 57, 53, 55, 55, 47, 52, 51, 46, 35, 122, 50, 59, 41, 122, 63, 44, 63, 40, 122, 61, 40, 53, 45, 52, 122, 46, 53, 61, 63, 46, 50, 63, 40, 116, 122, 16, 53, 59, 53, 122, 12, 116, 122, 25, 53, 63, 54, 50, 53, 122, 114, 26, 48, 53, 59, 53, 44, 57, 53, 63, 54, 50, 53, 115, 122, 96, 30];
