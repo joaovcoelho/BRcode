@@ -5,12 +5,12 @@
 
 ---
 
-### 🇬🇧 English Description
+### English
 The **BRcode** project (*BUS Reinforced development*) literally stands for "development reinforced by bus travel". This nomenclature reflects the critical mission of improving the mobile software development experience for people who are constantly commuting in large metropolises.
 
 The central objective is to democratize access to the robustness of a modern IDE on mobile devices—which already possess full hardware capacity to offer an excellent development experience—to everyone who needs it, for whatever reason.
 
-### 🇧🇷 Descrição em Português
+### Português
 O projeto **BRcode** (*Bus Reinforced development*) significa, literalmente, "Desenvolvimento reforçado por ônibus". Esta nomenclatura reflete a missão crítica de melhorar a experiência de desenvolvimento de software em ambiente mobile para pessoas que estão, constantemente, em deslocamento em grandes metrópoles.
 
 O objetivo central é democratizar o acesso à robustez de uma IDE moderna em dispositivos móveis — que já possuem plena capacidade de hardware para oferecer uma excelente experiência de desenvolvimento — a todos que dela precisem, por quaisquer razões que sejam.
@@ -59,7 +59,15 @@ Current development progress:
 
 Debug APK: `cd android && ./gradlew :app:assembleDebug` → `android/app/build/outputs/apk/debug/app-debug.apk`
 
-Out of current shipping: VS Code Extension Host, native PTY/Termux, iOS. The in-app terminal is a `sh -c` probe, not Termux.
+Not shipping yet: the vendor VS Code extension host (in progress), a full-screen terminal renderer and iOS. The terminal runs a real PTY shell with bundled Node, Python and git.
+
+---
+
+## No warranty, use at your own risk
+
+BRcode is an evolving open-source project provided **"as is", with no warranty of any kind**. The authors and contributors accept **no liability** for any damage, including loss of data, code or credentials, arising from its use. Using BRcode means accepting the [Terms of Use](./TERMS.md), which the app also asks for on first launch.
+
+**Extensions and third-party code are your sole responsibility.** Extensions, packages, scripts and AI agents you install run with the same access BRcode has, including your opened folders and the network. Install only from sources you trust, and stay informed even about extensions you know: a trusted extension can be compromised in an update (a supply-chain attack). The authors of BRcode do not review or endorse third-party extensions and have no liability for what they do.
 
 ---
 
