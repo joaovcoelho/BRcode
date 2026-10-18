@@ -1,0 +1,246 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file for details.
+ */
+
+// U7: documents, language features, diagnostics and output between Hermes (NDJSON) and the
+// vendor extension host (RPCProtocol).
+//
+// Hermes -> sidecar:
+//   {type:'document', uri, text, versionId}   the versioned bufferText stream (KTD9)
+//   rpc provideCompletionItems|provideHover|provideDefinition {uri, line, column, text?, versionId?}
+//     line/column are 1-based; text/versionId flush the buffer before the request.
+// Sidecar -> Hermes:
+//   {type:'diagnostics', uri, items: MarkerDTO[]}   from MainThreadDiagnostics.$changeMany
+//   {type:'output', name, text}                     tailed from the channel's log file (KTD20)
+
+import * as fs from 'fs';
+import * as path from 'path';
+import {CancellationToken} from '../../vendor/vscode/src/vs/base/common/cancellation.js';
+import {URI, type UriComponents} from '../../vendor/vscode/src/vs/base/common/uri.js';
+import {score} from '../../vendor/vscode/src/vs/editor/common/languageSelector.js';
+import {ExtHostContext} from '../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol.js';
+import type {RPCProtocol} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/rpcProtocol.js';
+
+type Json = Record<string, unknown>;
+type Kind = 'completion' | 'hover' | 'definition';
+type Provider = {kind: Kind; selector: any};
+type Doc = {text: string; versionId: number; languageId: string};
+
+// Under the Hermes RPC timeout (2 s), so a hanging provider cannot sink the others' answers.
+const PROVIDER_TIMEOUT_MS = 1500;
+// ponytail: extension -> language from a fixed table plus contributes.languages[].extensions;
+// filenames, firstLine and aliases are not matched.
+const languageByExt = new Map<string, string>([
+  ['.txt', 'plaintext'],
+  ['.js', 'javascript'],
+  ['.ts', 'typescript'],
+  ['.json', 'json'],
+  ['.md', 'markdown'],
+  ['.py', 'python'],
+]);
+const providers = new Map<number, Provider>();
+const docs = new Map<string, Doc>();
+const outputs = new Map<string, {name: string; file: string; offset: number}>();
+
+export function learnLanguages(runnable: Json[]): void {
+  for (const ext of runnable) {
+    const list = (ext.contributes as {languages?: unknown} | undefined)?.languages;
+    for (const lang of Array.isArray(list) ? list : []) {
+      for (const e of Array.isArray(lang?.extensions) ? lang.extensions : []) {
+        if (typeof lang.id === 'string' && typeof e === 'string') {
+          languageByExt.set(e.toLowerCase(), lang.id);
+        }
+      }
+    }
+  }
+}
+
+const SEVERITY: Record<number, string> = {1: 'hint', 2: 'info', 4: 'warning', 8: 'error'};
+
+export function featureHandlers(emit: (msg: Json) => void): Record<string, (...args: any[]) => unknown> {
+  const register = (kind: Kind) => (handle: number, selector: unknown) => {
+    providers.set(handle, {kind, selector});
+  };
+  const tail = (id: string) => {
+    const ch = outputs.get(id);
+    if (!ch) {
+      return;
+    }
+    let buf: Buffer;
+    try {
+      buf = fs.readFileSync(ch.file);
+    } catch {
+      return; // not written yet
+    }
+    if (buf.length > ch.offset) {
+      emit({type: 'output', name: ch.name, text: buf.subarray(ch.offset).toString('utf8')});
+      ch.offset = buf.length;
+    }
+  };
+  return {
+    'MainThreadLanguageFeatures.$registerCompletionsProvider': register('completion'),
+    'MainThreadLanguageFeatures.$registerHoverProvider': register('hover'),
+    'MainThreadLanguageFeatures.$registerDefinitionSupport': register('definition'),
+    'MainThreadLanguageFeatures.$unregister': (handle: number) => {
+      providers.delete(handle);
+    },
+    // ponytail: owners are not tracked; the last owner to report a uri wins its markers.
+    'MainThreadDiagnostics.$changeMany': (_owner: string, entries: [UriComponents, any[] | undefined][]) => {
+      for (const [uri, markers] of entries) {
+        emit({
+          type: 'diagnostics',
+          uri: URI.revive(uri).toString(),
+          items: (markers ?? []).map(m => ({
+            severity: SEVERITY[m.severity] ?? 'info',
+            line: m.startLineNumber,
+            column: m.startColumn,
+            endLine: m.endLineNumber,
+            endColumn: m.endColumn,
+            message: m.message,
+            ...(m.source ? {source: m.source} : {}),
+          })),
+        });
+      }
+    },
+    // The host writes channel text to a log file and only calls $update for a visible channel,
+    // so every channel is tailed (KTD20).
+    // ponytail: 300 ms polling, and Clear/Replace are not mirrored (Hermes keeps shown text).
+    'MainThreadOutputService.$register': (label: string, file: UriComponents) => {
+      const id = `brcode.output.${outputs.size + 1}`;
+      outputs.set(id, {name: label, file: URI.revive(file).fsPath, offset: 0});
+      if (outputs.size === 1) {
+        setInterval(() => outputs.forEach((_ch, key) => tail(key)), 300).unref();
+      }
+      return id;
+    },
+    'MainThreadOutputService.$update': (id: string) => tail(id),
+  };
+}
+
+function languageOf(uri: URI): string {
+  return languageByExt.get(path.extname(uri.path).toLowerCase()) ?? 'plaintext';
+}
+
+export function syncDocument(rpc: RPCProtocol, raw: string, text: string, versionId?: number): void {
+  const uri = URI.parse(raw);
+  const key = uri.toString();
+  const old = docs.get(key);
+  if (old && old.text === text) {
+    return;
+  }
+  const next = Math.max(versionId ?? 0, (old?.versionId ?? 0) + 1);
+  if (!old) {
+    const languageId = languageOf(uri);
+    docs.set(key, {text, versionId: next, languageId});
+    rpc.getProxy(ExtHostContext.ExtHostDocumentsAndEditors).$acceptDocumentsAndEditorsDelta({
+      addedDocuments: [{uri, versionId: next, lines: text.split(/\r?\n/), EOL: '\n', languageId, isDirty: false, encoding: 'utf8'}],
+    });
+    void rpc.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(`onLanguage:${languageId}`, 0);
+    return;
+  }
+  const lines = old.text.split(/\r?\n/);
+  rpc.getProxy(ExtHostContext.ExtHostDocuments).$acceptModelChanged(
+    uri,
+    {
+      changes: [
+        {
+          range: {startLineNumber: 1, startColumn: 1, endLineNumber: lines.length, endColumn: lines[lines.length - 1].length + 1},
+          rangeOffset: 0,
+          rangeLength: old.text.length,
+          text,
+        },
+      ],
+      eol: '\n',
+      versionId: next,
+      isUndoing: false,
+      isRedoing: false,
+      isFlush: false,
+      isEolChange: false,
+      detailedReason: undefined,
+    } as never,
+    true,
+  );
+  old.text = text;
+  old.versionId = next;
+}
+
+function withTimeout<T>(p: Promise<T>): Promise<T | undefined> {
+  return Promise.race([
+    p.catch(() => undefined),
+    new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), PROVIDER_TIMEOUT_MS).unref()),
+  ]);
+}
+
+function ranked(kind: Kind, uri: URI, languageId: string): number[] {
+  return [...providers]
+    .filter(([, p]) => p.kind === kind)
+    .map(([handle, p]) => [handle, score(p.selector, uri, languageId, true, undefined, undefined)] as const)
+    .filter(([, s]) => s > 0)
+    .sort((a, b) => b[1] - a[1])
+    .map(([handle]) => handle);
+}
+
+const FEATURES = new Set(['provideCompletionItems', 'provideHover', 'provideDefinition']);
+
+export function isFeatureRequest(name: string): boolean {
+  return FEATURES.has(name);
+}
+
+type Request = {uri: string; line: number; column: number; text?: string; versionId?: number};
+
+/** Answers a language feature request; never throws, a failing provider contributes nothing. */
+export async function provide(rpc: RPCProtocol, name: string, args: Request): Promise<unknown> {
+  if (typeof args?.uri !== 'string') {
+    return null;
+  }
+  if (typeof args.text === 'string') {
+    syncDocument(rpc, args.uri, args.text, args.versionId);
+  }
+  const uri = URI.parse(args.uri);
+  if (!docs.has(uri.toString()) && uri.scheme === 'file') {
+    try {
+      // A clean buffer never streams: the POSIX mirror holds its saved text.
+      syncDocument(rpc, args.uri, fs.readFileSync(uri.fsPath, 'utf8'));
+    } catch {
+      return null;
+    }
+  }
+  const doc = docs.get(uri.toString());
+  if (!doc) {
+    return null;
+  }
+  const lf = rpc.getProxy(ExtHostContext.ExtHostLanguageFeatures);
+  const pos = {lineNumber: args.line, column: args.column};
+  const none = CancellationToken.None;
+  if (name === 'provideCompletionItems') {
+    const results = await Promise.all(
+      ranked('completion', uri, doc.languageId).map(h =>
+        withTimeout(lf.$provideCompletionItems(h, uri, pos, {triggerKind: 0}, none)),
+      ),
+    );
+    return results.flatMap(r =>
+      (r?.b ?? []).map((item: any) => {
+        const label = typeof item.a === 'string' ? item.a : item.a.label;
+        return {label, insertText: typeof item.h === 'string' ? item.h : label, ...(item.c ? {detail: item.c} : {})};
+      }),
+    );
+  }
+  if (name === 'provideHover') {
+    for (const h of ranked('hover', uri, doc.languageId)) {
+      const hover = await withTimeout(lf.$provideHover(h, uri, pos, undefined, none));
+      if (hover?.contents?.length) {
+        return hover.contents.map(c => c.value).join('\n\n');
+      }
+    }
+    return '';
+  }
+  for (const h of ranked('definition', uri, doc.languageId)) {
+    const links = await withTimeout(lf.$provideDefinition(h, uri, pos, none));
+    if (links?.length) {
+      return {uri: URI.revive(links[0].uri).toString(), line: links[0].range.startLineNumber};
+    }
+  }
+  return null;
+}

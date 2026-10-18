@@ -9,13 +9,16 @@
 // diagnostics, output, configuration, SCM, terminal, chat and comments real. Notebooks, debug,
 // Live Share and layout are not built.
 
+type Handler = (...args: any[]) => unknown;
+
 export type ActorContext = {
   log: (text: string) => void;
   onActivated: (id: string) => void;
   commands: Set<string>;
+  /** Extra real handlers keyed `Sid.$method` (features.ts). */
+  extra?: Record<string, Handler>;
 };
 
-type Handler = (...args: any[]) => unknown;
 
 function idOf(raw: unknown): string {
   return typeof raw === 'object' && raw !== null && 'value' in raw ? String((raw as {value: unknown}).value) : String(raw);
@@ -59,7 +62,7 @@ function realHandlers(ctx: ActorContext): Record<string, Handler> {
 
 /** Returns an actor factory: one Proxy per MainContext sid. */
 export function createActors(ctx: ActorContext): (sid: string) => object {
-  const real = realHandlers(ctx);
+  const real = {...realHandlers(ctx), ...ctx.extra};
   const warned = new Set<string>();
   return sid =>
     new Proxy(

@@ -13,6 +13,7 @@
 //   -> {type:'commands', items}                    contributed commands of the runnable extensions
 //   -> {type:'initialized', pid, socket, ms, ...}  vendor host Initialized, config + workspace sent
 //   <- {type:'rpc', id, name, args}  -> {type:'rpcResult'|'rpcError', id, ...}
+//   <- {type:'document', ...} -> {type:'diagnostics'|'output', ...}   see features.ts
 //   -> {type:'log', text} / {type:'activated', id}
 // Vendor side: PersistentProtocol + RPCProtocol over a unix socket under stateDir/run, to a
 // forked extensionHostProcess that inherits our execArgv (the KTD18 platform preload).
@@ -32,6 +33,7 @@ import {NodeSocket} from '../../vendor/vscode/src/vs/base/parts/ipc/node/ipc.net
 import {ExtHostContext, MainContext} from '../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol.js';
 import {isMessageOfType, MessageType} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/extensionHostProtocol.js';
 import {RPCProtocol} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/rpcProtocol.js';
+import {featureHandlers, isFeatureRequest, learnLanguages, provide, syncDocument} from './features.js';
 import {createActors} from './mainThread.js';
 
 export type StartDTO = {
@@ -172,7 +174,7 @@ const emptyModel = () => ({contents: {}, keys: [], overrides: []});
 
 function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: string, name: string): RPCProtocol {
   const r = new RPCProtocol(protocol);
-  const actor = createActors({log, commands, onActivated: id => emit({type: 'activated', id})});
+  const actor = createActors({log, commands, onActivated: id => emit({type: 'activated', id}), extra: featureHandlers(emit)});
   for (const id of Object.values(MainContext)) {
     r.set(id, actor(id.sid) as never);
   }
@@ -199,6 +201,7 @@ function start(dto: StartDTO): void {
   const name = dto.name || path.basename(dto.posixRoot);
   const workspaceId = path.basename(dto.posixRoot);
   const {runnable, restricted} = scanExtensions(dto);
+  learnLanguages(runnable);
   emit({type: 'commands', items: contributedCommands(runnable)});
   if (restricted.length) {
     log(`restricted mode: not activating ${restricted.join(', ')} until the folder is trusted`);
@@ -256,8 +259,12 @@ async function handleRpc(msg: {id: number; name: string; args?: unknown}): Promi
     if (!rpc) {
       throw new Error('extension host not ready');
     }
+    if (isFeatureRequest(msg.name)) {
+      emit({type: 'rpcResult', id: msg.id, result: (await provide(rpc, msg.name, msg.args as never)) ?? null});
+      return;
+    }
     if (msg.name !== 'executeContributedCommand') {
-      // ponytail: the shim-era RPC names (completions, hover, tasks, tests, debug) answer empty until U7.
+      // ponytail: the shim-era RPC names (tasks, tests, debug, formatting) answer empty for now.
       emit({type: 'rpcResult', id: msg.id, result: null});
       return;
     }
@@ -279,6 +286,11 @@ function onLine(line: string): void {
   }
   if (msg.type === 'start' && !host) {
     start(msg as StartDTO);
+  } else if (msg.type === 'document' && rpc) {
+    const d = msg as {uri?: unknown; text?: unknown; versionId?: unknown};
+    if (typeof d.uri === 'string' && typeof d.text === 'string') {
+      syncDocument(rpc, d.uri, d.text, typeof d.versionId === 'number' ? d.versionId : undefined);
+    }
   } else if (msg.type === 'rpc' && typeof msg.id === 'number' && typeof msg.name === 'string') {
     void handleRpc(msg as {id: number; name: string; args?: unknown});
   }

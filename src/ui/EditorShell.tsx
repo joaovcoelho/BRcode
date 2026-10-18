@@ -37,6 +37,7 @@ import {
   getWorkspaceIdentity,
   openFolder as publishFolder,
   resumeFolder,
+  toFileUri,
 } from '../host/workspace';
 import { isUntitled, openUntitled, saveActive } from '../host/workingCopy';
 import { getConfiguration, updateConfiguration } from '../host/configuration';
@@ -77,6 +78,7 @@ import {
   setWorkspaceTrust,
   startExtHost,
   stopExtHost,
+  syncExtHostDocument,
 } from '../host/extHost';
 import { completeItems, definitionAt, formatText, hoverAt } from '../host/languageFeatures';
 import {
@@ -1160,7 +1162,7 @@ export function EditorShell() {
   };
 
   const showHover = async (): Promise<string> => {
-    const text = await hoverAt({line: lineRef.current, column: colRef.current});
+    const text = await hoverAt({line: lineRef.current, column: colRef.current, uri: selectedUriRef.current ?? undefined});
     if (text) {
       setHover(text);
     } else {
@@ -1170,7 +1172,7 @@ export function EditorShell() {
   };
 
   const revealDefinition = async (): Promise<void> => {
-    const loc = await definitionAt({line: lineRef.current, column: colRef.current});
+    const loc = await definitionAt({line: lineRef.current, column: colRef.current, uri: selectedUriRef.current ?? undefined});
     if (!loc) {
       setStatus('No definition');
       return;
@@ -1582,7 +1584,10 @@ export function EditorShell() {
             saveArmed={saveArmed}
             onDirty={setDirty}
             onText={(text, ack) => void onText(text, ack)}
-            onBufferText={(uri, text) => editorTabs().setText(uri, text)}
+            onBufferText={(uri, text, versionId) => {
+              editorTabs().setText(uri, text);
+              syncExtHostDocument(toFileUri(uri), text, versionId);
+            }}
             onCursor={(nextLine, nextCol) => {
               setLine(nextLine);
               setCol(nextCol);

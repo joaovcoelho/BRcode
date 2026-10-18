@@ -11,18 +11,26 @@ import {invokeMainThread} from './extHost';
 
 export type DefinitionHit = {line: number; uri?: string};
 
+/** 1-based editor position; `text`/`versionId` flush the buffer before the request (KTD9). */
+export type FeaturePosition = {line: number; column: number; uri?: string; text?: string; versionId?: number};
+
+// The extension host only sees the POSIX mirror: SAF uris map to their file:// twin.
+function forHost(position?: FeaturePosition): FeaturePosition | undefined {
+  if (!position?.uri) {
+    return position;
+  }
+  const {toFileUri} = require('./workspace') as typeof import('./workspace');
+  return {...position, uri: toFileUri(position.uri)};
+}
+
 export function registerLanguageFeatures(): void {
   // providers live on the Node sidecar (eh-bootstrap vscode.languages)
 }
 
-export async function completeItems(position?: {
-  line: number;
-  column: number;
-  uri?: string;
-}): Promise<CompletionDTO[]> {
+export async function completeItems(position?: FeaturePosition): Promise<CompletionDTO[]> {
   let ehItems: CompletionDTO[] = [];
   try {
-    ehItems = mapCompletions(await invokeMainThread('provideCompletionItems', position));
+    ehItems = mapCompletions(await invokeMainThread('provideCompletionItems', forHost(position)));
   } catch {
     // ponytail: EH not ready → skip contributed completions
   }
@@ -30,25 +38,21 @@ export async function completeItems(position?: {
   return [...ehItems, ...snippets];
 }
 
-export async function hoverAt(position?: {
-  line: number;
-  column: number;
-  uri?: string;
-}): Promise<string> {
+export async function hoverAt(position?: FeaturePosition): Promise<string> {
   try {
-    return mapHover(await invokeMainThread('provideHover', position));
+    return mapHover(await invokeMainThread('provideHover', forHost(position)));
   } catch {
     return '';
   }
 }
 
-export async function definitionAt(position?: {
-  line: number;
-  column: number;
-  uri?: string;
-}): Promise<DefinitionHit | undefined> {
+export async function definitionAt(position?: FeaturePosition): Promise<DefinitionHit | undefined> {
   try {
-    return mapDefinition(await invokeMainThread('provideDefinition', position));
+    const asked = forHost(position);
+    const hit = mapDefinition(await invokeMainThread('provideDefinition', asked));
+    // A hit in the asked file keeps the editor's own uri, so it reveals instead of reopening.
+    // ponytail: hits in other files stay file:// mirror uris.
+    return hit?.uri && hit.uri === asked?.uri ? {...hit, uri: position?.uri} : hit;
   } catch {
     return undefined;
   }

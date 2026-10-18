@@ -9,7 +9,7 @@ import {Keyboard, StyleSheet} from 'react-native';
 import {WebView} from 'react-native-webview';
 import type {WebViewMessageEvent} from 'react-native-webview';
 import {acceptBufferVersion, encodeHostMessage, parseWebMessage} from './monaco/protocol';
-import type {CompletionDTO, MarkerDTO, SaveAck} from './monaco/protocol';
+import type {CompletePosition, CompletionDTO, MarkerDTO, SaveAck} from './monaco/protocol';
 
 const AnyWebView = WebView as unknown as React.ComponentType<Record<string, unknown>>;
 
@@ -37,9 +37,9 @@ type Props = {
   onReady?: () => void;
   onDirty?: (dirty: boolean) => void;
   onText?: (text: string, ack: SaveAck) => void;
-  onBufferText?: (uri: string, text: string) => void;
+  onBufferText?: (uri: string, text: string, versionId: number) => void;
   onCursor?: (line: number, column: number) => void;
-  onComplete?: (requestId: number, position: {line: number; column: number}) => void;
+  onComplete?: (requestId: number, position: CompletePosition) => void;
   onToggleBreakpoint?: (line: number) => void;
   onFocusChange?: (focused: boolean) => void;
   saveArmed: boolean;
@@ -135,7 +135,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     }
     if (msg.type === 'bufferText') {
       if (acceptBufferVersion(versions.current, msg.uri, msg.versionId)) {
-        onBufferText?.(msg.uri, msg.text);
+        onBufferText?.(msg.uri, msg.text, msg.versionId);
       }
       return;
     }

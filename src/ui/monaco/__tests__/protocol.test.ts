@@ -131,6 +131,15 @@ describe('monaco protocol', () => {
         JSON.stringify({type: 'complete', requestId: 2, position: {line: 4, column: 8}, extra: true}),
       ),
     ).toEqual({type: 'complete', requestId: 2, position: {line: 4, column: 8}});
+    const position = {line: 2, column: 5, uri: 'brcode-saf:/w/a.txt', text: 'one\ntwo.', versionId: 7};
+    expect(parseWebMessage(JSON.stringify({type: 'complete', requestId: 3, position}))).toEqual({
+      type: 'complete',
+      requestId: 3,
+      position,
+    });
+    expect(
+      parseWebMessage(JSON.stringify({type: 'complete', requestId: 4, position: {line: 1, column: 1, text: 5, versionId: 1.5}})),
+    ).toEqual({type: 'complete', requestId: 4, position: {line: 1, column: 1}});
     expect(parseWebMessage(JSON.stringify({type: 'toggleBreakpoint', line: 3, foo: 1}))).toEqual({
       type: 'toggleBreakpoint',
       line: 3,

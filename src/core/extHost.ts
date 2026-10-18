@@ -80,6 +80,8 @@ export interface IExtHostService {
   stop(): Promise<void>;
   getStatus(): ExtHostStatusDTO;
   invokeMainThread(name: string, args?: unknown): Promise<unknown>;
+  /** Pushes a buffer to the sidecar's document mirror (KTD9); dropped while not ready. */
+  syncDocument(uri: string, text: string, versionId: number): void;
   setSpawn(spawn: ExtHostSpawnAdapter | undefined): void;
   setHooks(hooks: SidecarHooks | undefined): void;
   isNoopActivated(): boolean;
@@ -147,6 +149,12 @@ class ExtHostSupervisor implements IExtHostService {
     err.name = 'NotImplemented';
     err.code = 'NotImplemented';
     throw err;
+  }
+
+  syncDocument(uri: string, text: string, versionId: number): void {
+    if (this.state === 'ready') {
+      this.child?.write?.(JSON.stringify({type: 'document', uri, text, versionId}) + '\n');
+    }
   }
 
   async stop(): Promise<void> {

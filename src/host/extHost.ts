@@ -109,6 +109,10 @@ export function invokeMainThread(name: string, args?: unknown): Promise<unknown>
   return getServices().get(IExtHostService).invokeMainThread(name, args);
 }
 
+export function syncExtHostDocument(uri: string, text: string, versionId: number): void {
+  getServices().get(IExtHostService).syncDocument(uri, text, versionId);
+}
+
 export function setExtHostSpawn(spawn: ExtHostSpawnAdapter | undefined): void {
   getServices().get(IExtHostService).setSpawn(spawn);
 }
