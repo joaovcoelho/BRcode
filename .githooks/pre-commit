@@ -1,0 +1,9 @@
+#!/bin/sh
+# Copyright (c) 2025 João Vitor Coelho
+# Licensed under the Business Source License 1.1 (BSL 1.1).
+# See LICENSE file for details.
+#
+# Runs a maintainer's local, untracked pre-commit check when one exists. Nothing to do otherwise.
+local_hook="$(git rev-parse --git-common-dir)/hooks-local/pre-commit"
+[ -x "$local_hook" ] || exit 0
+exec "$local_hook" "$@"
