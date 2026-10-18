@@ -176,6 +176,22 @@ flowchart TB
 
 ---
 
+## Revision 2026-10-18: mobile and agentic scope
+
+João set the goal on 2026-10-18: a very good mobile and agentic experience, bringing VS Code's frequently used features rather than all of them. Decisions are in `docs/tickets/BRCODE-MVP/decisions-log.md` (local). Effect on the units below:
+
+| Unit | Change |
+|---|---|
+| U6 | Add hardening: the extension host sees only the open workspace; workspace trust gates code-running extensions. Main-thread services kept: commands, documents, language features, diagnostics, output, configuration, SCM, terminal, chat and language models, comments. Not built: notebooks, debug, Live Share, layout customization; test explorer, timeline and webviews later. Unbuilt services log and report "not supported in BRcode". |
+| U7 | Unchanged; output channels stay minimal (plain text). |
+| U8 | Add an install-time warning for extensions with a `main`, verified Open VSX downloads and a responsibility disclaimer. NLS per-locale fallback deferred (English placeholders resolved); multi-language support is a tracked future requirement. |
+| U9 | Deferred (optional, after the T units). |
+| U10 | Adds the legal docs (T6). |
+
+New units, in order after U8: T1 Termux `terminal-emulator` + `terminal-view` (Apache-2.0) replacing the line-mode renderer; T2 CLI toolbox (`rg`, `gh`, `curl`, `openssh`, `jq`, archive tools, `make`) and git rebuilt with curl + OpenSSL for HTTPS remotes; T3 agent TUIs (Claude Code, Codex, Antigravity `agy`), keys in the Android Keystore, agent edits reviewed in Source Control; T4 offline-first network policy (`INTERNET` stays declared because it also gates `localhost`; BRcode asks once per online feature; settings state that child processes cannot be blocked without a VPN filter, an Android design limit); T5 mobile UX polish (landscape for tablets, external displays and hardware keyboards); T6 legal (first-launch terms, README no-warranty disclaimer, extension disclaimer); T7 release pipeline; T8 real-phone pass (HyperOS 2, Android 14) plus API 31 and 36 emulators. Future: tunnels and remote SSH.
+
+Platform: minSdk 31 (Android 12), main target Android 14 (API 34), targetSdk 36. A Device Check covers API 31 to 36 needs (shipped in Phase C).
+
 ## Implementation Units
 
 | U-ID | Title | Key files | Depends on |
