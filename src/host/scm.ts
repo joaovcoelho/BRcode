@@ -15,6 +15,10 @@ export type ScmChangeDTO = {
   status: 'M' | 'A' | 'D' | 'U' | '?' | 'C' | 'R';
   /** In the index (Staged Changes) rather than the working tree. A file can be listed in both. */
   staged: boolean;
+  /** Repo-relative path git reported; the uri is for display and reads, never for git arguments. */
+  path?: string;
+  /** Rename source: unstaging a rename must reset both paths. */
+  origPath?: string;
 };
 
 export type ScmErrorCode = 'NO_REPO' | 'NEEDS_IDENTITY' | 'UNBORN_HEAD' | 'GIT';
@@ -90,7 +94,8 @@ export function stage(changes: ScmChangeDTO[]): Promise<ScmStateDTO> {
 
 export function unstage(changes: ScmChangeDTO[]): Promise<ScmStateDTO> {
   // `reset -- <path>` also works on an unborn HEAD, where `restore --staged` does not.
-  return mutate(['reset', '-q', '--', ...changes.map(relOf)]);
+  const paths = changes.flatMap(c => (c.origPath ? [relOf(c), c.origPath] : [relOf(c)]));
+  return mutate(['reset', '-q', '--', ...paths]);
 }
 
 /** Reverts working-tree changes; untracked files are deleted. No git runs unless `confirm` resolves true. */
@@ -103,10 +108,18 @@ export async function discard(
   }
   const untracked = changes.filter(c => c.status === '?').map(relOf);
   const tracked = changes.filter(c => c.status !== '?').map(relOf);
-  if (untracked.length) {
-    await git(['clean', '-fdq', '--', ...untracked]);
+  try {
+    if (untracked.length) {
+      await git(['clean', '-fdq', '--', ...untracked]);
+    }
+    if (tracked.length) {
+      await git(['restore', '--', ...tracked]);
+    }
+  } finally {
+    // Even after a partial failure the files git already changed must reach SAF and the view.
+    await afterMutation();
   }
-  return tracked.length ? mutate(['restore', '--', ...tracked]) : afterMutation();
+  return last;
 }
 
 export async function commit(message: string): Promise<ScmStateDTO> {
@@ -151,13 +164,22 @@ export async function log(n = 20): Promise<ScmLogEntryDTO[]> {
 // ponytail: HEAD vs working tree for both groups; VS Code diffs the index for staged changes.
 export async function diff(change: ScmChangeDTO): Promise<ScmDiffDTO> {
   const original =
-    change.status === '?' ? '' : await git(['show', `HEAD:./${relOf(change)}`]).catch(() => '');
+    change.status === '?'
+      ? ''
+      : await git(['show', `HEAD:./${relOf(change)}`]).catch(err => {
+          // New in the index, or no commit yet: the original is empty. Anything else is real.
+          if (err instanceof ScmError && (err.code === 'UNBORN_HEAD' || /does not exist|exists on disk, but not in/.test(err.message))) {
+            return '';
+          }
+          throw err;
+        });
   const modified = change.status === 'D' ? '' : (await read(change.uri)).text;
   return {uri: change.uri, original, modified};
 }
 
 export function registerScm(): void {
   last = emptyState();
+  vetted.clear();
   bindCommand('git.refresh', async () => refreshScm());
   bindCommand('git.init', async () => initScm());
 }
@@ -214,7 +236,24 @@ async function findGit(): Promise<string | undefined> {
 
 // ponytail: Host execFile of real git until vscode git extension RPC; cwd is posixRoot, so only a
 // repo at the workspace root (or above it) is seen; one in a subfolder is not discovered.
-async function git(args: string[]): Promise<string> {
+// One git process at a time: a stale status must not overwrite a newer one, and two writers
+// would fight over .git/index.lock.
+let queue: Promise<unknown> = Promise.resolve();
+
+function git(args: string[]): Promise<string> {
+  const run = queue.then(() => runGit(args));
+  queue = run.catch(() => {});
+  return run;
+}
+
+// Command-line -c outranks repo config: a hostile .git/config cannot start fsmonitor or hooks.
+const SAFE = ['-c', 'core.quotePath=false', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null'];
+// Local config keys that make git run a program; a repo carrying any of them is refused.
+const RUNS_COMMANDS =
+  /^(filter\.|include\.|includeif\.|hook\.|alias\.|diff\..+\.(command|textconv)$|merge\..+\.driver$|core\.(fsmonitor|hookspath|sshcommand|gitproxy|askpass|pager|editor)$)/i;
+const vetted = new Map<string, Promise<void>>();
+
+async function runGit(args: string[]): Promise<string> {
   const identity = getPublishedIdentity();
   if (!identity) {
     throw new ScmError('NO_REPO', 'no workspace');
@@ -223,16 +262,43 @@ async function git(args: string[]): Promise<string> {
   if (!bin) {
     throw new ScmError('GIT', 'git missing');
   }
-  const result = await loadProc().execFile(
-    bin,
-    ['-c', 'core.quotePath=false', ...args],
-    toAbs(identity.posixRoot),
-  );
+  const cwd = toAbs(identity.posixRoot);
+  // ponytail: vetted once per workspace per app run; a config edited mid-session is the user's own.
+  if (!vetted.has(cwd)) {
+    vetted.set(cwd, vetConfig(bin, cwd));
+  }
+  try {
+    await vetted.get(cwd);
+  } catch (err) {
+    vetted.delete(cwd);
+    throw err;
+  }
+  let result;
+  try {
+    result = await loadProc().execFile(bin, [...SAFE, ...args], cwd);
+  } catch (err) {
+    // ponytail: execFile has a fixed 8 s limit; a killed writer can leave .git/index.lock behind.
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new ScmError('GIT', /timed out/i.test(msg) ? `git ${args[0]} timed out (large repo?)` : msg);
+  }
   if (result.exitCode !== 0) {
-    const message = result.stderr.trim() || `git ${args[0]} failed`;
+    // `commit` with nothing staged explains itself on stdout.
+    const message = result.stderr.trim() || result.stdout.trim() || `git ${args[0]} failed`;
     throw new ScmError(codeOf(message), message);
   }
   return result.stdout;
+}
+
+/** Refuses repos whose own config would make git run programs (the folder may come from anyone). */
+async function vetConfig(bin: string, cwd: string): Promise<void> {
+  const res = await loadProc().execFile(bin, ['config', '--local', '--list', '--name-only', '--no-includes'], cwd);
+  if (res.exitCode !== 0) {
+    return; // no repository yet
+  }
+  const bad = res.stdout.split('\n').filter(k => RUNS_COMMANDS.test(k.trim()));
+  if (bad.length) {
+    throw new ScmError('GIT', `Repository config runs commands (${bad.join(', ')}); BRcode will not run git here`);
+  }
 }
 
 async function loadState(): Promise<ScmStateDTO> {
@@ -267,17 +333,18 @@ export function parseStatus(stdout: string, posixRoot: string): ScmStateDTO {
     if (!skip) {
       continue;
     }
-    const uri = joinUri(posixRoot, f.slice(skip).join(' ').split('\t')[0]);
+    const [path, origPath] = f.slice(skip).join(' ').split('\t');
+    const uri = joinUri(posixRoot, path);
     const xy = f[0] === '?' ? '??' : f[1];
     if (f[0] === 'u' || xy === '??') {
-      state.changes.push({uri, status: f[0] === 'u' ? 'U' : '?', staged: false});
+      state.changes.push({uri, path, status: f[0] === 'u' ? 'U' : '?', staged: false});
       continue;
     }
     if (xy[0] !== '.') {
-      state.changes.push({uri, status: mapStatus(xy[0]), staged: true});
+      state.changes.push({uri, path, ...(origPath ? {origPath} : {}), status: mapStatus(xy[0]), staged: true});
     }
     if (xy[1] !== '.') {
-      state.changes.push({uri, status: mapStatus(xy[1]), staged: false});
+      state.changes.push({uri, path, status: mapStatus(xy[1]), staged: false});
     }
   }
   return state;
@@ -288,6 +355,9 @@ function mapStatus(c: string): ScmChangeDTO['status'] {
 }
 
 function relOf(change: ScmChangeDTO): string {
+  if (change.path) {
+    return change.path;
+  }
   const base = toAbs(getPublishedIdentity()?.posixRoot ?? '').replace(/\/+$/, '');
   const abs = toAbs(change.uri);
   return abs.startsWith(`${base}/`) ? abs.slice(base.length + 1) : abs;

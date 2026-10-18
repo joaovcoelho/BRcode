@@ -78,9 +78,20 @@ const proc = NativeBRCoreProc as unknown as {which: jest.Mock; execFile: jest.Mo
 const fsMock = NativeBRCoreFS as unknown as {workspacePosixRoot: jest.Mock};
 const ok = (stdout = '') => ({stdout, stderr: '', exitCode: 0});
 const fail = (stderr: string) => ({stdout: '', stderr, exitCode: 128});
-/** The git subcommand of an execFile call (after the `-c core.quotePath=false` prefix). */
-const sub = (args: readonly string[]) => args[2];
-const gitCalls = () => proc.execFile.mock.calls.map(c => sub(c[1]));
+/** The git subcommand of an execFile call, after the `-c key=value` hardening prefix. */
+const sub = (args: readonly string[]) => {
+  let i = 0;
+  while (args[i] === '-c') {
+    i += 2;
+  }
+  return args[i];
+};
+/** The one-time repo config vetting call is not an SCM operation. */
+const isVet = (args: readonly string[]) => args.includes('--no-includes');
+const gitCalls = () => proc.execFile.mock.calls.filter(c => !isVet(c[1])).map(c => sub(c[1]));
+const SAFE = ['-c', 'core.quotePath=false', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null'];
+const gitArgs = (): string[][] =>
+  proc.execFile.mock.calls.filter(c => !isVet(c[1])).map(c => c[1].slice(SAFE.length));
 
 async function setup(root = ROOT) {
   await closeFolder();
@@ -129,18 +140,18 @@ describe('G-SCM', () => {
       ahead: 2,
       behind: 1,
       changes: [
-        {uri: FOO, status: 'M', staged: true},
-        {uri: FOO, status: 'M', staged: false},
-        {uri: `file://${ROOT}/dir/new file.ts`, status: 'A', staged: true},
-        {uri: `file://${ROOT}/gone.ts`, status: 'D', staged: false},
-        {uri: `file://${ROOT}/renamed.ts`, status: 'R', staged: true},
-        {uri: `file://${ROOT}/conflict.ts`, status: 'U', staged: false},
-        {uri: `file://${ROOT}/untracked.txt`, status: '?', staged: false},
+        {uri: FOO, path: 'foo.ts', status: 'M', staged: true},
+        {uri: FOO, path: 'foo.ts', status: 'M', staged: false},
+        {uri: `file://${ROOT}/dir/new file.ts`, path: 'dir/new file.ts', status: 'A', staged: true},
+        {uri: `file://${ROOT}/gone.ts`, path: 'gone.ts', status: 'D', staged: false},
+        {uri: `file://${ROOT}/renamed.ts`, path: 'renamed.ts', origPath: 'old.ts', status: 'R', staged: true},
+        {uri: `file://${ROOT}/conflict.ts`, path: 'conflict.ts', status: 'U', staged: false},
+        {uri: `file://${ROOT}/untracked.txt`, path: 'untracked.txt', status: '?', staged: false},
       ],
     });
     expect(proc.execFile).toHaveBeenCalledWith(
       '/usr/bin/git',
-      ['-c', 'core.quotePath=false', 'status', '--porcelain=v2', '--branch'],
+      [...SAFE, 'status', '--porcelain=v2', '--branch'],
       ROOT,
     );
     expect(getScmState().ahead).toBe(2);
@@ -189,7 +200,7 @@ describe('G-SCM', () => {
       sub(args) === 'config' ? ok('user.name a\nuser.email a@b.c\n') : ok('# branch.head main\n'),
     );
     await commit('docs');
-    expect(proc.execFile.mock.calls[1][1]).toEqual(['-c', 'core.quotePath=false', 'commit', '-q', '-m', 'docs']);
+    expect(gitArgs()[1]).toEqual(['commit', '-q', '-m', 'docs']);
     expect(syncPosix).toHaveBeenCalledTimes(1);
     expect(gitCalls()).toEqual(['config', 'commit', 'status']);
   });
@@ -208,7 +219,7 @@ describe('G-SCM', () => {
       original: 'old\n',
       modified: 'new\n',
     });
-    expect(proc.execFile.mock.calls[1][1]).toEqual(['-c', 'core.quotePath=false', 'show', 'HEAD:./foo.ts']);
+    expect(gitArgs()[1]).toEqual(['show', 'HEAD:./foo.ts']);
   });
 
   test('log on an unborn HEAD is empty; elsewhere it parses hash and subject', async () => {
@@ -232,11 +243,38 @@ describe('G-SCM', () => {
     await pending;
     expect(proc.execFile).not.toHaveBeenCalled();
     await discard([tracked, untracked], async () => true);
-    expect(proc.execFile.mock.calls.map(c => c[1].slice(2))).toEqual([
+    expect(gitArgs()).toEqual([
       ['clean', '-fdq', '--', 'junk.txt'],
       ['restore', '--', 'foo.ts'],
       ['status', '--porcelain=v2', '--branch'],
     ]);
+  });
+
+  test('a repo whose config runs commands is refused before any other git call', async () => {
+    proc.execFile.mockImplementation(async (_f: string, args: readonly string[]) =>
+      isVet(args) ? ok('core.bare\ncore.fsmonitor\nfilter.lfs.clean\n') : ok('# branch.head main\n'),
+    );
+    await expect(refreshScm()).resolves.toMatchObject({error: expect.stringMatching(/core\.fsmonitor, filter\.lfs\.clean/)});
+    expect(gitCalls()).toEqual([]);
+  });
+
+  test('git arguments use the path git reported, never the decoded uri', async () => {
+    proc.execFile.mockResolvedValue(ok('? 50%.txt\n? a%20b.txt\n'));
+    const {changes} = await refreshScm();
+    proc.execFile.mockClear();
+    await stage(changes);
+    expect(gitArgs()[0]).toEqual(['add', '-A', '--', '50%.txt', 'a%20b.txt']);
+  });
+
+  test('discard still syncs and refreshes when restore fails after clean', async () => {
+    proc.execFile.mockImplementation(async (_f: string, args: readonly string[]) =>
+      sub(args) === 'restore' ? fail('error: pathspec') : ok(''),
+    );
+    const tracked = {uri: FOO, path: 'foo.ts', status: 'M' as const, staged: false};
+    const junk = {uri: `file://${ROOT}/junk.txt`, path: 'junk.txt', status: '?' as const, staged: false};
+    await expect(discard([tracked, junk], async () => true)).rejects.toThrow(/pathspec/);
+    expect(syncPosix).toHaveBeenCalled();
+    expect(gitCalls()).toEqual(['clean', 'restore', 'status']);
   });
 
   test('missing git sets an error and empty changes', async () => {
@@ -286,7 +324,7 @@ const hasGit = spawnSync('git', ['--version']).status === 0;
     await expect(refreshScm()).resolves.toMatchObject({code: 'NO_REPO'});
     await initScm();
     writeFileSync(join(dir, 'README.md'), '# demo\n');
-    const readme = {uri: `file://${dir}/README.md`, status: '?' as const, staged: false};
+    const readme = {uri: `file://${dir}/README.md`, path: 'README.md', status: '?' as const, staged: false};
     expect((await refreshScm()).changes).toEqual([readme]);
     expect((await stage([readme])).changes).toEqual([{...readme, status: 'A', staged: true}]);
     expect((await unstage([readme])).changes).toEqual([readme]);

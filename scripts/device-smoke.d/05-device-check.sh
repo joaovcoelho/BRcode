@@ -34,8 +34,10 @@ if ! dc_dump | grep -q 'text="Device Check"'; then
 fi
 dc_dump > "$OUT/device-check.xml"
 grep -q 'text="Device Check"' "$OUT/device-check.xml" || die "Device Check did not open"
-grep -q 'Battery restrictions are on\|Android may stop child processes' "$OUT/device-check.xml" \
-  || die "Device Check listed no issues"
+# The AVD keeps battery optimization on, so this blocking row must be there; the child-process
+# note is always listed on API 31+ and would pass even with the checks broken.
+grep -q 'Battery restrictions are on' "$OUT/device-check.xml" \
+  || die "Device Check did not report the battery restriction"
 shot device-check
 dc_tap 'content-desc="Close Device Check"'
 dc_dump | grep -q 'text="Device Check"' && die "Device Check did not close"

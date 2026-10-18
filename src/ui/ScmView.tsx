@@ -201,8 +201,8 @@ export function ScmView({
       <Pressable
         testID="scm-commit"
         onPress={() => void onCommit()}
-        disabled={busy || !message.trim()}
-        style={[styles.primary, (busy || !message.trim()) && styles.disabled]}
+        disabled={busy || !message.trim() || staged.length === 0}
+        style={[styles.primary, (busy || !message.trim() || staged.length === 0) && styles.disabled]}
         accessibilityLabel="Commit"
       >
         <Icon name="check" size={18} color="#fff" />

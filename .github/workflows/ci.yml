@@ -55,7 +55,7 @@ jobs:
       - run: node scripts/fetch-android-git.js
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - run: ./gradlew assembleDebug :app:testDebugUnitTest
+      - run: ./gradlew assembleDebug :app:testDebugUnitTest :app:lintDebug
         working-directory: android
       - name: APK ships git
         run: unzip -l android/app/build/outputs/apk/debug/app-debug.apk | grep -q 'lib/arm64-v8a/libgit.so'

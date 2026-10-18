@@ -817,6 +817,7 @@ export function EditorShell() {
 
   const onNewUntitled = () => {
     const buf = openUntitled();
+    setDiffName(null); // the page drops its diff on the next load
     withEditor((m) => m.load('', languageOf(buf.name), { uri: buf.uri, dirty: false }));
     setSelectedUri(buf.uri);
     setLang(languageOf(buf.name));
@@ -1180,6 +1181,7 @@ export function EditorShell() {
     }
     // Keep the buffer named (hot-exit streaming) and dirty: the formatted text is not on disk.
     const uri = selectedUriRef.current;
+    setDiffName(null);
     monaco.current?.load(text, langRef.current, uri ? { uri, dirty: true } : undefined);
     // ponytail: a bufferText still pending from before the format lands after this and keeps the
     // unformatted text for hot exit until the next edit; have the page re-stream dirty loads if it matters.
