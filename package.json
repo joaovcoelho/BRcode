@@ -16,7 +16,8 @@
     "copy-eh-bootstrap": "node scripts/copy-eh-bootstrap.js",
     "fetch-android-node": "node scripts/fetch-android-node.js",
     "fetch-android-python": "node scripts/fetch-android-python.js",
-    "preandroid": "node scripts/copy-monaco.js && node scripts/copy-eh-bootstrap.js && node scripts/fetch-android-node.js && node scripts/fetch-android-python.js",
+    "fetch-android-git": "node scripts/fetch-android-git.js",
+    "preandroid": "node scripts/copy-monaco.js && node scripts/copy-eh-bootstrap.js && node scripts/fetch-android-node.js && node scripts/fetch-android-python.js && node scripts/fetch-android-git.js",
     "prepare": "git config core.hooksPath .githooks || true"
   },
   "dependencies": {

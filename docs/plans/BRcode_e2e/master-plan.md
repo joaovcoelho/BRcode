@@ -491,6 +491,7 @@ Gate `G-PTY`: `echo hi` + newline shows `hi` in the panel; process is not the 8s
 ScmChangeDTO {
   uri: string
   status: "M" | "A" | "D" | "U" | "?" | "C" | "R"
+  staged: boolean          // added U5: index vs working tree; a file can appear in both
 }
 
 ScmStateDTO {
@@ -499,6 +500,7 @@ ScmStateDTO {
   behind: number
   changes: ScmChangeDTO[]
   error?: string
+  code?: "NO_REPO" | "NEEDS_IDENTITY" | "UNBORN_HEAD" | "GIT"   // added U5
 }
 ```
 

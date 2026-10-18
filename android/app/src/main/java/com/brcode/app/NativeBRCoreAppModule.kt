@@ -9,7 +9,12 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.app.NotificationManager
+import android.content.ComponentName
 import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import com.brcode.specs.NativeBRCoreAppSpec
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
@@ -95,5 +100,53 @@ class NativeBRCoreAppModule(reactContext: ReactApplicationContext) :
 
   companion object {
     const val NAME = NativeBRCoreAppSpec.NAME
+  }
+
+  override fun deviceCheck(): WritableMap {
+    val ctx = reactApplicationContext
+    val row = Arguments.createMap()
+    row.putInt("sdk", Build.VERSION.SDK_INT)
+    row.putString("manufacturer", Build.MANUFACTURER.lowercase())
+    row.putBoolean("notifications", ctx.getSystemService(NotificationManager::class.java).areNotificationsEnabled())
+    row.putBoolean(
+      "batteryUnrestricted",
+      ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName),
+    )
+    return row
+  }
+
+  override fun openDeviceSetting(kind: String, promise: Promise) {
+    val pkg = reactApplicationContext.packageName
+    val appInfo = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))
+    val intent =
+      when (kind) {
+        "notifications" -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, pkg)
+        // HyperOS/MIUI keep their own Autostart list outside stock Settings.
+        "autostart" ->
+          Intent().setComponent(
+            ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
+          )
+        "developer" -> Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+        // Battery: the app info screen holds both the stock and the HyperOS "Battery saver" option;
+        // the direct exemption prompt needs a Play-restricted permission.
+        else -> appInfo
+      }
+    val activity = reactApplicationContext.currentActivity
+    try {
+      start(activity, intent)
+      promise.resolve(null)
+    } catch (_: Exception) {
+      try {
+        start(activity, appInfo)
+        promise.resolve(null)
+      } catch (err: Exception) {
+        promise.reject("NO_SETTINGS", err.message, err)
+      }
+    }
+  }
+
+  private fun start(activity: android.app.Activity?, intent: Intent) {
+    if (activity != null) activity.startActivity(intent)
+    else reactApplicationContext.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
   }
 }

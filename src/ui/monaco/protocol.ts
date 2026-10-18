@@ -47,7 +47,10 @@ export type HostToWeb =
   // The editor was resized (keyboard inset, panel clamp): scroll the caret back into view (KTD14).
   | {type: 'revealCaret'}
   // Extra-keys row (U7): a DOM KeyboardEvent.key name ('Tab', 'ArrowLeft', '{'). Unknown names are ignored.
-  | {type: 'key'; key: string};
+  | {type: 'key'; key: string}
+  // SCM diff (U5): an inline read-only diff over the buffer; `diffClose` or the next `load` ends it.
+  | {type: 'diff'; original: string; modified: string; language?: string}
+  | {type: 'diffClose'};
 
 export type WebToHost =
   | {type: 'ready'}

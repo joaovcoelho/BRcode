@@ -29,6 +29,8 @@ export type MonacoHandle = {
   completions: (items: CompletionDTO[], requestId: number) => void;
   breakpoints: (lines: number[]) => void;
   key: (key: string) => void;
+  diff: (original: string, modified: string, language?: string) => void;
+  closeDiff: () => void;
 };
 
 type Props = {
@@ -94,6 +96,9 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
       send({type: 'completions', items, requestId}),
     breakpoints: (lines: number[]) => send({type: 'breakpoints', lines}),
     key: (key: string) => send({type: 'key', key}),
+    diff: (original: string, modified: string, language?: string) =>
+      send({type: 'diff', original, modified, language}),
+    closeDiff: () => send({type: 'diffClose'}),
   }));
 
   // Callers pass an inline onReady: a ref keeps this to one call per ready transition.

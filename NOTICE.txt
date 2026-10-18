@@ -24,6 +24,17 @@ Termux terminal-emulator (android/app/src/main/jni/pty.cpp)
   https://github.com/termux/termux-app/blob/master/terminal-emulator/src/main/jni/termux.c
   https://www.apache.org/licenses/LICENSE-2.0
 
+git 2.56.0 (android/app/src/main/jniLibs/<abi>/libgit.so)
+  Built from the unmodified upstream git 2.56.0 release by scripts/build-android-git.sh
+  (Android NDK r27, NO_CURL, NO_OPENSSL) and run as a separate program; BRcode code does
+  not link against it. Fetched by scripts/fetch-android-git.js.
+  Copyright (c) Linus Torvalds, Junio C Hamano and the git contributors.
+  Licensed under the GNU General Public License, version 2.
+  https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+  Source offer: the complete corresponding source (git-2.56.0.tar.xz) is attached to
+  the release that ships the binaries, and the build script is in this repository:
+  https://github.com/joaovcoelho/BRcode/releases/tag/android-git-2.56.0
+
 CPython for Android 3.14.8 (android/app/src/main/jniLibs/<abi>/libpython3*.so,
 android/app/src/main/assets/python/)
   The official python.org Android build, fetched by scripts/fetch-android-python.js.
