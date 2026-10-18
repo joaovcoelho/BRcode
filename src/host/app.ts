@@ -28,3 +28,76 @@ export async function openExternal(url: string): Promise<void> {
 export function moveTaskToBack(): void {
   loadApp().moveTaskToBack();
 }
+
+export type DeviceIssue = {
+  id: 'notifications' | 'battery' | 'autostart' | 'phantom';
+  title: string;
+  detail: string;
+  /** openDeviceSetting kind; absent when there is nothing to open. */
+  fix?: string;
+  /** Blocking issues open the check on launch; advisory ones only list. */
+  blocking: boolean;
+};
+
+type DeviceCheck = {sdk: number; manufacturer: string; notifications: boolean; batteryUnrestricted: boolean};
+
+const XIAOMI = /xiaomi|redmi|poco/;
+
+/** What this device still needs so terminal and Run sessions survive in the background. */
+export function deviceIssues(c: DeviceCheck): DeviceIssue[] {
+  const out: DeviceIssue[] = [];
+  const xiaomi = XIAOMI.test(c.manufacturer);
+  if (!c.notifications) {
+    out.push({
+      id: 'notifications',
+      title: 'Notifications are off',
+      detail: 'BRcode shows a notification while sessions run. Without it, Android can stop them in the background.',
+      fix: 'notifications',
+      blocking: true,
+    });
+  }
+  if (!c.batteryUnrestricted) {
+    out.push({
+      id: 'battery',
+      title: 'Battery restrictions are on',
+      detail: xiaomi
+        ? 'Open App info, then Battery saver, and choose No restrictions.'
+        : 'Open App info, then Battery, and choose Unrestricted.',
+      fix: 'battery',
+      blocking: true,
+    });
+  }
+  if (xiaomi) {
+    out.push({
+      id: 'autostart',
+      title: 'Turn on Autostart',
+      detail: 'HyperOS and MIUI can stop apps without Autostart even while a session runs.',
+      fix: 'autostart',
+      blocking: false,
+    });
+  }
+  // Android 12+ limits child processes (shells, Node, Python) across all apps.
+  if (c.sdk >= 31) {
+    out.push({
+      id: 'phantom',
+      title: 'Android may stop child processes',
+      detail:
+        c.sdk >= 34
+          ? 'If long builds or agents get killed, turn on "Disable child process restrictions" in Developer options.'
+          : 'If long builds or agents get killed, keep BRcode in the foreground while they run.',
+      fix: c.sdk >= 34 ? 'developer' : undefined,
+      blocking: false,
+    });
+  }
+  return out;
+}
+
+export function deviceCheck(): DeviceIssue[] {
+  const app = require('../../specs/NativeBRCoreApp').default as {deviceCheck(): DeviceCheck};
+  return deviceIssues(app.deviceCheck());
+}
+
+export async function openDeviceSetting(kind: string): Promise<void> {
+  const app = require('../../specs/NativeBRCoreApp').default as {openDeviceSetting(k: string): Promise<void>};
+  await app.openDeviceSetting(kind);
+}

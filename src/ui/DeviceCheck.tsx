@@ -1,0 +1,92 @@
+/*
+ * Copyright (c) 2025 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file for details.
+ */
+
+import {useEffect, useState} from 'react';
+import {AppState, Pressable, StyleSheet, Text, View} from 'react-native';
+import {deviceCheck, openDeviceSetting, type DeviceIssue} from '../host/app';
+import {storageGet, storageSet} from '../host/configuration';
+import {CardModal} from './overlays/CardModal';
+
+const HIDE_KEY = 'brcode.deviceCheck.hide';
+
+function safeCheck(): DeviceIssue[] {
+  try {
+    return deviceCheck();
+  } catch {
+    return [];
+  }
+}
+
+/** Opens on launch only for blocking issues, unless hidden; `forceOpen` comes from the palette. */
+export function DeviceCheck(props: {forceOpen: boolean; onClose: () => void}) {
+  const [issues, setIssues] = useState<DeviceIssue[]>(() => safeCheck());
+  const [auto, setAuto] = useState(
+    () => storageGet(HIDE_KEY, 'app') !== true && issues.some(i => i.blocking),
+  );
+  // Re-check when the user comes back from a settings screen.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', s => s === 'active' && setIssues(safeCheck()));
+    return () => sub.remove();
+  }, []);
+  const close = () => {
+    setAuto(false);
+    props.onClose();
+  };
+  return (
+    <CardModal visible={auto || props.forceOpen} onClose={close} title="Device Check">
+      {issues.length === 0 ? <Text style={styles.detail}>Everything is set.</Text> : null}
+      {issues.map(issue => (
+        <View key={issue.id} style={styles.item}>
+          <Text style={styles.title}>{issue.title}</Text>
+          <Text style={styles.detail}>{issue.detail}</Text>
+          {issue.fix ? (
+            <Pressable
+              style={styles.btn}
+              accessibilityLabel={`Fix: ${issue.title}`}
+              onPress={() => void openDeviceSetting(issue.fix!).catch(() => {})}
+            >
+              <Text style={styles.btnText}>Open settings</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ))}
+      <View style={styles.row}>
+        <Pressable
+          style={styles.btnPlain}
+          accessibilityLabel="Do not show Device Check again"
+          onPress={() => {
+            void storageSet(HIDE_KEY, true, 'app');
+            close();
+          }}
+        >
+          <Text style={styles.plainText}>Don't show again</Text>
+        </Pressable>
+        <Pressable style={styles.btn} accessibilityLabel="Close Device Check" onPress={close}>
+          <Text style={styles.btnText}>Done</Text>
+        </Pressable>
+      </View>
+    </CardModal>
+  );
+}
+
+const styles = StyleSheet.create({
+  item: {marginBottom: 14},
+  title: {color: '#fff', fontWeight: '600'},
+  detail: {color: '#ccc', marginTop: 4},
+  row: {flexDirection: 'row', justifyContent: 'flex-end', gap: 8},
+  btn: {
+    minHeight: 44,
+    paddingHorizontal: 14,
+    justifyContent: 'center',
+    backgroundColor: '#007acc',
+    borderRadius: 4,
+    alignSelf: 'flex-start',
+    marginTop: 8,
+  },
+  btnText: {color: '#fff', fontWeight: '600'},
+  btnPlain: {minHeight: 44, paddingHorizontal: 14, justifyContent: 'center', marginTop: 8},
+  plainText: {color: '#ccc'},
+});

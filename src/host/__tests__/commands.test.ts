@@ -98,6 +98,7 @@ describe('G-CMD', () => {
       'workbench.action.selectTheme',
       'copyFilePath',
       'brcode.syncWorkspace',
+      'brcode.deviceCheck',
     ]);
   });
 

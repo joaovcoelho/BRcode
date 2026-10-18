@@ -96,6 +96,7 @@ import {
   type TestItemDTO,
 } from '../host/testing';
 import { clipboard, moveTaskToBack } from '../host/app';
+import { DeviceCheck } from './DeviceCheck';
 import { baseStat, flushHotExit, loadHotExit, scheduleHotExit, staleUris } from '../host/hotExit';
 import {
   chordFromNativeEvent,
@@ -337,6 +338,7 @@ export function EditorShell() {
   const [fontSize, setFontSize] = useState(editorFontFromConfig);
   const [themeId, setThemeId] = useState(themeFromConfig);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [deviceCheckOpen, setDeviceCheckOpen] = useState(false);
   const [settingsError, setSettingsError] = useState('');
   const [taskOpen, setTaskOpen] = useState(false);
   const [taskChoices, setTaskChoices] = useState<TaskDTO[]>([]);
@@ -1297,6 +1299,8 @@ export function EditorShell() {
       setVsixOpen(true);
     } else if (id === 'brcode.syncWorkspace') {
       void syncWorkspace();
+    } else if (id === 'brcode.deviceCheck') {
+      setDeviceCheckOpen(true);
     } else if (id === 'copyFilePath') {
       const uri = selectedUriRef.current;
       if (uri) {
@@ -1999,6 +2003,7 @@ export function EditorShell() {
         </View>
       </CardModal>
 
+      <DeviceCheck forceOpen={deviceCheckOpen} onClose={() => setDeviceCheckOpen(false)} />
       <CardModal visible={settingsOpen} onClose={() => setSettingsOpen(false)} title="Settings">
         {settingsError ? <Text style={styles.err}>{settingsError}</Text> : null}
         <Text style={styles.menuLabel}>editor.fontSize · {fontSize}px</Text>

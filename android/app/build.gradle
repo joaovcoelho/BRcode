@@ -95,6 +95,12 @@ android {
         versionCode 1
         versionName "1.133.0-r1"
     }
+    lint {
+        // minSdk 31: any API newer than that must sit behind a Build.VERSION.SDK_INT guard.
+        checkOnly 'NewApi', 'InlinedApi'
+        error 'NewApi'
+        abortOnError true
+    }
     signingConfigs {
         debug {
             storeFile file('debug.keystore')

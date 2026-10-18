@@ -16,6 +16,14 @@ export type AppDirs = {
   nativeLibDir: string;
 };
 
+/** What this device needs for long-running sessions (minSdk 31 to targetSdk 36). */
+export type DeviceCheck = {
+  sdk: number;
+  manufacturer: string;
+  notifications: boolean;
+  batteryUnrestricted: boolean;
+};
+
 export interface Spec extends TurboModule {
   clipboard(text?: string): string;
   share(title: string, text: string): Promise<void>;
@@ -23,6 +31,9 @@ export interface Spec extends TurboModule {
   appDirs(): AppDirs;
   // Back with nothing left to close: background the task instead of finishing it.
   moveTaskToBack(): void;
+  deviceCheck(): DeviceCheck;
+  /** kind: notifications | battery | autostart | developer. Falls back to the app's info screen. */
+  openDeviceSetting(kind: string): Promise<void>;
 }
 
 export default TurboModuleRegistry.getEnforcing<Spec>('NativeBRCoreApp');
