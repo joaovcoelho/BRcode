@@ -7,6 +7,7 @@
 import {Pressable, ScrollView, StyleSheet, Text, TextInput} from 'react-native';
 import {filterCommands, paletteCommands} from '../commands';
 import {SafeModal} from './SafeModal';
+import {isMark, markText} from './marks';
 
 /** Command palette: the filtered list scrolls inside the card, like Quick Open (R10). */
 export function Palette(props: {
@@ -17,11 +18,12 @@ export function Palette(props: {
   onRun: (id: string) => void;
 }) {
   const {visible, query, onQuery, onClose, onRun} = props;
+  const mark = visible && isMark(query);
   return (
     <SafeModal visible={visible} onRequestClose={onClose}>
       <Pressable style={styles.scrim} onPress={onClose}>
         <Pressable style={styles.card} onPress={() => undefined}>
-          <Text style={styles.title}>Command Palette</Text>
+          <Text style={styles.title}>{mark ? 'Origin' : 'Command Palette'}</Text>
           <TextInput
             value={query}
             onChangeText={onQuery}
@@ -38,7 +40,14 @@ export function Palette(props: {
             style={styles.input}
           />
           <ScrollView style={styles.list} keyboardShouldPersistTaps="handled">
-            {visible
+            {mark ? (
+              <>
+                <Text style={styles.mark}>{markText()}</Text>
+                <Pressable style={styles.row} onPress={onClose} accessibilityLabel="Close">
+                  <Text style={styles.label}>Close</Text>
+                </Pressable>
+              </>
+            ) : visible
               ? filterCommands(query, paletteCommands()).map((cmd) => (
                   <Pressable key={cmd.id} style={styles.row} onPress={() => onRun(cmd.id)}>
                     <Text style={styles.label}>{cmd.title}</Text>
@@ -67,4 +76,5 @@ const styles = StyleSheet.create({
   list: {flexGrow: 0},
   row: {minHeight: 44, justifyContent: 'center', paddingHorizontal: 16},
   label: {color: '#eee', fontSize: 16},
+  mark: {color: '#ccc', fontSize: 15, lineHeight: 22, paddingHorizontal: 16, paddingVertical: 8},
 });
