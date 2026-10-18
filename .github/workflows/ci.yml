@@ -25,10 +25,16 @@ jobs:
 
   android:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
+      # The vendor npm ci (U6) needs more disk than the runner has free; drop toolchains we never use.
+      - name: Free runner disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/local/lib/node_modules/@angular
+          sudo docker image prune --all --force > /dev/null
+          df -h /
       - uses: actions/checkout@v4
         with:
           submodules: true
