@@ -13,6 +13,7 @@ import {SafeAreaProvider, useSafeAreaInsets} from 'react-native-safe-area-contex
 import {StyleSheet, View} from 'react-native';
 import {bootHost} from './src/host';
 import {EditorShell} from './src/ui/EditorShell';
+import {TermsGate} from './src/ui/TermsGate';
 import {useKeyboardInset} from './src/ui/layout';
 
 function App() {
@@ -45,7 +46,11 @@ function AppContent() {
 
   return (
     <View style={[styles.root, {paddingTop: insets.top, paddingBottom: insets.bottom + keyboard}]}>
-      {ready ? <EditorShell /> : null}
+      {ready ? (
+        <TermsGate>
+          <EditorShell />
+        </TermsGate>
+      ) : null}
     </View>
   );
 }
