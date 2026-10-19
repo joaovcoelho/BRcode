@@ -230,10 +230,10 @@ test('a sort change and the next page map to sortBy, sortOrder and offset', asyn
   expect(next.rows[0].id).toBe('openai.chatgpt');
 });
 
-test('a detail response maps README, version, license and the versions list', async () => {
+test('a detail response maps README, version and license', async () => {
   await allow();
   const d = await getMarketplaceDetail('esbenp.prettier-vscode');
-  expect(d).toMatchObject({version: '12.4.0', license: 'MIT', publisher: 'Prettier', verified: true, versions: ['12.4.0', '12.3.0', '12.2.0']});
+  expect(d).toMatchObject({version: '12.4.0', license: 'MIT', publisher: 'Prettier', verified: true});
   expect(d.readme.startsWith('# Prettier Formatter for Visual Studio Code')).toBe(true);
 });
 
