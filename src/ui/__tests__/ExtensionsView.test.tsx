@@ -7,7 +7,7 @@
 import ReactTestRenderer from 'react-test-renderer';
 import {Alert, Image} from 'react-native';
 import {ExtensionsView, confirmCode} from '../ExtensionsView';
-import {Markdown, UNVERIFIED_LINE} from '../ExtensionDetail';
+import {COMPAT_NOTICE, Markdown, UNVERIFIED_LINE} from '../ExtensionDetail';
 
 jest.mock('../../host/extensions', () => ({
   EXTENSION_CODE_WARNING: 'runs code',
@@ -22,18 +22,27 @@ jest.mock('../../host/extensions', () => ({
   subscribeExtensions: jest.fn(() => () => {}),
   uninstallExtension: jest.fn(),
 }));
+jest.mock('../../host/app', () => ({openExternal: jest.fn(async () => {})}));
 jest.mock('../../host/marketplace', () => ({
+  DEFAULT_REGISTRY: 'https://open-vsx.org',
   checkUpdates: jest.fn(async () => ({'esbenp.prettier-vscode': '12.4.0'})),
   getMarketplaceDetail: jest.fn(),
   installFromMarketplace: jest.fn(),
   marketplaceConsent: jest.fn(() => 'allow'),
   registryUrl: jest.fn(() => 'https://open-vsx.org'),
-  searchMarketplace: jest.fn(async () => []),
+  SORTS: [
+    {id: 'relevance', label: 'Relevance'},
+    {id: 'downloadCount', label: 'Downloads'},
+    {id: 'rating', label: 'Rating'},
+    {id: 'timestamp', label: 'Published date'},
+  ],
+  searchMarketplace: jest.fn(async () => ({rows: [], total: 0})),
   setMarketplaceConsent: jest.fn(async () => {}),
   subscribeConsent: jest.fn(() => () => {}),
 }));
 const ext = jest.requireMock('../../host/extensions');
 const mkt = jest.requireMock('../../host/marketplace');
+const app = jest.requireMock('../../host/app');
 
 const DETAIL = {
   id: 'esbenp.prettier-vscode',
@@ -118,12 +127,11 @@ test('opening the view checks updates: a newer version shows Update, the same ve
   expect(has(tree, {accessibilityLabel: 'Update esbenp.prettier-vscode to 12.4.0'})).toBe(false);
 });
 
-test('a failed search shows an error banner and the Installed tab stays usable', async () => {
+test('a failed load shows an error banner and the Installed tab stays usable', async () => {
   mkt.marketplaceConsent.mockReturnValue('allow');
   mkt.searchMarketplace.mockRejectedValueOnce(Object.assign(new Error('offline or unreachable: Network request failed'), {code: 'Network'}));
   const tree = await render();
   await press(tree, 'Marketplace tab');
-  await ReactTestRenderer.act(async () => tree.root.findByProps({testID: 'marketplace-search'}).props.onSubmitEditing());
   expect(tree.root.findByProps({testID: 'extensions-banner'}).props.accessibilityLabel).toContain('offline');
   await press(tree, 'Installed tab');
   await press(tree, 'Disable brcode.brcode-snippets');
@@ -132,11 +140,10 @@ test('a failed search shows an error banner and the Installed tab stays usable',
 
 test('the detail shows the verified badge only when verified, else the unverified line', async () => {
   mkt.marketplaceConsent.mockReturnValue('allow');
-  mkt.searchMarketplace.mockResolvedValueOnce([DETAIL]);
+  mkt.searchMarketplace.mockResolvedValueOnce({rows: [DETAIL], total: 1});
   mkt.getMarketplaceDetail.mockResolvedValueOnce(DETAIL).mockResolvedValueOnce({...DETAIL, verified: false});
   const tree = await render();
   await press(tree, 'Marketplace tab');
-  await ReactTestRenderer.act(async () => tree.root.findByProps({testID: 'marketplace-search'}).props.onSubmitEditing());
   expect(has(tree, {testID: 'verified-badge'})).toBe(true);
   await press(tree, 'Open esbenp.prettier-vscode');
   expect(has(tree, {testID: 'verified-badge'})).toBe(true);
@@ -154,8 +161,8 @@ test('the code warning carries the unverified line only for an unverified publis
   const dto = {id: 'a.b', version: '1.0.0', name: 'B', enablement: 'enabled' as const, location: '', hasCode: true};
   confirmCode(dto, false).catch(() => {});
   confirmCode(dto).catch(() => {});
-  expect(alert.mock.calls[0][1]).toBe(`${UNVERIFIED_LINE}\n\nruns code`);
-  expect(alert.mock.calls[1][1]).toBe('runs code');
+  expect(alert.mock.calls[0][1]).toBe(`${UNVERIFIED_LINE}\n\nruns code\n\n${COMPAT_NOTICE}`);
+  expect(alert.mock.calls[1][1]).toBe(`runs code\n\n${COMPAT_NOTICE}`);
   alert.mockRestore();
 });
 
@@ -170,4 +177,73 @@ test('README images stay off until tapped', async () => {
   expect(has(tree, {accessibilityLabel: 'Load image badge'})).toBe(true);
   await press(tree, 'Load image logo');
   expect(tree.root.findAllByType(Image).map(i => i.props.source.uri)).toEqual(['https://x.test/a.png']);
+});
+
+const row = (i: number) => ({...DETAIL, id: `p.e${i}`, name: `E${i}`, rating: 4.5, reviews: 8});
+const page = (from: number) => ({rows: Array.from({length: 20}, (_, i) => row(from + i)), total: 19828});
+const text = (tree: ReactTestRenderer.ReactTestRenderer, testID: string) =>
+  ([] as unknown[]).concat(tree.root.findAllByProps({testID})[0].props.children).join('');
+
+test('the Marketplace opens on the browse list with the count; sort, order and scroll reload or page', async () => {
+  mkt.marketplaceConsent.mockReturnValue('allow');
+  mkt.searchMarketplace.mockImplementation(async (_q: string, opts: {offset: number}) => page(opts.offset));
+  const tree = await render();
+  await press(tree, 'Marketplace tab');
+  expect(mkt.searchMarketplace).toHaveBeenLastCalledWith('', {offset: 0, sortBy: 'relevance', sortOrder: 'desc'});
+  expect(text(tree, 'marketplace-count')).toBe('All extensions: 19,828 extensions found');
+  expect(has(tree, {accessibilityLabel: 'Open p.e0'})).toBe(true);
+  expect(JSON.stringify(tree.toJSON())).toContain('rated 4.5 (8)');
+
+  // Compact sort line: the label opens an anchored menu with a check on the active option.
+  await press(tree, 'Sort by Relevance');
+  expect(has(tree, {testID: 'sort-menu'})).toBe(true);
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Sort option Relevance'})[0].props.accessibilityState).toEqual({selected: true});
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Sort option Rating'})[0].props.accessibilityState).toEqual({selected: false});
+  await press(tree, 'Close popup');
+  expect(has(tree, {testID: 'sort-menu'})).toBe(false);
+  await press(tree, 'Sort by Relevance');
+  await press(tree, 'Sort option Downloads');
+  expect(has(tree, {testID: 'sort-menu'})).toBe(false);
+  expect(mkt.searchMarketplace).toHaveBeenLastCalledWith('', {offset: 0, sortBy: 'downloadCount', sortOrder: 'desc'});
+  expect(has(tree, {accessibilityLabel: 'Sort by Downloads'})).toBe(true);
+  await press(tree, 'Sort order descending');
+  expect(mkt.searchMarketplace).toHaveBeenLastCalledWith('', {offset: 0, sortBy: 'downloadCount', sortOrder: 'asc'});
+
+  const scroll = tree.root.findByProps({testID: 'activity-extensions'}).props.onScroll;
+  await ReactTestRenderer.act(async () =>
+    scroll({nativeEvent: {contentOffset: {y: 1700}, layoutMeasurement: {height: 800}, contentSize: {height: 2600}}}),
+  );
+  expect(mkt.searchMarketplace).toHaveBeenLastCalledWith('', {offset: 20, sortBy: 'downloadCount', sortOrder: 'asc'});
+  expect(has(tree, {accessibilityLabel: 'Open p.e0'})).toBe(true);
+  expect(has(tree, {accessibilityLabel: 'Open p.e39'})).toBe(true);
+  // The end of a fling (no further onScroll) still loads the next page.
+  const momentumEnd = tree.root.findByProps({testID: 'activity-extensions'}).props.onMomentumScrollEnd;
+  await ReactTestRenderer.act(async () =>
+    momentumEnd({nativeEvent: {contentOffset: {y: 4000}, layoutMeasurement: {height: 800}, contentSize: {height: 4800}}}),
+  );
+  expect(mkt.searchMarketplace).toHaveBeenLastCalledWith('', {offset: 40, sortBy: 'downloadCount', sortOrder: 'asc'});
+  // Submit uses the submitted text even when onChangeText has not caught up.
+  await ReactTestRenderer.act(async () =>
+    tree.root.findByProps({testID: 'marketplace-search'}).props.onSubmitEditing({nativeEvent: {text: ' prettier '}}),
+  );
+  expect(mkt.searchMarketplace).toHaveBeenLastCalledWith('prettier', {offset: 0, sortBy: 'downloadCount', sortOrder: 'asc'});
+  expect(text(tree, 'marketplace-count')).toBe('"prettier": 19,828 extensions found');
+  mkt.searchMarketplace.mockReset();
+});
+
+test('the Marketplace shows the Open VSX title, its (i) card with the link, and the compatibility notice', async () => {
+  mkt.marketplaceConsent.mockReturnValue('allow');
+  const tree = await render();
+  await press(tree, 'Marketplace tab');
+  expect(JSON.stringify(tree.toJSON())).toContain('"Open VSX"');
+  expect(text(tree, 'compat-notice')).toBe(COMPAT_NOTICE);
+  expect(has(tree, {testID: 'openvsx-info'})).toBe(false);
+  await press(tree, 'About Open VSX');
+  expect(JSON.stringify(tree.toJSON())).toContain('vendor-neutral open-source alternative');
+  expect(has(tree, {testID: 'openvsx-info'})).toBe(true);
+  await press(tree, 'Open open-vsx.org in the browser');
+  expect(app.openExternal).toHaveBeenCalledWith('https://open-vsx.org');
+  // A tap outside (or on the icon, under the layer) closes the balloon.
+  await press(tree, 'Close popup');
+  expect(has(tree, {testID: 'openvsx-info'})).toBe(false);
 });

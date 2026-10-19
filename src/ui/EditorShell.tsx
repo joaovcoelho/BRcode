@@ -46,6 +46,7 @@ import {
   installExtension,
   customEditorPatterns,
 } from '../host/extensions';
+import { setMarketplaceConsent } from '../host/marketplace';
 import { ExtensionsView, confirmCode } from './ExtensionsView';
 import {
   createWebview,
@@ -1340,6 +1341,9 @@ export function EditorShell() {
         (s) => setStatus(describeExtHostStatus(s)),
         (err) => setStatus(err instanceof Error ? err.message : String(err)),
       );
+    } else if (id === 'brcode.marketplace.allowNetwork' || id === 'brcode.marketplace.stayOffline') {
+      // The effect below re-binds every listed command to dispatchCommand, replacing the host handler.
+      return setMarketplaceConsent(id === 'brcode.marketplace.allowNetwork' ? 'allow' : 'deny');
     } else if (id === 'workbench.action.openSettings' || id === 'workbench.action.selectTheme') {
       setSettingsError('');
       setSettingsOpen(true);

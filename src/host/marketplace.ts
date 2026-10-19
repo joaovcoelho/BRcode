@@ -27,9 +27,22 @@ export type MarketplaceRow = {
   version: string;
   description: string;
   downloads: number;
+  /** averageRating; undefined when nobody rated it. */
+  rating?: number;
+  reviews: number;
   verified: boolean;
   iconUrl?: string;
 };
+
+/** The sortBy values the Open VSX search API accepts (checked 2026-10-19; it rejects name). */
+export type SortBy = 'relevance' | 'downloadCount' | 'rating' | 'timestamp';
+export const SORTS: Array<{id: SortBy; label: string}> = [
+  {id: 'relevance', label: 'Relevance'},
+  {id: 'downloadCount', label: 'Downloads'},
+  {id: 'rating', label: 'Rating'},
+  {id: 'timestamp', label: 'Published date'},
+];
+export type SearchPage = {rows: MarketplaceRow[]; total: number};
 
 export type MarketplaceDetail = MarketplaceRow & {license: string; versions: string[]; readme: string};
 
@@ -111,6 +124,8 @@ function rowOf(raw: Raw): MarketplaceRow {
     version: str(raw.version),
     description: str(raw.description),
     downloads: typeof raw.downloadCount === 'number' ? raw.downloadCount : 0,
+    rating: typeof raw.averageRating === 'number' ? raw.averageRating : undefined,
+    reviews: typeof raw.reviewCount === 'number' ? raw.reviewCount : 0,
     verified: raw.verified === true,
     iconUrl: str(files.icon) || undefined,
   };
@@ -122,11 +137,16 @@ async function metadata(id: string): Promise<Raw> {
   return (await (await get(`${registryUrl()}/api/${path}`)).json()) as Raw;
 }
 
-/** Sorted by relevance, PAGE rows from `offset`. */
-export async function searchMarketplace(query: string, offset = 0): Promise<MarketplaceRow[]> {
-  const url = `${registryUrl()}/api/-/search?query=${encodeURIComponent(query)}&size=${PAGE}&offset=${offset}&sortBy=relevance`;
+/** PAGE rows from `offset`; an empty query browses every extension. `total` is the API's totalSize. */
+export async function searchMarketplace(
+  query: string,
+  opts: {offset?: number; sortBy?: SortBy; sortOrder?: 'asc' | 'desc'} = {},
+): Promise<SearchPage> {
+  const {offset = 0, sortBy = 'relevance', sortOrder = 'desc'} = opts;
+  const url = `${registryUrl()}/api/-/search?query=${encodeURIComponent(query)}&size=${PAGE}&offset=${offset}&sortBy=${sortBy}&sortOrder=${sortOrder}`;
   const body = (await (await get(url)).json()) as Raw;
-  return Array.isArray(body.extensions) ? body.extensions.map(e => rowOf(e as Raw)) : [];
+  const rows = Array.isArray(body.extensions) ? body.extensions.map(e => rowOf(e as Raw)) : [];
+  return {rows, total: typeof body.totalSize === 'number' ? body.totalSize : rows.length};
 }
 
 export async function getMarketplaceDetail(id: string): Promise<MarketplaceDetail> {

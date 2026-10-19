@@ -60,6 +60,7 @@ const REG = 'https://registry.test';
 const PRETTIER = JSON.parse(fs.readFileSync(path.join(OVSX, 'esbenp.prettier-vscode.json'), 'utf8'));
 const SEARCH = JSON.parse(fs.readFileSync(path.join(OVSX, 'search-prettier.json'), 'utf8'));
 const README = fs.readFileSync(path.join(OVSX, 'readme-prettier.md'), 'utf8');
+const browse = (name: string) => JSON.parse(fs.readFileSync(path.join(OVSX, `browse-${name}.json`), 'utf8'));
 const VSIX = {
   'brcode.brcode-snippets': buildVsix(path.join(FIXTURES, 'brcode-snippets-fixture')),
   'brcode.brcode-noop': buildVsix(path.join(FIXTURES, 'brcode-noop')),
@@ -93,6 +94,10 @@ function respond(body: unknown, status = 200) {
 }
 
 function route(url: string) {
+  if (url.startsWith(`${REG}/api/-/search?query=&`)) {
+    const sort = /sortBy=(\w+)/.exec(url)![1] === 'downloadCount' ? 'downloads' : 'relevance';
+    return respond(browse(`${sort}-${/offset=(\d+)/.exec(url)![1]}`));
+  }
   if (url.startsWith(`${REG}/api/-/search?`)) {
     return respond(SEARCH);
   }
@@ -175,8 +180,9 @@ test('the registry is open-vsx.org unless the setting overrides it', async () =>
 
 test('search maps an Open VSX response to rows with icon, name, publisher, downloads and verified', async () => {
   await allow();
-  const rows = await searchMarketplace('prettier');
-  expect(fetchMock).toHaveBeenCalledWith(`${REG}/api/-/search?query=prettier&size=20&offset=0&sortBy=relevance`);
+  const {rows, total} = await searchMarketplace('prettier');
+  expect(fetchMock).toHaveBeenCalledWith(`${REG}/api/-/search?query=prettier&size=20&offset=0&sortBy=relevance&sortOrder=desc`);
+  expect(total).toBe(SEARCH.totalSize);
   expect(rows[0]).toEqual({
     id: 'esbenp.prettier-vscode',
     name: 'Prettier - Code formatter',
@@ -184,10 +190,30 @@ test('search maps an Open VSX response to rows with icon, name, publisher, downl
     version: '12.4.0',
     description: 'Code formatter using prettier',
     downloads: SEARCH.extensions[0].downloadCount,
+    reviews: 0,
     verified: true,
     iconUrl: 'https://open-vsx.org/api/esbenp/prettier-vscode/12.4.0/file/icon.png',
   });
   expect(rows.map(r => r.id)).toEqual(['esbenp.prettier-vscode', 'prettier.prettier-vscode', 'rvest.vs-code-prettier-eslint']);
+});
+
+test('an empty query browses every extension with the total count and ratings', async () => {
+  await allow();
+  const page = await searchMarketplace('');
+  expect(fetchMock).toHaveBeenCalledWith(`${REG}/api/-/search?query=&size=20&offset=0&sortBy=relevance&sortOrder=desc`);
+  expect(page.total).toBe(19828);
+  expect(page.rows).toHaveLength(20);
+  expect(page.rows[0]).toMatchObject({id: 'meta.pyrefly', rating: 4.5, reviews: 8, verified: expect.any(Boolean)});
+});
+
+test('a sort change and the next page map to sortBy, sortOrder and offset', async () => {
+  await allow();
+  const byDownloads = await searchMarketplace('', {sortBy: 'downloadCount', sortOrder: 'asc'});
+  expect(fetchMock).toHaveBeenLastCalledWith(`${REG}/api/-/search?query=&size=20&offset=0&sortBy=downloadCount&sortOrder=asc`);
+  expect(byDownloads.rows.map(r => r.id)).toEqual(browse('downloads-0').extensions.map((e: {namespace: string; name: string}) => `${e.namespace}.${e.name}`));
+  const next = await searchMarketplace('', {offset: 20});
+  expect(fetchMock).toHaveBeenLastCalledWith(`${REG}/api/-/search?query=&size=20&offset=20&sortBy=relevance&sortOrder=desc`);
+  expect(next.rows[0].id).toBe('openai.chatgpt');
 });
 
 test('a detail response maps README, version, license and the versions list', async () => {

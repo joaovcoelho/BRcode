@@ -9,6 +9,8 @@ import {Image, Pressable, StyleSheet, Text, View} from 'react-native';
 import type {MarketplaceDetail} from '../host/marketplace';
 
 export const UNVERIFIED_LINE = 'Unverified publisher: the registry has not verified who publishes this extension.';
+export const COMPAT_NOTICE =
+  'Some extensions may not work on BRcode. Being able to install an extension does not mean it works here. Test it yourself before relying on it, and review what it does.';
 
 type Block = {kind: 'h' | 'p' | 'li' | 'code' | 'img'; text: string; url?: string};
 
@@ -151,6 +153,7 @@ export function ExtensionDetail(props: {
       </Text>
       <Text style={styles.muted}>Versions: {d.versions.slice(0, 10).join(', ')}</Text>
       {installedVersion ? <Text style={styles.muted}>Installed: {installedVersion}</Text> : null}
+      <Text style={styles.warn}>{COMPAT_NOTICE}</Text>
       <Pressable
         testID="extension-detail-action"
         style={styles.action}

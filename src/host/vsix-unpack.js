@@ -40,7 +40,8 @@ try {
       sha256 => process.stdout.write(JSON.stringify({sha256})),
       err => {
         fs.rmSync(path.join(b, c), {force: true});
-        process.stderr.write(`NETWORK: ${(err && err.message) || String(err)}`);
+        const cause = err && err.cause && (err.cause.code || err.cause.message);
+        process.stderr.write(`NETWORK: ${(err && err.message) || String(err)}${cause ? ` (${cause})` : ''}`);
         process.exit(4);
       },
     );
@@ -108,7 +109,10 @@ function safeName(name, allowStaging) {
 
 // ponytail: the whole VSIX in memory (Open VSX caps uploads; ms-python.python is ~10 MB), stream when that hurts.
 async function download(url, dest) {
-  const res = await fetch(url, {redirect: 'follow'});
+  // IPv4 first: many Android networks (the AVD too) have no IPv6 route, and the CDN that Open VSX
+  // redirects to also answers AAAA, which ended in ETIMEDOUT. One retry for a dropped mobile request.
+  require('dns').setDefaultResultOrder('ipv4first');
+  const res = await fetch(url, {redirect: 'follow'}).catch(() => fetch(url, {redirect: 'follow'}));
   if (!res.ok) {
     throw new Error(`HTTP ${res.status}`);
   }
