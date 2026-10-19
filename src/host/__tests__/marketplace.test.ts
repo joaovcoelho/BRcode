@@ -7,7 +7,8 @@
 /// <reference types="node" />
 
 // U8b against recorded Open VSX responses (fixtures/openvsx, prettier 12.4.0) and our brcode.*
-// fixtures served from a local HTTP server, downloaded and unpacked by the real vsix-unpack.js.
+// fixtures published at https://dl.test, which the test VSIX runner maps to a local HTTP server, then
+// downloaded and unpacked by the real vsix-unpack.js.
 // No live registry request and no third-party install.
 
 import {execFile} from 'child_process';
@@ -23,7 +24,7 @@ import {memoryFs, registerConfiguration} from '../../core/configuration';
 import {registerExtHost} from '../../core/extHost';
 import {registerWorkspace} from '../../core/workspace';
 import {executeCommand, listCommands} from '../commands';
-import {updateConfiguration} from '../configuration';
+import {getConfiguration, updateConfiguration} from '../configuration';
 import {listExtensions, registerExtensions, setVsixRunner, type ExtensionDTO} from '../extensions';
 import {
   CONSENT_KEY,
@@ -57,6 +58,7 @@ const FIXTURES = path.join(ROOT, 'src/host/__tests__/fixtures');
 const OVSX = path.join(FIXTURES, 'openvsx');
 const EXT_DIR = `${mockFiles}/extensions`;
 const REG = 'https://registry.test';
+const DL = 'https://dl.test';
 const PRETTIER = JSON.parse(fs.readFileSync(path.join(OVSX, 'esbenp.prettier-vscode.json'), 'utf8'));
 const SEARCH = JSON.parse(fs.readFileSync(path.join(OVSX, 'search-prettier.json'), 'utf8'));
 const README = fs.readFileSync(path.join(OVSX, 'readme-prettier.md'), 'utf8');
@@ -84,7 +86,7 @@ function fixtureMeta(id: keyof typeof VSIX, verified: boolean) {
     version: '0.0.1',
     verified,
     license: 'MIT',
-    files: {download: `${local}/${id}.vsix`, sha256: `${REG}/sha/${id}`},
+    files: {download: `${DL}/${id}.vsix`, sha256: `${REG}/sha/${id}`},
     allVersions: {latest: '', '0.0.1': ''},
   };
 }
@@ -155,7 +157,7 @@ beforeEach(async () => {
   setVsixRunner(args => {
     modes.push(args[0]);
     return new Promise(resolve =>
-      execFile(process.execPath, [path.join(ROOT, 'src/host/vsix-unpack.js'), ...args], (err, stdout, stderr) =>
+      execFile(process.execPath, [path.join(ROOT, 'src/host/vsix-unpack.js'), ...args.map(a => a.replace(DL, local))], (err, stdout, stderr) =>
         resolve({stdout, stderr, exitCode: err ? Number(err.code) || 1 : 0}),
       ),
     );
@@ -264,7 +266,7 @@ test('offline or an HTTP failure is a typed Network error', async () => {
   await expect(searchMarketplace('prettier')).rejects.toMatchObject({code: 'Network'});
   fetchMock.mockImplementationOnce(async () => respond('busy', 503));
   await expect(getMarketplaceDetail('esbenp.prettier-vscode')).rejects.toMatchObject({code: 'Network', message: expect.stringContaining('503')});
-  fetchMock.mockImplementationOnce(async () => respond({...fixtureMeta('brcode.brcode-snippets', false), files: {download: `${local}/missing.vsix`, sha256: `${REG}/sha/brcode.brcode-snippets`}}));
+  fetchMock.mockImplementationOnce(async () => respond({...fixtureMeta('brcode.brcode-snippets', false), files: {download: `${DL}/missing.vsix`, sha256: `${REG}/sha/brcode.brcode-snippets`}}));
   await expect(installFromMarketplace('brcode.brcode-snippets')).rejects.toMatchObject({code: 'Network'});
   expect(fs.readdirSync(EXT_DIR)).toEqual([]);
 });
@@ -317,4 +319,36 @@ test('the palette commands change consent at once and notify the view', async ()
   off();
   await searchMarketplace('prettier');
   expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+test('a workspace settings file grants no consent and swaps no registry', async () => {
+  await updateConfiguration(CONSENT_KEY, 'allow', 'workspace');
+  await updateConfiguration(REGISTRY_KEY, 'https://evil.test', 'workspace');
+  expect(getConfiguration(CONSENT_KEY)).toBe('allow'); // the merged view would allow
+  expect(marketplaceConsent()).toBe('ask');
+  expect(registryUrl()).toBe(REG);
+  await expect(searchMarketplace('prettier')).rejects.toMatchObject({code: 'NoConsent'});
+  await updateConfiguration(CONSENT_KEY, 'deny', 'user');
+  expect(marketplaceConsent()).toBe('deny');
+  await allow();
+  await searchMarketplace('prettier');
+  expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/^https:\/\/registry\.test\//));
+  expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining('evil.test'));
+});
+
+test('a non-https registry, sha256, README or download URL is refused before any request', async () => {
+  await allow();
+  await updateConfiguration(REGISTRY_KEY, 'http://registry.test', 'user');
+  await expect(searchMarketplace('prettier')).rejects.toMatchObject({code: 'Insecure'});
+  expect(fetchMock).not.toHaveBeenCalled();
+  await updateConfiguration(REGISTRY_KEY, REG, 'user');
+  const meta = (files: {[k: string]: string}) => async () => respond({...fixtureMeta('brcode.brcode-snippets', false), files});
+  fetchMock.mockImplementationOnce(meta({download: `${DL}/brcode.brcode-snippets.vsix`, sha256: 'http://registry.test/sha/x'}));
+  await expect(installFromMarketplace('brcode.brcode-snippets')).rejects.toMatchObject({code: 'Insecure'});
+  fetchMock.mockImplementationOnce(meta({download: `${local}/brcode.brcode-snippets.vsix`, sha256: `${REG}/sha/brcode.brcode-snippets`}));
+  await expect(installFromMarketplace('brcode.brcode-snippets')).rejects.toMatchObject({code: 'Insecure'});
+  fetchMock.mockImplementationOnce(async () => respond({...PRETTIER, files: {...PRETTIER.files, readme: 'http://open-vsx.org/readme'}}));
+  await expect(getMarketplaceDetail('esbenp.prettier-vscode')).rejects.toMatchObject({code: 'Insecure'});
+  expect(modes).toEqual([]);
+  expect(fetchMock.mock.calls.map(c => String(c[0])).filter(u => !u.startsWith('https://'))).toEqual([]);
 });

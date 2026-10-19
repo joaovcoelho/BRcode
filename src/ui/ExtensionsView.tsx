@@ -89,7 +89,12 @@ export function ExtensionsView(): React.JSX.Element {
     sortBy: 'relevance' as SortBy,
     order: 'desc' as 'asc' | 'desc',
   });
+  // An append (next page) in flight; a replacement (search, sort) always runs and wins via `seq`.
   const loading = useRef(false);
+  const seq = useRef(0);
+  // Marketplace installs/updates in flight: a second tap on the same id is ignored.
+  const inFlight = useRef(new Set<string>());
+  const [busyIds, setBusyIds] = useState<string[]>([]);
   const [detail, setDetail] = useState<MarketplaceDetail | null>(null);
   // Anchored popups (sort menu, Open VSX balloon): anchor box in rootRef coordinates.
   const [popup, setPopup] = useState<null | { kind: 'sort' | 'about'; at: Box }>(null);
@@ -108,11 +113,18 @@ export function ExtensionsView(): React.JSX.Element {
     }
   }, [consent]);
 
-  const run = async (progress: string, job: () => Promise<string>) => {
+  /** `current` false: a newer request superseded this one, so it leaves the banner alone. */
+  const run = async (progress: string, job: () => Promise<string>, current = () => true) => {
     setBanner({ kind: 'progress', text: progress });
     try {
-      setBanner({ kind: 'info', text: await job() });
+      const text = await job();
+      if (current()) {
+        setBanner({ kind: 'info', text });
+      }
     } catch (err) {
+      if (!current()) {
+        return;
+      }
       const code = (err as { code?: string }).code;
       setBanner(
         code === 'CANCELLED' || code === 'Cancelled'
@@ -136,9 +148,11 @@ export function ExtensionsView(): React.JSX.Element {
 
   /** offset 0 replaces the list (new query or sort), otherwise appends the next page. */
   const load = async (offset: number, next = shown) => {
-    if (loading.current) {
+    if (offset && loading.current) {
       return;
     }
+    const mine = ++seq.current;
+    const current = () => mine === seq.current;
     loading.current = true;
     await run(offset ? 'Loading more' : 'Loading extensions', async () => {
       const page = await searchMarketplace(next.query, {
@@ -146,6 +160,9 @@ export function ExtensionsView(): React.JSX.Element {
         sortBy: next.sortBy,
         sortOrder: next.order,
       });
+      if (!current()) {
+        return '';
+      }
       setShown(next);
       setTotal(page.total);
       setResults((prev) => {
@@ -154,8 +171,10 @@ export function ExtensionsView(): React.JSX.Element {
         return base.concat(page.rows.filter((r) => !have.has(r.id)));
       });
       return '';
-    });
-    loading.current = false;
+    }, current);
+    if (current()) {
+      loading.current = false;
+    }
   };
 
   // The browse list (empty query) loads once the Marketplace tab is open with consent.
@@ -190,12 +209,20 @@ export function ExtensionsView(): React.JSX.Element {
       return '';
     });
 
-  const installMarket = (id: string) =>
-    run(`Downloading ${id}`, async () => {
+  const installMarket = async (id: string) => {
+    if (inFlight.current.has(id)) {
+      return;
+    }
+    inFlight.current.add(id);
+    setBusyIds([...inFlight.current]);
+    await run(`Downloading ${id}`, async () => {
       const ext = await installFromMarketplace(id, confirmCode);
       setUpdates(({ [id]: _done, ...rest }) => rest);
       return `Installed ${ext.name} ${ext.version}`;
     });
+    inFlight.current.delete(id);
+    setBusyIds([...inFlight.current]);
+  };
 
   const uninstall = (ext: ExtensionDTO) =>
     run('Uninstalling', async () => {
@@ -298,6 +325,7 @@ export function ExtensionsView(): React.JSX.Element {
               detail={detail}
               installedVersion={installedOf(detail.id)?.version}
               updateTo={updates[installedOf(detail.id)?.id ?? '']}
+              busy={busyIds.includes(detail.id)}
               onBack={() => setDetail(null)}
               onInstall={() => installMarket(detail.id)}
               onUninstall={() => uninstall(installedOf(detail.id)!)}
@@ -432,6 +460,8 @@ export function ExtensionsView(): React.JSX.Element {
                       <Pressable
                         style={styles.action}
                         accessibilityLabel={`Update ${ext.id} to ${updates[ext.id]}`}
+                        disabled={busyIds.includes(ext.id)}
+                        accessibilityState={{ disabled: busyIds.includes(ext.id) }}
                         onPress={() => installMarket(ext.id)}
                       >
                         <Text style={styles.actionText}>Update</Text>
