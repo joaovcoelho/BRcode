@@ -54,7 +54,14 @@ fun farmStale(stored: String?, current: String): Boolean = stored != current
 
 // filesDir/bin/<name> -> nativeLibraryDir/lib<target>.so, linked when packaged.
 private val EXECUTABLES =
-  listOf("node" to "node", "git" to "git", "python3" to "python3_exec", "python" to "python3_exec")
+  listOf(
+    "node" to "node",
+    "git" to "git",
+    "python3" to "python3_exec",
+    "python" to "python3_exec",
+    "rg" to "rg",
+    "jq" to "jq",
+  )
 private val SCRIPTS = listOf("vsix-unpack.js", "brcode-cli.js")
 private const val PREFS = "brcode.exec"
 private const val STAMP_KEY = "binStamp"
