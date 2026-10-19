@@ -11,44 +11,48 @@ import {invokeMainThread} from './extHost';
 
 export type DefinitionHit = {line: number; uri?: string};
 
-export function registerLanguageFeatures(): void {
-  // providers live on the Node sidecar (eh-bootstrap vscode.languages)
+/** 1-based editor position; `text`/`versionId` flush the buffer before the request (KTD9). */
+export type FeaturePosition = {line: number; column: number; uri?: string; text?: string; versionId?: number};
+
+// The extension host only sees the POSIX mirror: SAF uris map to their file:// twin.
+function forHost(position?: FeaturePosition): FeaturePosition | undefined {
+  if (!position?.uri) {
+    return position;
+  }
+  const {toFileUri} = require('./workspace') as typeof import('./workspace');
+  return {...position, uri: toFileUri(position.uri)};
 }
 
-export async function completeItems(position?: {
-  line: number;
-  column: number;
-  uri?: string;
-}): Promise<CompletionDTO[]> {
+export function registerLanguageFeatures(): void {
+  // providers live on the Node sidecar (src/sidecar/features.ts)
+}
+
+export async function completeItems(position?: FeaturePosition): Promise<CompletionDTO[]> {
   let ehItems: CompletionDTO[] = [];
   try {
-    ehItems = mapCompletions(await invokeMainThread('provideCompletionItems', position));
+    ehItems = mapCompletions(await invokeMainThread('provideCompletionItems', forHost(position)));
   } catch {
     // ponytail: EH not ready → skip contributed completions
   }
   const snippets = await loadSnippetCompletions();
-  return [...ehItems, ...snippets];
+  return [...ehItems, ...snippets, ...enabledExtensionSnippets(position?.uri)];
 }
 
-export async function hoverAt(position?: {
-  line: number;
-  column: number;
-  uri?: string;
-}): Promise<string> {
+export async function hoverAt(position?: FeaturePosition): Promise<string> {
   try {
-    return mapHover(await invokeMainThread('provideHover', position));
+    return mapHover(await invokeMainThread('provideHover', forHost(position)));
   } catch {
     return '';
   }
 }
 
-export async function definitionAt(position?: {
-  line: number;
-  column: number;
-  uri?: string;
-}): Promise<DefinitionHit | undefined> {
+export async function definitionAt(position?: FeaturePosition): Promise<DefinitionHit | undefined> {
   try {
-    return mapDefinition(await invokeMainThread('provideDefinition', position));
+    const asked = forHost(position);
+    const hit = mapDefinition(await invokeMainThread('provideDefinition', asked));
+    // A hit in the asked file keeps the editor's own uri, so it reveals instead of reopening.
+    // ponytail: hits in other files stay file:// mirror uris.
+    return hit?.uri && hit.uri === asked?.uri ? {...hit, uri: position?.uri} : hit;
   } catch {
     return undefined;
   }
@@ -59,6 +63,17 @@ export async function formatText(text?: string): Promise<string | undefined> {
     return mapFormat(await invokeMainThread('provideDocumentFormattingEdits', {text}));
   } catch {
     return undefined;
+  }
+}
+
+function enabledExtensionSnippets(uri?: string): CompletionDTO[] {
+  const {contributedLanguage, extensionSnippets} = require('./extensions') as typeof import('./extensions');
+  const {languageOf} = require('../ui/languageOf') as typeof import('../ui/languageOf');
+  const name = uri ? decodeURIComponent(uri).replace(/^.*[/:]/, '') : '';
+  try {
+    return extensionSnippets(name ? contributedLanguage(name) ?? languageOf(name) : undefined);
+  } catch {
+    return []; // no configuration service (unit tests)
   }
 }
 
@@ -119,6 +134,9 @@ function mapCompletions(raw: unknown): CompletionDTO[] {
     const detail = (row as {detail?: unknown}).detail;
     if (typeof detail === 'string') {
       item.detail = detail;
+    }
+    if ((row as {snippet?: unknown}).snippet === true) {
+      item.snippet = true;
     }
     items.push(item);
   }

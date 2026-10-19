@@ -93,7 +93,8 @@ require(['vs/editor/editor.main'], function () {
     editContext: false
   });
   var completeRequestId = 0;
-  var pendingCompletions = null;
+  // requestId -> resolve of the provider promise waiting on the host's completions message.
+  var pendingCompletions = {};
   var breakpointDecorations = [];
   var completionKinds = {
     function: monaco.languages.CompletionItemKind.Function,
@@ -102,31 +103,58 @@ require(['vs/editor/editor.main'], function () {
     class: monaco.languages.CompletionItemKind.Class,
     keyword: monaco.languages.CompletionItemKind.Keyword
   };
-  monaco.languages.registerCompletionItemProvider('*', {
-    triggerCharacters: [],
+  // Extension host completions (U7): ask the host with the buffer at this versionId and
+  // answer when it replies (or empty after 3 s). Registered per language id so Monaco puts
+  // it in the same score group as the worker providers and merges both lists.
+  // ponytail: languages registered after load (none today) get no extension completions.
+  var hostCompletions = {
+    triggerCharacters: ['.'],
     provideCompletionItems: function (modelRef, position) {
-      if (!pendingCompletions || modelRef !== model) {
+      if (modelRef !== model) {
         return { suggestions: [] };
       }
-      var items = pendingCompletions.items;
-      var requestId = pendingCompletions.requestId;
-      pendingCompletions = null;
-      var suggestions = items.map(function (item) {
-        return {
-          label: item.label,
-          kind: completionKinds[item.kind] || monaco.languages.CompletionItemKind.Text,
-          insertText: item.insertText,
-          detail: item.detail,
-          range: {
-            startLineNumber: position.lineNumber,
-            startColumn: position.column,
-            endLineNumber: position.lineNumber,
-            endColumn: position.column
+      var requestId = ++completeRequestId;
+      return new Promise(function (resolve) {
+        var timer = setTimeout(function () { delete pendingCompletions[requestId]; resolve([]); }, 3000);
+        pendingCompletions[requestId] = function (items) { clearTimeout(timer); resolve(items); };
+        // ponytail: the whole buffer rides on each request; send deltas if big files lag.
+        post({
+          type: 'complete',
+          requestId: requestId,
+          position: {
+            line: position.lineNumber,
+            column: position.column,
+            uri: bufferUri || undefined,
+            text: model.getValue(),
+            versionId: bufferVersion
           }
+        });
+      }).then(function (items) {
+        var word = model.getWordUntilPosition(position);
+        var range = {
+          startLineNumber: position.lineNumber,
+          startColumn: word.startColumn,
+          endLineNumber: position.lineNumber,
+          endColumn: position.column
+        };
+        return {
+          suggestions: items.map(function (item) {
+            return {
+              label: item.label,
+              kind: completionKinds[item.kind] || monaco.languages.CompletionItemKind.Text,
+              insertText: item.insertText,
+              insertTextRules: item.snippet ? monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet : undefined,
+              detail: item.detail,
+              range: range
+            };
+          }),
+          incomplete: false
         };
       });
-      return { suggestions: suggestions, incomplete: false };
     }
+  };
+  monaco.languages.getLanguages().forEach(function (lang) {
+    monaco.languages.registerCompletionItemProvider(lang.id, hostCompletions);
   });
   function post(msg) {
     window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify(msg));
@@ -210,14 +238,7 @@ require(['vs/editor/editor.main'], function () {
     }
   });
   editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Space, function () {
-    var pos = editor.getPosition();
-    if (!pos) { return; }
-    var reqId = ++completeRequestId;
-    post({
-      type: 'complete',
-      requestId: reqId,
-      position: { line: pos.lineNumber, column: pos.column }
-    });
+    editor.trigger('brcode', 'editor.action.triggerSuggest', {});
   });
   function markerSeverity(sev) {
     if (sev === 'warning') { return monaco.MarkerSeverity.Warning; }
@@ -239,12 +260,15 @@ require(['vs/editor/editor.main'], function () {
   }
   // SCM diff (U5): inline, read-only, shown over the hidden buffer editor so its model survives.
   var diffEditor = null;
+  // The diff editor is created once and never disposed: Monaco binds its shared hover delegate
+  // to the newest editor's services, so disposing it broke every later suggest and hover widget
+  // ("InstantiationService has been disposed"). Closing swaps its models out instead.
   function closeDiff() {
-    if (!diffEditor) { return; }
-    var models = diffEditor.getModel();
-    diffEditor.dispose();
-    diffEditor = null;
-    if (models) { models.original.dispose(); models.modified.dispose(); }
+    var models = diffEditor && diffEditor.getModel();
+    if (!models) { return; }
+    diffEditor.setModel(null);
+    models.original.dispose();
+    models.modified.dispose();
     document.getElementById('diff').style.display = 'none';
     document.getElementById('ed').style.display = '';
     editor.layout();
@@ -254,14 +278,19 @@ require(['vs/editor/editor.main'], function () {
     document.getElementById('ed').style.display = 'none';
     var host = document.getElementById('diff');
     host.style.display = '';
-    diffEditor = monaco.editor.createDiffEditor(host, {
-      theme: 'vs-dark',
-      automaticLayout: true,
-      readOnly: true,
-      renderSideBySide: false,
-      minimap: { enabled: false },
-      fontSize: editor.getOption(monaco.editor.EditorOption.fontSize)
-    });
+    var fontSize = editor.getOption(monaco.editor.EditorOption.fontSize);
+    if (diffEditor) {
+      diffEditor.updateOptions({ fontSize: fontSize });
+    } else {
+      diffEditor = monaco.editor.createDiffEditor(host, {
+        theme: 'vs-dark',
+        automaticLayout: true,
+        readOnly: true,
+        renderSideBySide: false,
+        minimap: { enabled: false },
+        fontSize: fontSize
+      });
+    }
     var lang = msg.language || 'plaintext';
     diffEditor.setModel({
       original: monaco.editor.createModel(String(msg.original || ''), lang),
@@ -331,8 +360,9 @@ require(['vs/editor/editor.main'], function () {
       });
       monaco.editor.setModelMarkers(model, 'brcode', markers);
     } else if (msg.type === 'completions' && typeof msg.requestId === 'number' && Array.isArray(msg.items)) {
-      pendingCompletions = { requestId: msg.requestId, items: msg.items };
-      editor.trigger('brcode', 'editor.action.triggerSuggest', {});
+      var answer = pendingCompletions[msg.requestId];
+      delete pendingCompletions[msg.requestId];
+      if (answer) { answer(msg.items); }
     } else if (msg.type === 'revealCaret') {
       editor.layout();
       var caret = editor.getPosition();

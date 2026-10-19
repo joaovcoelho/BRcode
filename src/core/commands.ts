@@ -54,6 +54,18 @@ export function contributeCommand(cmd: CommandDTO, handler?: CommandHandler): vo
   }
 }
 
+export function removeCommand(id: string): void {
+  const i = commands.findIndex(row => row.id === id);
+  if (i >= 0) {
+    commands.splice(i, 1);
+  }
+  handlers.delete(id);
+}
+
+export function hasCommand(id: string): boolean {
+  return handlers.has(id) || commands.some(row => row.id === id);
+}
+
 export function listCommands(): Array<CommandDTO> {
   return commands.map(cmd => ({...cmd}));
 }

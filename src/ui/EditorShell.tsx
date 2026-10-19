@@ -37,19 +37,17 @@ import {
   getWorkspaceIdentity,
   openFolder as publishFolder,
   resumeFolder,
+  toFileUri,
 } from '../host/workspace';
 import { isUntitled, openUntitled, saveActive } from '../host/workingCopy';
 import { getConfiguration, updateConfiguration } from '../host/configuration';
 import {
   contributedLanguage,
-  contributedViews,
   installExtension,
-  listExtensions,
-  setEnablement,
-  subscribeExtensions,
-  type ExtensionDTO,
   customEditorPatterns,
 } from '../host/extensions';
+import { setMarketplaceConsent } from '../host/marketplace';
+import { ExtensionsView, confirmCode } from './ExtensionsView';
 import {
   createWebview,
   customEditorHtml,
@@ -66,7 +64,19 @@ import {
   subscribeDebug,
   toggleBreakpoint,
 } from '../host/debug';
-import { startExtHost, stopExtHost } from '../host/extHost';
+import {
+  EXT_HOST_STATUS_COMMAND_ID,
+  RESTART_EXT_HOST_COMMAND_ID,
+  RESTRICT_WORKSPACE_COMMAND_ID,
+  TRUST_WORKSPACE_COMMAND_ID,
+  describeExtHostStatus,
+  getExtHostStatus,
+  restartExtHost,
+  setWorkspaceTrust,
+  startExtHost,
+  stopExtHost,
+  syncExtHostDocument,
+} from '../host/extHost';
 import { completeItems, definitionAt, formatText, hoverAt } from '../host/languageFeatures';
 import {
   listMarkers,
@@ -352,7 +362,6 @@ export function EditorShell() {
   const [debugStopped, setDebugStopped] = useState(getStopped());
   const [debugNote, setDebugNote] = useState(DEBUG_UNAVAILABLE);
   const [breakLines, setBreakLines] = useState<number[]>([]);
-  const [extensions, setExtensions] = useState<ExtensionDTO[]>([]);
   const [activeWebview, setActiveWebview] = useState<WebviewDTO | null>(null);
   const lineRef = useRef(1);
   const colRef = useRef(1);
@@ -568,17 +577,14 @@ export function EditorShell() {
   useEffect(() => subscribeDebug(pullDebug), [pullDebug]);
 
   useEffect(() => {
-    setExtensions(listExtensions());
-    return subscribeExtensions(() => setExtensions(listExtensions()));
-  }, []);
-
-  useEffect(() => {
     monaco.current?.font(fontSize);
   }, [fontSize]);
 
+  // Only the open file's markers: Problems lists them all. Extension hosts report file:// mirror uris.
+  // ponytail: toFileUri does not percent-encode, so names needing it (spaces) miss their markers.
   useEffect(() => {
-    monaco.current?.diagnostics(markers);
-  }, [markers]);
+    monaco.current?.diagnostics(selectedUri ? listMarkers(toFileUri(selectedUri)) : []);
+  }, [markers, selectedUri]);
 
   const openFolder = async () => {
     try {
@@ -1149,7 +1155,7 @@ export function EditorShell() {
   };
 
   const showHover = async (): Promise<string> => {
-    const text = await hoverAt({line: lineRef.current, column: colRef.current});
+    const text = await hoverAt({line: lineRef.current, column: colRef.current, uri: selectedUriRef.current ?? undefined});
     if (text) {
       setHover(text);
     } else {
@@ -1159,7 +1165,7 @@ export function EditorShell() {
   };
 
   const revealDefinition = async (): Promise<void> => {
-    const loc = await definitionAt({line: lineRef.current, column: colRef.current});
+    const loc = await definitionAt({line: lineRef.current, column: colRef.current, uri: selectedUriRef.current ?? undefined});
     if (!loc) {
       setStatus('No definition');
       return;
@@ -1293,8 +1299,6 @@ export function EditorShell() {
       continueDebug();
     } else if (id === 'workbench.action.debug.stop') {
       stopDebug();
-    } else if (id === 'workbench.extensions.action.refresh') {
-      setExtensions(listExtensions());
     } else if (id === 'workbench.extensions.action.installVSIX') {
       setVsixError('');
       setVsixPath('');
@@ -1327,6 +1331,19 @@ export function EditorShell() {
           await onRunOneTest(first.id);
         }
       });
+    } else if (id === RESTART_EXT_HOST_COMMAND_ID) {
+      setStatus('Restarting extension host');
+      return restartExtHost().then((s) => setStatus(describeExtHostStatus(s)));
+    } else if (id === EXT_HOST_STATUS_COMMAND_ID) {
+      setStatus(describeExtHostStatus(getExtHostStatus()));
+    } else if (id === TRUST_WORKSPACE_COMMAND_ID || id === RESTRICT_WORKSPACE_COMMAND_ID) {
+      return setWorkspaceTrust(id === TRUST_WORKSPACE_COMMAND_ID).then(
+        (s) => setStatus(describeExtHostStatus(s)),
+        (err) => setStatus(err instanceof Error ? err.message : String(err)),
+      );
+    } else if (id === 'brcode.marketplace.allowNetwork' || id === 'brcode.marketplace.stayOffline') {
+      // The effect below re-binds every listed command to dispatchCommand, replacing the host handler.
+      return setMarketplaceConsent(id === 'brcode.marketplace.allowNetwork' ? 'allow' : 'deny');
     } else if (id === 'workbench.action.openSettings' || id === 'workbench.action.selectTheme') {
       setSettingsError('');
       setSettingsOpen(true);
@@ -1382,8 +1399,7 @@ export function EditorShell() {
       return;
     }
     try {
-      await installExtension(path);
-      setExtensions(listExtensions());
+      await installExtension(path, confirmCode);
       setVsixOpen(false);
       setVsixError('');
     } catch (err) {
@@ -1561,7 +1577,10 @@ export function EditorShell() {
             saveArmed={saveArmed}
             onDirty={setDirty}
             onText={(text, ack) => void onText(text, ack)}
-            onBufferText={(uri, text) => editorTabs().setText(uri, text)}
+            onBufferText={(uri, text, versionId) => {
+              editorTabs().setText(uri, text);
+              syncExtHostDocument(toFileUri(uri), text, versionId);
+            }}
             onCursor={(nextLine, nextCol) => {
               setLine(nextLine);
               setCol(nextCol);
@@ -1807,47 +1826,7 @@ export function EditorShell() {
           ))}
         </ScrollView>
       ) : (
-        <ScrollView testID="activity-extensions" style={styles.placeholderBox}>
-          <Pressable
-            testID="install-vsix"
-            style={styles.menuRow}
-            onPress={() => {
-              setVsixError('');
-              setVsixPath('');
-              setVsixOpen(true);
-            }}
-            accessibilityLabel="Install from VSIX"
-          >
-            <Text style={styles.menuLabel}>Install from VSIX</Text>
-          </Pressable>
-          {extensions.length === 0 ? (
-            <Text style={styles.placeholderText}>No extensions</Text>
-          ) : (
-            extensions.map((ext) => (
-              <Pressable
-                key={ext.id}
-                testID={`extension-${ext.id}`}
-                onPress={() =>
-                  void setEnablement(
-                    ext.id,
-                    ext.enablement === 'enabled' ? 'disabled' : 'enabled',
-                  )
-                }
-                style={styles.menuRow}
-                accessibilityLabel={`${ext.name} ${ext.version}`}
-              >
-                <Text style={styles.menuLabel}>
-                  {ext.name} {ext.version} · {ext.enablement}
-                </Text>
-              </Pressable>
-            ))
-          )}
-          {contributedViews().map((view) => (
-            <Text key={view.id} style={styles.placeholderText}>
-              {view.name}
-            </Text>
-          ))}
-        </ScrollView>
+        <ExtensionsView />
       )}
     </View>
   );

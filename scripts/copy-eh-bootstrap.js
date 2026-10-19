@@ -1,3 +1,4 @@
+// Copies the Node scripts run from filesDir/bin into the APK assets (ExecSupport.kt SCRIPTS).
 const fs = require('fs');
 const path = require('path');
 
@@ -21,5 +22,5 @@ function copyAsset(name) {
   fs.copyFileSync(src, path.join(destDir, name));
 }
 
-copyAsset('eh-bootstrap.js');
 copyAsset('vsix-unpack.js');
+copyAsset('brcode-cli.js');

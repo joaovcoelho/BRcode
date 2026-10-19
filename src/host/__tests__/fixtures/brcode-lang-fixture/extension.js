@@ -3,55 +3,54 @@
  * Licensed under the Business Source License 1.1 (BSL 1.1).
  * See LICENSE file in the project root for details.
  *
- * Fixture EH extension. Loaded by eh-bootstrap on the Node sidecar, not Hermes.
+ * Fixture extension for the vendor extension host (src/sidecar/__tests__/languageFeatures.test.ts).
  *
- * Completions: insertText "hello"
- * Hover: "**hello** from fixture"
- * Definition: line 1 of the current buffer
- * Format: replace document with "formatted\n"
- * Diagnostics: unexpected token at line 3
- * Output: "hello from fixture"
+ * plaintext: completion "<version>|<line text before the cursor>", hover, definition at 1:1.
+ * fixture language: completion throws, hover never answers.
+ * Diagnostics: a warning on line 3 of <workspace>/a.txt. Output channel "fixture": "hi".
  */
 
 function activate(context) {
   const vscode = require('vscode');
-  const sel = {scheme: 'file', language: 'fixture'};
+  const plain = {language: 'plaintext'};
+  const broken = {language: 'fixture'};
   const out = vscode.window.createOutputChannel('fixture');
-  out.appendLine('hello from fixture');
+  out.appendLine('hi');
   const diags = vscode.languages.createDiagnosticCollection('fixture');
-  diags.set(
-    vscode.Uri.parse('file:///tmp/a.fixture'),
-    [
-      new vscode.Diagnostic(
-        new vscode.Range(new vscode.Position(2, 0), new vscode.Position(2, 7)),
-        'unexpected token',
-      ),
-    ],
-  );
+  const root = vscode.workspace.workspaceFolders[0].uri;
+  diags.set(vscode.Uri.joinPath(root, 'a.txt'), [
+    new vscode.Diagnostic(new vscode.Range(2, 0, 2, 7), 'unexpected token', vscode.DiagnosticSeverity.Warning),
+  ]);
   context.subscriptions.push(
-    vscode.languages.registerCompletionItemProvider(sel, {
-      provideCompletionItems() {
-        const item = new vscode.CompletionItem('hello');
+    out,
+    diags,
+    vscode.languages.registerCompletionItemProvider(plain, {
+      provideCompletionItems(document, position) {
+        const before = document.lineAt(position.line).text.slice(0, position.character);
+        const item = new vscode.CompletionItem(`${document.version}|${before}`);
+        console.log(`brcode-lang: completion ${item.label}`);
         item.insertText = 'hello';
         return [item];
       },
-    }),
-    vscode.languages.registerHoverProvider(sel, {
+    }, '.'),
+    vscode.languages.registerHoverProvider(plain, {
       provideHover() {
         return new vscode.Hover('**hello** from fixture');
       },
     }),
-    vscode.languages.registerDefinitionProvider(sel, {
+    vscode.languages.registerDefinitionProvider(plain, {
       provideDefinition(document) {
         return new vscode.Location(document.uri, new vscode.Position(0, 0));
       },
     }),
-    vscode.languages.registerDocumentFormattingEditProvider(sel, {
-      provideDocumentFormattingEdits(document) {
-        const last = document.lineAt(document.lineCount - 1).range.end;
-        return [
-          vscode.TextEdit.replace(new vscode.Range(new vscode.Position(0, 0), last), 'formatted\n'),
-        ];
+    vscode.languages.registerCompletionItemProvider(broken, {
+      provideCompletionItems() {
+        throw new Error('fixture provider failed');
+      },
+    }),
+    vscode.languages.registerHoverProvider(broken, {
+      provideHover() {
+        return new Promise(() => {});
       },
     }),
   );

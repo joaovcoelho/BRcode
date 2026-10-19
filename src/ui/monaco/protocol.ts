@@ -21,6 +21,8 @@ export type CompletionDTO = {
   kind?: string;
   insertText: string;
   detail?: string;
+  /** insertText is snippet syntax ($1, ${1:x}); Monaco expands it with InsertAsSnippet. */
+  snippet?: boolean;
 };
 
 /** The buffer and versionId a save reply was taken at; echoed in saveResult (#1). Never a save target. */
@@ -52,12 +54,15 @@ export type HostToWeb =
   | {type: 'diff'; original: string; modified: string; language?: string}
   | {type: 'diffClose'};
 
+export type CompletePosition = {line: number; column: number; uri?: string; text?: string; versionId?: number};
+
 export type WebToHost =
   | {type: 'ready'}
   | {type: 'dirty'; dirty: boolean}
   | ({type: 'text'; text: string} & SaveAck)
   | {type: 'cursor'; line: number; column: number}
-  | {type: 'complete'; requestId: number; position: {line: number; column: number}}
+  // The position carries the buffer (uri, text, versionId) so the request sees what was typed (U7).
+  | {type: 'complete'; requestId: number; position: CompletePosition}
   | {type: 'toggleBreakpoint'; line: number}
   // A tap in the editor while the WebView lacks Android focus (it cannot raise the keyboard).
   | {type: 'requestFocus'}
@@ -82,7 +87,7 @@ export function parseWebMessage(raw: string): WebToHost | null {
       column?: number;
       requestId?: number;
       versionId?: number;
-      position?: {line?: number; column?: number};
+      position?: {line?: number; column?: number; uri?: unknown; text?: unknown; versionId?: unknown};
     };
     if (msg.type === 'ready') {
       return {type: 'ready'};
@@ -111,7 +116,13 @@ export function parseWebMessage(raw: string): WebToHost | null {
       return {
         type: 'complete',
         requestId: msg.requestId,
-        position: {line: msg.position.line, column: msg.position.column},
+        position: {
+          line: msg.position.line,
+          column: msg.position.column,
+          ...(typeof msg.position.uri === 'string' ? {uri: msg.position.uri} : {}),
+          ...(typeof msg.position.text === 'string' ? {text: msg.position.text} : {}),
+          ...(Number.isInteger(msg.position.versionId) ? {versionId: msg.position.versionId as number} : {}),
+        },
       };
     }
     if (msg.type === 'toggleBreakpoint' && typeof msg.line === 'number') {

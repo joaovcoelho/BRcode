@@ -4,12 +4,14 @@
  * See LICENSE file in the project root for details.
  */
 
-import {bindCommand, contributeCommand} from '../core/commands';
+import {bindCommand} from '../core/commands';
 import {contributeConfigurationDefaults} from '../core/configuration';
 import {asFileUri, toAbs} from '../core/files';
 import {getPublishedIdentity} from '../core/workspace';
 import {storageGet, storageSet} from './configuration';
-import {invokeMainThread, startExtHost, stopExtHost} from './extHost';
+import {extHostDirs} from '../core/extHost';
+import type {CompletionDTO} from '../ui/monaco/protocol';
+import {deltaExtHost, isExtensionActivated, restartExtHost} from './extHost';
 
 export type ExtensionId = string;
 
@@ -19,26 +21,43 @@ export type ExtensionDTO = {
   name: string;
   enablement: 'enabled' | 'disabled';
   location: string;
+  /** Has a `main`: runs code with BRcode's access (install-time warning). */
+  hasCode?: boolean;
 };
 
-export type VsixUnpack = (
-  vsixAbs: string,
-  destAbs: string,
-) => Promise<Record<string, unknown>>;
+export type ExtensionErrorCode = 'CorruptVsix' | 'Foreign' | 'Cancelled' | 'NotInstalled' | 'Network' | 'IdMismatch';
 
+/** Runs src/host/vsix-unpack.js with these args (Node on device; tests inject one). */
+export type VsixRunner = (args: string[]) => Promise<{stdout: string; stderr: string; exitCode: number}>;
+
+type Snippets = Array<{language: string; items: CompletionDTO[]}>;
+
+/** TERMS.md section 4, shown before installing an extension that runs code. */
+export const EXTENSION_CODE_WARNING =
+  "This extension runs code with the same access BRcode has on your device, including your opened folders and the network. Installing and using extensions and third-party code is at your sole responsibility. The authors of BRcode do not review, endorse or control third-party extensions or packages, and have no liability for anything they do. Prefer sources and publishers you trust: a trusted extension can be compromised in an update.";
+
+// KTD22: one registry for filesDir/extensions, shared by every workspace (app storage).
 const ENABLEMENT_KEY = 'extensions.enablement';
 const INSTALLED_KEY = 'extensions.installed';
+const SNIPPETS_KEY = 'extensions.snippets';
 const listeners = new Set<() => void>();
 const extraLang = new Map<string, string>();
 const views: Array<{id: string; name: string}> = [];
 const customPatterns: string[] = [];
 let installed: ExtensionDTO[] = [];
-let unpackAdapter: VsixUnpack | undefined;
+let runner: VsixRunner | undefined;
 
 function notify(): void {
   for (const fn of listeners) {
     fn();
   }
+}
+
+function extError(code: ExtensionErrorCode, message: string): Error & {code: ExtensionErrorCode} {
+  const err = new Error(message) as Error & {code: ExtensionErrorCode};
+  err.name = code;
+  err.code = code;
+  return err;
 }
 
 export function subscribeExtensions(fn: () => void): () => void {
@@ -48,8 +67,8 @@ export function subscribeExtensions(fn: () => void): () => void {
   };
 }
 
-export function setVsixUnpack(unpack: VsixUnpack | undefined): void {
-  unpackAdapter = unpack;
+export function setVsixRunner(run: VsixRunner | undefined): void {
+  runner = run;
 }
 
 export function listExtensions(): ExtensionDTO[] {
@@ -78,41 +97,99 @@ export function customEditorPatterns(): string[] {
   return [...customPatterns];
 }
 
-export async function installExtension(vsixPath: string): Promise<ExtensionDTO> {
-  const identity = getPublishedIdentity();
-  if (!identity) {
-    throw new Error('no workspace');
-  }
-  const vsixAbs = toAbs(vsixPath);
-  const destRoot = extensionsDirAbs(identity.posixRoot);
-  if (!under(vsixAbs, toAbs(identity.posixRoot)) && !unpackAdapter) {
-    throw new Error('FOREIGN');
-  }
-  const staging = `${destRoot}/.staging-${Date.now()}`;
-  try {
-    const pkg = await runUnpack(vsixAbs, staging);
-    const id = extensionId(pkg);
-    const version = typeof pkg.version === 'string' ? pkg.version : '0.0.0';
-    const locationAbs = `${destRoot}/${id}-${version}`;
-    if (!under(locationAbs, destRoot)) {
-      throw new Error('FOREIGN');
+/** contributes.snippets of the enabled extensions for this language (all when it is unknown). */
+export function extensionSnippets(languageId?: string): CompletionDTO[] {
+  const bag = snippetBag();
+  const out: CompletionDTO[] = [];
+  for (const row of listExtensions()) {
+    if (row.enablement !== 'enabled') {
+      continue;
     }
-    await runUnpack(vsixAbs, locationAbs);
-    const dto: ExtensionDTO = {
-      id,
-      version,
-      name: displayName(pkg, id),
-      enablement: 'enabled',
-      location: asFileUri(locationAbs),
-    };
-    upsert(dto);
-    applyContributes(pkg);
-    persist();
-    notify();
-    return {...dto};
-  } catch (err) {
-    throw err instanceof Error ? err : new Error(String(err));
+    for (const file of bag[row.id] ?? []) {
+      if (!languageId || !file.language || file.language === languageId) {
+        out.push(...file.items);
+      }
+    }
   }
+  return out;
+}
+
+/** The system document picker; resolves a copy under filesDir/extensions that install then deletes. */
+export function pickVsix(): Promise<string> {
+  return require('../../specs/NativeBRCoreFS').default.pickDocument(extensionsDirAbs());
+}
+
+/**
+ * Unpacks with Node into filesDir/extensions and adds it to the running host with no restart.
+ * `confirm` sees an extension with a `main` while it is only staged; false discards the staging dir.
+ * `expectedId` (U8b: the registry id the user chose) must equal the manifest's publisher.name.
+ */
+export async function installExtension(
+  vsixPath: string,
+  confirm?: (ext: ExtensionDTO) => Promise<boolean>,
+  expectedId?: string,
+): Promise<ExtensionDTO> {
+  const vsixAbs = toAbs(vsixPath);
+  const destRoot = extensionsDirAbs();
+  const posixRoot = getPublishedIdentity()?.posixRoot;
+  if (!under(vsixAbs, destRoot) && !(posixRoot && under(vsixAbs, toAbs(posixRoot)))) {
+    throw extError('Foreign', 'the VSIX must be in the workspace or picked with Install from VSIX');
+  }
+  const res = await runVsix(['install', vsixAbs, destRoot]);
+  let out: {id: string; version: string; dir: string; staging: string; manifest: Record<string, unknown>; snippets: Array<{language: string; text: string}>};
+  try {
+    out = JSON.parse(res.stdout);
+  } catch {
+    throw extError('CorruptVsix', 'corrupt vsix: unreadable unpack result');
+  }
+  if (expectedId && out.id.toLowerCase() !== expectedId.toLowerCase()) {
+    await runVsix(['remove', destRoot, out.staging]);
+    throw extError('IdMismatch', `the downloaded VSIX is ${out.id}, not ${expectedId}`);
+  }
+  const pkg = out.manifest;
+  const dto: ExtensionDTO = {
+    id: out.id,
+    version: out.version,
+    name: typeof pkg.displayName === 'string' ? pkg.displayName : typeof pkg.name === 'string' ? pkg.name : out.id,
+    enablement: 'enabled',
+    location: asFileUri(`${destRoot}/${out.dir}`),
+    hasCode: typeof pkg.main === 'string',
+  };
+  // Staged in a dot dir the sidecar never scans; only a confirmed install replaces what is on disk.
+  if (dto.hasCode && confirm && !(await confirm({...dto}))) {
+    await runVsix(['remove', destRoot, out.staging]);
+    throw extError('Cancelled', 'install cancelled');
+  }
+  await runVsix(['commit', destRoot, out.staging, out.dir]);
+  const {parseSnippetFile} = require('./snippets') as typeof import('./snippets');
+  const snippets = snippetBag();
+  snippets[out.id] = out.snippets.map(f => ({language: f.language, items: parseSnippetFile(f.text)}));
+  installed = installed.filter(row => row.id !== dto.id).concat(dto);
+  const bag = enablementBag();
+  delete bag[dto.id];
+  applyContributes(pkg);
+  await Promise.all([
+    storageSet(SNIPPETS_KEY, snippets, 'app'),
+    storageSet(ENABLEMENT_KEY, bag, 'app'),
+    storageSet(INSTALLED_KEY, installed, 'app'),
+  ]);
+  await applyToHost(dto.id);
+  notify();
+  return {...dto};
+}
+
+/** U8b: a registry VSIX downloaded by Node next to the extensions (installExtension deletes it). */
+export async function downloadVsix(url: string, name: string): Promise<{path: string; sha256: string}> {
+  if (!/^[\w.-]+$/.test(name)) {
+    throw extError('CorruptVsix', `bad download name ${name}`);
+  }
+  const file = `.download-${name}.vsix`;
+  const res = await runVsix(['download', url, extensionsDirAbs(), file]);
+  return {path: `${extensionsDirAbs()}/${file}`, sha256: String(JSON.parse(res.stdout).sha256)};
+}
+
+export async function discardDownload(path: string): Promise<void> {
+  await runVsix(['remove', extensionsDirAbs(), path.slice(path.lastIndexOf('/') + 1)]);
 }
 
 export async function setEnablement(
@@ -121,21 +198,40 @@ export async function setEnablement(
 ): Promise<void> {
   const bag = enablementBag();
   bag[id] = enablement;
-  await storageSet(ENABLEMENT_KEY, bag, 'workspace');
+  await storageSet(ENABLEMENT_KEY, bag, 'app');
+  await applyToHost(id);
   notify();
 }
 
-export async function reloadExtensions(): Promise<void> {
-  const identity = getPublishedIdentity();
-  await stopExtHost();
-  if (!identity) {
-    return;
+export async function uninstallExtension(id: ExtensionId): Promise<void> {
+  const row = installed.find(r => r.id === id);
+  if (!row) {
+    throw extError('NotInstalled', `${id} is not installed`);
   }
-  await startExtHost({
-    posixRoot: identity.posixRoot,
-    extensionsDir: asFileUri(`${extensionsDirAbs(identity.posixRoot)}`),
-    disabledExtensionIds: listDisabledExtensionIds(),
-  });
+  const destRoot = extensionsDirAbs();
+  const dir = toAbs(row.location).slice(destRoot.length + 1);
+  await runVsix(['remove', destRoot, dir]);
+  installed = installed.filter(r => r.id !== id);
+  const bag = enablementBag();
+  delete bag[id];
+  const snippets = snippetBag();
+  delete snippets[id];
+  await Promise.all([
+    storageSet(SNIPPETS_KEY, snippets, 'app'),
+    storageSet(ENABLEMENT_KEY, bag, 'app'),
+    storageSet(INSTALLED_KEY, installed, 'app'),
+  ]);
+  await applyToHost(id);
+  notify();
+}
+
+/** KTD27: vendor code cannot unload an activated extension, so that restarts the host. */
+async function applyToHost(id: ExtensionId): Promise<void> {
+  if (isExtensionActivated(id)) {
+    await restartExtHost();
+  } else {
+    deltaExtHost(listDisabledExtensionIds());
+  }
 }
 
 export function registerExtensions(): void {
@@ -155,22 +251,6 @@ export function registerExtensions(): void {
 
 export function applyContributes(pkg: Record<string, unknown>): void {
   const contributes = isObj(pkg.contributes) ? pkg.contributes : {};
-  const commands = contributes.commands;
-  if (Array.isArray(commands)) {
-    for (const raw of commands) {
-      if (!isObj(raw) || typeof raw.command !== 'string' || typeof raw.title !== 'string') {
-        continue;
-      }
-      const cmd = {
-        id: raw.command,
-        title: raw.title,
-        ...(typeof raw.category === 'string' ? {category: raw.category} : {}),
-      };
-      contributeCommand(cmd, async () =>
-        invokeMainThread('executeContributedCommand', cmd.id),
-      );
-    }
-  }
   const configuration = contributes.configuration;
   const properties = configProperties(configuration);
   if (properties) {
@@ -233,34 +313,32 @@ function configProperties(raw: unknown): {[key: string]: {default?: import('../c
   return undefined;
 }
 
-async function runUnpack(vsixAbs: string, destAbs: string): Promise<Record<string, unknown>> {
-  if (unpackAdapter) {
-    return unpackAdapter(vsixAbs, destAbs);
+async function runVsix(args: string[]): Promise<{stdout: string; stderr: string; exitCode: number}> {
+  let res;
+  if (runner) {
+    res = await runner(args);
+  } else {
+    const proc = loadProc();
+    const node = await proc.which('node');
+    res = await proc.execFile(node, [sibling(node, 'vsix-unpack.js'), ...args], extensionsDirAbs());
   }
-  const proc = loadProc();
-  const node = await proc.which('node');
-  const script = sibling(node, 'vsix-unpack.js');
-  const result = await proc.execFile(node, [script, vsixAbs, destAbs], destAbs);
-  if (result.exitCode !== 0) {
-    throw new Error(result.stderr.trim() || 'vsix unpack failed');
+  if (res.exitCode === 4) {
+    throw extError('Network', `download failed: ${res.stderr.trim().replace(/^NETWORK:\s*/, '')}`);
   }
-  try {
-    return JSON.parse(result.stdout) as Record<string, unknown>;
-  } catch {
-    throw new Error('corrupt vsix');
+  if (res.exitCode !== 0) {
+    const reason = res.stderr.trim().replace(/^CORRUPT_VSIX:\s*/, '');
+    throw extError('CorruptVsix', `corrupt vsix: ${reason || `exit ${res.exitCode}`}`);
   }
+  return res;
 }
 
-function upsert(dto: ExtensionDTO): void {
-  installed = installed.filter(row => row.id !== dto.id).concat(dto);
-}
-
-function persist(): void {
-  storageSet(INSTALLED_KEY, installed, 'workspace').catch(() => undefined);
+function snippetBag(): {[id: string]: Snippets} {
+  const raw = storageGet(SNIPPETS_KEY, 'app');
+  return isObj(raw) ? (raw as unknown as {[id: string]: Snippets}) : {};
 }
 
 function readInstalled(): ExtensionDTO[] {
-  const raw = storageGet(INSTALLED_KEY, 'workspace');
+  const raw = storageGet(INSTALLED_KEY, 'app');
   if (!Array.isArray(raw)) {
     return [];
   }
@@ -275,13 +353,14 @@ function readInstalled(): ExtensionDTO[] {
       name: typeof row.name === 'string' ? row.name : row.id,
       enablement: enablementOf(row.id),
       location: typeof row.location === 'string' ? row.location : '',
+      hasCode: row.hasCode === true,
     });
   }
   return out;
 }
 
 function enablementBag(): {[id: string]: string} {
-  const raw = storageGet(ENABLEMENT_KEY, 'workspace');
+  const raw = storageGet(ENABLEMENT_KEY, 'app');
   return isObj(raw) ? (raw as {[id: string]: string}) : {};
 }
 
@@ -289,28 +368,9 @@ function enablementOf(id: string): 'enabled' | 'disabled' {
   return enablementBag()[id] === 'disabled' ? 'disabled' : 'enabled';
 }
 
-function extensionsDirAbs(posixRoot: string): string {
-  return `${toAbs(posixRoot)}/.brcode/ext`;
-}
-
-function extensionId(pkg: Record<string, unknown>): string {
-  if (typeof pkg.name === 'string' && pkg.name.includes('.')) {
-    return pkg.name;
-  }
-  if (typeof pkg.publisher === 'string' && typeof pkg.name === 'string') {
-    return `${pkg.publisher}.${pkg.name}`;
-  }
-  return typeof pkg.name === 'string' ? `brcode.${pkg.name}` : 'brcode.unknown';
-}
-
-function displayName(pkg: Record<string, unknown>, id: string): string {
-  if (typeof pkg.displayName === 'string') {
-    return pkg.displayName;
-  }
-  if (typeof pkg.name === 'string') {
-    return pkg.name;
-  }
-  return id;
+/** KTD22: filesDir/extensions, shared by every workspace and never mirrored to the SAF folder. */
+function extensionsDirAbs(): string {
+  return extHostDirs().extensionsDir;
 }
 
 function under(abs: string, root: string): boolean {

@@ -37,6 +37,9 @@ export const CODICON = {
   remove: 0xeb3b,
   discard: 0xeae2,
   check: 0xeab2,
+  info: 0xea74,
+  'arrow-down': 0xea9a,
+  'arrow-up': 0xeaa1,
 } as const;
 
 export type IconName = keyof typeof CODICON;

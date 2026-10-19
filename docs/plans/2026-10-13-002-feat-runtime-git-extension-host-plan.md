@@ -176,6 +176,23 @@ flowchart TB
 
 ---
 
+## Revision 2026-10-18: mobile and agentic scope
+
+João set the goal on 2026-10-18: a very good mobile and agentic experience, bringing VS Code's frequently used features rather than all of them. Decisions are in `docs/tickets/BRCODE-MVP/decisions-log.md` (local). Effect on the units below:
+
+| Unit | Change |
+|---|---|
+| U6 | Add hardening: the extension host sees only the open workspace; workspace trust gates code-running extensions. Main-thread services kept: commands, documents, language features, diagnostics, output, configuration, SCM, terminal, chat and language models, comments. Not built: notebooks, debug, Live Share, layout customization; test explorer, timeline and webviews later. Unbuilt services log and report "not supported in BRcode". |
+| U7 | Unchanged; output channels stay minimal (plain text). |
+| U8 | Add an install-time warning for extensions with a `main`, verified Open VSX downloads and a responsibility disclaimer. NLS per-locale fallback deferred (English placeholders resolved); multi-language support is a tracked future requirement. |
+| U8b | New: Open VSX marketplace (search, detail page with README, sha256-verified install, update check on open, consent-gated network). |
+| U9 | Deferred (optional, after the T units). |
+| U10 | Adds the legal docs (T6). |
+
+New units, in order after U8: T1 Termux `terminal-emulator` + `terminal-view` (Apache-2.0) replacing the line-mode renderer; T2 CLI toolbox (`rg`, `gh`, `curl`, `openssh`, `jq`, archive tools, `make`) and git rebuilt with curl + OpenSSL for HTTPS remotes; T3 agent TUIs (Claude Code, Codex, Antigravity `agy`), keys in the Android Keystore, agent edits reviewed in Source Control; T4 offline-first network policy (`INTERNET` stays declared because it also gates `localhost`; BRcode asks once per online feature; settings state that child processes cannot be blocked without a VPN filter, an Android design limit); T5 mobile UX polish (landscape for tablets, external displays and hardware keyboards); T6 legal (first-launch terms, README no-warranty disclaimer, extension disclaimer); T7 release pipeline; T8 real-phone pass (HyperOS 2, Android 14) plus API 31 and 36 emulators. Future: tunnels and remote SSH.
+
+Platform: minSdk 31 (Android 12), main target Android 14 (API 34), targetSdk 36. A Device Check covers API 31 to 36 needs (shipped in Phase C).
+
 ## Implementation Units
 
 | U-ID | Title | Key files | Depends on |
@@ -427,6 +444,37 @@ flowchart TB
   - On device, installing a real Open VSX snippets `.vsix` from Downloads makes its snippets complete in `main.py`.
   - A real Open VSX extension with a `main` entry, and no native binaries or ripgrep dependency, activates on device. Its contributed command or provider works.
   - The receipt names both extensions.
+
+### U8b. Marketplace (Open VSX)
+
+- **Goal:** Find, inspect, install and update extensions from Open VSX inside BRcode, the way VSCodium, Cursor and Theia do.
+- **Requirements:** R19, R21; revision 2026-10-18 (U8 hardening, T4 offline-first, T6 extension disclaimer).
+- **Dependencies:** U8 (VSIX install, enable/disable, registry, install-time warning).
+- **Files:**
+  - Host: `src/host/marketplace.ts` (new: Open VSX client, sha256 check, update check), `src/host/extensions.ts` (install from a downloaded VSIX reuses the U8 path)
+  - UI: `src/ui/ExtensionsView.tsx` (search, Installed tab), `src/ui/ExtensionDetail.tsx` (new: README, version, license, versions, Install/Update/Uninstall)
+  - Tests: `src/host/__tests__/marketplace.test.ts`, `src/ui/__tests__/ExtensionsView.test.tsx`, `scripts/device-smoke.d/85-marketplace.sh` (new)
+- **Approach:**
+  1. Client for the public Open VSX API: search (`/api/-/search` with query, sort by relevance or downloads, paging), metadata (`/api/{namespace}/{name}`: icon, publisher, `verified`, version, license, download count, file links for README, VSIX and sha256), and versions.
+  2. Install downloads the VSIX to app cache, checks it against the published sha256, then hands it to the U8 install path; a mismatch deletes the download and reports a typed error.
+  3. The U8 install-time warning (extension has a `main`) and the TERMS.md section 4 disclaimer show before install; unverified publishers get an extra line.
+  4. Network is consent-gated per T4: the first online use asks once; declined means the view shows the Installed tab only. No background traffic: the update check runs only when the view opens.
+  5. README renders as markdown with remote images off by default (privacy; one tap loads them).
+- **Defaults decided (2026-10-18, user away):** registry `https://open-vsx.org` with a settings override for self-hosted registries; sort by relevance; 20 results per page; no auto-update, only an Update button.
+- **Test scenarios:**
+  - Search maps an Open VSX response to rows with icon, name, publisher, downloads and the verified flag.
+  - A detail response maps README, version, license and the versions list.
+  - Install with a matching sha256 calls the U8 install path once.
+  - Install with a mismatching sha256 deletes the download, installs nothing, and returns a typed error.
+  - Offline or HTTP failure shows an error banner and leaves the Installed tab usable.
+  - With consent not granted, no request is made.
+  - An installed extension with a newer registry version shows Update; the same version shows nothing.
+  - An extension with a `main` shows the warning before install; a snippets-only one does not.
+- **Verification:**
+  - On AVD brcode34, search "python snippets", open a result, see the README, install it, and its snippets complete in `main.py`.
+  - The installed tab lists it; reopening the view offers no update for the same version.
+  - Declining consent leaves search disabled and makes no network request (logcat shows none).
+- **Commands the implementation needs (none requires approval):** `npm test`, `npm run typecheck`, `npm run lint`, `node scripts/build-eh.js --android`, `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug`, `bash scripts/device-smoke.sh --no-build`, `adb` and `curl` (read-only registry fetches), `git add`/`git commit`/`git push` of the feature branch. Not used: force push, push to main, `gh release`, `gh repo edit/delete`, `git clean`, `git reset`, `git stash drop`.
 
 ### U9. Node debugging via js-debug
 

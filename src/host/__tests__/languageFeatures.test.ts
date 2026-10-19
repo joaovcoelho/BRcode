@@ -32,6 +32,7 @@ jest.mock('../../../specs/NativeBRCoreProc', () => ({
       throw new Error('not found');
     }),
     execFile: jest.fn(),
+    prepareEh: jest.fn(async () => '/data/user/0/com.brcode.app/files/eh/dist'),
   },
 }));
 
@@ -50,7 +51,7 @@ const FIXTURE_MARKER = {
 };
 
 const RPC_RESULT: Record<string, unknown> = {
-  provideCompletionItems: [{label: 'hello', insertText: 'hello'}],
+  provideCompletionItems: [{label: 'hello', insertText: 'hello'}, {label: 'fn', insertText: 'fn($1)', snippet: true}],
   provideHover: '**hello** from fixture',
   provideDefinition: {line: 1},
   provideDocumentFormattingEdits: 'formatted\n',
@@ -141,6 +142,7 @@ describe('language features sidecar RPC', () => {
 
     await expect(completeItems({line: 1, column: 3})).resolves.toEqual([
       {label: 'hello', insertText: 'hello'},
+      {label: 'fn', insertText: 'fn($1)', snippet: true},
     ]);
     await expect(hoverAt({line: 1, column: 1})).resolves.toBe('**hello** from fixture');
     await expect(definitionAt({line: 1, column: 1})).resolves.toEqual({line: 1});

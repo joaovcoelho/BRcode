@@ -45,6 +45,8 @@ export type MirrorListingNative = {
 
 export interface Spec extends TurboModule {
   openDocumentTree(): Promise<string>;
+  /** ACTION_OPEN_DOCUMENT, then a copy into destDir/.picked-<name>; resolves its absolute path (U8 VSIX). */
+  pickDocument(destDir: string): Promise<string>;
   takePersistablePermission(uri: string): void;
   releasePersistablePermission(uri: string): void;
   hasPersistedPermission(uri: string): boolean;

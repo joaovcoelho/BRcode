@@ -22,7 +22,7 @@ export function parseSnippetFile(text: string): CompletionDTO[] {
         continue;
       }
       for (const prefix of prefixList(snippet.prefix)) {
-        items.push({label: prefix, insertText: body, kind: 'snippet'});
+        items.push({label: prefix, insertText: body, kind: 'snippet', snippet: true});
       }
     }
     return items;

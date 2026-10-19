@@ -55,7 +55,7 @@ fun farmStale(stored: String?, current: String): Boolean = stored != current
 // filesDir/bin/<name> -> nativeLibraryDir/lib<target>.so, linked when packaged.
 private val EXECUTABLES =
   listOf("node" to "node", "git" to "git", "python3" to "python3_exec", "python" to "python3_exec")
-private val SCRIPTS = listOf("eh-bootstrap.js", "vsix-unpack.js")
+private val SCRIPTS = listOf("vsix-unpack.js", "brcode-cli.js")
 private const val PREFS = "brcode.exec"
 private const val STAMP_KEY = "binStamp"
 private val execLock = Any()
@@ -68,6 +68,8 @@ val MKSHRC =
   """
   # BRcode shell profile (ENV). Rewritten on every app update.
   PS1=${'$'}'\1\r\1\e]633;D\a\1''${'$'}{PWD##*/} ${'$'} '
+  # Scripts in app storage cannot be exec'd (W^X), so `brcode` is a function that hands its JS to node.
+  brcode() { node "${'$'}{ENV%/etc/mkshrc}/bin/brcode-cli.js" "${'$'}@"; }
   """.trimIndent() + "\n"
 
 /**
@@ -145,6 +147,30 @@ private fun extractPython(ctx: Context) {
   mark.writeText(stamp)
 }
 
+/**
+ * KTD25: assets/eh/dist.zip (scripts/build-eh.js --android) unzipped to filesDir/eh/dist when
+ * assets/eh/stamp changes. Null when the APK ships no assets/eh (the legacy shim runs instead).
+ * Throws when the extracted tree has no sidecar.js.
+ */
+fun extractEh(ctx: Context): File? =
+  synchronized(execLock) {
+    val stamp =
+      runCatching { ctx.assets.open("eh/stamp").bufferedReader().use { it.readText().trim() } }.getOrNull()
+        ?: return null
+    val dist = File(ctx.filesDir, "eh/dist")
+    val mark = File(dist, ".stamp")
+    if (!(mark.exists() && mark.readText() == stamp)) {
+      dist.deleteRecursively()
+      ctx.assets.open("eh/dist.zip").use { unzipTo(it, dist) }
+      mark.writeText(stamp)
+    }
+    val sidecar = File(dist, "sidecar.js")
+    if (!sidecar.exists()) {
+      throw IllegalStateException("missing ${sidecar.path}")
+    }
+    dist
+  }
+
 /** Extracts a zip stream under dest; an entry that would land outside dest throws. */
 fun unzipTo(input: InputStream, dest: File) {
   val root = dest.canonicalFile
@@ -180,6 +206,17 @@ fun gitEnv(filesDir: File): Map<String, String> =
   )
 
 const val GIT_TEMPLATES = "etc/git-templates"
+
+/**
+ * Node children (sidecar, extension host, vsix-unpack downloads, terminal node): Node's happy
+ * eyeballs gives each connect attempt 250 ms. The AVD has no IPv6 and its IPv4 connect is slower
+ * than that, so dual-stack hosts (the Open VSX CDN) timed out; mobile data does the same.
+ * ponytail: one fixed 2500 ms for every child; a setting if a network needs another value.
+ */
+fun nodeEnv(existing: String?): Map<String, String> =
+  mapOf("NODE_OPTIONS" to listOfNotNull(existing?.takeIf { it.isNotBlank() }, NODE_CONNECT_ATTEMPT).joinToString(" "))
+
+const val NODE_CONNECT_ATTEMPT = "--network-family-autoselection-attempt-timeout=2500"
 
 /** Child environment: the app's own env (ANDROID_*, BOOTCLASSPATH) overlaid with valid caller keys. */
 fun mergeEnv(base: Map<String, String>, overlay: Map<String, Any?>): Array<String> {

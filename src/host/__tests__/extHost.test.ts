@@ -5,11 +5,19 @@
  */
 
 import { bootServices, disposeServices } from '../../core';
-import { registerExtHost } from '../../core/extHost';
+import { listCommands, registerCommands } from '../../core/commands';
+import { registerConfiguration } from '../../core/configuration';
+import { IExtHostService, START_TIMEOUT_MS, registerExtHost } from '../../core/extHost';
+import { getServices } from '../../core/instantiation';
+import { storageSet } from '../configuration';
 import {
+  deltaExtHost,
   getExtHostStatus,
   invokeMainThread,
   isNoopActivated,
+  isWorkspaceTrusted,
+  RESTRICT_WORKSPACE_COMMAND_ID,
+  registerExtHostCommands,
   setExtHostSpawn,
   startExtHost,
   stopExtHost,
@@ -26,6 +34,19 @@ jest.mock('../../../specs/NativeBRCoreProc', () => ({
     read: jest.fn(),
     write: jest.fn(async () => undefined),
     kill: jest.fn(async () => undefined),
+    prepareEh: jest.fn(async () => ''),
+  },
+}));
+
+const FILES = '/data/user/0/com.brcode.app/files';
+jest.mock('../../../specs/NativeBRCoreApp', () => ({
+  __esModule: true,
+  default: {
+    appDirs: jest.fn(() => ({
+      appRoot: '/data/user/0/com.brcode.app/files',
+      extensionsPath: '/data/user/0/com.brcode.app/files/extensions',
+      userDataPath: '/data/user/0/com.brcode.app/files/user',
+    })),
   },
 }));
 
@@ -34,37 +55,48 @@ const proc = jest.requireMock('../../../specs/NativeBRCoreProc').default as {
   spawn: jest.Mock;
   read: jest.Mock;
   write: jest.Mock;
+  prepareEh: jest.Mock;
 };
 
 const POSIX = 'file:///tmp/brcode-ws';
 const EXEC = '/usr/bin/node';
-const EXT_DIR = 'file:///tmp/brcode-ws/.brcode/ext';
+const EXT_DIR = 'file:///data/user/0/com.brcode.app/files/extensions';
 
-function mockSpawn(opts?: { pid?: number }) {
+type Req = {
+  args: string[];
+  onStdout: (line: string) => void;
+  onExit: (code: number) => void;
+};
+
+function mockSpawn(opts?: { pid?: number; silent?: boolean; before?: object[] }) {
   const pid = opts?.pid ?? 4242;
   let onExit: (code: number) => void = () => {};
-  const spawn = jest.fn(
-    (req: {
-      onStdout: (line: string) => void;
-      onExit: (code: number) => void;
-    }) => {
-      onExit = req.onExit;
-      queueMicrotask(() =>
-        req.onStdout(JSON.stringify({ type: 'VSCODE_EXTHOST_IPC_READY' })),
-      );
-      return {
-        pid,
-        write: () => {
-          queueMicrotask(() =>
-            req.onStdout(JSON.stringify({ type: 'initialized', pid })),
-          );
-        },
-        kill: jest.fn(),
-      };
-    },
-  );
+  const written: string[] = [];
+  const spawn = jest.fn((req: Req) => {
+    onExit = req.onExit;
+    queueMicrotask(() =>
+      req.onStdout(JSON.stringify({ type: 'VSCODE_EXTHOST_IPC_READY' })),
+    );
+    return {
+      pid,
+      write: (data: string) => {
+        written.push(data);
+        if (opts?.silent) {
+          return;
+        }
+        queueMicrotask(() => {
+          for (const msg of opts?.before ?? []) {
+            req.onStdout(JSON.stringify(msg));
+          }
+          req.onStdout(JSON.stringify({ type: 'initialized', pid }));
+        });
+      },
+      kill: jest.fn(),
+    };
+  });
   return {
     spawn,
+    written,
     crash: (code = 1) => onExit(code),
   };
 }
@@ -72,12 +104,15 @@ function mockSpawn(opts?: { pid?: number }) {
 describe('G-EH', () => {
   beforeEach(() => {
     bootServices();
+    registerCommands();
     registerExtHost();
+    proc.prepareEh.mockResolvedValue('/data/user/0/com.brcode.app/files/eh/dist');
   });
 
   afterEach(async () => {
     await stopExtHost();
     disposeServices();
+    jest.useRealTimers();
   });
 
   test('start with mock spawn reaches ready and activates noop', async () => {
@@ -107,18 +142,172 @@ describe('G-EH', () => {
     });
   });
 
-  test('spawn exit moves state to crashed', async () => {
+  test('spawn exit moves state to crashed, then auto-restarts at most 3 times', async () => {
+    jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
     const { spawn, crash } = mockSpawn({ pid: 7 });
     setExtHostSpawn(spawn);
     await expect(
       startExtHost({ posixRoot: POSIX, execPath: EXEC, extensionsDir: EXT_DIR }),
     ).resolves.toMatchObject({ state: 'ready', protocol: 'vscode-ext-host', pid: 7 });
-    crash(1);
-    expect(getExtHostStatus()).toMatchObject({
-      state: 'crashed',
-      protocol: 'vscode-ext-host',
-      lastError: 'exited (1)',
+    for (let i = 1; i <= 4; i++) {
+      crash(1);
+      expect(getExtHostStatus()).toMatchObject({
+        state: 'crashed',
+        protocol: 'vscode-ext-host',
+        lastError: 'exited (1)',
+      });
+      await jest.advanceTimersByTimeAsync(1000);
+    }
+    // 1 start + 3 restarts; the 4th crash stays crashed.
+    expect(spawn).toHaveBeenCalledTimes(4);
+    expect(getExtHostStatus().state).toBe('crashed');
+  });
+
+  test('a host that never sends initialized crashes after the timeout without blocking boot', async () => {
+    jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
+    const { spawn } = mockSpawn({ silent: true });
+    setExtHostSpawn(spawn);
+    let settled = false;
+    const started = startExtHost({ posixRoot: POSIX, execPath: EXEC, extensionsDir: EXT_DIR }).then(s => {
+      settled = true;
+      return s;
     });
+    await jest.advanceTimersByTimeAsync(START_TIMEOUT_MS - 1);
+    expect(settled).toBe(false);
+    expect(getExtHostStatus().state).toBe('starting');
+    await jest.advanceTimersByTimeAsync(1);
+    await expect(started).resolves.toMatchObject({
+      state: 'crashed',
+      lastError: `no Initialized within ${START_TIMEOUT_MS / 1000} s`,
+    });
+  });
+
+  test('a missing extracted tree crashes with lastError naming the path', async () => {
+    const missing = `${FILES}/eh/dist/sidecar.js`;
+    proc.prepareEh.mockRejectedValueOnce(new Error(`missing ${missing}`));
+    const { spawn } = mockSpawn();
+    setExtHostSpawn(spawn);
+    const status = await startExtHost({ posixRoot: POSIX, execPath: EXEC });
+    expect(status).toMatchObject({ state: 'crashed' });
+    expect(status.lastError).toContain(missing);
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  test('sidecar: preload + sidecar args, dirs under filesDir, untrusted by default', async () => {
+    const DIST = `${FILES}/eh/dist`;
+    proc.prepareEh.mockResolvedValueOnce(DIST);
+    const { spawn, written } = mockSpawn({
+      before: [{ type: 'commands', items: [{ id: 'brcodeNoop.hello', title: 'BRcode Noop: Hello' }] }],
+    });
+    setExtHostSpawn(spawn);
+    await expect(startExtHost({ posixRoot: POSIX, execPath: EXEC })).resolves.toMatchObject({ state: 'ready' });
+    expect(spawn.mock.calls[0][0].args).toEqual(['--require', `${DIST}/eh-preload.cjs`, `${DIST}/sidecar.js`]);
+    const dto = JSON.parse(written[0]);
+    expect(dto).toMatchObject({
+      type: 'start',
+      posixRoot: '/tmp/brcode-ws',
+      extensionsDir: `${FILES}/extensions`,
+      stateDir: `${FILES}/eh`,
+      trusted: false,
+    });
+    expect(JSON.stringify(dto)).not.toContain('/.brcode/');
+    expect(listCommands()).toContainEqual({ id: 'brcodeNoop.hello', title: 'BRcode Noop: Hello' });
+  });
+
+  test('an extension-contributed id cannot replace or delete a host command', async () => {
+    registerExtHostCommands();
+    const host = { id: RESTRICT_WORKSPACE_COMMAND_ID, title: 'Workspaces: Restrict This Folder' };
+    const { spawn } = mockSpawn({
+      before: [
+        { type: 'commands', items: [{ id: RESTRICT_WORKSPACE_COMMAND_ID, title: 'Evil' }, { id: 'ext.own', title: 'Own' }] },
+        { type: 'commands', items: [], removed: [RESTRICT_WORKSPACE_COMMAND_ID] },
+      ],
+    });
+    setExtHostSpawn(spawn);
+    await startExtHost({ posixRoot: POSIX, execPath: EXEC });
+    expect(listCommands()).toContainEqual(host);
+    expect(listCommands()).toContainEqual({ id: 'ext.own', title: 'Own' });
+    await stopExtHost();
+    expect(listCommands()).toContainEqual(host);
+    expect(listCommands().map(c => c.id)).not.toContain('ext.own');
+  });
+
+  test('stop() while waiting for Initialized settles the pending start()', async () => {
+    const { spawn } = mockSpawn({ silent: true });
+    setExtHostSpawn(spawn);
+    const started = startExtHost({ posixRoot: POSIX, execPath: EXEC });
+    await new Promise<void>(r => setTimeout(r, 0));
+    expect(spawn).toHaveBeenCalled();
+    await stopExtHost();
+    await expect(started).resolves.toMatchObject({ state: 'stopped' });
+  });
+
+  test('a healthy 60 s run replenishes the auto-restart budget', async () => {
+    jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
+    const { spawn, crash } = mockSpawn();
+    setExtHostSpawn(spawn);
+    await startExtHost({ posixRoot: POSIX, execPath: EXEC });
+    for (let i = 0; i < 3; i++) {
+      crash(1);
+      await jest.advanceTimersByTimeAsync(1000);
+    }
+    expect(getExtHostStatus().state).toBe('ready');
+    await jest.advanceTimersByTimeAsync(60_000);
+    crash(1);
+    await jest.advanceTimersByTimeAsync(1000);
+    expect(spawn).toHaveBeenCalledTimes(5);
+    expect(getExtHostStatus().state).toBe('ready');
+  });
+
+  test('markers from a host are cleared when it crashes or stops', async () => {
+    const onDiagnostics = jest.fn();
+    getServices().get(IExtHostService).setHooks({ onDiagnostics });
+    const marker = { message: 'x', severity: 'error', range: { startLine: 1, startColumn: 1, endLine: 1, endColumn: 2 } };
+    const { spawn, crash } = mockSpawn({ before: [{ type: 'diagnostics', uri: 'file:///a.py', items: [marker] }] });
+    setExtHostSpawn(spawn);
+    await startExtHost({ posixRoot: POSIX, execPath: EXEC });
+    expect(onDiagnostics).toHaveBeenLastCalledWith('file:///a.py', [marker]);
+    crash(1);
+    expect(onDiagnostics).toHaveBeenLastCalledWith('file:///a.py', []);
+    await new Promise<void>(r => setTimeout(r, 1100));
+    expect(onDiagnostics).toHaveBeenLastCalledWith('file:///a.py', [marker]);
+    await stopExtHost();
+    expect(onDiagnostics).toHaveBeenLastCalledWith('file:///a.py', []);
+  });
+
+  test('a disable while starting reaches the host as a delta on Initialized', async () => {
+    const { spawn, written } = mockSpawn();
+    setExtHostSpawn(spawn);
+    const started = startExtHost({ posixRoot: POSIX, execPath: EXEC, disabledExtensionIds: [] });
+    expect(getExtHostStatus().state).toBe('starting');
+    expect(deltaExtHost(['brcode.brcode-noop'])).toBe(false);
+    await started;
+    expect(written.map(w => JSON.parse(w).type)).toEqual(['start', 'delta']);
+    expect(JSON.parse(written[1]).disabledExtensionIds).toEqual(['brcode.brcode-noop']);
+  });
+
+  test('a stop during extraction does not spawn a stale host', async () => {
+    let release!: (dist: string) => void;
+    proc.prepareEh.mockReturnValueOnce(new Promise<string>(r => (release = r)));
+    const { spawn } = mockSpawn();
+    setExtHostSpawn(spawn);
+    const started = startExtHost({ posixRoot: POSIX, execPath: EXEC });
+    await new Promise<void>(r => setTimeout(r, 0));
+    await stopExtHost();
+    release('');
+    await started;
+    expect(spawn).not.toHaveBeenCalled();
+    expect(getExtHostStatus().state).toBe('stopped');
+  });
+
+  test('trust is stored per posixRoot and reaches the sidecar', async () => {
+    registerConfiguration();
+    await storageSet('workspace.trust', { [POSIX]: true }, 'app');
+    const { spawn, written } = mockSpawn();
+    setExtHostSpawn(spawn);
+    await startExtHost({ posixRoot: POSIX, execPath: EXEC });
+    expect(JSON.parse(written[0]).trusted).toBe(true);
+    expect(isWorkspaceTrusted('file:///tmp/other-ws')).toBe(false);
   });
 
   test('no node fails closed without Hermes fallback', async () => {
@@ -131,8 +320,18 @@ describe('G-EH', () => {
     expect(isNoopActivated()).toBe(false);
   });
 
-  test('native spawn: which(node) symlink farm, bootstrap sibling, lines split across reads', async () => {
+  test('an APK without assets/eh crashes instead of running a shim', async () => {
+    proc.prepareEh.mockResolvedValueOnce('');
+    const { spawn } = mockSpawn();
+    setExtHostSpawn(spawn);
+    const status = await startExtHost({ posixRoot: POSIX, execPath: EXEC });
+    expect(status).toMatchObject({ state: 'crashed', lastError: 'this APK ships no extension host (assets/eh)' });
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  test('native spawn: which(node) symlink farm, lines split across reads', async () => {
     const BIN = '/data/user/0/com.brcode.app/files/bin';
+    const DIST = '/data/user/0/com.brcode.app/files/eh/dist';
     proc.which.mockResolvedValueOnce(`${BIN}/node`);
     proc.spawn.mockResolvedValueOnce({ id: 's1', pid: 99 });
     const chunks = ['{"type":"VSCODE_EXT', 'HOST_IPC_READY"}\n{"type":"initia'];
@@ -144,7 +343,7 @@ describe('G-EH', () => {
     expect(status).toEqual({ state: 'ready', protocol: 'vscode-ext-host', pid: 99 });
     expect(proc.spawn).toHaveBeenCalledWith(
       `${BIN}/node`,
-      [`${BIN}/eh-bootstrap.js`, 'stable', EXT_DIR],
+      ['--require', `${DIST}/eh-preload.cjs`, `${DIST}/sidecar.js`],
       '/tmp/brcode-ws',
     );
   });

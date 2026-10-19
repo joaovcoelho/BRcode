@@ -36,6 +36,7 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
   NativeBRCoreFSSpec(reactContext), ActivityEventListener {
 
   private var pendingTree: Promise? = null
+  private var pendingDoc: Pair<Promise, String>? = null
   private val mirrorIo = Executors.newSingleThreadExecutor()
   // KTD21: hot-exit backups must not queue behind a long mirror sync.
   private val posixIo = Executors.newSingleThreadExecutor()
@@ -47,6 +48,8 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
   override fun invalidate() {
     pendingTree?.reject("CANCELLED", "listener teardown")
     pendingTree = null
+    pendingDoc?.first?.reject("CANCELLED", "listener teardown")
+    pendingDoc = null
     reactApplicationContext.removeActivityEventListener(this)
     mirrorIo.shutdown()
     posixIo.shutdown()
@@ -73,12 +76,57 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
     activity.startActivityForResult(intent, REQ_TREE)
   }
 
+  override fun pickDocument(destDir: String, promise: Promise) {
+    val activity =
+      reactApplicationContext.currentActivity
+        ?: run {
+          promise.reject("NO_ACTIVITY", "no activity")
+          return
+        }
+    pendingDoc?.first?.reject("SUPERSEDED", "superseded")
+    pendingDoc = promise to destDir
+    val intent =
+      Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+        addCategory(Intent.CATEGORY_OPENABLE)
+        type = "*/*"
+      }
+    activity.startActivityForResult(intent, REQ_DOC)
+  }
+
+  private fun onPickedDocument(resultCode: Int, data: Intent?) {
+    val (promise, destDir) = pendingDoc ?: return
+    pendingDoc = null
+    val uri = data?.data
+    if (resultCode != Activity.RESULT_OK || uri == null) {
+      promise.reject("CANCELLED", "picker cancelled")
+      return
+    }
+    posixIo.execute {
+      try {
+        val name = (displayNameOf(uri) ?: "picked").replace(Regex("[^\\w.-]"), "_")
+        val out = File(destDir, ".picked-$name")
+        out.parentFile?.mkdirs()
+        reactApplicationContext.contentResolver.openInputStream(uri).use { input ->
+          if (input == null) throw IOException("cannot open $uri")
+          FileOutputStream(out).use { input.copyTo(it, COPY_BUF) }
+        }
+        promise.resolve(out.absolutePath)
+      } catch (err: Exception) {
+        promise.reject("EIO", err.message, err)
+      }
+    }
+  }
+
   override fun onActivityResult(
     activity: Activity,
     requestCode: Int,
     resultCode: Int,
     data: Intent?,
   ) {
+    if (requestCode == REQ_DOC) {
+      onPickedDocument(resultCode, data)
+      return
+    }
     if (requestCode != REQ_TREE) {
       return
     }
@@ -843,6 +891,7 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
   companion object {
     const val NAME = NativeBRCoreFSSpec.NAME
     private const val REQ_TREE = 41931
+    private const val REQ_DOC = 41932
     private const val MAX_BYTES = 2 * 1024 * 1024
     private const val PREFS = "brcode"
     private const val KEY_LAST_TREE = "last_tree_uri"

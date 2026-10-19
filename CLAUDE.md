@@ -37,7 +37,8 @@ cd android && ./gradlew :app:assembleDebug   # APK -> android/app/build/outputs/
 
 Asset prep (also run by `preandroid`) writes into `android/app/src/main/assets/`:
 - `scripts/copy-monaco.js` copies `monaco-editor` and generates the editor HTML.
-- `scripts/copy-eh-bootstrap.js` copies `src/host/eh-bootstrap.js` and `vsix-unpack.js`.
+- `scripts/copy-eh-bootstrap.js` copies `src/host/vsix-unpack.js` (the shim it used to copy is gone).
+- `scripts/build-eh.js --skip-install --android` (not in `preandroid`: needs vendor `npm ci`) bundles the vendor extension host and `src/sidecar` into `assets/eh/dist.zip`. Without it the app has no extension host and reports that.
 - `scripts/fetch-android-node.js` downloads Node 24 for arm64 and x86_64 into `android/app/src/main/jniLibs/<abi>/libnode.so` (sha256-pinned). Android only allows exec from `nativeLibraryDir`, so `NativeBRCoreProcModule` links `filesDir/bin/node` to it.
 
 Local toolchain on this machine:
@@ -61,7 +62,7 @@ Layers, top to bottom:
 - **`src/core`**: Host services behind a Map-based `InstantiationService` locator (`src/core/instantiation.ts`).
   - Metro block-lists `vendor/vscode/**` and `monaco-editor/**` (see `metro.config.js`), so vendor code is not bundled into Hermes. Core files are hand-written equivalents of vendor services.
 - **Monaco** runs in a WebView (`src/ui/MonacoEditor.tsx`), and the text model lives there. Host↔WebView messages are defined in `src/ui/monaco/protocol.ts` (C-EDITOR). New message types are additive only, and unknown types must be ignored.
-- **Extension Host**: a separate Node process spawned through `NativeBRCoreProc`. It runs `src/host/eh-bootstrap.js`, which today is a hand-written `vscode` API shim, not vendor `extensionHostProcess`. It talks NDJSON over stdio to `src/core/extHost.ts`.
+- **Extension Host**: the vendor `extensionHostProcess`, run by the app's Node behind a Node sidecar (`src/sidecar/`). The sidecar talks NDJSON over stdio to `src/core/extHost.ts` and the vendor RPC protocol over a unix socket under `filesDir` to the host. Extensions live in `filesDir/extensions`; workspace trust gates extensions that run code.
 - **Native**:
   - TurboModule specs are in `specs/Native*.ts`. Codegen name is `AppSpecs`, package `com.brcode.specs`.
   - Kotlin implementations are in `android/app/src/main/java/com/brcode/app/`: `NativeBRCoreFSModule` (SAF + prefs), `NativeBRCoreProcModule` (spawn), `NativeBRCorePtyModule`, `NativeBRCoreAppModule`.
@@ -103,10 +104,6 @@ Filesystem model (C-URI / C-MIRROR):
 
 ## Known reality vs. progress.md
 
-An on-device audit (2026-10-13, API 34 emulator) found that progress.md overstates Waves 1–8:
-- Jest tests mock native modules and the EH.
-- No git binary ships.
-- `posixRoot` is the shared app `filesDir`.
-- Tapping in Monaco doesn't move the cursor.
+An on-device audit (2026-10-13, API 34 emulator) found that progress.md overstated Waves 1–8. Fixed since, with emulator receipts in `docs/receipts/`: a per-workspace `posixRoot`, Monaco tap-to-cursor, a bundled git, a real PTY, and the vendor extension host with desktop integration tests (`src/sidecar/__tests__`). Most Jest tests still mock native modules. `progress.md` is updated in Phase E (U10).
 
 Treat a gate as done only with an emulator receipt. The re-plan lives under `docs/plans/`.

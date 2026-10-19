@@ -1,0 +1,665 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file in the project root for details.
+ */
+
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Alert,
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import {
+  EXTENSION_CODE_WARNING,
+  contributedViews,
+  installExtension,
+  listExtensions,
+  pickVsix,
+  setEnablement,
+  subscribeExtensions,
+  uninstallExtension,
+  type ExtensionDTO,
+} from '../host/extensions';
+import {
+  checkUpdates,
+  DEFAULT_REGISTRY,
+  getMarketplaceDetail,
+  installFromMarketplace,
+  marketplaceConsent,
+  registryUrl,
+  searchMarketplace,
+  setMarketplaceConsent,
+  SORTS,
+  subscribeConsent,
+  type SortBy,
+  type Consent,
+  type MarketplaceDetail,
+  type MarketplaceRow,
+} from '../host/marketplace';
+import { openExternal } from '../host/app';
+import {
+  COMPAT_NOTICE,
+  ExtensionDetail,
+  UNVERIFIED_LINE,
+  VerifiedBadge,
+  formatCount,
+} from './ExtensionDetail';
+import { Icon } from './Icon';
+
+/** Open VSX's own description (its README), trimmed. */
+export const OPEN_VSX_ABOUT =
+  'Open VSX is a vendor-neutral open-source alternative to the Visual Studio Marketplace. It provides a server application that manages VS Code extensions in a database, a web application similar to the VS Code Marketplace...';
+
+type Banner = { kind: 'progress' | 'error' | 'info'; text: string } | null;
+
+/** The install-time warning for an extension with a `main` (TERMS.md section 4), plus a line for an unverified publisher. */
+export function confirmCode(ext: ExtensionDTO, verified = true): Promise<boolean> {
+  return new Promise((resolve) =>
+    Alert.alert(
+      `Install ${ext.name}?`,
+      [verified ? '' : UNVERIFIED_LINE, EXTENSION_CODE_WARNING, COMPAT_NOTICE]
+        .filter(Boolean)
+        .join('\n\n'),
+      [
+        { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+        { text: 'Install', onPress: () => resolve(true) },
+      ],
+      { cancelable: true, onDismiss: () => resolve(false) },
+    ),
+  );
+}
+
+export function ExtensionsView(): React.JSX.Element {
+  const [extensions, setExtensions] = useState<ExtensionDTO[]>(listExtensions);
+  const [banner, setBanner] = useState<Banner>(null);
+  const [tab, setTab] = useState<'installed' | 'marketplace'>('installed');
+  const [consent, setConsent] = useState<Consent>(marketplaceConsent);
+  const [updates, setUpdates] = useState<{ [id: string]: string }>({});
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<MarketplaceRow[]>([]);
+  const [total, setTotal] = useState<number | null>(null);
+  const [shown, setShown] = useState({
+    query: '',
+    sortBy: 'relevance' as SortBy,
+    order: 'desc' as 'asc' | 'desc',
+  });
+  // An append (next page) in flight; a replacement (search, sort) always runs and wins via `seq`.
+  const loading = useRef(false);
+  const seq = useRef(0);
+  // Marketplace installs/updates in flight: a second tap on the same id is ignored.
+  const inFlight = useRef(new Set<string>());
+  const [busyIds, setBusyIds] = useState<string[]>([]);
+  const [detail, setDetail] = useState<MarketplaceDetail | null>(null);
+  // Anchored popups (sort menu, Open VSX balloon): anchor box in rootRef coordinates.
+  const [popup, setPopup] = useState<null | { kind: 'sort' | 'about'; at: Box }>(null);
+  const [rootWidth, setRootWidth] = useState(320);
+  const rootRef = useRef<ViewRef>(null);
+  const sortRef = useRef<ViewRef>(null);
+  const infoRef = useRef<ViewRef>(null);
+
+  useEffect(() => subscribeExtensions(() => setExtensions(listExtensions())), []);
+  // The palette commands change consent while the view is open.
+  useEffect(() => subscribeConsent(() => setConsent(marketplaceConsent())), []);
+  // T4: the update check runs only here, when the view opens (or consent was just granted).
+  useEffect(() => {
+    if (consent === 'allow') {
+      checkUpdates(listExtensions()).then(setUpdates, () => {});
+    }
+  }, [consent]);
+
+  /** `current` false: a newer request superseded this one, so it leaves the banner alone. */
+  const run = async (progress: string, job: () => Promise<string>, current = () => true) => {
+    setBanner({ kind: 'progress', text: progress });
+    try {
+      const text = await job();
+      if (current()) {
+        setBanner({ kind: 'info', text });
+      }
+    } catch (err) {
+      if (!current()) {
+        return;
+      }
+      const code = (err as { code?: string }).code;
+      setBanner(
+        code === 'CANCELLED' || code === 'Cancelled'
+          ? null
+          : { kind: 'error', text: err instanceof Error ? err.message : String(err) },
+      );
+    }
+  };
+
+  const install = () =>
+    run('Installing extension', async () => {
+      const ext = await installExtension(await pickVsix(), confirmCode);
+      return `Installed ${ext.name} ${ext.version}`;
+    });
+
+  const decide = async (value: 'allow' | 'deny') => {
+    await setMarketplaceConsent(value);
+    setConsent(value);
+    setTab(value === 'deny' ? 'installed' : 'marketplace');
+  };
+
+  /** offset 0 replaces the list (new query or sort), otherwise appends the next page. */
+  const load = async (offset: number, next = shown) => {
+    if (offset && loading.current) {
+      return;
+    }
+    const mine = ++seq.current;
+    const current = () => mine === seq.current;
+    loading.current = true;
+    await run(offset ? 'Loading more' : 'Loading extensions', async () => {
+      const page = await searchMarketplace(next.query, {
+        offset,
+        sortBy: next.sortBy,
+        sortOrder: next.order,
+      });
+      if (!current()) {
+        return '';
+      }
+      setShown(next);
+      setTotal(page.total);
+      setResults((prev) => {
+        const base = offset ? prev : [];
+        const have = new Set(base.map((r) => r.id));
+        return base.concat(page.rows.filter((r) => !have.has(r.id)));
+      });
+      return '';
+    }, current);
+    if (current()) {
+      loading.current = false;
+    }
+  };
+
+  // The browse list (empty query) loads once the Marketplace tab is open with consent.
+  const browsing = tab === 'marketplace' && consent === 'allow';
+  useEffect(() => {
+    if (browsing && total === null) {
+      load(0);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [browsing]);
+
+  // The submitted text, not `query`: fast input (adb, IMEs) can submit before the last onChangeText.
+  const search = (text: string) => load(0, { ...shown, query: text.trim() });
+
+  const onScroll = (e: {
+    nativeEvent: {
+      contentOffset: { y: number };
+      layoutMeasurement: { height: number };
+      contentSize: { height: number };
+    };
+  }) => {
+    const { contentOffset, layoutMeasurement, contentSize } = e.nativeEvent;
+    const nearEnd = contentOffset.y + layoutMeasurement.height >= contentSize.height - 400;
+    if (browsing && !detail && nearEnd && total !== null && results.length < total) {
+      load(results.length);
+    }
+  };
+
+  const open = (id: string) =>
+    run(`Loading ${id}`, async () => {
+      setDetail(await getMarketplaceDetail(id));
+      return '';
+    });
+
+  const installMarket = async (id: string) => {
+    if (inFlight.current.has(id)) {
+      return;
+    }
+    inFlight.current.add(id);
+    setBusyIds([...inFlight.current]);
+    await run(`Downloading ${id}`, async () => {
+      const ext = await installFromMarketplace(id, confirmCode);
+      setUpdates(({ [id]: _done, ...rest }) => rest);
+      return `Installed ${ext.name} ${ext.version}`;
+    });
+    inFlight.current.delete(id);
+    setBusyIds([...inFlight.current]);
+  };
+
+  const uninstall = (ext: ExtensionDTO) =>
+    run('Uninstalling', async () => {
+      await uninstallExtension(ext.id);
+      return `Uninstalled ${ext.name}`;
+    });
+
+  /** Opens at once (measuring is async), then moves next to the anchor. */
+  const openPopup = (kind: 'sort' | 'about', anchor: React.RefObject<ViewRef | null>) => {
+    setPopup({ kind, at: { x: 0, y: 0, w: 0, h: 0 } });
+    rootRef.current?.measureInWindow((rx, ry) =>
+      anchor.current?.measureInWindow((x, y, w, h) =>
+        setPopup((p) => (p && p.kind === kind ? { kind, at: { x: x - rx, y: y - ry, w, h } } : p)),
+      ),
+    );
+  };
+
+  const sortLabel = SORTS.find((s) => s.id === shown.sortBy)?.label ?? 'Relevance';
+
+  const tabButton = (id: 'installed' | 'marketplace', label: string) => (
+    <Pressable
+      key={id}
+      style={[styles.tab, tab === id ? styles.tabOn : null]}
+      accessibilityLabel={`${label} tab`}
+      accessibilityState={{ selected: tab === id }}
+      onPress={() => setTab(id)}
+    >
+      <Text style={styles.label}>{label}</Text>
+    </Pressable>
+  );
+
+  const installedOf = (id: string) =>
+    extensions.find((e) => e.id.toLowerCase() === id.toLowerCase());
+
+  return (
+    <View
+      ref={rootRef}
+      style={styles.root}
+      onLayout={(e) => setRootWidth(e.nativeEvent.layout.width)}
+    >
+      <ScrollView
+        testID="activity-extensions"
+        style={styles.box}
+        keyboardShouldPersistTaps="handled"
+        onScroll={onScroll}
+        // A throttled onScroll can miss the end of a fling; these carry the final offset.
+        onMomentumScrollEnd={onScroll}
+        onScrollEndDrag={onScroll}
+        scrollEventThrottle={250}
+      >
+        <View style={styles.tabs}>
+          {tabButton('installed', 'Installed')}
+          {consent === 'deny' ? null : tabButton('marketplace', 'Marketplace')}
+        </View>
+        {banner && banner.text ? (
+          <Text
+            testID="extensions-banner"
+            accessibilityLabel={banner.text}
+            style={[
+              styles.banner,
+              banner.kind === 'error'
+                ? styles.error
+                : banner.kind === 'progress'
+                ? styles.progress
+                : null,
+            ]}
+          >
+            {banner.text}
+          </Text>
+        ) : null}
+        {tab === 'marketplace' && consent !== 'deny' ? (
+          consent !== 'allow' ? (
+            <View testID="marketplace-consent">
+              <Text style={styles.label}>Connect to {registryUrl()}?</Text>
+              <Text style={styles.muted}>
+                BRcode works offline. Searching and installing extensions connects to this registry,
+                only while you use this tab; installed extensions are checked for updates when this
+                view opens. Asked once; change it later with the palette (Marketplace: Stay
+                Offline).
+              </Text>
+              <View style={styles.actions}>
+                <Pressable
+                  style={styles.action}
+                  accessibilityLabel="Allow marketplace network access"
+                  onPress={() => decide('allow')}
+                >
+                  <Text style={styles.actionText}>Allow</Text>
+                </Pressable>
+                <Pressable
+                  style={styles.action}
+                  accessibilityLabel="Stay offline"
+                  onPress={() => decide('deny')}
+                >
+                  <Text style={styles.actionText}>Stay offline</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : detail ? (
+            <ExtensionDetail
+              detail={detail}
+              installedVersion={installedOf(detail.id)?.version}
+              updateTo={updates[installedOf(detail.id)?.id ?? '']}
+              busy={busyIds.includes(detail.id)}
+              onBack={() => setDetail(null)}
+              onInstall={() => installMarket(detail.id)}
+              onUninstall={() => uninstall(installedOf(detail.id)!)}
+            />
+          ) : (
+            <View>
+              <View style={styles.rowHead}>
+                <Text style={styles.title}>
+                  {registryUrl() === DEFAULT_REGISTRY ? 'Open VSX' : registryUrl()}
+                </Text>
+                {registryUrl() === DEFAULT_REGISTRY ? (
+                  <Pressable
+                    ref={infoRef}
+                    style={styles.iconButton}
+                    accessibilityLabel="About Open VSX"
+                    onPress={() => openPopup('about', infoRef)}
+                  >
+                    <Icon name="info" size={18} color={MUTED} />
+                  </Pressable>
+                ) : null}
+              </View>
+              <TextInput
+                testID="marketplace-search"
+                style={styles.input}
+                value={query}
+                onChangeText={setQuery}
+                onSubmitEditing={(e) => search(e.nativeEvent.text ?? query)}
+                placeholder="Search Open VSX"
+                placeholderTextColor="#888"
+                returnKeyType="search"
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+              <Text testID="compat-notice" style={styles.notice}>
+                {COMPAT_NOTICE}
+              </Text>
+              <View style={styles.sortLine}>
+                <Text testID="marketplace-count" style={[styles.muted, styles.grow]}>
+                  {total === null
+                    ? ''
+                    : `${shown.query ? `"${shown.query}": ` : 'All extensions: '}${thousands(
+                        total,
+                      )} extensions found`}
+                </Text>
+                <Pressable
+                  ref={sortRef}
+                  hitSlop={SLOP}
+                  style={styles.sortButton}
+                  accessibilityLabel={`Sort by ${sortLabel}`}
+                  onPress={() => openPopup('sort', sortRef)}
+                >
+                  <Text style={styles.desc}>Sort by </Text>
+                  <Text style={styles.descStrong}>{sortLabel}</Text>
+                  <Icon name="chevron-down" size={14} color={MUTED} />
+                </Pressable>
+                <Pressable
+                  hitSlop={SLOP}
+                  style={styles.sortButton}
+                  accessibilityLabel={`Sort order ${
+                    shown.order === 'desc' ? 'descending' : 'ascending'
+                  }`}
+                  onPress={() =>
+                    load(0, { ...shown, order: shown.order === 'desc' ? 'asc' : 'desc' })
+                  }
+                >
+                  <Icon
+                    name={shown.order === 'desc' ? 'arrow-down' : 'arrow-up'}
+                    size={16}
+                    color={MUTED}
+                  />
+                </Pressable>
+              </View>
+              {results.map((row) => (
+                <Pressable
+                  key={row.id}
+                  testID={`market-${row.id}`}
+                  style={styles.item}
+                  accessibilityLabel={`Open ${row.id}`}
+                  onPress={() => open(row.id)}
+                >
+                  <View style={styles.rowHead}>
+                    {row.iconUrl ? (
+                      <Image source={{ uri: row.iconUrl }} style={styles.icon} />
+                    ) : null}
+                    <Text style={styles.label}>
+                      {row.name} {row.version}
+                    </Text>
+                  </View>
+                  <Text style={styles.muted}>
+                    {row.publisher} · {formatCount(row.downloads)} downloads
+                    {row.rating !== undefined
+                      ? ` · rated ${row.rating.toFixed(1)} (${row.reviews})`
+                      : ''}
+                  </Text>
+                  <VerifiedBadge verified={row.verified} />
+                </Pressable>
+              ))}
+            </View>
+          )
+        ) : (
+          <View>
+            <Pressable
+              testID="install-vsix"
+              style={styles.row}
+              onPress={install}
+              accessibilityLabel="Install from VSIX"
+            >
+              <Text style={styles.label}>Install from VSIX...</Text>
+            </Pressable>
+            {consent === 'deny' ? (
+              <Pressable
+                style={styles.row}
+                accessibilityLabel="Allow online search"
+                onPress={() => decide('allow')}
+              >
+                <Text style={styles.link}>Allow online search (Open VSX)</Text>
+              </Pressable>
+            ) : null}
+            {extensions.length === 0 ? <Text style={styles.muted}>No extensions</Text> : null}
+            {extensions.map((ext) => {
+              const enabled = ext.enablement === 'enabled';
+              return (
+                <View key={ext.id} testID={`extension-${ext.id}`} style={styles.item}>
+                  <Text style={styles.label}>
+                    {ext.name} {ext.version}
+                  </Text>
+                  <Text style={styles.muted}>
+                    {ext.id} · {ext.enablement}
+                  </Text>
+                  <View style={styles.actions}>
+                    {updates[ext.id] ? (
+                      <Pressable
+                        style={styles.action}
+                        accessibilityLabel={`Update ${ext.id} to ${updates[ext.id]}`}
+                        disabled={busyIds.includes(ext.id)}
+                        accessibilityState={{ disabled: busyIds.includes(ext.id) }}
+                        onPress={() => installMarket(ext.id)}
+                      >
+                        <Text style={styles.actionText}>Update</Text>
+                      </Pressable>
+                    ) : null}
+                    <Pressable
+                      style={styles.action}
+                      accessibilityLabel={`${enabled ? 'Disable' : 'Enable'} ${ext.id}`}
+                      onPress={() =>
+                        run(enabled ? 'Disabling' : 'Enabling', async () => {
+                          await setEnablement(ext.id, enabled ? 'disabled' : 'enabled');
+                          return `${enabled ? 'Disabled' : 'Enabled'} ${ext.name}`;
+                        })
+                      }
+                    >
+                      <Text style={styles.actionText}>{enabled ? 'Disable' : 'Enable'}</Text>
+                    </Pressable>
+                    <Pressable
+                      style={styles.action}
+                      accessibilityLabel={`Uninstall ${ext.id}`}
+                      onPress={() => uninstall(ext)}
+                    >
+                      <Text style={styles.actionText}>Uninstall</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              );
+            })}
+            {contributedViews().map((view) => (
+              <Text key={view.id} style={styles.muted}>
+                {view.name}
+              </Text>
+            ))}
+          </View>
+        )}
+      </ScrollView>
+      {popup ? (
+        <Pressable
+          testID="popup-layer"
+          style={StyleSheet.absoluteFill}
+          accessibilityLabel="Close popup"
+          onPress={() => setPopup(null)}
+        >
+          {popup.kind === 'sort' ? (
+            <View
+              testID="sort-menu"
+              onStartShouldSetResponder={() => true}
+              style={[
+                styles.menu,
+                {
+                  top: popup.at.y + popup.at.h + 4,
+                  left: Math.max(8, popup.at.x + popup.at.w - MENU_W),
+                },
+              ]}
+            >
+              {SORTS.map((sort) => (
+                <Pressable
+                  key={sort.id}
+                  style={styles.menuItem}
+                  accessibilityLabel={`Sort option ${sort.label}`}
+                  accessibilityState={{ selected: shown.sortBy === sort.id }}
+                  onPress={() => {
+                    setPopup(null);
+                    load(0, { ...shown, sortBy: sort.id });
+                  }}
+                >
+                  <View style={styles.check}>
+                    {shown.sortBy === sort.id ? <Icon name="check" size={14} /> : null}
+                  </View>
+                  <Text style={styles.menuText}>{sort.label}</Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : (
+            <Balloon at={popup.at} width={Math.min(300, rootWidth - 16)} rootWidth={rootWidth} />
+          )}
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+type Box = { x: number; y: number; w: number; h: number };
+type ViewRef = React.ComponentRef<typeof View>;
+
+/** The Open VSX info balloon under the (i), its pointer aimed at the icon. */
+function Balloon({ at, width, rootWidth }: { at: Box; width: number; rootWidth: number }) {
+  const left = Math.min(Math.max(8, at.x + at.w / 2 - 24), rootWidth - width - 8);
+  return (
+    <View
+      testID="openvsx-info"
+      onStartShouldSetResponder={() => true}
+      style={[styles.balloon, { top: at.y + at.h + 8, left, width }]}
+    >
+      <View style={[styles.pointer, { left: Math.max(8, at.x + at.w / 2 - left - 6) }]} />
+      <Text style={styles.muted}>{OPEN_VSX_ABOUT}</Text>
+      <Pressable
+        hitSlop={SLOP}
+        style={styles.balloonLink}
+        accessibilityLabel="Open open-vsx.org in the browser"
+        onPress={() => openExternal(DEFAULT_REGISTRY).catch(() => {})}
+      >
+        <Text style={styles.link}>{DEFAULT_REGISTRY}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+const MUTED = '#9d9d9d';
+const MENU_W = 180;
+const SLOP = { top: 12, bottom: 12, left: 8, right: 8 };
+
+const styles = StyleSheet.create({
+  box: { flex: 1, paddingHorizontal: 16, paddingTop: 8 },
+  row: { minHeight: 44, justifyContent: 'center' },
+  label: { color: '#eee', fontSize: 16 },
+  muted: { color: '#888', fontSize: 14 },
+  banner: { color: '#eee', backgroundColor: '#2d2d30', padding: 8, marginVertical: 4 },
+  progress: { backgroundColor: '#007acc' },
+  error: { backgroundColor: '#5a1d1d' },
+  item: {
+    paddingVertical: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#333',
+  },
+  actions: { flexDirection: 'row', gap: 8, marginTop: 4 },
+  action: {
+    minHeight: 44,
+    minWidth: 88,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#3a3d41',
+  },
+  actionText: { color: '#eee', fontSize: 15 },
+  link: { color: '#3794ff', fontSize: 16 },
+  root: { flex: 1 },
+  grow: { flex: 1 },
+  sortLine: { flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 6 },
+  sortButton: { flexDirection: 'row', alignItems: 'center', minHeight: 24 },
+  desc: { color: MUTED, fontSize: 13 },
+  descStrong: { color: '#cccccc', fontSize: 13, marginRight: 2 },
+  menu: {
+    position: 'absolute',
+    width: MENU_W,
+    backgroundColor: '#252526',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: '#454545',
+    paddingVertical: 4,
+    elevation: 8,
+  },
+  menuItem: { flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingHorizontal: 8 },
+  check: { width: 22 },
+  menuText: { color: '#cccccc', fontSize: 14 },
+  balloon: {
+    position: 'absolute',
+    backgroundColor: '#252526',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: '#454545',
+    padding: 10,
+    elevation: 8,
+  },
+  pointer: {
+    position: 'absolute',
+    top: -6,
+    width: 12,
+    height: 12,
+    backgroundColor: '#252526',
+    borderLeftWidth: StyleSheet.hairlineWidth,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderColor: '#454545',
+    transform: [{ rotate: '45deg' }],
+  },
+  balloonLink: { marginTop: 6, alignSelf: 'flex-start' },
+  title: { color: '#eee', fontSize: 18, fontWeight: '600' },
+  iconButton: { minWidth: 44, minHeight: 44, justifyContent: 'center', alignItems: 'center' },
+  notice: { color: '#cca700', fontSize: 13, marginVertical: 4 },
+  tabs: { flexDirection: 'row', gap: 8, marginBottom: 4 },
+  tab: {
+    minHeight: 44,
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderBottomWidth: 2,
+    borderBottomColor: 'transparent',
+  },
+  tabOn: { borderBottomColor: '#007acc' },
+  input: {
+    minHeight: 44,
+    color: '#eee',
+    backgroundColor: '#3c3c3c',
+    paddingHorizontal: 8,
+    fontSize: 16,
+    marginVertical: 4,
+  },
+  rowHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  icon: { width: 32, height: 32 },
+});
+
+function thousands(n: number): string {
+  return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}

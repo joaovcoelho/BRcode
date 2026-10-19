@@ -1,0 +1,280 @@
+{
+ "extensions": [
+  {
+   "files": {
+    "icon": "https://open-vsx.org/api/openai/chatgpt/alpine-arm64/26.5908.31748/file/blossom.dark.png"
+   },
+   "name": "chatgpt",
+   "namespace": "openai",
+   "version": "26.5908.31748",
+   "verified": true,
+   "downloadCount": 12439745,
+   "averageRating": 3.933333333333333,
+   "reviewCount": 30,
+   "displayName": "Codex \u2013 OpenAI\u2019s coding agent",
+   "description": "Codex is a coding agent that works with you everywhere you code \u2014 included in ChatGPT Plus, Pro, Business, Edu, and Enterprise plans."
+  },
+  {
+   "files": {
+    "icon": "https://open-vsx.org/api/redhat/vscode-yaml/2.1.2026101708/file/icon128.png"
+   },
+   "name": "vscode-yaml",
+   "namespace": "redhat",
+   "version": "2.1.2026101708",
+   "verified": true,
+   "downloadCount": 8641966,
+   "averageRating": 5.0,
+   "reviewCount": 8,
+   "displayName": "YAML",
+   "description": "YAML Language Support by Red Hat, with built-in Kubernetes syntax support"
+  },
+  {
+   "files": {
+    "icon": "https://open-vsx.org/api/ms-azuretools/vscode-containers/2.4.5/file/Market_ContainerTools_128.png"
+   },
+   "name": "vscode-containers",
+   "namespace": "ms-azuretools",
+   "version": "2.4.5",
+   "verified": true,
+   "downloadCount": 14691849,
+   "displayName": "Container Tools",
+   "description": "Makes it easy to create, manage, and debug containerized applications."
+  },
+  {
+   "files": {
+    "icon": "https://open-vsx.org/api/rust-lang/rust-analyzer/0.4.3088/file/icon.png"
+   },
+   "name": "rust-analyzer",
+   "namespace": "rust-lang",
+   "version": "0.4.3088",
+   "verified": true,
+   "downloadCount": 7343112,
+   "averageRating": 4.5,
+   "reviewCount": 22,
+   "displayName": "rust-analyzer",
+   "description": "Rust language support for Visual Studio Code"
+  },
+  {
+   "files": {
+    "icon": "https://open-vsx.org/api/GitHub/vscode-pull-request-github/0.170.0/file/github_logo.png"
+   },
+   "name": "vscode-pull-request-github",
+   "namespace": "GitHub",
+   "version": "0.170.0",
+   "verified": true,
+   "downloadCount": 6625300,
+   "averageRating": 4.142857142857143,
+   "reviewCount": 7,
+   "displayName": "GitHub Pull Requests",
+   "description": "Pull Request and Issue Provider for GitHub"
+  },
+  {
+   "files": {
+    "icon": "https://open-vsx.org/api/PKief/material-icon-theme/5.39.0/file/logo.png"
+   },
+   "name": "material-icon-theme",
+   "namespace": "PKief",
+   "version": "5.39.0",
+   "verified": true,
+   "downloadCount": 6491294,
+   "averageRating": 4.846153846153846,
+   "reviewCount": 13,
+   "displayName": "Material Icon Theme",
+   "description": "Material Design Icons for Visual Studio Code"
+  },
+  {
+   "files": {
+    "icon": "https://open-vsx.org/api/saoudrizwan/claude-dev/4.1.25/file/icon.png"
+   },
+   "name": "claude-dev",
+   "namespace": "saoudrizwan",
+   "version": "4.1.25",
+   "verified": true,
+   "downloadCount": 7175867,
+   "averageRating": 3.4,
+   "reviewCount": 15,
+   "displayName": "Cline",
+   "description": "Autonomous coding agent right in your IDE, capable of creating/editing files, running commands, using the browser, and more with your permission every step of the way."
+  },
+  {
+   "files": {
+    "icon": "https://open-vsx.org/api/Dart-Code/dart-code/3.145.20260930/file/dart.png"
+   },
+   "name": "dart-code",
+   "namespace": "Dart-Code",
+   "version": "3.145.20260930",
+   "verified": true,
+   "downloadCount": 5933544,
+   "averageRating": 5.0,
+   "reviewCount": 5,
+   "displayName": "Dart",
+   "description": "Dart language support and debugger for Visual Studio Code."
+  },
+  {
+   "files": {
+    "icon": "https://open-vsx.org/api/Dart-Code/flutter/3.145.20260930/file/flutter.png"
+   },
+   "name": "flutter",
+   "namespace": "Dart-Code",
+   "version": "3.145.20260930",
+   "verified": true,
+   "downloadCount": 5111895,
+   "averageRating": 5.0,
+   "reviewCount": 7,
+   "displayName": "Flutter",
+   "description": "Flutter support and debugger for Visual Studio Code."
+  },
+  {
+   "files": {
+    "icon": "https://open-vsx.org/api/dbaeumer/vscode-eslint/3.0.34/file/eslint_icon.png"
+   },
+   "name": "vscode-eslint",
+   "namespace": "dbaeumer",
+   "version": "3.0.34",
+   "verified": true,
+   "downloadCount": 6309893,
+   "averageRating": 5.0,
+   "reviewCount": 4,
+   "displayName": "ESLint",
+   "description": "Integrates ESLint JavaScript into VS Code."
+  },
+  {
+   "files": {
+    "icon": "https://open-vsx.org/api/quarto/quarto/1.138.0/file/quarto.png"
+   },
+   "name": "quarto",
+   "namespace": "quarto",
+   "version": "1.138.0",
+   "verified": true,
+   "downloadCount": 4599566,
+   "averageRating": 5.0,
+   "reviewCount": 2,
+   "displayName": "Quarto",
+   "description": "Extension for the Quarto scientific and technical publishing system."
+  },
+  {
+   "files": {
+    "icon": "https://open-vsx.org/api/anyscalecompute/anyscale-workspaces/0.2.45/file/logo.png"
+   },
+   "name": "anyscale-workspaces",
+   "namespace": "anyscalecompute",
+   "version": "0.2.45",
+   "verified": true,
+   "downloadCount": 4162475,
+   "displayName": "Workspaces",
+   "description": ""
+  },
+  {
+   "files": {
+    "icon": "https://open-vsx.org/api/kilocode/kilo-code/alpine-arm64/7.8.14/file/logo-outline-black.png"
+   },
+   "name": "kilo-code",
+   "namespace": "kilocode",
+   "version": "7.8.14",
+   "verified": true,
+   "downloadCount": 4502608,
+   "averageRating": 3.380952380952381,
+   "reviewCount": 21,
+   "displayName": "Kilo Code: AI Coding Agent, Copilot, and Autocomplete",
+   "description": "Open Source AI coding agent that generates code from natural language, automates tasks, and runs terminal commands. Features inline autocomplete, browser automation, automated refactoring, and custom modes for planning, coding, and debugging. Supports 500+ AI models including Claude (Anthropic), Gemini, Grok, GPT, Codex and GLM."
+  },
+  {
+   "files": {
+    "icon": "https://open-vsx.org/api/charliermarsh/ruff/alpine-arm64/2026.88.0/file/icon.png"
+   },
+   "name": "ruff",
+   "namespace": "charliermarsh",
+   "version": "2026.88.0",
+   "verified": true,
+   "downloadCount": 3795119,
+   "averageRating": 4.2,
+   "reviewCount": 10,
+   "displayName": "Ruff",
+   "description": "A Visual Studio Code extension with support for the Ruff linter and formatter for Python."
+  },
+  {
+   "files": {
+    "icon": "https://open-vsx.org/api/googlecloudtools/datacloud/1.1.0/file/datacloud_icon.png"
+   },
+   "name": "datacloud",
+   "namespace": "googlecloudtools",
+   "version": "1.1.0",
+   "verified": true,
+   "downloadCount": 3629028,
+   "averageRating": 5.0,
+   "reviewCount": 3,
+   "displayName": "Google Cloud Data Agent Kit",
+   "description": "Bring the full power of Google Cloud Data Agent Kit to your IDE"
+  },
+  {
+   "files": {
+    "icon": "https://open-vsx.org/api/amazonwebservices/aws-toolkit-vscode/4.17.0/file/aws-icon-256x256.png"
+   },
+   "name": "aws-toolkit-vscode",
+   "namespace": "amazonwebservices",
+   "version": "4.17.0",
+   "verified": true,
+   "downloadCount": 3745872,
+   "averageRating": 5.0,
+   "reviewCount": 3,
+   "displayName": "AWS Toolkit",
+   "description": "Including CodeCatalyst, Infrastructure Composer, and support for Lambda, S3, CloudWatch Logs, CloudFormation, and many other services."
+  },
+  {
+   "files": {
+    "icon": "https://open-vsx.org/api/esbenp/prettier-vscode/12.4.0/file/icon.png"
+   },
+   "name": "prettier-vscode",
+   "namespace": "esbenp",
+   "version": "12.4.0",
+   "verified": true,
+   "downloadCount": 9550888,
+   "averageRating": 4.352941176470588,
+   "reviewCount": 17,
+   "displayName": "Prettier - Code formatter",
+   "description": "Code formatter using prettier"
+  },
+  {
+   "files": {
+    "icon": "https://open-vsx.org/api/Google/geminicodeassist/2.104.0/file/gemini_logo.png"
+   },
+   "name": "geminicodeassist",
+   "namespace": "Google",
+   "version": "2.104.0",
+   "verified": true,
+   "downloadCount": 4188607,
+   "averageRating": 2.8333333333333335,
+   "reviewCount": 12,
+   "displayName": "Gemini Code Assist",
+   "description": "AI-assisted development powered by Gemini"
+  },
+  {
+   "files": {
+    "icon": "https://open-vsx.org/api/GitLab/gitlab-workflow/7.2.5/file/logo.png"
+   },
+   "name": "gitlab-workflow",
+   "namespace": "GitLab",
+   "version": "7.2.5",
+   "verified": true,
+   "downloadCount": 2842565,
+   "averageRating": 5.0,
+   "reviewCount": 8,
+   "displayName": "GitLab",
+   "description": "Official GitLab-maintained extension for Visual Studio Code."
+  },
+  {
+   "files": {
+    "icon": "https://open-vsx.org/api/ms-vscode/js-debug/1.140.0/file/logo.png"
+   },
+   "name": "js-debug",
+   "namespace": "ms-vscode",
+   "version": "1.140.0",
+   "verified": true,
+   "downloadCount": 3193281,
+   "displayName": "JavaScript Debugger",
+   "description": "An extension for debugging Node.js programs and Chrome."
+  }
+ ],
+ "offset": 0,
+ "totalSize": 19828
+}

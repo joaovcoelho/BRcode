@@ -5,6 +5,7 @@
  */
 
 import {createDecorator, getServices} from './instantiation';
+import {contributeCommand, hasCommand, removeCommand} from './commands';
 import {asFileUri, toAbs} from './files';
 import type {MarkerDTO} from './markers';
 import type {Spec as ProcSpec} from '../../specs/NativeBRCoreProc';
@@ -16,6 +17,8 @@ export type ExtHostStartDTO = {
   quality: 'stable';
   extensionsDir: string;
   disabledExtensionIds?: string[];
+  /** Untrusted (default): restricted mode, extensions with a `main` are not activated. */
+  trusted?: boolean;
 };
 
 export type ExtHostState = 'stopped' | 'starting' | 'ready' | 'crashed';
@@ -67,15 +70,26 @@ const RPC_METHODS = new Set([
 ]);
 
 const RPC_TIMEOUT_MS = 2000;
+/** Spawn to Initialized, counted after the KTD25 extraction. Measured on the API 34 emulator: see U6 receipt. */
+export const START_TIMEOUT_MS = 15000;
+const MAX_AUTO_RESTARTS = 3;
+const RESTART_DELAY_MS = 1000;
+const HEALTHY_UPTIME_MS = 60_000;
 
 export interface IExtHostService {
   start(dto?: Partial<ExtHostStartDTO>): Promise<ExtHostStatusDTO>;
   stop(): Promise<void>;
   getStatus(): ExtHostStatusDTO;
   invokeMainThread(name: string, args?: unknown): Promise<unknown>;
+  /** Pushes a buffer to the sidecar's document mirror (KTD9); dropped while not ready. */
+  syncDocument(uri: string, text: string, versionId: number): void;
   setSpawn(spawn: ExtHostSpawnAdapter | undefined): void;
   setHooks(hooks: SidecarHooks | undefined): void;
   isNoopActivated(): boolean;
+  /** Ids the running host reported activated since it started. */
+  isActivated(id: string): boolean;
+  /** KTD27: the sidecar rescans and adds or removes through $deltaExtensions; false when not ready. */
+  deltaExtensions(disabledExtensionIds: string[]): boolean;
 }
 
 export const IExtHostService = createDecorator<IExtHostService>('extHostService');
@@ -100,6 +114,36 @@ class ExtHostSupervisor implements IExtHostService {
   private initLine = '';
   private rpcSeq = 0;
   private pending = new Map<number, PendingRpc>();
+  private lastDto: Partial<ExtHostStartDTO> | undefined;
+  private restarts = 0;
+  private startTimer: ReturnType<typeof setTimeout> | undefined;
+  private restartTimer: ReturnType<typeof setTimeout> | undefined;
+  private spawnedAt = 0;
+  private lastLine = '';
+  /** Bumped by stop() and each boot: a boot that awaited past a newer one gives up. */
+  private generation = 0;
+  private activated = new Set<string>();
+  /** Palette entries the sidecar contributed; a new host re-sends those still enabled. */
+  private contributed = new Set<string>();
+  /** Uris the sidecar published markers for; emptied when that host stops or crashes. */
+  private diagnosed = new Set<string>();
+  /** Settles the start() awaiting Initialized, so stop() never leaves it pending. */
+  private finishStart: (() => void) | undefined;
+  private readyAt = 0;
+
+  isActivated(id: string): boolean {
+    return this.activated.has(id.toLowerCase());
+  }
+
+  deltaExtensions(disabledExtensionIds: string[]): boolean {
+    // Kept even when not ready: a (re)boot starts with it and Initialized sends what changed.
+    this.lastDto = {...this.lastDto, disabledExtensionIds};
+    if (this.state !== 'ready' || !this.child?.write) {
+      return false;
+    }
+    this.child.write(JSON.stringify({type: 'delta', disabledExtensionIds}) + '\n');
+    return true;
+  }
 
   setSpawn(spawn: ExtHostSpawnAdapter | undefined): void {
     this.spawnAdapter = spawn;
@@ -134,82 +178,149 @@ class ExtHostSupervisor implements IExtHostService {
     throw err;
   }
 
+  syncDocument(uri: string, text: string, versionId: number): void {
+    if (this.state === 'ready') {
+      this.child?.write?.(JSON.stringify({type: 'document', uri, text, versionId}) + '\n');
+    }
+  }
+
   async stop(): Promise<void> {
+    clearTimeout(this.startTimer);
+    clearTimeout(this.restartTimer);
+    this.restarts = 0;
+    this.generation += 1;
     this.child?.kill();
     this.child = undefined;
     this.state = 'stopped';
     this.pid = undefined;
     this.lastError = undefined;
     this.noopActivated = false;
+    this.activated.clear();
+    this.contributed.forEach(removeCommand);
+    this.contributed.clear();
+    this.clearDiagnostics();
     this.failPending();
+    this.finishStart?.();
   }
 
   async start(dto?: Partial<ExtHostStartDTO>): Promise<ExtHostStatusDTO> {
     if (this.state === 'ready' || this.state === 'starting') {
       return this.getStatus();
     }
+    this.lastDto = dto;
+    return this.boot();
+  }
 
+  private async boot(): Promise<ExtHostStatusDTO> {
+    const dto = this.lastDto;
+    const gen = ++this.generation;
     const posixRoot = dto?.posixRoot ?? getPublishedIdentity()?.posixRoot;
     if (!posixRoot) {
       this.state = 'stopped';
       this.lastError = 'posixRoot missing';
       return this.getStatus();
     }
+    this.state = 'starting';
+    this.lastError = undefined;
+    this.pid = undefined;
+    this.noopActivated = false;
+    this.lastLine = '';
+    this.activated.clear();
+    this.contributed.forEach(removeCommand);
+    this.contributed.clear();
 
     let execPath: string;
     try {
       execPath = await resolveExecPath(dto?.execPath);
     } catch (err) {
-      this.state = 'stopped';
-      this.lastError = err instanceof Error ? err.message : String(err);
+      if (gen === this.generation) {
+        this.state = 'stopped';
+        this.lastError = err instanceof Error ? err.message : String(err);
+      }
       return this.getStatus();
     }
 
-    const cwd = toAbs(posixRoot);
-    const quality: ExtHostStartDTO['quality'] = 'stable';
-    const extensionsDir = dto?.extensionsDir ?? `${asFileUri(cwd).replace(/\/$/, '')}/.brcode/ext`;
-    const bootstrap = sibling(execPath, 'eh-bootstrap.js');
-    this.initLine =
-      JSON.stringify(
-        buildInitData({
-          posixRoot,
-          quality,
-          extensionsDir,
-          disabledExtensionIds: dto?.disabledExtensionIds ?? [],
-        }),
-      ) + '\n';
+    // KTD25: assets/eh is unzipped to filesDir/eh/dist by stamp; '' when the APK has none.
+    const extractStart = Date.now();
+    let dist: string;
+    try {
+      dist = await prepareSidecar();
+    } catch (err) {
+      if (gen === this.generation) {
+        this.markCrashed(1, err instanceof Error ? err.message : String(err));
+      }
+      return this.getStatus();
+    }
+    const extractMs = Date.now() - extractStart;
+    if (gen !== this.generation) {
+      return this.getStatus(); // stopped or restarted while extracting
+    }
 
-    this.state = 'starting';
-    this.lastError = undefined;
-    this.pid = undefined;
-    this.noopActivated = false;
+    const cwd = toAbs(posixRoot);
+    const dirs = extHostDirs();
+    const quality: ExtHostStartDTO['quality'] = 'stable';
+    // KTD22: extensions and their state live in app storage, never in the mirrored workspace.
+    const extensionsDir = dto?.extensionsDir ?? asFileUri(dirs.extensionsDir);
+    if (!dist) {
+      this.markCrashed(1, 'this APK ships no extension host (assets/eh)');
+      return this.getStatus();
+    }
+    const args = ['--require', `${dist}/eh-preload.cjs`, `${dist}/sidecar.js`];
+    this.initLine =
+      JSON.stringify({
+        type: 'start',
+        posixRoot: cwd,
+        extensionsDir: toAbs(extensionsDir),
+        stateDir: dirs.stateDir,
+        trusted: dto?.trusted ?? false,
+        disabledExtensionIds: dto?.disabledExtensionIds ?? [],
+        quality,
+      }) + '\n';
 
     let finish!: () => void;
     const reached = new Promise<void>(resolve => {
       finish = resolve;
     });
+    this.finishStart = finish;
 
     const spawn = this.spawnAdapter ?? nativeSpawn;
     try {
-      this.child = await Promise.resolve(
+      this.spawnedAt = Date.now();
+      const child = await Promise.resolve(
         spawn({
           execPath,
-          args: [bootstrap, quality, extensionsDir],
+          args,
           cwd,
-          onStdout: line => this.onStdout(line, finish),
+          onStdout: line => this.onStdout(line, finish, extractMs),
           onExit: code => {
-            if (this.state === 'stopped') {
+            if (this.state === 'stopped' || this.child !== child) {
               finish();
               return;
             }
-            this.markCrashed(code);
+            this.markCrashed(code, `exited (${code})${this.lastLine ? `: ${this.lastLine}` : ''}`);
+            this.scheduleRestart();
             finish();
           },
         }),
       );
+      if (gen !== this.generation) {
+        child.kill(); // stopped while spawning
+        finish();
+        return this.getStatus();
+      }
+      this.child = child;
       if (this.child.pid != null && this.pid == null) {
         this.pid = this.child.pid;
       }
+      this.startTimer = setTimeout(() => {
+        if (this.state !== 'starting') {
+          return;
+        }
+        this.child?.kill();
+        this.markCrashed(1, `no Initialized within ${START_TIMEOUT_MS / 1000} s`);
+        this.scheduleRestart();
+        finish();
+      }, START_TIMEOUT_MS);
     } catch (err) {
       this.markCrashed(1, err instanceof Error ? err.message : String(err));
       finish();
@@ -219,7 +330,26 @@ class ExtHostSupervisor implements IExtHostService {
     return this.getStatus();
   }
 
-  private onStdout(line: string, finish: () => void): void {
+  private scheduleRestart(): void {
+    if (this.readyAt && Date.now() - this.readyAt >= HEALTHY_UPTIME_MS) {
+      this.restarts = 0; // a host that ran healthy earns a fresh budget
+    }
+    this.readyAt = 0;
+    if (this.restarts >= MAX_AUTO_RESTARTS) {
+      console.log(`[eh] crashed ${MAX_AUTO_RESTARTS + 1} times, not restarting: ${this.lastError}`);
+      return;
+    }
+    this.restarts += 1;
+    console.log(`[eh] crashed (${this.lastError}), restart ${this.restarts}/${MAX_AUTO_RESTARTS}`);
+    clearTimeout(this.restartTimer);
+    this.restartTimer = setTimeout(() => {
+      if (this.state === 'crashed') {
+        void this.boot();
+      }
+    }, RESTART_DELAY_MS);
+  }
+
+  private onStdout(line: string, finish: () => void, extractMs: number): void {
     if (isReady(line)) {
       queueMicrotask(() => {
         if (this.child?.write) {
@@ -233,7 +363,13 @@ class ExtHostSupervisor implements IExtHostService {
     }
     this.dispatchSidecar(line);
     if (this.state === 'starting' && isInitialized(line)) {
+      clearTimeout(this.startTimer);
       this.markReady(line);
+      const disabled = this.lastDto?.disabledExtensionIds ?? [];
+      if (JSON.stringify(disabled) !== JSON.stringify(JSON.parse(this.initLine).disabledExtensionIds)) {
+        this.deltaExtensions(disabled); // enable/disable while it was starting
+      }
+      console.log(`[eh] ready in ${Date.now() - this.spawnedAt} ms after extraction (extract ${extractMs} ms)`);
       finish();
     }
   }
@@ -241,9 +377,38 @@ class ExtHostSupervisor implements IExtHostService {
   private dispatchSidecar(line: string): void {
     const msg = parseLine(line);
     if (!msg) {
+      // Not protocol: a stack trace or Node error. The last one names the crash.
+      this.lastLine = line.slice(0, 300);
+      console.log(`[eh] ${line}`);
+      return;
+    }
+    if (msg.type === 'log' && typeof msg.text === 'string') {
+      console.log(`[eh] ${msg.text}`);
+      return;
+    }
+    if (msg.type === 'activated' && typeof msg.id === 'string') {
+      console.log(`[eh] activated ${msg.id}`);
+      this.activated.add(msg.id.toLowerCase());
+      return;
+    }
+    if (msg.type === 'commands' && Array.isArray(msg.items)) {
+      // Only ids the sidecar added: an extension may not replace or delete a host command.
+      for (const id of Array.isArray(msg.removed) ? msg.removed.map(String) : []) {
+        if (this.contributed.delete(id)) {
+          removeCommand(id);
+        }
+      }
+      for (const cmd of msg.items as Array<{id?: unknown; title?: unknown}>) {
+        if (typeof cmd.id === 'string' && typeof cmd.title === 'string' && (this.contributed.has(cmd.id) || !hasCommand(cmd.id))) {
+          const id = cmd.id;
+          this.contributed.add(id);
+          contributeCommand({id, title: cmd.title}, async () => this.invokeMainThread('executeContributedCommand', id));
+        }
+      }
       return;
     }
     if (msg.type === 'diagnostics' && typeof msg.uri === 'string' && Array.isArray(msg.items)) {
+      this.diagnosed.add(msg.uri);
       this.hooks?.onDiagnostics?.(msg.uri, msg.items as MarkerDTO[]);
       return;
     }
@@ -287,6 +452,7 @@ class ExtHostSupervisor implements IExtHostService {
     }
     this.pending.delete(msg.id);
     if (msg.type === 'rpcError' || msg.error) {
+      console.log(`[eh] rpc failed: ${String(msg.error)}`);
       pending.resolve(undefined);
       return;
     }
@@ -309,12 +475,19 @@ class ExtHostSupervisor implements IExtHostService {
     this.state = 'ready';
     this.lastError = undefined;
     this.noopActivated = true;
+    this.readyAt = Date.now();
+  }
+
+  private clearDiagnostics(): void {
+    this.diagnosed.forEach(uri => this.hooks?.onDiagnostics?.(uri, []));
+    this.diagnosed.clear();
   }
 
   private markCrashed(code: number, error?: string): void {
     this.state = 'crashed';
     this.lastError = error ?? `exited (${code})`;
     this.child = undefined;
+    this.clearDiagnostics();
     this.failPending();
   }
 }
@@ -335,6 +508,7 @@ type SidecarMsg = {
   id?: unknown;
   uri?: unknown;
   items?: unknown;
+  removed?: unknown;
   name?: unknown;
   text?: unknown;
   result?: unknown;
@@ -360,61 +534,6 @@ function isInitialized(line: string): boolean {
 function handshakePid(line: string): number | undefined {
   const pid = parseLine(line)?.pid;
   return typeof pid === 'number' ? pid : undefined;
-}
-
-function sibling(execPath: string, name: string): string {
-  const cut = Math.max(execPath.lastIndexOf('/'), execPath.lastIndexOf('\\'));
-  if (cut < 0) {
-    return name;
-  }
-  return `${execPath.slice(0, cut)}/${name}`;
-}
-
-function buildInitData(dto: {
-  posixRoot: string;
-  quality: string;
-  extensionsDir: string;
-  disabledExtensionIds: string[];
-}): Record<string, unknown> {
-  const abs = toAbs(dto.posixRoot);
-  const file = (p: string) => ({scheme: 'file', path: p});
-  return {
-    version: '1.133.0',
-    quality: dto.quality,
-    parentPid: 0,
-    environment: {
-      isExtensionDevelopmentDebug: false,
-      appName: 'BRcode',
-      appHost: 'brcode',
-      appLanguage: 'en',
-      isExtensionTelemetryLoggingOnly: false,
-      appUriScheme: 'brcode',
-      globalStorageHome: file(`${abs}/.brcode/globalStorage`),
-      workspaceStorageHome: file(`${abs}/.brcode/workspaceStorage`),
-    },
-    workspace: {id: 'brcode', name: 'workspace'},
-    extensions: {
-      versionId: 1,
-      allExtensions: [],
-      activationEvents: {},
-      myExtensions: [],
-    },
-    telemetryInfo: {
-      sessionId: '0',
-      machineId: '0',
-      sqmId: '0',
-      devDeviceId: '0',
-      firstSessionDate: '0',
-    },
-    logLevel: 2,
-    loggers: [],
-    logsLocation: file(`${abs}/.brcode/logs`),
-    autoStart: true,
-    remote: {isRemote: false, authority: undefined, connectionData: null},
-    consoleForward: {includeStack: false, logNative: false},
-    uiKind: 2,
-    brcodeDisabled: dto.disabledExtensionIds,
-  };
 }
 
 async function resolveExecPath(explicit?: string): Promise<string> {
@@ -483,6 +602,22 @@ async function nativeSpawn(req: ExtHostSpawnRequest): Promise<ExtHostSpawnHandle
       proc.kill(spawned.id).catch(() => {});
     },
   };
+}
+
+async function prepareSidecar(): Promise<string> {
+  const proc = loadProc();
+  // A JS bundle from Metro can run against an older APK without prepareEh.
+  return typeof proc.prepareEh === 'function' ? proc.prepareEh() : '';
+}
+
+/** KTD22: filesDir/extensions and filesDir/eh (storage, logs, socket); '' without the native module. */
+export function extHostDirs(): {extensionsDir: string; stateDir: string} {
+  try {
+    const dirs = require('../../specs/NativeBRCoreApp').default.appDirs() as {appRoot: string; extensionsPath: string};
+    return {extensionsDir: dirs.extensionsPath, stateDir: `${dirs.appRoot}/eh`};
+  } catch {
+    return {extensionsDir: '', stateDir: ''};
+  }
 }
 
 function loadProc(): ProcSpec {
