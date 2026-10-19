@@ -5,7 +5,7 @@
  */
 
 import {createDecorator, getServices} from './instantiation';
-import {contributeCommand, removeCommand} from './commands';
+import {contributeCommand, hasCommand, removeCommand} from './commands';
 import {asFileUri, toAbs} from './files';
 import type {MarkerDTO} from './markers';
 import type {Spec as ProcSpec} from '../../specs/NativeBRCoreProc';
@@ -74,6 +74,7 @@ const RPC_TIMEOUT_MS = 2000;
 export const START_TIMEOUT_MS = 15000;
 const MAX_AUTO_RESTARTS = 3;
 const RESTART_DELAY_MS = 1000;
+const HEALTHY_UPTIME_MS = 60_000;
 
 export interface IExtHostService {
   start(dto?: Partial<ExtHostStartDTO>): Promise<ExtHostStatusDTO>;
@@ -124,6 +125,11 @@ class ExtHostSupervisor implements IExtHostService {
   private activated = new Set<string>();
   /** Palette entries the sidecar contributed; a new host re-sends those still enabled. */
   private contributed = new Set<string>();
+  /** Uris the sidecar published markers for; emptied when that host stops or crashes. */
+  private diagnosed = new Set<string>();
+  /** Settles the start() awaiting Initialized, so stop() never leaves it pending. */
+  private finishStart: (() => void) | undefined;
+  private readyAt = 0;
 
   isActivated(id: string): boolean {
     return this.activated.has(id.toLowerCase());
@@ -190,7 +196,12 @@ class ExtHostSupervisor implements IExtHostService {
     this.pid = undefined;
     this.lastError = undefined;
     this.noopActivated = false;
+    this.activated.clear();
+    this.contributed.forEach(removeCommand);
+    this.contributed.clear();
+    this.clearDiagnostics();
     this.failPending();
+    this.finishStart?.();
   }
 
   async start(dto?: Partial<ExtHostStartDTO>): Promise<ExtHostStatusDTO> {
@@ -271,6 +282,7 @@ class ExtHostSupervisor implements IExtHostService {
     const reached = new Promise<void>(resolve => {
       finish = resolve;
     });
+    this.finishStart = finish;
 
     const spawn = this.spawnAdapter ?? nativeSpawn;
     try {
@@ -320,6 +332,10 @@ class ExtHostSupervisor implements IExtHostService {
   }
 
   private scheduleRestart(): void {
+    if (this.readyAt && Date.now() - this.readyAt >= HEALTHY_UPTIME_MS) {
+      this.restarts = 0; // a host that ran healthy earns a fresh budget
+    }
+    this.readyAt = 0;
     if (this.restarts >= MAX_AUTO_RESTARTS) {
       console.log(`[eh] crashed ${MAX_AUTO_RESTARTS + 1} times, not restarting: ${this.lastError}`);
       return;
@@ -373,12 +389,14 @@ class ExtHostSupervisor implements IExtHostService {
       return;
     }
     if (msg.type === 'commands' && Array.isArray(msg.items)) {
-      for (const id of Array.isArray(msg.removed) ? msg.removed : []) {
-        removeCommand(String(id));
-        this.contributed.delete(String(id));
+      // Only ids the sidecar added: an extension may not replace or delete a host command.
+      for (const id of Array.isArray(msg.removed) ? msg.removed.map(String) : []) {
+        if (this.contributed.delete(id)) {
+          removeCommand(id);
+        }
       }
       for (const cmd of msg.items as Array<{id?: unknown; title?: unknown}>) {
-        if (typeof cmd.id === 'string' && typeof cmd.title === 'string') {
+        if (typeof cmd.id === 'string' && typeof cmd.title === 'string' && (this.contributed.has(cmd.id) || !hasCommand(cmd.id))) {
           const id = cmd.id;
           this.contributed.add(id);
           contributeCommand({id, title: cmd.title}, async () => this.invokeMainThread('executeContributedCommand', id));
@@ -387,6 +405,7 @@ class ExtHostSupervisor implements IExtHostService {
       return;
     }
     if (msg.type === 'diagnostics' && typeof msg.uri === 'string' && Array.isArray(msg.items)) {
+      this.diagnosed.add(msg.uri);
       this.hooks?.onDiagnostics?.(msg.uri, msg.items as MarkerDTO[]);
       return;
     }
@@ -453,12 +472,19 @@ class ExtHostSupervisor implements IExtHostService {
     this.state = 'ready';
     this.lastError = undefined;
     this.noopActivated = true;
+    this.readyAt = Date.now();
+  }
+
+  private clearDiagnostics(): void {
+    this.diagnosed.forEach(uri => this.hooks?.onDiagnostics?.(uri, []));
+    this.diagnosed.clear();
   }
 
   private markCrashed(code: number, error?: string): void {
     this.state = 'crashed';
     this.lastError = error ?? `exited (${code})`;
     this.child = undefined;
+    this.clearDiagnostics();
     this.failPending();
   }
 }

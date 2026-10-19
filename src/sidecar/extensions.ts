@@ -51,13 +51,23 @@ export function scanExtensions(dto: ScanDTO): {runnable: Json[]; restricted: str
     } catch {
       continue;
     }
-    if (typeof pkg.name !== 'string') {
+    // Same id rule as src/host/vsix-unpack.js, so a disabled id always matches.
+    if (typeof pkg.name !== 'string' || (pkg.publisher !== undefined && !(typeof pkg.publisher === 'string' && /^[\w.-]+$/.test(pkg.publisher)))) {
       continue;
     }
-    const publisher = typeof pkg.publisher === 'string' ? pkg.publisher : 'brcode';
+    const publisher = pkg.publisher || 'brcode';
     const id = `${publisher}.${pkg.name}`;
     if (disabled.has(id.toLowerCase())) {
       continue;
+    }
+    const version = typeof pkg.version === 'string' ? pkg.version : '0.0.0';
+    const prev = runnable.findIndex(e => e.identifier._lower === id.toLowerCase());
+    // ponytail: numeric compare, not full semver (pre-release tags); commit already removes old dirs.
+    if (prev >= 0 && String(runnable[prev].version).localeCompare(version, undefined, {numeric: true}) >= 0) {
+      continue;
+    }
+    if (prev >= 0) {
+      runnable.splice(prev, 1);
     }
     if (!dto.trusted && pkg.main) {
       restricted.push(id);
@@ -72,7 +82,7 @@ export function scanExtensions(dto: ScanDTO): {runnable: Json[]; restricted: str
     const desc: Json = {
       ...pkg,
       publisher,
-      version: typeof pkg.version === 'string' ? pkg.version : '0.0.0',
+      version,
       engines: pkg.engines ?? {vscode: '*'},
       identifier: {value: id, _lower: id.toLowerCase()},
       extensionLocation: URI.file(location).toJSON(),

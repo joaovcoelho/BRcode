@@ -114,6 +114,15 @@ function vsix(dir: string, name: string): string {
   return out;
 }
 
+/** A copy of fixture `name` with its package.json fields overridden. */
+function variant(name: string, fields: Record<string, unknown>): string {
+  const out = fs.mkdtempSync(path.join(mockFiles, 'v-'));
+  fs.cpSync(path.join(FIXTURES, name), out, {recursive: true});
+  const file = path.join(out, 'package.json');
+  fs.writeFileSync(file, JSON.stringify({...JSON.parse(fs.readFileSync(file, 'utf8')), ...fields}));
+  return out;
+}
+
 /** A mock host: echoes the commands of the extensions it would run, `activated` for `*` ones. */
 function mockHost() {
   const written: string[] = [];
@@ -215,6 +224,39 @@ describe('G-EXT', () => {
     expect(confirm).toHaveBeenCalledWith(expect.objectContaining({id: 'brcode.brcode-noop', hasCode: true}));
     expect(fs.readdirSync(EXT_DIR)).toEqual([]);
     expect(listExtensions()).toEqual([]);
+  });
+
+  test('a pending confirm leaves only staging on disk; cancelling a reinstall keeps the old copy', async () => {
+    const noop = vsix(path.join(FIXTURES, 'brcode-noop'), 'noop.vsix');
+    let seen: string[] = [];
+    await installExtension(noop, async () => {
+      seen = fs.readdirSync(EXT_DIR);
+      return true;
+    });
+    expect(seen).toEqual([expect.stringMatching(/^\.staging-/)]);
+    await expect(installExtension(vsix(path.join(FIXTURES, 'brcode-noop'), 'noop.vsix'), async () => false)).rejects.toMatchObject({
+      code: 'Cancelled',
+    });
+    expect(fs.readdirSync(EXT_DIR)).toEqual(['brcode.brcode-noop-0.0.1']);
+    expect(fs.existsSync(`${EXT_DIR}/brcode.brcode-noop-0.0.1/extension.js`)).toBe(true);
+  });
+
+  test('an upgrade replaces the old version dir, so uninstall leaves nothing', async () => {
+    await installExtension(vsix(path.join(FIXTURES, 'brcode-snippets-fixture'), 's.vsix'));
+    const v2 = variant('brcode-snippets-fixture', {version: '0.0.2'});
+    await installExtension(vsix(v2, 's2.vsix'));
+    expect(fs.readdirSync(EXT_DIR)).toEqual(['brcode.brcode-snippets-0.0.2']);
+    await uninstallExtension('brcode.brcode-snippets');
+    expect(fs.readdirSync(EXT_DIR)).toEqual([]);
+  });
+
+  test('a vsix with an invalid publisher is refused with a typed error', async () => {
+    const bad = variant('brcode-snippets-fixture', {publisher: 'evil/../x'});
+    await expect(installExtension(vsix(bad, 'p.vsix'))).rejects.toMatchObject({
+      code: 'CorruptVsix',
+      message: 'corrupt vsix: package.json has an invalid publisher',
+    });
+    expect(fs.readdirSync(EXT_DIR)).toEqual([]);
   });
 
   test('disabling the activated * fixture restarts the host and its command is gone', async () => {

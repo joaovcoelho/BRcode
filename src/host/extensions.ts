@@ -121,7 +121,7 @@ export function pickVsix(): Promise<string> {
 
 /**
  * Unpacks with Node into filesDir/extensions and adds it to the running host with no restart.
- * `confirm` sees an extension with a `main` before it is registered; false removes it again.
+ * `confirm` sees an extension with a `main` while it is only staged; false discards the staging dir.
  */
 export async function installExtension(
   vsixPath: string,
@@ -134,7 +134,7 @@ export async function installExtension(
     throw extError('Foreign', 'the VSIX must be in the workspace or picked with Install from VSIX');
   }
   const res = await runVsix(['install', vsixAbs, destRoot]);
-  let out: {id: string; version: string; dir: string; manifest: Record<string, unknown>; snippets: Array<{language: string; text: string}>};
+  let out: {id: string; version: string; dir: string; staging: string; manifest: Record<string, unknown>; snippets: Array<{language: string; text: string}>};
   try {
     out = JSON.parse(res.stdout);
   } catch {
@@ -149,10 +149,12 @@ export async function installExtension(
     location: asFileUri(`${destRoot}/${out.dir}`),
     hasCode: typeof pkg.main === 'string',
   };
+  // Staged in a dot dir the sidecar never scans; only a confirmed install replaces what is on disk.
   if (dto.hasCode && confirm && !(await confirm({...dto}))) {
-    await runVsix(['remove', destRoot, out.dir]);
+    await runVsix(['remove', destRoot, out.staging]);
     throw extError('Cancelled', 'install cancelled');
   }
+  await runVsix(['commit', destRoot, out.staging, out.dir]);
   const {parseSnippetFile} = require('./snippets') as typeof import('./snippets');
   const snippets = snippetBag();
   snippets[out.id] = out.snippets.map(f => ({language: f.language, items: parseSnippetFile(f.text)}));

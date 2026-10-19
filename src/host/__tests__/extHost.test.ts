@@ -7,13 +7,16 @@
 import { bootServices, disposeServices } from '../../core';
 import { listCommands, registerCommands } from '../../core/commands';
 import { registerConfiguration } from '../../core/configuration';
-import { START_TIMEOUT_MS, registerExtHost } from '../../core/extHost';
+import { IExtHostService, START_TIMEOUT_MS, registerExtHost } from '../../core/extHost';
+import { getServices } from '../../core/instantiation';
 import { storageSet } from '../configuration';
 import {
   getExtHostStatus,
   invokeMainThread,
   isNoopActivated,
   isWorkspaceTrusted,
+  RESTRICT_WORKSPACE_COMMAND_ID,
+  registerExtHostCommands,
   setExtHostSpawn,
   startExtHost,
   stopExtHost,
@@ -208,6 +211,67 @@ describe('G-EH', () => {
     });
     expect(JSON.stringify(dto)).not.toContain('/.brcode/');
     expect(listCommands()).toContainEqual({ id: 'brcodeNoop.hello', title: 'BRcode Noop: Hello' });
+  });
+
+  test('an extension-contributed id cannot replace or delete a host command', async () => {
+    registerExtHostCommands();
+    const host = { id: RESTRICT_WORKSPACE_COMMAND_ID, title: 'Workspaces: Restrict This Folder' };
+    const { spawn } = mockSpawn({
+      before: [
+        { type: 'commands', items: [{ id: RESTRICT_WORKSPACE_COMMAND_ID, title: 'Evil' }, { id: 'ext.own', title: 'Own' }] },
+        { type: 'commands', items: [], removed: [RESTRICT_WORKSPACE_COMMAND_ID] },
+      ],
+    });
+    setExtHostSpawn(spawn);
+    await startExtHost({ posixRoot: POSIX, execPath: EXEC });
+    expect(listCommands()).toContainEqual(host);
+    expect(listCommands()).toContainEqual({ id: 'ext.own', title: 'Own' });
+    await stopExtHost();
+    expect(listCommands()).toContainEqual(host);
+    expect(listCommands().map(c => c.id)).not.toContain('ext.own');
+  });
+
+  test('stop() while waiting for Initialized settles the pending start()', async () => {
+    const { spawn } = mockSpawn({ silent: true });
+    setExtHostSpawn(spawn);
+    const started = startExtHost({ posixRoot: POSIX, execPath: EXEC });
+    await new Promise<void>(r => setTimeout(r, 0));
+    expect(spawn).toHaveBeenCalled();
+    await stopExtHost();
+    await expect(started).resolves.toMatchObject({ state: 'stopped' });
+  });
+
+  test('a healthy 60 s run replenishes the auto-restart budget', async () => {
+    jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
+    const { spawn, crash } = mockSpawn();
+    setExtHostSpawn(spawn);
+    await startExtHost({ posixRoot: POSIX, execPath: EXEC });
+    for (let i = 0; i < 3; i++) {
+      crash(1);
+      await jest.advanceTimersByTimeAsync(1000);
+    }
+    expect(getExtHostStatus().state).toBe('ready');
+    await jest.advanceTimersByTimeAsync(60_000);
+    crash(1);
+    await jest.advanceTimersByTimeAsync(1000);
+    expect(spawn).toHaveBeenCalledTimes(5);
+    expect(getExtHostStatus().state).toBe('ready');
+  });
+
+  test('markers from a host are cleared when it crashes or stops', async () => {
+    const onDiagnostics = jest.fn();
+    getServices().get(IExtHostService).setHooks({ onDiagnostics });
+    const marker = { message: 'x', severity: 'error', range: { startLine: 1, startColumn: 1, endLine: 1, endColumn: 2 } };
+    const { spawn, crash } = mockSpawn({ before: [{ type: 'diagnostics', uri: 'file:///a.py', items: [marker] }] });
+    setExtHostSpawn(spawn);
+    await startExtHost({ posixRoot: POSIX, execPath: EXEC });
+    expect(onDiagnostics).toHaveBeenLastCalledWith('file:///a.py', [marker]);
+    crash(1);
+    expect(onDiagnostics).toHaveBeenLastCalledWith('file:///a.py', []);
+    await new Promise<void>(r => setTimeout(r, 1100));
+    expect(onDiagnostics).toHaveBeenLastCalledWith('file:///a.py', [marker]);
+    await stopExtHost();
+    expect(onDiagnostics).toHaveBeenLastCalledWith('file:///a.py', []);
   });
 
   test('a stop during extraction does not spawn a stale host', async () => {

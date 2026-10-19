@@ -4,11 +4,14 @@
  * See LICENSE file in the project root for details.
  *
  * Run by Node from filesDir/bin (sibling of `node`), see src/host/extensions.ts.
- *   vsix-unpack.js install <vsix> <extensionsDir>  -> stdout {id, version, dir, manifest, snippets}
+ *   vsix-unpack.js install <vsix> <extensionsDir>  -> stdout {id, version, dir, staging, manifest, snippets}
+ *   vsix-unpack.js commit <extensionsDir> <staging> <dir>
  *   vsix-unpack.js remove <extensionsDir> <dir>
- * Install unzips extension/** into <extensionsDir>/.staging-<pid> (the sidecar skips dot dirs),
- * then renames it to <publisher>.<name>-<version>. Any failure removes the staging dir and
- * prints "CORRUPT_VSIX: <reason>" on stderr with exit 3.
+ * Install only stages: it unzips extension/** into <extensionsDir>/.staging-<pid> (the sidecar
+ * skips dot dirs). Commit, run after the user confirms, removes every installed dir of the same
+ * id (older versions included) and renames staging to <publisher>.<name>-<version>; cancel is
+ * `remove` of the staging dir. Any failure removes the staging dir and prints
+ * "CORRUPT_VSIX: <reason>" on stderr with exit 3.
  * Zip: central directory, STORE + DEFLATE only, rejects path escape.
  * ponytail: top-level %nls% only (displayName, description) from package.nls.json, English;
  * the sidecar localizes the whole manifest with the vendor helper. Per-locale files deferred.
@@ -18,15 +21,17 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 
-const [mode, a, b] = process.argv.slice(2);
+const [mode, a, b, c] = process.argv.slice(2);
 
 try {
   if (mode === 'install' && a && b) {
     process.stdout.write(JSON.stringify(install(a, b)));
-  } else if (mode === 'remove' && a && b && !b.includes('/') && !b.startsWith('.')) {
+  } else if (mode === 'commit' && a && b && c && safeName(c, false)) {
+    commit(a, b, c);
+  } else if (mode === 'remove' && a && b && safeName(b, true)) {
     fs.rmSync(path.join(a, b), {recursive: true, force: true});
   } else {
-    process.stderr.write('usage: vsix-unpack.js install <vsix> <extensionsDir> | remove <extensionsDir> <dir>\n');
+    process.stderr.write('usage: vsix-unpack.js install <vsix> <extensionsDir> | commit <extensionsDir> <staging> <dir> | remove <extensionsDir> <dir>\n');
     process.exit(2);
   }
 } catch (err) {
@@ -51,7 +56,10 @@ function install(vsix, extensionsDir) {
     if (typeof pkg.name !== 'string' || !/^[\w.-]+$/.test(pkg.name)) {
       throw new Error('package.json has no valid name');
     }
-    const publisher = typeof pkg.publisher === 'string' && /^[\w.-]+$/.test(pkg.publisher) ? pkg.publisher : 'brcode';
+    if (pkg.publisher !== undefined && !(typeof pkg.publisher === 'string' && /^[\w.-]+$/.test(pkg.publisher))) {
+      throw new Error('package.json has an invalid publisher');
+    }
+    const publisher = pkg.publisher || 'brcode';
     const version = typeof pkg.version === 'string' && /^[\w.+-]+$/.test(pkg.version) ? pkg.version : '0.0.0';
     const id = `${publisher}.${pkg.name}`;
     const nls = JSON.parse(readOr(path.join(staging, 'package.nls.json')) || '{}');
@@ -72,13 +80,42 @@ function install(vsix, extensionsDir) {
       }
     }
     const dir = `${id}-${version}`.toLowerCase();
-    const target = path.join(extensionsDir, dir);
-    fs.rmSync(target, {recursive: true, force: true});
-    fs.renameSync(staging, target);
-    return {id, version, dir, manifest: pkg, snippets};
+    return {id, version, dir, staging: path.basename(staging), manifest: pkg, snippets};
   } catch (err) {
     fs.rmSync(staging, {recursive: true, force: true});
     throw err;
+  }
+}
+
+/** A plain entry name with no dot prefix, or a .staging-* dir when `allowStaging`. */
+function safeName(name, allowStaging) {
+  return !name.includes('/') && ((allowStaging && name.startsWith('.staging-')) || !name.startsWith('.'));
+}
+
+function idOf(dir) {
+  const pkg = JSON.parse(readOr(path.join(dir, 'package.json')) || '{}');
+  return typeof pkg.name === 'string' ? `${pkg.publisher || 'brcode'}.${pkg.name}`.toLowerCase() : undefined;
+}
+
+function commit(extensionsDir, staging, dir) {
+  const from = path.join(extensionsDir, staging);
+  const id = idOf(from);
+  if (!staging.startsWith('.staging-') || staging.includes('/') || !id) {
+    throw new Error('no staged extension');
+  }
+  for (const entry of fs.readdirSync(extensionsDir)) {
+    if (!entry.startsWith('.') && (entry === dir || safeId(path.join(extensionsDir, entry)) === id)) {
+      fs.rmSync(path.join(extensionsDir, entry), {recursive: true, force: true});
+    }
+  }
+  fs.renameSync(from, path.join(extensionsDir, dir));
+}
+
+function safeId(dir) {
+  try {
+    return idOf(dir);
+  } catch {
+    return undefined;
   }
 }
 

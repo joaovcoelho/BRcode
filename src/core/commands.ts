@@ -62,6 +62,10 @@ export function removeCommand(id: string): void {
   handlers.delete(id);
 }
 
+export function hasCommand(id: string): boolean {
+  return handlers.has(id) || commands.some(row => row.id === id);
+}
+
 export function listCommands(): Array<CommandDTO> {
   return commands.map(cmd => ({...cmd}));
 }
