@@ -259,12 +259,15 @@ require(['vs/editor/editor.main'], function () {
   }
   // SCM diff (U5): inline, read-only, shown over the hidden buffer editor so its model survives.
   var diffEditor = null;
+  // The diff editor is created once and never disposed: Monaco binds its shared hover delegate
+  // to the newest editor's services, so disposing it broke every later suggest and hover widget
+  // ("InstantiationService has been disposed"). Closing swaps its models out instead.
   function closeDiff() {
-    if (!diffEditor) { return; }
-    var models = diffEditor.getModel();
-    diffEditor.dispose();
-    diffEditor = null;
-    if (models) { models.original.dispose(); models.modified.dispose(); }
+    var models = diffEditor && diffEditor.getModel();
+    if (!models) { return; }
+    diffEditor.setModel(null);
+    models.original.dispose();
+    models.modified.dispose();
     document.getElementById('diff').style.display = 'none';
     document.getElementById('ed').style.display = '';
     editor.layout();
@@ -274,14 +277,19 @@ require(['vs/editor/editor.main'], function () {
     document.getElementById('ed').style.display = 'none';
     var host = document.getElementById('diff');
     host.style.display = '';
-    diffEditor = monaco.editor.createDiffEditor(host, {
-      theme: 'vs-dark',
-      automaticLayout: true,
-      readOnly: true,
-      renderSideBySide: false,
-      minimap: { enabled: false },
-      fontSize: editor.getOption(monaco.editor.EditorOption.fontSize)
-    });
+    var fontSize = editor.getOption(monaco.editor.EditorOption.fontSize);
+    if (diffEditor) {
+      diffEditor.updateOptions({ fontSize: fontSize });
+    } else {
+      diffEditor = monaco.editor.createDiffEditor(host, {
+        theme: 'vs-dark',
+        automaticLayout: true,
+        readOnly: true,
+        renderSideBySide: false,
+        minimap: { enabled: false },
+        fontSize: fontSize
+      });
+    }
     var lang = msg.language || 'plaintext';
     diffEditor.setModel({
       original: monaco.editor.createModel(String(msg.original || ''), lang),
