@@ -39,7 +39,8 @@ term_run() {
   # shellcheck disable=SC2046
   adb shell input tap $(ui_center 'resource-id="term-input"')
   sleep 1
-  adb shell "input text '$(printf '%s' "$1" | sed 's/ /%s/g')'"
+  # Spaces become %s for `input text`; single quotes are escaped for the device shell.
+  adb shell "input text '$(printf '%s' "$1" | sed "s/ /%s/g; s/'/'\\\\''/g")'"
   sleep 0.5
   adb shell input keyevent 66
 }
