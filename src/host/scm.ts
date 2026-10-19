@@ -275,9 +275,9 @@ async function runGit(args: string[]): Promise<string> {
   }
   let result;
   try {
-    result = await loadProc().execFile(bin, [...SAFE, ...args], cwd);
+    result = await loadProc().execFile(bin, [...SAFE, ...args], cwd, 0);
   } catch (err) {
-    // ponytail: execFile has a fixed 8 s limit; a killed writer can leave .git/index.lock behind.
+    // ponytail: git runs with execFile's default 8 s limit; a killed writer can leave .git/index.lock behind.
     const msg = err instanceof Error ? err.message : String(err);
     throw new ScmError('GIT', /timed out/i.test(msg) ? `git ${args[0]} timed out (large repo?)` : msg);
   }
@@ -291,7 +291,7 @@ async function runGit(args: string[]): Promise<string> {
 
 /** Refuses repos whose own config would make git run programs (the folder may come from anyone). */
 async function vetConfig(bin: string, cwd: string): Promise<void> {
-  const res = await loadProc().execFile(bin, ['config', '--local', '--list', '--name-only', '--no-includes'], cwd);
+  const res = await loadProc().execFile(bin, ['config', '--local', '--list', '--name-only', '--no-includes'], cwd, 0);
   if (res.exitCode !== 0) {
     return; // no repository yet
   }
@@ -375,6 +375,7 @@ function loadProc(): {
     file: string,
     args: readonly string[],
     cwd: string,
+    timeoutMs: number,
   ): Promise<{stdout: string; stderr: string; exitCode: number}>;
 } {
   return require('../../specs/NativeBRCoreProc').default;

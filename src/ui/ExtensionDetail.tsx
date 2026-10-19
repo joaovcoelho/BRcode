@@ -113,6 +113,10 @@ export function formatCount(n: number): string {
   return n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : String(n);
 }
 
+export function formatSize(bytes: number): string {
+  return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
 export function VerifiedBadge({verified}: {verified: boolean}): React.JSX.Element | null {
   return verified ? (
     <Text testID="verified-badge" accessibilityLabel="Verified publisher" style={styles.badge}>
@@ -154,7 +158,6 @@ export function ExtensionDetail(props: {
       <Text style={styles.muted}>
         {d.license} · {formatCount(d.downloads)} downloads
       </Text>
-      <Text style={styles.muted}>Versions: {d.versions.slice(0, 10).join(', ')}</Text>
       {installedVersion ? <Text style={styles.muted}>Installed: {installedVersion}</Text> : null}
       <Text style={styles.warn}>{COMPAT_NOTICE}</Text>
       <Pressable
@@ -164,7 +167,9 @@ export function ExtensionDetail(props: {
         disabled={busy}
         accessibilityState={{disabled: busy}}
         onPress={action === 'Uninstall' ? props.onUninstall : props.onInstall}>
-        <Text style={styles.actionText}>{action}</Text>
+        <Text style={styles.actionText}>
+          {action !== 'Uninstall' && d.size ? `${action} (${formatSize(d.size)})` : action}
+        </Text>
       </Pressable>
       <Markdown text={d.readme} />
     </View>

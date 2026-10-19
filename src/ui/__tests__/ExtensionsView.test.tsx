@@ -53,7 +53,7 @@ const DETAIL = {
   downloads: 9550888,
   verified: true,
   license: 'MIT',
-  versions: ['12.4.0', '12.3.0'],
+  size: 3_500_000,
   readme: '# Prettier\n\nFormats code.',
 };
 
@@ -123,7 +123,7 @@ test('opening the view checks updates: a newer version shows Update, the same ve
   expect(tree.root.findAll(n => typeof n.props.accessibilityLabel === 'string' && n.props.accessibilityLabel.startsWith('Update brcode.')).length).toBe(0);
   mkt.installFromMarketplace.mockResolvedValueOnce({name: 'Prettier', version: '12.4.0'});
   await press(tree, 'Update esbenp.prettier-vscode to 12.4.0');
-  expect(mkt.installFromMarketplace).toHaveBeenCalledWith('esbenp.prettier-vscode', confirmCode);
+  expect(mkt.installFromMarketplace).toHaveBeenCalledWith('esbenp.prettier-vscode', confirmCode, expect.any(Function));
   expect(has(tree, {accessibilityLabel: 'Update esbenp.prettier-vscode to 12.4.0'})).toBe(false);
 });
 
@@ -281,6 +281,8 @@ test('a double tap on Update runs one download and one code warning; the button 
   await press(tree, 'Open esbenp.prettier-vscode');
   const action = () => tree.root.findByProps({testID: 'extension-detail-action'});
   expect(action().props.disabled).toBe(false);
+  // The size (HEAD of the VSIX) shows before the download starts.
+  expect(has(tree, {children: 'Update (3.3 MB)'})).toBe(true);
   // Not awaited: the first install waits on the code warning.
   const tap = () => ReactTestRenderer.act(async () => {
     action().props.onPress();

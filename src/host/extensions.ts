@@ -179,13 +179,48 @@ export async function installExtension(
 }
 
 /** U8b: a registry VSIX downloaded by Node next to the extensions (installExtension deletes it). */
-export async function downloadVsix(url: string, name: string): Promise<{path: string; sha256: string}> {
+export async function downloadVsix(
+  url: string,
+  name: string,
+  onProgress?: (received: number, total: number) => void,
+): Promise<{path: string; sha256: string}> {
   if (!/^[\w.-]+$/.test(name)) {
     throw extError('CorruptVsix', `bad download name ${name}`);
   }
   const file = `.download-${name}.vsix`;
-  const res = await runVsix(['download', url, extensionsDirAbs(), file]);
-  return {path: `${extensionsDirAbs()}/${file}`, sha256: String(JSON.parse(res.stdout).sha256)};
+  const abs = `${extensionsDirAbs()}/${file}`;
+  // vsix-unpack.js rewrites "<received> <total>" next to the download every 500 ms.
+  const poll =
+    onProgress &&
+    setInterval(() => {
+      readText(`${abs}.progress`).then(text => {
+        const [received, total] = (text ?? '').split(' ').map(Number);
+        if (received > 0) {
+          onProgress(received, total || 0);
+        }
+      }, () => {});
+    }, 1000);
+  try {
+    const res = await runVsix(['download', url, extensionsDirAbs(), file]);
+    return {path: abs, sha256: String(JSON.parse(res.stdout).sha256)};
+  } catch (err) {
+    // A killed download (execFile's backstop) leaves both files behind; Node removes them otherwise.
+    await runVsix(['remove', extensionsDirAbs(), file]).catch(() => {});
+    await runVsix(['remove', extensionsDirAbs(), `${file}.progress`]).catch(() => {});
+    throw err;
+  } finally {
+    if (poll) {
+      clearInterval(poll);
+    }
+  }
+}
+
+function readText(path: string): Promise<string | null> {
+  try {
+    return require('../../specs/NativeBRCoreFS').default.posixReadText(path);
+  } catch (err) {
+    return Promise.reject(err);
+  }
 }
 
 export async function discardDownload(path: string): Promise<void> {
@@ -313,6 +348,10 @@ function configProperties(raw: unknown): {[key: string]: {default?: import('../c
   return undefined;
 }
 
+// Unzipping a 230 MB agent extension (openai.chatgpt) takes tens of seconds on a phone.
+const VSIX_TIMEOUT_MS = 2 * 60 * 1000;
+const DOWNLOAD_BACKSTOP_MS = 3 * 60 * 1000 + 15 * 1000;
+
 async function runVsix(args: string[]): Promise<{stdout: string; stderr: string; exitCode: number}> {
   let res;
   if (runner) {
@@ -320,10 +359,12 @@ async function runVsix(args: string[]): Promise<{stdout: string; stderr: string;
   } else {
     const proc = loadProc();
     const node = await proc.which('node');
-    res = await proc.execFile(node, [sibling(node, 'vsix-unpack.js'), ...args], extensionsDirAbs());
+    // Downloads stop themselves (vsix-unpack.js: 20 s stall, 3 min total); this is the backstop.
+    const ms = args[0] === 'download' ? DOWNLOAD_BACKSTOP_MS : VSIX_TIMEOUT_MS;
+    res = await proc.execFile(node, [sibling(node, 'vsix-unpack.js'), ...args], extensionsDirAbs(), ms);
   }
   if (res.exitCode === 4) {
-    throw extError('Network', `download failed: ${res.stderr.trim().replace(/^NETWORK:\s*/, '')}`);
+    throw extError('Network', `Download failed: ${res.stderr.trim().replace(/^NETWORK:\s*/, '')}`);
   }
   if (res.exitCode !== 0) {
     const reason = res.stderr.trim().replace(/^CORRUPT_VSIX:\s*/, '');
@@ -394,6 +435,7 @@ function loadProc(): {
     file: string,
     args: readonly string[],
     cwd: string,
+    timeoutMs: number,
   ): Promise<{stdout: string; stderr: string; exitCode: number}>;
 } {
   return require('../../specs/NativeBRCoreProc').default;

@@ -56,7 +56,8 @@ import { Icon } from './Icon';
 export const OPEN_VSX_ABOUT =
   'Open VSX is a vendor-neutral open-source alternative to the Visual Studio Marketplace. It provides a server application that manages VS Code extensions in a database, a web application similar to the VS Code Marketplace...';
 
-type Banner = { kind: 'progress' | 'error' | 'info'; text: string } | null;
+/** `fraction` (0..1) draws a thin bar under a progress banner (marketplace downloads). */
+type Banner = { kind: 'progress' | 'error' | 'info'; text: string; fraction?: number } | null;
 
 /** The install-time warning for an extension with a `main` (TERMS.md section 4), plus a line for an unverified publisher. */
 export function confirmCode(ext: ExtensionDTO, verified = true): Promise<boolean> {
@@ -216,7 +217,9 @@ export function ExtensionsView(): React.JSX.Element {
     inFlight.current.add(id);
     setBusyIds([...inFlight.current]);
     await run(`Downloading ${id}`, async () => {
-      const ext = await installFromMarketplace(id, confirmCode);
+      const ext = await installFromMarketplace(id, confirmCode, (text, fraction) =>
+        setBanner({ kind: 'progress', text, fraction }),
+      );
       setUpdates(({ [id]: _done, ...rest }) => rest);
       return `Installed ${ext.name} ${ext.version}`;
     });
@@ -278,9 +281,7 @@ export function ExtensionsView(): React.JSX.Element {
           {consent === 'deny' ? null : tabButton('marketplace', 'Marketplace')}
         </View>
         {banner && banner.text ? (
-          <Text
-            testID="extensions-banner"
-            accessibilityLabel={banner.text}
+          <View
             style={[
               styles.banner,
               banner.kind === 'error'
@@ -290,8 +291,15 @@ export function ExtensionsView(): React.JSX.Element {
                 : null,
             ]}
           >
-            {banner.text}
-          </Text>
+            <Text testID="extensions-banner" accessibilityLabel={banner.text} style={styles.bannerText}>
+              {banner.text}
+            </Text>
+            {banner.kind === 'progress' && banner.fraction !== undefined ? (
+              <View style={styles.track}>
+                <View style={[styles.fill, { width: `${Math.round(banner.fraction * 100)}%` }]} />
+              </View>
+            ) : null}
+          </View>
         ) : null}
         {tab === 'marketplace' && consent !== 'deny' ? (
           consent !== 'allow' ? (
@@ -579,9 +587,12 @@ const styles = StyleSheet.create({
   row: { minHeight: 44, justifyContent: 'center' },
   label: { color: '#eee', fontSize: 16 },
   muted: { color: '#888', fontSize: 14 },
-  banner: { color: '#eee', backgroundColor: '#2d2d30', padding: 8, marginVertical: 4 },
+  banner: { backgroundColor: '#2d2d30', padding: 8, marginVertical: 4 },
+  bannerText: { color: '#eee' },
   progress: { backgroundColor: '#007acc' },
   error: { backgroundColor: '#5a1d1d' },
+  track: { height: 4, marginTop: 8, borderRadius: 2, backgroundColor: 'rgba(0,0,0,0.35)' },
+  fill: { height: 4, borderRadius: 2, backgroundColor: '#fff' },
   item: {
     paddingVertical: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,

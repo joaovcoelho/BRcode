@@ -46,7 +46,8 @@ export const SORTS: Array<{id: SortBy; label: string}> = [
 ];
 export type SearchPage = {rows: MarketplaceRow[]; total: number};
 
-export type MarketplaceDetail = MarketplaceRow & {license: string; versions: string[]; readme: string};
+/** `size`: VSIX bytes from a HEAD request, undefined when the registry does not say. */
+export type MarketplaceDetail = MarketplaceRow & {license: string; readme: string; size?: number};
 
 type Raw = {[key: string]: unknown};
 
@@ -120,6 +121,16 @@ async function get(url: string): Promise<Response> {
   return res;
 }
 
+async function sizeOf(url: string): Promise<number | undefined> {
+  try {
+    online(url);
+    const n = Number((await fetch(url, {method: 'HEAD'})).headers.get('content-length'));
+    return n > 0 ? n : undefined;
+  } catch {
+    return undefined; // the size is a hint; the download itself reports failures
+  }
+}
+
 function rowOf(raw: Raw): MarketplaceRow {
   const files = (raw.files ?? {}) as Raw;
   const str = (v: unknown) => (typeof v === 'string' ? v : '');
@@ -158,12 +169,15 @@ export async function searchMarketplace(
 export async function getMarketplaceDetail(id: string): Promise<MarketplaceDetail> {
   const raw = await metadata(id);
   const files = (raw.files ?? {}) as Raw;
-  const readme = typeof files.readme === 'string' ? await (await get(files.readme)).text() : '';
+  const [readme, size] = await Promise.all([
+    typeof files.readme === 'string' ? get(files.readme).then(r => r.text()) : '',
+    typeof files.download === 'string' ? sizeOf(files.download) : undefined,
+  ]);
   return {
     ...rowOf(raw),
     license: typeof raw.license === 'string' ? raw.license : 'unknown',
-    versions: Object.keys((raw.allVersions ?? {}) as Raw).filter(v => /^\d/.test(v)),
     readme,
+    size,
   };
 }
 
@@ -196,6 +210,7 @@ export async function checkUpdates(installed: ExtensionDTO[]): Promise<{[id: str
 export async function installFromMarketplace(
   id: string,
   confirm?: (ext: ExtensionDTO, verified: boolean) => Promise<boolean>,
+  onStatus?: (text: string, fraction?: number) => void,
 ): Promise<ExtensionDTO> {
   const raw = await metadata(id);
   const verified = raw.verified === true;
@@ -205,7 +220,14 @@ export async function installFromMarketplace(
   }
   const expected = (await (await get(files.sha256)).text()).trim().split(/\s+/)[0].toLowerCase();
   online(files.download);
-  const dl = await downloadVsix(files.download, `${id}-${String(raw.version)}`);
+  const mb = (n: number) => (n / 1048576).toFixed(1);
+  const dl = await downloadVsix(files.download, `${id}-${String(raw.version)}`, (got, total) =>
+    onStatus?.(
+      total ? `Downloading ${id}  ${mb(got)} / ${mb(total)} MB` : `Downloading ${id}  ${mb(got)} MB`,
+      total ? got / total : undefined,
+    ),
+  );
+  onStatus?.(`Installing ${id}`);
   if (dl.sha256 !== expected) {
     await discardDownload(dl.path);
     throw mktError('Sha256Mismatch', `${id}: sha256 ${dl.sha256} does not match the published ${expected}`);
