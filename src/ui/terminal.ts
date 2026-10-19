@@ -177,14 +177,14 @@ export async function resizeTerm(
 }
 
 /**
- * T1: `"brcode.terminal.renderer": "native"` renders through Termux's TerminalView.
- * Default stays the line-mode renderer until the native one has a device receipt.
+ * T1: Termux's TerminalView renders the PTY by default.
+ * `"brcode.terminal.renderer": "line"` keeps the line-mode renderer as an escape hatch.
  */
 export function nativeTerminal(): boolean {
   try {
-    return getConfiguration('brcode.terminal.renderer') === 'native';
+    return getConfiguration('brcode.terminal.renderer') !== 'line';
   } catch {
-    return false;
+    return true;
   }
 }
 
