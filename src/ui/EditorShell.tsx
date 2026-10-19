@@ -589,9 +589,11 @@ export function EditorShell() {
     monaco.current?.font(fontSize);
   }, [fontSize]);
 
+  // Only the open file's markers: Problems lists them all. Extension hosts report file:// mirror uris.
+  // ponytail: toFileUri does not percent-encode, so names needing it (spaces) miss their markers.
   useEffect(() => {
-    monaco.current?.diagnostics(markers);
-  }, [markers]);
+    monaco.current?.diagnostics(selectedUri ? listMarkers(toFileUri(selectedUri)) : []);
+  }, [markers, selectedUri]);
 
   const openFolder = async () => {
     try {
