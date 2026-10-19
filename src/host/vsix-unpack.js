@@ -109,8 +109,9 @@ function safeName(name, allowStaging) {
 
 // ponytail: the whole VSIX in memory (Open VSX caps uploads; ms-python.python is ~10 MB), stream when that hurts.
 async function download(url, dest) {
-  // IPv4 first: many Android networks (the AVD too) have no IPv6 route, and the CDN that Open VSX
-  // redirects to also answers AAAA, which ended in ETIMEDOUT. One retry for a dropped mobile request.
+  // The CDN Open VSX redirects to is dual-stack; the real ETIMEDOUT fix is the 2.5 s happy-eyeballs
+  // attempt timeout every Node child gets (nodeEnv in ExecSupport.kt). IPv4 first skips the dead IPv6
+  // attempt on networks without IPv6 (the AVD). One retry for a dropped mobile request.
   require('dns').setDefaultResultOrder('ipv4first');
   const res = await fetch(url, {redirect: 'follow'}).catch(() => fetch(url, {redirect: 'follow'}));
   if (!res.ok) {

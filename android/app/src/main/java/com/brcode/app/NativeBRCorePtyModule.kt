@@ -70,7 +70,10 @@ class NativeBRCorePtyModule(reactContext: ReactApplicationContext) :
         prepareExecDirs(reactApplicationContext)
         val sh = shell.ifBlank { DEFAULT_SHELL }
         val pid = IntArray(1)
-        val envp = mergeEnv(System.getenv() + gitEnv(reactApplicationContext.filesDir), env.toHashMap())
+        val envp = mergeEnv(
+          System.getenv() + gitEnv(reactApplicationContext.filesDir) + nodeEnv(System.getenv("NODE_OPTIONS")),
+          env.toHashMap(),
+        )
         // argv[0] "-sh"-style login is not needed: mksh reads $ENV for interactive shells.
         val fd = Pty.spawn(sh, dir.path, arrayOf(sh), envp, pid, rows.toInt(), cols.toInt())
         val id = UUID.randomUUID().toString()

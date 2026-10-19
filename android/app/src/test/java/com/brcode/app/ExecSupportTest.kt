@@ -97,4 +97,10 @@ class ExecSupportTest {
       dest.deleteRecursively()
     }
   }
+
+  @Test
+  fun nodeEnvAppendsTheConnectAttemptTimeoutToExistingOptions() {
+    assertEquals(mapOf("NODE_OPTIONS" to NODE_CONNECT_ATTEMPT), nodeEnv(null))
+    assertEquals(mapOf("NODE_OPTIONS" to "--max-old-space-size=512 $NODE_CONNECT_ATTEMPT"), nodeEnv("--max-old-space-size=512"))
+  }
 }

@@ -207,6 +207,17 @@ fun gitEnv(filesDir: File): Map<String, String> =
 
 const val GIT_TEMPLATES = "etc/git-templates"
 
+/**
+ * Node children (sidecar, extension host, vsix-unpack downloads, terminal node): Node's happy
+ * eyeballs gives each connect attempt 250 ms. The AVD has no IPv6 and its IPv4 connect is slower
+ * than that, so dual-stack hosts (the Open VSX CDN) timed out; mobile data does the same.
+ * ponytail: one fixed 2500 ms for every child; a setting if a network needs another value.
+ */
+fun nodeEnv(existing: String?): Map<String, String> =
+  mapOf("NODE_OPTIONS" to listOfNotNull(existing?.takeIf { it.isNotBlank() }, NODE_CONNECT_ATTEMPT).joinToString(" "))
+
+const val NODE_CONNECT_ATTEMPT = "--network-family-autoselection-attempt-timeout=2500"
+
 /** Child environment: the app's own env (ANDROID_*, BOOTCLASSPATH) overlaid with valid caller keys. */
 fun mergeEnv(base: Map<String, String>, overlay: Map<String, Any?>): Array<String> {
   val env = LinkedHashMap(base)
