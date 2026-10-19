@@ -41,7 +41,8 @@ and is not used.
 4. **Fabric component.** `specs/BRTerminalViewNativeComponent.ts` (`codegenNativeComponent`,
    prop `sessionId`), codegen `type` switched from `modules` to `all`. `BRTerminalViewManager`
    implements the generated `BRTerminalViewManagerInterface`, is registered by `BRCorePtyPackage`,
-   and uses Termux's `TerminalView` directly (it is final; per-view state hangs off `view.tag`).
+   and uses Termux's `TerminalView` directly (it is final; per-view state lives in a `WeakHashMap`
+   in the manager, because React Native stores the testID in `view.tag`).
    The C++ component descriptor comes from app codegen through the existing `OnLoad.cpp`
    `REACT_NATIVE_APP_COMPONENT_REGISTRATION` hook.
 
@@ -62,51 +63,44 @@ and is not used.
    `TerminalViewClient.readControlKey()` applies it to the next typed key and fires `onCtrlUsed`,
    and JS disarms the key.
 
-8. **Fallback.** Setting `"brcode.terminal.renderer": "native"` turns the new renderer on. Any
-   other value or no value keeps the line-mode renderer. The default flips once there is an
-   emulator receipt.
+8. **Fallback.** The native renderer is the default. `"brcode.terminal.renderer": "line"` keeps the
+   line-mode renderer as an escape hatch until its code is deleted.
 
-9. **Licenses.** Apache-2.0: the NOTICE.txt entry names both libraries, the version, upstream URL
+9. **Keyboard.** Prop `editable` (false while the panel is closed, as on the line-mode TextInput)
+   clears focus and hides the soft keyboard, so opening the sidebar does not leave it up.
+
+10. **Theme.** `TermBridge` loads the VS Code Dark Modern terminal palette (fg `#cccccc`, bg
+   `#1e1e1e`, the 16 ANSI colors) into Termux's global color scheme before any emulator exists.
+
+11. **Test hook.** Debug builds set the view's `contentDescription` to the last 16k characters of
+   the transcript (debounced 150 ms), so device smoke reads the terminal through `uiautomator
+   dump` (resource-id `term-native`) and types with `adb shell input text` into the focused view.
+
+12. **Licenses.** Apache-2.0: the NOTICE.txt entry names both libraries, the version, upstream URL
    and license. No upstream NOTICE file exists in those modules. The full Apache-2.0 text should
    ship with the in-app licenses screen when that exists. That is the same open item as the
    existing pty.cpp entry.
 
-## Status (end of session 2026-10-19)
+## Status (2026-10-19, device verified)
 
-Done: dependency, `TermBridge`, view manager + codegen spec, PTY module wiring (attach, replay,
-marker passthrough, exit), JS setting + native branch in `TerminalView`/`PanelHost`/`EditorShell`,
-NOTICE entry, Kotlin tests (`TerminalEmulatorTest`: cursor addressing, alt screen, DSR reply, OSC
-marker invisible, scanner across splits) and a Jest test (`TerminalView.test.tsx`).
+Verified on the API 34 emulator (receipts in `docs/receipts/2026-10-19/t1-*.png`, full
+`scripts/device-smoke.sh` PASS with the native renderer as default): native prompt, no line-mode
+input row, no crash or `Can't create handler`; tap + type; `stty size` follows panel drags and the
+keyboard (9x54, 10x54, 27x54); `vi` with Esc from ExtraKeys and `:wq`; `top`; `seq 1 300 | more`;
+sticky Ctrl + `r` starts mksh I-search and un-highlights Ctrl; fling scrollback over `seq 1 3000`;
+long-press selection with Copy and Paste; `touch` shows in the explorer through the OSC 633;D
+sync; Problems tab and back keeps scrollback; `exit` shows `[exit 0]` and Restart; `rg` and `jq`;
+`"line"` still gives the old renderer.
 
-Not verified: anything on device. `assembleDebug` (the C++ codegen part) was not built this
-session.
+Fixed on device: `view.tag` held the testID, not the client (ClassCastException on mount); the
+keyboard stayed up over the sidebar after the panel closed.
 
 Remaining:
-- Colors and theme (TerminalEmulator defaults to its own palette; map to `#1e1e1e` tokens), font
-  size persisted to settings, a cursor blink rate.
-- Text selection uses Termux's floating action mode. Check that it works inside the RN Activity.
-- Flip the default to native, then delete the line-mode screen code (`feedScreen` and friends,
-  the TextInput row) once it has an emulator receipt.
-
-## Device verification (next session)
-
-1. `cd android && ./gradlew :app:assembleDebug` (first build downloads the JitPack AARs; it also
-   compiles the new codegen C++ component). Install, `adb reverse tcp:8081 tcp:8081`, start Metro.
-2. Open a workspace. In user settings add `"brcode.terminal.renderer": "native"`, reload.
-3. Open the Terminal panel. Expect the prompt rendered by the native view (no TextInput row).
-   `adb logcat | grep -E "ReactNativeJS|BRCorePty|TerminalSession|avc"` must show no crash or
-   `Can't create handler` errors.
-4. Tap the terminal. The soft keyboard opens; type `ls`, Enter. Then `echo $COLUMNS $LINES` /
-   `stty size` matches the panel. Drag the panel height, re-run `stty size`, and the value
-   changes.
-5. `vi /tmp/x` (or `busybox vi`), insert text, Esc from ExtraKeys, `:wq`. Run `top`, quit with
-   `q`. Run `less` on a long file. All three should draw full-screen and restore the prompt.
-6. ExtraKeys Ctrl, then `r` on the soft keyboard, starts reverse search (^R) and the Ctrl key
-   un-highlights.
-7. Pinch to zoom changes the font, and cols/rows follow. Fling scrolls back through `seq 1 3000`.
-   Long-press selects text and Copy works.
-8. In the workspace, `touch newfile` then check that the explorer shows it about 1 s later. That
-   proves OSC 633;D still reaches `commandEndSync` → `syncPosix`.
-9. Switch to Problems and back. Scrollback is intact. Type `exit`. `[exit 0]` shows and Restart
-   appears.
-10. Remove the setting and reload. The line-mode terminal works as before.
+- Pinch zoom is not exercised: `adb shell input` cannot inject a two-finger gesture. Font size is
+  not persisted to settings.
+- No `less` on the device image (toybox ships `more`); bundle one with the other CLI tools if
+  wanted.
+- The first key typed right after the very first tap can be lost while the IME binds (smoke waits
+  3 s after focusing).
+- The cursor is still drawn after `[exit N]`; no cursor blink.
+- Delete the line-mode screen code (`feedScreen` and friends, the TextInput row).
