@@ -62,6 +62,8 @@ jobs:
       - run: node scripts/fetch-android-git.js
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Bundled ripgrep and jq (librg.so, libjq.so), pinned upstream static builds.
+      - run: node scripts/fetch-android-tools.js
       # U6: vendor extension host + sidecar into assets/eh (scripts/build-eh.js --android).
       # Vendor npm ci builds native modules the bundle never ships, so it needs these headers.
       - run: sudo apt-get update && sudo apt-get install -y libkrb5-dev libxkbfile-dev libsecret-1-dev libx11-dev

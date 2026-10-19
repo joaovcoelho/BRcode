@@ -47,6 +47,20 @@ git 2.56.0 (android/app/src/main/jniLibs/<abi>/libgit.so)
   the release that ships the binaries, and the build script is in this repository:
   https://github.com/joaovcoelho/BRcode/releases/tag/android-git-2.56.0
 
+ripgrep 15.2.0 (android/app/src/main/jniLibs/<abi>/librg.so)
+  The unmodified upstream static musl release binary, fetched by
+  scripts/fetch-android-tools.js and run as a separate program.
+  Copyright (c) Andrew Gallant.
+  Licensed under the MIT License or the Unlicense, at your option.
+  https://github.com/BurntSushi/ripgrep
+
+jq 1.8.2 (android/app/src/main/jniLibs/<abi>/libjq.so)
+  The unmodified upstream static Linux release binary, fetched by
+  scripts/fetch-android-tools.js and run as a separate program.
+  Copyright (c) Stephen Dolan and the jq contributors.
+  Licensed under the MIT License.
+  https://github.com/jqlang/jq
+
 CPython for Android 3.14.8 (android/app/src/main/jniLibs/<abi>/libpython3*.so,
 android/app/src/main/assets/python/)
   The official python.org Android build, fetched by scripts/fetch-android-python.js.
