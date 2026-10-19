@@ -313,6 +313,8 @@ function configProperties(raw: unknown): {[key: string]: {default?: import('../c
   return undefined;
 }
 
+const VSIX_TIMEOUT_MS = 10 * 60 * 1000;
+
 async function runVsix(args: string[]): Promise<{stdout: string; stderr: string; exitCode: number}> {
   let res;
   if (runner) {
@@ -320,7 +322,8 @@ async function runVsix(args: string[]): Promise<{stdout: string; stderr: string;
   } else {
     const proc = loadProc();
     const node = await proc.which('node');
-    res = await proc.execFile(node, [sibling(node, 'vsix-unpack.js'), ...args], extensionsDirAbs());
+    // Downloads and unzips of 100+ MB VSIXes (openai.chatgpt) take minutes on a phone.
+    res = await proc.execFile(node, [sibling(node, 'vsix-unpack.js'), ...args], extensionsDirAbs(), VSIX_TIMEOUT_MS);
   }
   if (res.exitCode === 4) {
     throw extError('Network', `download failed: ${res.stderr.trim().replace(/^NETWORK:\s*/, '')}`);
@@ -394,6 +397,7 @@ function loadProc(): {
     file: string,
     args: readonly string[],
     cwd: string,
+    timeoutMs: number,
   ): Promise<{stdout: string; stderr: string; exitCode: number}>;
 } {
   return require('../../specs/NativeBRCoreProc').default;

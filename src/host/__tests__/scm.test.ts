@@ -153,6 +153,7 @@ describe('G-SCM', () => {
       '/usr/bin/git',
       [...SAFE, 'status', '--porcelain=v2', '--branch'],
       ROOT,
+      0,
     );
     expect(getScmState().ahead).toBe(2);
   });

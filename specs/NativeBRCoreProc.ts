@@ -20,10 +20,12 @@ export type SpawnResult = {
 
 export interface Spec extends TurboModule {
   which(name: string): Promise<string>;
+  /** Kills the child after `timeoutMs` (0 = 8000) and rejects with TIMEOUT. */
   execFile(
     file: string,
     args: ReadonlyArray<string>,
     cwd: string,
+    timeoutMs: number,
   ): Promise<ExecResult>;
   spawn(
     file: string,

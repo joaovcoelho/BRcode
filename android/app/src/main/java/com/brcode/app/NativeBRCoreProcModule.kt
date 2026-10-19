@@ -55,7 +55,7 @@ class NativeBRCoreProcModule(reactContext: ReactApplicationContext) :
     }.start()
   }
 
-  override fun execFile(file: String, args: ReadableArray, cwd: String, promise: Promise) {
+  override fun execFile(file: String, args: ReadableArray, cwd: String, timeoutMs: Double, promise: Promise) {
     if (file.isBlank()) {
       promise.reject("EMPTY", "empty file")
       return
@@ -75,9 +75,11 @@ class NativeBRCoreProcModule(reactContext: ReactApplicationContext) :
         // would otherwise block forever and hit the timeout (e.g. git status on a big tree).
         var out = ""
         var errText = ""
-        val outReader = Thread { out = proc.inputStream.bufferedReader().readText() }.apply { start() }
-        val errReader = Thread { errText = proc.errorStream.bufferedReader().readText() }.apply { start() }
-        val done = proc.waitFor(8, TimeUnit.SECONDS)
+        // A killed child closes the pipes under the readers; an uncaught throw there kills the app.
+        val outReader = Thread { out = runCatching { proc.inputStream.bufferedReader().readText() }.getOrDefault("") }.apply { start() }
+        val errReader = Thread { errText = runCatching { proc.errorStream.bufferedReader().readText() }.getOrDefault("") }.apply { start() }
+        val limit = timeoutMs.toLong().takeIf { it > 0 } ?: 8000L
+        val done = proc.waitFor(limit, TimeUnit.MILLISECONDS)
         if (!done) {
           proc.destroyForcibly()
           promise.reject("TIMEOUT", "command timed out")
