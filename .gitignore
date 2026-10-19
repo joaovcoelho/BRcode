@@ -156,6 +156,7 @@ android/app/src/main/assets/node/
 android/app/src/main/assets/python/
 android/app/src/main/assets/eh-bootstrap.js
 android/app/src/main/assets/vsix-unpack.js
+android/app/src/main/assets/brcode-cli.js
 
 # --- VS Code Submodule & Build ---
 # Ignore everything in vendor/vscode EXCEPT the git submodule link itself
