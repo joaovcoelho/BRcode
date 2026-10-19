@@ -40,18 +40,19 @@ test('line mode renders the text; a native session id renders BRTerminalView bou
   const host = native.root.findByProps({testID: 'term-native'});
   expect(host.props.sessionId).toBe('s1');
   expect(host.props.ctrlArmed).toBe(true);
+  expect(host.props.editable).toBe(true);
   host.props.onCtrlUsed();
   expect(onCtrlUsed).toHaveBeenCalledTimes(1);
   expect(native.root.findAllByProps({testID: 'term-text'})).toHaveLength(0);
 });
 
-test('the renderer setting defaults to line mode; native skips the JS resize estimate', async () => {
+test('the renderer setting defaults to native; native skips the JS resize estimate', async () => {
   config.mockReturnValue(undefined);
-  expect(nativeTerminal()).toBe(false);
+  expect(nativeTerminal()).toBe(true);
   config.mockImplementation(() => {
     throw new Error('no services');
   });
-  expect(nativeTerminal()).toBe(false);
+  expect(nativeTerminal()).toBe(true);
 
   const bind = {...createTermBind(), mode: 'pty' as const, session: {id: 's1', title: 'sh', cwd: '/'}};
   config.mockReturnValue('native');

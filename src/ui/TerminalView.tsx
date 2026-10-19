@@ -22,11 +22,13 @@ import BRTerminalView from '../../specs/BRTerminalViewNativeComponent';
 export function TerminalView({
   text,
   nativeSessionId,
+  editable,
   ctrlArmed,
   onCtrlUsed,
 }: {
   text: string;
   nativeSessionId?: string | null;
+  editable?: boolean;
   ctrlArmed?: boolean;
   onCtrlUsed?: () => void;
 }) {
@@ -41,6 +43,7 @@ export function TerminalView({
       <BRTerminalView
         testID="term-native"
         sessionId={nativeSessionId}
+        editable={editable !== false}
         ctrlArmed={!!ctrlArmed}
         onCtrlUsed={onCtrlUsed}
         style={styles.native}
@@ -69,6 +72,7 @@ export function TerminalView({
 
 const styles = StyleSheet.create({
   log: {flex: 1, paddingHorizontal: 12},
-  native: {flex: 1},
+  // TerminalView draws from x = 0 and ignores padding.
+  native: {flex: 1, marginHorizontal: 6},
   text: {color: '#ccc', fontFamily: 'monospace', fontSize: 13},
 });

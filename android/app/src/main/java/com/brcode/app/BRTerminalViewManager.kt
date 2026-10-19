@@ -22,12 +22,18 @@ import com.termux.terminal.TermBridge
 import com.termux.terminal.TerminalSession
 import com.termux.view.TerminalView
 import com.termux.view.TerminalViewClient
+import java.util.WeakHashMap
 
 /** Fabric host for Termux's TerminalView, attached to a NativeBRCorePty session by id (T1). */
 @ReactModule(name = BRTerminalViewManager.NAME)
 class BRTerminalViewManager :
   SimpleViewManager<TerminalView>(), BRTerminalViewManagerInterface<TerminalView> {
   private val delegate = BRTerminalViewManagerDelegate(this)
+
+  // Not view.tag: React Native stores the testID there.
+  private val clients = WeakHashMap<TerminalView, Client>()
+
+  private fun client(view: TerminalView) = clients.getValue(view)
 
   override fun getDelegate(): ViewManagerDelegate<TerminalView> = delegate
 
@@ -36,37 +42,60 @@ class BRTerminalViewManager :
   override fun createViewInstance(context: ThemedReactContext): TerminalView {
     val view = TerminalView(context, null)
     val client = Client(view)
-    view.tag = client
+    clients[view] = client
     view.setTerminalViewClient(client)
     view.setTextSize(client.fontPx())
     view.isFocusable = true
     view.isFocusableInTouchMode = true
     view.keepScreenOn = true
+    view.setBackgroundColor(BACKGROUND)
     return view
   }
 
   override fun setSessionId(view: TerminalView, value: String?) {
-    val client = view.tag as Client
+    val client = client(view)
     client.bridge?.view = null
     val session = value?.let { NativeBRCorePtyModule.sessions[it] }
     val bridge = session?.attach(view.context)
     client.bridge = bridge
     if (bridge != null) {
       bridge.view = view
+      bridge.describeScreen = BuildConfig.DEBUG
       view.attachSession(bridge.session)
       view.onScreenUpdated()
+      if (bridge.describeScreen) {
+        bridge.describeNow.run()
+      }
+    }
+  }
+
+  /** A closed panel keeps the view mounted at zero height; it must not keep the keyboard. */
+  override fun setEditable(view: TerminalView, value: Boolean) {
+    if (!value) {
+      hideKeyboard(view)
+    }
+    view.isFocusable = value
+    view.isFocusableInTouchMode = value
+  }
+
+  private fun hideKeyboard(view: TerminalView) {
+    if (view.hasFocus()) {
+      view.context.getSystemService(InputMethodManager::class.java)
+        ?.hideSoftInputFromWindow(view.windowToken, 0)
+      view.clearFocus()
     }
   }
 
   override fun setCtrlArmed(view: TerminalView, value: Boolean) {
-    (view.tag as Client).ctrlArmed = value
+    client(view).ctrlArmed = value
   }
 
   override fun getExportedCustomDirectEventTypeConstants(): Map<String, Any> =
     mapOf(CtrlUsedEvent.NAME to mapOf("registrationName" to "onCtrlUsed"))
 
   override fun onDropViewInstance(view: TerminalView) {
-    (view.tag as? Client)?.bridge?.view = null
+    hideKeyboard(view)
+    clients.remove(view)?.bridge?.view = null
     super.onDropViewInstance(view)
   }
 
@@ -88,6 +117,9 @@ class BRTerminalViewManager :
     }
 
     override fun onSingleTapUp(e: MotionEvent) {
+      if (!view.isFocusable) {
+        return
+      }
       view.context.getSystemService(InputMethodManager::class.java)?.showSoftInput(view, 0)
     }
 
@@ -164,6 +196,7 @@ class BRTerminalViewManager :
 
   companion object {
     const val NAME = "BRTerminalView"
+    private const val BACKGROUND = 0xff1e1e1e.toInt()
     private const val DEFAULT_FONT_DP = 13
     private const val MIN_FONT_DP = 8
     private const val MAX_FONT_DP = 28

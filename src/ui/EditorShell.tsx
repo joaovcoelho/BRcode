@@ -1643,7 +1643,8 @@ export function EditorShell() {
       pointerEvents={layout.panelOpen ? 'auto' : 'none'}
     >
       <PanelHost
-        open={layout.panelOpen}
+        // The portrait drawer covers the panel: the terminal must give up the keyboard under it.
+        open={layout.panelOpen && (landscape || !layout.sidebarOpen)}
         activeTab={panelTab}
         onSelectTab={setPanelTab}
         onClose={() => setPanelOpen(false)}

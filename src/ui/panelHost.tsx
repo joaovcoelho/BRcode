@@ -121,6 +121,7 @@ export function PanelHost(props: {
           <TerminalView
             text={termLog || termPlaceholder}
             nativeSessionId={props.termNativeId}
+            editable={props.open !== false}
             ctrlArmed={props.termCtrlArmed}
             onCtrlUsed={props.onTermCtrlUsed}
           />
