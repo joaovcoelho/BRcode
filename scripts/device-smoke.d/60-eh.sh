@@ -44,9 +44,10 @@ for f in package.json extension.js; do
   adb shell "run-as $APP sh -c 'cat > $EXT_REL/$f'" < "$FIXTURE/$f"
 done
 
-n=$(log_count 'restricted mode: not activating brcode.brcode-noop')
-palette_run Restrict 'Workspaces: Restrict This Folder'
-log_wait_more 'restricted mode: not activating brcode.brcode-noop' "$n"
+n=$(log_count 'restricted mode: not activating .*brcode.brcode-noop')
+# No "R...r" queries: typed before the field has focus, two R keys are React Native's dev reload.
+palette_run estrict 'Workspaces: Restrict This Folder'
+log_wait_more 'restricted mode: not activating .*brcode.brcode-noop' "$n"
 
 n=$(log_count '\[eh\] activated brcode.brcode-noop')
 palette_run Trust 'Workspaces: Trust This Folder'

@@ -28,6 +28,7 @@ function activate(context) {
       provideCompletionItems(document, position) {
         const before = document.lineAt(position.line).text.slice(0, position.character);
         const item = new vscode.CompletionItem(`${document.version}|${before}`);
+        console.log(`brcode-lang: completion ${item.label}`);
         item.insertText = 'hello';
         return [item];
       },
