@@ -16,6 +16,7 @@ import {registerWorkspace} from '../core/workspace';
 import {registerDebug} from './debug';
 import {registerRun} from './run';
 import {registerExtensions} from './extensions';
+import {registerMarketplace} from './marketplace';
 import {registerExtHostCommands, wireExtHostSidecar} from './extHost';
 import {registerLanguageFeatures} from './languageFeatures';
 import {registerOutput} from './output';
@@ -66,6 +67,7 @@ function startHost(configFs?: ConfigFs): HostHandle {
     registerDebug();
     registerRun();
     registerExtensions();
+    registerMarketplace();
     registerWebviews();
     registerTasks();
     registerTesting();

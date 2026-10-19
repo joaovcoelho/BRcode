@@ -34,6 +34,7 @@ import {
   registryUrl,
   searchMarketplace,
   setMarketplaceConsent,
+  subscribeConsent,
   type Consent,
   type MarketplaceDetail,
   type MarketplaceRow,
@@ -68,6 +69,8 @@ export function ExtensionsView(): React.JSX.Element {
   const [detail, setDetail] = useState<MarketplaceDetail | null>(null);
 
   useEffect(() => subscribeExtensions(() => setExtensions(listExtensions())), []);
+  // The palette commands change consent while the view is open.
+  useEffect(() => subscribeConsent(() => setConsent(marketplaceConsent())), []);
   // T4: the update check runs only here, when the view opens (or consent was just granted).
   useEffect(() => {
     if (consent === 'allow') {
@@ -98,9 +101,7 @@ export function ExtensionsView(): React.JSX.Element {
   const decide = async (value: 'allow' | 'deny') => {
     await setMarketplaceConsent(value);
     setConsent(value);
-    if (value === 'deny') {
-      setTab('installed');
-    }
+    setTab(value === 'deny' ? 'installed' : 'marketplace');
   };
 
   const search = () =>
@@ -166,7 +167,7 @@ export function ExtensionsView(): React.JSX.Element {
           {banner.text}
         </Text>
       ) : null}
-      {tab === 'marketplace' ? (
+      {tab === 'marketplace' && consent !== 'deny' ? (
         consent !== 'allow' ? (
           <View testID="marketplace-consent">
             <Text style={styles.label}>Connect to {registryUrl()}?</Text>
@@ -247,6 +248,15 @@ export function ExtensionsView(): React.JSX.Element {
           >
             <Text style={styles.label}>Install from VSIX...</Text>
           </Pressable>
+          {consent === 'deny' ? (
+            <Pressable
+              style={styles.row}
+              accessibilityLabel="Allow online search"
+              onPress={() => decide('allow')}
+            >
+              <Text style={styles.link}>Allow online search (Open VSX)</Text>
+            </Pressable>
+          ) : null}
           {extensions.length === 0 ? <Text style={styles.muted}>No extensions</Text> : null}
           {extensions.map((ext) => {
             const enabled = ext.enablement === 'enabled';
@@ -324,6 +334,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#3a3d41',
   },
   actionText: { color: '#eee', fontSize: 15 },
+  link: { color: '#3794ff', fontSize: 16 },
   tabs: { flexDirection: 'row', gap: 8, marginBottom: 4 },
   tab: {
     minHeight: 44,

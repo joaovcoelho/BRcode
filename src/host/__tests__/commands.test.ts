@@ -80,6 +80,8 @@ describe('G-CMD', () => {
       'brcode.extensionHost.showStatus',
       'brcode.workspace.trust',
       'brcode.workspace.restrict',
+      'brcode.marketplace.allowNetwork',
+      'brcode.marketplace.stayOffline',
       'editor.action.showHover',
       'editor.action.revealDefinition',
       'editor.action.formatDocument',

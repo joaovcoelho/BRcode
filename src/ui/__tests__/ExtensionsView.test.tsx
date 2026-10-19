@@ -30,6 +30,7 @@ jest.mock('../../host/marketplace', () => ({
   registryUrl: jest.fn(() => 'https://open-vsx.org'),
   searchMarketplace: jest.fn(async () => []),
   setMarketplaceConsent: jest.fn(async () => {}),
+  subscribeConsent: jest.fn(() => () => {}),
 }));
 const ext = jest.requireMock('../../host/extensions');
 const mkt = jest.requireMock('../../host/marketplace');
@@ -78,11 +79,31 @@ test('consent not granted: the Marketplace tab asks once and makes no request', 
   }
 });
 
-test('declined earlier: Installed only and no update check', async () => {
+test('declined earlier: Installed only, no update check, and Allow online search brings the tab back', async () => {
   mkt.marketplaceConsent.mockReturnValue('deny');
   const tree = await render();
   expect(has(tree, {accessibilityLabel: 'Marketplace tab'})).toBe(false);
   expect(mkt.checkUpdates).not.toHaveBeenCalled();
+  await press(tree, 'Allow online search');
+  expect(mkt.setMarketplaceConsent).toHaveBeenCalledWith('allow');
+  expect(has(tree, {accessibilityLabel: 'Marketplace tab'})).toBe(true);
+  expect(has(tree, {testID: 'marketplace-search'})).toBe(true);
+  expect(has(tree, {accessibilityLabel: 'Allow online search'})).toBe(false);
+});
+
+test('a consent change from the palette applies to the open view at once', async () => {
+  mkt.marketplaceConsent.mockReturnValue('allow');
+  const tree = await render();
+  const changed = mkt.subscribeConsent.mock.calls[0][0] as () => void;
+  await press(tree, 'Marketplace tab');
+  mkt.marketplaceConsent.mockReturnValue('deny');
+  await ReactTestRenderer.act(async () => changed());
+  expect(has(tree, {accessibilityLabel: 'Marketplace tab'})).toBe(false);
+  expect(has(tree, {testID: 'marketplace-consent'})).toBe(false);
+  expect(has(tree, {testID: 'install-vsix'})).toBe(true);
+  mkt.marketplaceConsent.mockReturnValue('allow');
+  await ReactTestRenderer.act(async () => changed());
+  expect(has(tree, {accessibilityLabel: 'Marketplace tab'})).toBe(true);
 });
 
 test('opening the view checks updates: a newer version shows Update, the same version nothing', async () => {

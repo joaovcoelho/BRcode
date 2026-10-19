@@ -7,7 +7,8 @@
 # U8b marketplace, sourced after 80-ext.sh (reuses tap_ui, ui_center, ui_wait, js_log, log_count,
 # log_wait_more). Every registry request logs "[mkt] GET <url>" (src/host/marketplace.ts).
 #   1. Consent reset, relaunch: the Marketplace tab asks; "Stay offline" leaves Installed only,
-#      and reopening the view makes no request.
+#      and reopening the view makes no request. "Allow online search" brings the tab back and the
+#      palette's "Marketplace: Stay Offline" removes it again, both with no relaunch.
 #   2. Consent reset, relaunch: Allow, search "prettier", open esbenp.prettier-vscode (README,
 #      Verified publisher), install it (sha256 checked by the host, code warning accepted), see it
 #      in Installed, reopen the view (update check, no Update for the same version), uninstall.
@@ -61,6 +62,15 @@ open_extensions
 sleep 3
 shot u8b-declined
 [ "$(mkt_gets)" = "$n0" ] || die "declined consent made a registry request: $(js_log | grep '\[mkt\] GET' | tail -3)"
+tap_ui 'content-desc="Allow online search"'
+ui_wait 'resource-id="marketplace-search"'
+shot u8b-allow-again
+[ -z "$(ui_center 'content-desc="Close sidebar"')" ] || tap_ui 'content-desc="Close sidebar"'
+palette_run Marketplace 'Marketplace: Stay Offline'
+sleep 1
+open_extensions
+[ -z "$(ui_center 'content-desc="Marketplace tab"')" ] || die "Marketplace: Stay Offline did not remove the Marketplace tab"
+ui_wait 'content-desc="Allow online search"'
 
 # 2. Allowed: search, detail, install, reopen, uninstall.
 reset_consent_relaunch

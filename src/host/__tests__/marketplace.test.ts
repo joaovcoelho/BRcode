@@ -22,6 +22,7 @@ import {registerCommands} from '../../core/commands';
 import {memoryFs, registerConfiguration} from '../../core/configuration';
 import {registerExtHost} from '../../core/extHost';
 import {registerWorkspace} from '../../core/workspace';
+import {executeCommand, listCommands} from '../commands';
 import {updateConfiguration} from '../configuration';
 import {listExtensions, registerExtensions, setVsixRunner, type ExtensionDTO} from '../extensions';
 import {
@@ -31,8 +32,11 @@ import {
   checkUpdates,
   getMarketplaceDetail,
   installFromMarketplace,
+  marketplaceConsent,
+  registerMarketplace,
   registryUrl,
   searchMarketplace,
+  subscribeConsent,
 } from '../marketplace';
 import {buildVsix} from './fixtures/vsix';
 
@@ -59,6 +63,8 @@ const README = fs.readFileSync(path.join(OVSX, 'readme-prettier.md'), 'utf8');
 const VSIX = {
   'brcode.brcode-snippets': buildVsix(path.join(FIXTURES, 'brcode-snippets-fixture')),
   'brcode.brcode-noop': buildVsix(path.join(FIXTURES, 'brcode-noop')),
+  // Listed as brcode.brcode-other, but its manifest says brcode.brcode-noop.
+  'brcode.brcode-other': buildVsix(path.join(FIXTURES, 'brcode-noop')),
 };
 const sha = (b: Buffer) => crypto.createHash('sha256').update(b).digest('hex');
 const config = new Map<string, string>();
@@ -137,6 +143,7 @@ beforeEach(async () => {
   registerConfiguration({fs: memoryFs(config), userDataPath: `${mockFiles}/user`, posixRoot: mockFiles});
   registerExtHost();
   registerExtensions();
+  registerMarketplace();
   await updateConfiguration(REGISTRY_KEY, REG, 'user');
   published = Object.fromEntries(Object.entries(VSIX).map(([id, b]) => [id, sha(b)]));
   modes = [];
@@ -257,4 +264,31 @@ test('an installed extension with a newer registry version gets an update; the s
   expect(await checkUpdates([row('12.4.0')])).toEqual({});
   // Not in the registry (404): no update and no error.
   expect(await checkUpdates([{...row('0.0.1'), id: 'someone.not-there'}])).toEqual({});
+});
+
+test('a VSIX whose manifest id differs from the chosen one is refused after the sha256 check', async () => {
+  await allow();
+  await expect(installFromMarketplace('brcode.brcode-other')).rejects.toMatchObject({
+    code: 'IdMismatch',
+    message: expect.stringContaining('brcode.brcode-noop'),
+  });
+  expect(modes).toEqual(['download', 'install', 'remove']);
+  expect(fs.readdirSync(EXT_DIR)).toEqual([]);
+  expect(listExtensions()).toEqual([]);
+});
+
+test('the palette commands change consent at once and notify the view', async () => {
+  const seen = jest.fn();
+  const off = subscribeConsent(() => seen(marketplaceConsent()));
+  expect(listCommands().map(c => c.title)).toEqual(
+    expect.arrayContaining(['Marketplace: Allow Network Access', 'Marketplace: Stay Offline']),
+  );
+  await executeCommand('brcode.marketplace.stayOffline');
+  expect(marketplaceConsent()).toBe('deny');
+  await executeCommand('brcode.marketplace.allowNetwork');
+  expect(marketplaceConsent()).toBe('allow');
+  expect(seen.mock.calls).toEqual([['deny'], ['allow']]);
+  off();
+  await searchMarketplace('prettier');
+  expect(fetchMock).toHaveBeenCalledTimes(1);
 });

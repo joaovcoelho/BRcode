@@ -25,7 +25,7 @@ export type ExtensionDTO = {
   hasCode?: boolean;
 };
 
-export type ExtensionErrorCode = 'CorruptVsix' | 'Foreign' | 'Cancelled' | 'NotInstalled' | 'Network';
+export type ExtensionErrorCode = 'CorruptVsix' | 'Foreign' | 'Cancelled' | 'NotInstalled' | 'Network' | 'IdMismatch';
 
 /** Runs src/host/vsix-unpack.js with these args (Node on device; tests inject one). */
 export type VsixRunner = (args: string[]) => Promise<{stdout: string; stderr: string; exitCode: number}>;
@@ -122,10 +122,12 @@ export function pickVsix(): Promise<string> {
 /**
  * Unpacks with Node into filesDir/extensions and adds it to the running host with no restart.
  * `confirm` sees an extension with a `main` while it is only staged; false discards the staging dir.
+ * `expectedId` (U8b: the registry id the user chose) must equal the manifest's publisher.name.
  */
 export async function installExtension(
   vsixPath: string,
   confirm?: (ext: ExtensionDTO) => Promise<boolean>,
+  expectedId?: string,
 ): Promise<ExtensionDTO> {
   const vsixAbs = toAbs(vsixPath);
   const destRoot = extensionsDirAbs();
@@ -139,6 +141,10 @@ export async function installExtension(
     out = JSON.parse(res.stdout);
   } catch {
     throw extError('CorruptVsix', 'corrupt vsix: unreadable unpack result');
+  }
+  if (expectedId && out.id.toLowerCase() !== expectedId.toLowerCase()) {
+    await runVsix(['remove', destRoot, out.staging]);
+    throw extError('IdMismatch', `the downloaded VSIX is ${out.id}, not ${expectedId}`);
   }
   const pkg = out.manifest;
   const dto: ExtensionDTO = {

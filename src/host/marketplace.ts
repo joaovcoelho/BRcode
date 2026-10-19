@@ -8,6 +8,7 @@
 // download to the U8 path. Every request passes online(), which refuses without network consent
 // (T4) and logs "[mkt] GET <url>", so a device run can prove that no request was made.
 
+import {contributeCommand} from './commands';
 import {getConfiguration, updateConfiguration} from './configuration';
 import {discardDownload, downloadVsix, installExtension, type ExtensionDTO} from './extensions';
 
@@ -46,13 +47,32 @@ export function marketplaceConsent(): Consent {
   return v === 'allow' || v === 'deny' ? v : 'ask';
 }
 
+const consentListeners = new Set<() => void>();
+
+export function subscribeConsent(fn: () => void): () => void {
+  consentListeners.add(fn);
+  return () => {
+    consentListeners.delete(fn);
+  };
+}
+
 /**
- * Asked once (T4); stored in user settings, where it can be changed later.
- * ponytail: a hand edit of user-settings.json applies at the next launch (the config cache is read
- * at boot); a "reset marketplace consent" command when users ask for it.
+ * Asked once (T4); stored in user settings and applied at once. The palette commands below and the
+ * view's "Allow online search" change it later.
+ * ponytail: a hand edit of user-settings.json applies at the next launch (the config cache is read at boot).
  */
-export function setMarketplaceConsent(consent: 'allow' | 'deny'): Promise<void> {
-  return updateConfiguration(CONSENT_KEY, consent, 'user');
+export async function setMarketplaceConsent(consent: 'allow' | 'deny'): Promise<void> {
+  await updateConfiguration(CONSENT_KEY, consent, 'user');
+  consentListeners.forEach(fn => fn());
+}
+
+export function registerMarketplace(): void {
+  contributeCommand({id: 'brcode.marketplace.allowNetwork', title: 'Marketplace: Allow Network Access'}, () =>
+    setMarketplaceConsent('allow'),
+  );
+  contributeCommand({id: 'brcode.marketplace.stayOffline', title: 'Marketplace: Stay Offline'}, () =>
+    setMarketplaceConsent('deny'),
+  );
 }
 
 export function registryUrl(): string {
@@ -164,7 +184,7 @@ export async function installFromMarketplace(
     await discardDownload(dl.path);
     throw mktError('Sha256Mismatch', `${id}: sha256 ${dl.sha256} does not match the published ${expected}`);
   }
-  return installExtension(dl.path, confirm && (ext => confirm(ext, verified)));
+  return installExtension(dl.path, confirm && (ext => confirm(ext, verified)), id);
 }
 
 // ponytail: numeric dotted compare (as src/sidecar/extensions.ts), pre-release tags ignored.
