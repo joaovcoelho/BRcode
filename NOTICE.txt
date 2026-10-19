@@ -36,6 +36,17 @@ Termux terminal-emulator (android/app/src/main/jni/pty.cpp)
   https://github.com/termux/termux-app/blob/master/terminal-emulator/src/main/jni/termux.c
   https://www.apache.org/licenses/LICENSE-2.0
 
+Termux terminal-emulator and terminal-view v0.118.3 (Maven com.github.termux.termux-app via
+JitPack, linked into the APK with its libtermux.so)
+  The terminal emulator and the Android view that renders it (native terminal renderer).
+  Used unmodified; BRcode feeds it from its own PTY (TermBridge.kt). Derived from
+  Terminal Emulator for Android (https://github.com/jackpal/Android-Terminal-Emulator).
+  Copyright (c) Termux contributors and the Terminal Emulator for Android authors.
+  Licensed under the Apache License, Version 2.0. No other part of termux-app (GPLv3) is used.
+  https://github.com/termux/termux-app/tree/v0.118.3/terminal-emulator
+  https://github.com/termux/termux-app/tree/v0.118.3/terminal-view
+  https://www.apache.org/licenses/LICENSE-2.0
+
 git 2.56.0 (android/app/src/main/jniLibs/<abi>/libgit.so)
   Built from the unmodified upstream git 2.56.0 release by scripts/build-android-git.sh
   (Android NDK r27, NO_CURL, NO_OPENSSL) and run as a separate program; BRcode code does
