@@ -55,8 +55,9 @@ ripgrep 15.2.0 (android/app/src/main/jniLibs/<abi>/librg.so)
   https://github.com/BurntSushi/ripgrep
 
 jq 1.8.2 (android/app/src/main/jniLibs/<abi>/libjq.so)
-  The unmodified upstream static Linux release binary, fetched by
-  scripts/fetch-android-tools.js and run as a separate program.
+  The upstream static Linux release binary, fetched by scripts/fetch-android-tools.js
+  and run as a separate program. Modified: its set_robust_list and rseq system calls are
+  patched to return ENOSYS, because Android's app seccomp filter kills the process on them.
   Copyright (c) Stephen Dolan and the jq contributors.
   Licensed under the MIT License.
   https://github.com/jqlang/jq
