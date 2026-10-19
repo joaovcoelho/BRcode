@@ -46,7 +46,11 @@ export function marketplaceConsent(): Consent {
   return v === 'allow' || v === 'deny' ? v : 'ask';
 }
 
-/** Asked once (T4); stored in user settings, where it can be changed later. */
+/**
+ * Asked once (T4); stored in user settings, where it can be changed later.
+ * ponytail: a hand edit of user-settings.json applies at the next launch (the config cache is read
+ * at boot); a "reset marketplace consent" command when users ask for it.
+ */
 export function setMarketplaceConsent(consent: 'allow' | 'deny'): Promise<void> {
   return updateConfiguration(CONSENT_KEY, consent, 'user');
 }
