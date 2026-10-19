@@ -55,7 +55,7 @@ fun farmStale(stored: String?, current: String): Boolean = stored != current
 // filesDir/bin/<name> -> nativeLibraryDir/lib<target>.so, linked when packaged.
 private val EXECUTABLES =
   listOf("node" to "node", "git" to "git", "python3" to "python3_exec", "python" to "python3_exec")
-private val SCRIPTS = listOf("vsix-unpack.js")
+private val SCRIPTS = listOf("vsix-unpack.js", "brcode-cli.js")
 private const val PREFS = "brcode.exec"
 private const val STAMP_KEY = "binStamp"
 private val execLock = Any()
@@ -68,6 +68,8 @@ val MKSHRC =
   """
   # BRcode shell profile (ENV). Rewritten on every app update.
   PS1=${'$'}'\1\r\1\e]633;D\a\1''${'$'}{PWD##*/} ${'$'} '
+  # Scripts in app storage cannot be exec'd (W^X), so `brcode` is a function that hands its JS to node.
+  brcode() { node "${'$'}{ENV%/etc/mkshrc}/bin/brcode-cli.js" "${'$'}@"; }
   """.trimIndent() + "\n"
 
 /**
