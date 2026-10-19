@@ -13,7 +13,6 @@ import {execFile} from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import * as zlib from 'zlib';
 import {bootServices, disposeServices} from '../../core';
 import {registerCommands} from '../../core/commands';
 import {memoryFs, registerConfiguration} from '../../core/configuration';
@@ -22,6 +21,7 @@ import {registerWorkspace} from '../../core/workspace';
 import {listCommands} from '../commands';
 import {setExtHostSpawn, startExtHost, stopExtHost} from '../extHost';
 import {closeFolder, openFolder} from '../workspace';
+import {buildVsix} from './fixtures/vsix';
 import {
   applyContributes,
   contributedLanguage,
@@ -69,48 +69,10 @@ const EXT_DIR = `${mockFiles}/extensions`;
 const GRANT = 'content://com.android.externalstorage.documents/tree/primary%3AProj';
 const config = new Map<string, string>();
 
-/** A VSIX: every file of `dir` under extension/, deflated, plus the vsce manifest. */
+/** A VSIX of `dir`, written to mockFiles/name. */
 function vsix(dir: string, name: string): string {
-  const entries: Array<[string, Buffer]> = [['extension.vsixmanifest', Buffer.from('<x/>')]];
-  const walk = (d: string, rel: string) =>
-    fs.readdirSync(d, {withFileTypes: true}).forEach(e =>
-      e.isDirectory()
-        ? walk(path.join(d, e.name), `${rel}${e.name}/`)
-        : entries.push([`extension/${rel}${e.name}`, fs.readFileSync(path.join(d, e.name))]),
-    );
-  walk(dir, '');
-  const locals: Buffer[] = [];
-  const central: Buffer[] = [];
-  let offset = 0;
-  for (const [file, body] of entries) {
-    const data = zlib.deflateRawSync(body);
-    const nameBuf = Buffer.from(file);
-    const local = Buffer.alloc(30);
-    local.writeUInt32LE(0x04034b50, 0);
-    local.writeUInt16LE(8, 8);
-    local.writeUInt32LE(data.length, 18);
-    local.writeUInt32LE(body.length, 22);
-    local.writeUInt16LE(nameBuf.length, 26);
-    const cen = Buffer.alloc(46);
-    cen.writeUInt32LE(0x02014b50, 0);
-    cen.writeUInt16LE(8, 10);
-    cen.writeUInt32LE(data.length, 20);
-    cen.writeUInt32LE(body.length, 24);
-    cen.writeUInt16LE(nameBuf.length, 28);
-    cen.writeUInt32LE(offset, 42);
-    locals.push(local, nameBuf, data);
-    central.push(cen, nameBuf);
-    offset += 30 + nameBuf.length + data.length;
-  }
-  const cenBuf = Buffer.concat(central);
-  const eocd = Buffer.alloc(22);
-  eocd.writeUInt32LE(0x06054b50, 0);
-  eocd.writeUInt16LE(entries.length, 8);
-  eocd.writeUInt16LE(entries.length, 10);
-  eocd.writeUInt32LE(cenBuf.length, 12);
-  eocd.writeUInt32LE(offset, 16);
   const out = path.join(mockFiles, name);
-  fs.writeFileSync(out, Buffer.concat([...locals, cenBuf, eocd]));
+  fs.writeFileSync(out, buildVsix(dir));
   return out;
 }
 

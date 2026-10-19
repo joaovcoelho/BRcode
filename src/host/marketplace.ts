@@ -1,0 +1,177 @@
+/*
+ * Copyright (c) 2025 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file for details.
+ */
+
+// U8b: Open VSX client (search, detail, update check) and the sha256-checked install that hands the
+// download to the U8 path. Every request passes online(), which refuses without network consent
+// (T4) and logs "[mkt] GET <url>", so a device run can prove that no request was made.
+
+import {getConfiguration, updateConfiguration} from './configuration';
+import {discardDownload, downloadVsix, installExtension, type ExtensionDTO} from './extensions';
+
+export const DEFAULT_REGISTRY = 'https://open-vsx.org';
+export const REGISTRY_KEY = 'brcode.marketplace.url';
+export const CONSENT_KEY = 'brcode.network.marketplace';
+const PAGE = 20;
+
+export type Consent = 'ask' | 'allow' | 'deny';
+export type MarketplaceErrorCode = 'NoConsent' | 'Network' | 'Sha256Mismatch';
+
+export type MarketplaceRow = {
+  id: string;
+  name: string;
+  publisher: string;
+  version: string;
+  description: string;
+  downloads: number;
+  verified: boolean;
+  iconUrl?: string;
+};
+
+export type MarketplaceDetail = MarketplaceRow & {license: string; versions: string[]; readme: string};
+
+type Raw = {[key: string]: unknown};
+
+function mktError(code: MarketplaceErrorCode, message: string): Error & {code: MarketplaceErrorCode} {
+  const err = new Error(message) as Error & {code: MarketplaceErrorCode};
+  err.name = code;
+  err.code = code;
+  return err;
+}
+
+export function marketplaceConsent(): Consent {
+  const v = getConfiguration(CONSENT_KEY);
+  return v === 'allow' || v === 'deny' ? v : 'ask';
+}
+
+/** Asked once (T4); stored in user settings, where it can be changed later. */
+export function setMarketplaceConsent(consent: 'allow' | 'deny'): Promise<void> {
+  return updateConfiguration(CONSENT_KEY, consent, 'user');
+}
+
+export function registryUrl(): string {
+  const v = getConfiguration(REGISTRY_KEY);
+  return (typeof v === 'string' && v ? v : DEFAULT_REGISTRY).replace(/\/+$/, '');
+}
+
+function online(url: string): void {
+  if (marketplaceConsent() !== 'allow') {
+    throw mktError('NoConsent', 'network access for the marketplace is not allowed');
+  }
+  console.log(`[mkt] GET ${url}`);
+}
+
+async function get(url: string): Promise<Response> {
+  online(url);
+  let res: Response;
+  try {
+    res = await fetch(url);
+  } catch (err) {
+    throw mktError('Network', `offline or unreachable: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  if (!res.ok) {
+    throw mktError('Network', `HTTP ${res.status} from ${url}`);
+  }
+  return res;
+}
+
+function rowOf(raw: Raw): MarketplaceRow {
+  const files = (raw.files ?? {}) as Raw;
+  const str = (v: unknown) => (typeof v === 'string' ? v : '');
+  return {
+    id: `${str(raw.namespace)}.${str(raw.name)}`,
+    name: str(raw.displayName) || str(raw.name),
+    publisher: str(raw.namespaceDisplayName) || str(raw.namespace),
+    version: str(raw.version),
+    description: str(raw.description),
+    downloads: typeof raw.downloadCount === 'number' ? raw.downloadCount : 0,
+    verified: raw.verified === true,
+    iconUrl: str(files.icon) || undefined,
+  };
+}
+
+async function metadata(id: string): Promise<Raw> {
+  const dot = id.indexOf('.');
+  const path = `${encodeURIComponent(id.slice(0, dot))}/${encodeURIComponent(id.slice(dot + 1))}`;
+  return (await (await get(`${registryUrl()}/api/${path}`)).json()) as Raw;
+}
+
+/** Sorted by relevance, PAGE rows from `offset`. */
+export async function searchMarketplace(query: string, offset = 0): Promise<MarketplaceRow[]> {
+  const url = `${registryUrl()}/api/-/search?query=${encodeURIComponent(query)}&size=${PAGE}&offset=${offset}&sortBy=relevance`;
+  const body = (await (await get(url)).json()) as Raw;
+  return Array.isArray(body.extensions) ? body.extensions.map(e => rowOf(e as Raw)) : [];
+}
+
+export async function getMarketplaceDetail(id: string): Promise<MarketplaceDetail> {
+  const raw = await metadata(id);
+  const files = (raw.files ?? {}) as Raw;
+  const readme = typeof files.readme === 'string' ? await (await get(files.readme)).text() : '';
+  return {
+    ...rowOf(raw),
+    license: typeof raw.license === 'string' ? raw.license : 'unknown',
+    versions: Object.keys((raw.allVersions ?? {}) as Raw).filter(v => /^\d/.test(v)),
+    readme,
+  };
+}
+
+/** Only when the Extensions view opens (no background traffic): id -> newer registry version. */
+export async function checkUpdates(installed: ExtensionDTO[]): Promise<{[id: string]: string}> {
+  const out: {[id: string]: string} = {};
+  if (marketplaceConsent() !== 'allow') {
+    return out;
+  }
+  await Promise.all(
+    installed.map(async ext => {
+      try {
+        const version = String((await metadata(ext.id)).version ?? '');
+        if (newer(version, ext.version)) {
+          out[ext.id] = version;
+        }
+      } catch {
+        // offline or not in this registry: no Update button
+      }
+    }),
+  );
+  return out;
+}
+
+/**
+ * Re-reads the metadata (verified flag, sha256) at download time, downloads the VSIX, and only
+ * hands it to the U8 install path when its sha256 matches the published one. `confirm` (the U8
+ * code warning) also gets the verified flag, for the "Unverified publisher" line.
+ */
+export async function installFromMarketplace(
+  id: string,
+  confirm?: (ext: ExtensionDTO, verified: boolean) => Promise<boolean>,
+): Promise<ExtensionDTO> {
+  const raw = await metadata(id);
+  const verified = raw.verified === true;
+  const files = (raw.files ?? {}) as Raw;
+  if (typeof files.download !== 'string' || typeof files.sha256 !== 'string') {
+    throw mktError('Sha256Mismatch', `${id}: the registry publishes no sha256`);
+  }
+  const expected = (await (await get(files.sha256)).text()).trim().split(/\s+/)[0].toLowerCase();
+  online(files.download);
+  const dl = await downloadVsix(files.download, `${id}-${String(raw.version)}`);
+  if (dl.sha256 !== expected) {
+    await discardDownload(dl.path);
+    throw mktError('Sha256Mismatch', `${id}: sha256 ${dl.sha256} does not match the published ${expected}`);
+  }
+  return installExtension(dl.path, confirm && (ext => confirm(ext, verified)));
+}
+
+// ponytail: numeric dotted compare (as src/sidecar/extensions.ts), pre-release tags ignored.
+function newer(a: string, b: string): boolean {
+  const pa = a.split('.').map(n => parseInt(n, 10) || 0);
+  const pb = b.split('.').map(n => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (d) {
+      return d > 0;
+    }
+  }
+  return false;
+}

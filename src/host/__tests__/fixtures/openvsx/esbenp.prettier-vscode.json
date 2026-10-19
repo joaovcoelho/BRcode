@@ -1,0 +1,31 @@
+{
+ "namespace": "esbenp",
+ "name": "prettier-vscode",
+ "version": "12.4.0",
+ "verified": true,
+ "displayName": "Prettier - Code formatter",
+ "description": "Code formatter using prettier",
+ "namespaceDisplayName": "Prettier",
+ "downloadCount": 9550888,
+ "license": "MIT",
+ "files": {
+  "download": "https://open-vsx.org/api/esbenp/prettier-vscode/12.4.0/file/esbenp.prettier-vscode-12.4.0.vsix",
+  "signature": "https://open-vsx.org/api/esbenp/prettier-vscode/12.4.0/file/esbenp.prettier-vscode-12.4.0.sigzip",
+  "manifest": "https://open-vsx.org/api/esbenp/prettier-vscode/12.4.0/file/package.json",
+  "readme": "https://open-vsx.org/api/esbenp/prettier-vscode/12.4.0/file/readme.md",
+  "changelog": "https://open-vsx.org/api/esbenp/prettier-vscode/12.4.0/file/changelog.md",
+  "license": "https://open-vsx.org/api/esbenp/prettier-vscode/12.4.0/file/LICENSE.txt",
+  "icon": "https://open-vsx.org/api/esbenp/prettier-vscode/12.4.0/file/icon.png",
+  "vsixmanifest": "https://open-vsx.org/api/esbenp/prettier-vscode/12.4.0/file/extension.vsixmanifest",
+  "sha256": "https://open-vsx.org/api/esbenp/prettier-vscode/12.4.0/file/esbenp.prettier-vscode-12.4.0.sha256",
+  "publicKey": "https://open-vsx.org/api/-/public-key/14ccb407-4e79-41ed-be5a-6d608325c45a"
+ },
+ "targetPlatform": "universal",
+ "timestamp": "2026-03-16T19:14:43.319347Z",
+ "allVersions": {
+  "latest": "https://open-vsx.org/api/esbenp/prettier-vscode/latest",
+  "12.4.0": "https://open-vsx.org/api/esbenp/prettier-vscode/12.4.0",
+  "12.3.0": "https://open-vsx.org/api/esbenp/prettier-vscode/12.3.0",
+  "12.2.0": "https://open-vsx.org/api/esbenp/prettier-vscode/12.2.0"
+ }
+}

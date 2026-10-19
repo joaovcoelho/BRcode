@@ -1,0 +1,63 @@
+{
+ "extensions": [
+  {
+   "url": "https://open-vsx.org/api/esbenp/prettier-vscode",
+   "files": {
+    "download": "https://open-vsx.org/api/esbenp/prettier-vscode/12.4.0/file/esbenp.prettier-vscode-12.4.0.vsix",
+    "signature": "https://open-vsx.org/api/esbenp/prettier-vscode/12.4.0/file/esbenp.prettier-vscode-12.4.0.sigzip",
+    "icon": "https://open-vsx.org/api/esbenp/prettier-vscode/12.4.0/file/icon.png",
+    "sha256": "https://open-vsx.org/api/esbenp/prettier-vscode/12.4.0/file/esbenp.prettier-vscode-12.4.0.sha256",
+    "publicKey": "https://open-vsx.org/api/-/public-key/14ccb407-4e79-41ed-be5a-6d608325c45a"
+   },
+   "name": "prettier-vscode",
+   "namespace": "esbenp",
+   "version": "12.4.0",
+   "timestamp": "2026-03-16T19:14:43.319347Z",
+   "verified": true,
+   "downloadCount": 9550888,
+   "displayName": "Prettier - Code formatter",
+   "description": "Code formatter using prettier",
+   "deprecated": false
+  },
+  {
+   "url": "https://open-vsx.org/api/prettier/prettier-vscode",
+   "files": {
+    "download": "https://open-vsx.org/api/prettier/prettier-vscode/12.2.0/file/prettier.prettier-vscode-12.2.0.vsix",
+    "icon": "https://open-vsx.org/api/prettier/prettier-vscode/12.2.0/file/icon.png",
+    "sha256": "https://open-vsx.org/api/prettier/prettier-vscode/12.2.0/file/prettier.prettier-vscode-12.2.0.sha256",
+    "signature": "https://open-vsx.org/api/prettier/prettier-vscode/12.2.0/file/prettier.prettier-vscode-12.2.0.sigzip",
+    "publicKey": "https://open-vsx.org/api/-/public-key/14ccb407-4e79-41ed-be5a-6d608325c45a"
+   },
+   "name": "prettier-vscode",
+   "namespace": "prettier",
+   "version": "12.2.0",
+   "timestamp": "2026-01-21T17:40:11.417964Z",
+   "verified": true,
+   "downloadCount": 137350,
+   "displayName": "Prettier - Code formatter",
+   "description": "DEPRECATED: Please use esbenp.prettier-vscode instead.",
+   "deprecated": false
+  },
+  {
+   "url": "https://open-vsx.org/api/rvest/vs-code-prettier-eslint",
+   "files": {
+    "download": "https://open-vsx.org/api/rvest/vs-code-prettier-eslint/5.1.0/file/rvest.vs-code-prettier-eslint-5.1.0.vsix",
+    "sha256": "https://open-vsx.org/api/rvest/vs-code-prettier-eslint/5.1.0/file/rvest.vs-code-prettier-eslint-5.1.0.sha256",
+    "signature": "https://open-vsx.org/api/rvest/vs-code-prettier-eslint/5.1.0/file/rvest.vs-code-prettier-eslint-5.1.0.sigzip",
+    "icon": "https://open-vsx.org/api/rvest/vs-code-prettier-eslint/5.1.0/file/icon.png",
+    "publicKey": "https://open-vsx.org/api/-/public-key/14ccb407-4e79-41ed-be5a-6d608325c45a"
+   },
+   "name": "vs-code-prettier-eslint",
+   "namespace": "rvest",
+   "version": "5.1.0",
+   "timestamp": "2023-03-11T00:35:52.992688Z",
+   "verified": true,
+   "downloadCount": 172936,
+   "displayName": "Prettier ESLint",
+   "description": "A Visual Studio Extension to format JavaScript and Typescript code using prettier-eslint package",
+   "deprecated": false
+  }
+ ],
+ "offset": 0,
+ "totalSize": 61
+}

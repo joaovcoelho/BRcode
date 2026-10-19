@@ -7,16 +7,21 @@
  *   vsix-unpack.js install <vsix> <extensionsDir>  -> stdout {id, version, dir, staging, manifest, snippets}
  *   vsix-unpack.js commit <extensionsDir> <staging> <dir>
  *   vsix-unpack.js remove <extensionsDir> <dir>
+ *   vsix-unpack.js download <url> <extensionsDir> <.download-name>  -> stdout {sha256}
  * Install only stages: it unzips extension/** into <extensionsDir>/.staging-<pid> (the sidecar
  * skips dot dirs). Commit, run after the user confirms, removes every installed dir of the same
  * id (older versions included) and renames staging to <publisher>.<name>-<version>; cancel is
- * `remove` of the staging dir. Any failure removes the staging dir and prints
+ * `remove` of the staging dir. Download (U8b) writes the registry VSIX next to the extensions and
+ * prints its sha256; the caller compares it with the published one before `install` (which deletes
+ * it like a picked copy). A failed download prints "NETWORK: <reason>" on stderr with exit 4.
+ * Any other failure removes the staging dir and prints
  * "CORRUPT_VSIX: <reason>" on stderr with exit 3.
  * Zip: central directory, STORE + DEFLATE only, rejects path escape.
  * ponytail: top-level %nls% only (displayName, description) from package.nls.json, English;
  * the sidecar localizes the whole manifest with the vendor helper. Per-locale files deferred.
  */
 
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
@@ -30,8 +35,17 @@ try {
     commit(a, b, c);
   } else if (mode === 'remove' && a && b && safeName(b, true)) {
     fs.rmSync(path.join(a, b), {recursive: true, force: true});
+  } else if (mode === 'download' && /^https?:\/\//.test(a || '') && b && c && c.startsWith('.download-') && safeName(c, true)) {
+    download(a, path.join(b, c)).then(
+      sha256 => process.stdout.write(JSON.stringify({sha256})),
+      err => {
+        fs.rmSync(path.join(b, c), {force: true});
+        process.stderr.write(`NETWORK: ${(err && err.message) || String(err)}`);
+        process.exit(4);
+      },
+    );
   } else {
-    process.stderr.write('usage: vsix-unpack.js install <vsix> <extensionsDir> | commit <extensionsDir> <staging> <dir> | remove <extensionsDir> <dir>\n');
+    process.stderr.write('usage: vsix-unpack.js install <vsix> <extensionsDir> | commit <extensionsDir> <staging> <dir> | remove <extensionsDir> <dir> | download <url> <extensionsDir> <.download-name>\n');
     process.exit(2);
   }
 } catch (err) {
@@ -44,8 +58,8 @@ function install(vsix, extensionsDir) {
   fs.rmSync(staging, {recursive: true, force: true});
   try {
     const buf = fs.readFileSync(vsix);
-    if (path.dirname(path.resolve(vsix)) === path.resolve(extensionsDir) && path.basename(vsix).startsWith('.picked-')) {
-      fs.rmSync(vsix, {force: true}); // the document picker's copy (NativeBRCoreFS.pickDocument)
+    if (path.dirname(path.resolve(vsix)) === path.resolve(extensionsDir) && /^\.(picked|download)-/.test(path.basename(vsix))) {
+      fs.rmSync(vsix, {force: true}); // the document picker's copy (NativeBRCoreFS.pickDocument) or a registry download
     }
     unzip(buf, staging);
     const pkgText = readOr(path.join(staging, 'package.json'));
@@ -87,9 +101,20 @@ function install(vsix, extensionsDir) {
   }
 }
 
-/** A plain entry name with no dot prefix, or a .staging-* dir when `allowStaging`. */
+/** A plain entry name with no dot prefix, or a .staging-* dir / .download-* file when `allowStaging`. */
 function safeName(name, allowStaging) {
-  return !name.includes('/') && ((allowStaging && name.startsWith('.staging-')) || !name.startsWith('.'));
+  return !name.includes('/') && ((allowStaging && /^\.(staging|download)-/.test(name)) || !name.startsWith('.'));
+}
+
+// ponytail: the whole VSIX in memory (Open VSX caps uploads; ms-python.python is ~10 MB), stream when that hurts.
+async function download(url, dest) {
+  const res = await fetch(url, {redirect: 'follow'});
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+  const buf = new Uint8Array(await res.arrayBuffer());
+  fs.writeFileSync(dest, buf);
+  return crypto.createHash('sha256').update(buf).digest('hex');
 }
 
 function idOf(dir) {

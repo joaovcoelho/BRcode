@@ -25,7 +25,7 @@ export type ExtensionDTO = {
   hasCode?: boolean;
 };
 
-export type ExtensionErrorCode = 'CorruptVsix' | 'Foreign' | 'Cancelled' | 'NotInstalled';
+export type ExtensionErrorCode = 'CorruptVsix' | 'Foreign' | 'Cancelled' | 'NotInstalled' | 'Network';
 
 /** Runs src/host/vsix-unpack.js with these args (Node on device; tests inject one). */
 export type VsixRunner = (args: string[]) => Promise<{stdout: string; stderr: string; exitCode: number}>;
@@ -172,6 +172,20 @@ export async function installExtension(
   return {...dto};
 }
 
+/** U8b: a registry VSIX downloaded by Node next to the extensions (installExtension deletes it). */
+export async function downloadVsix(url: string, name: string): Promise<{path: string; sha256: string}> {
+  if (!/^[\w.-]+$/.test(name)) {
+    throw extError('CorruptVsix', `bad download name ${name}`);
+  }
+  const file = `.download-${name}.vsix`;
+  const res = await runVsix(['download', url, extensionsDirAbs(), file]);
+  return {path: `${extensionsDirAbs()}/${file}`, sha256: String(JSON.parse(res.stdout).sha256)};
+}
+
+export async function discardDownload(path: string): Promise<void> {
+  await runVsix(['remove', extensionsDirAbs(), path.slice(path.lastIndexOf('/') + 1)]);
+}
+
 export async function setEnablement(
   id: ExtensionId,
   enablement: 'enabled' | 'disabled',
@@ -301,6 +315,9 @@ async function runVsix(args: string[]): Promise<{stdout: string; stderr: string;
     const proc = loadProc();
     const node = await proc.which('node');
     res = await proc.execFile(node, [sibling(node, 'vsix-unpack.js'), ...args], extensionsDirAbs());
+  }
+  if (res.exitCode === 4) {
+    throw extError('Network', `download failed: ${res.stderr.trim().replace(/^NETWORK:\s*/, '')}`);
   }
   if (res.exitCode !== 0) {
     const reason = res.stderr.trim().replace(/^CORRUPT_VSIX:\s*/, '');
