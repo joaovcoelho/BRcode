@@ -13,15 +13,28 @@ import {
   type NativeSyntheticEvent,
   type ScrollViewInstance,
 } from 'react-native';
+import BRTerminalView from '../../specs/BRTerminalViewNativeComponent';
 
-/** Rendered terminal text: selectable, follows output unless the user scrolled up (KTD6). */
-export function TerminalView({text}: {text: string}) {
+/**
+ * Line mode: rendered terminal text, selectable, follows output unless the user scrolled up (KTD6).
+ * With `nativeSessionId`, Termux's TerminalView renders that PTY session instead (T1).
+ */
+export function TerminalView({
+  text,
+  nativeSessionId,
+}: {
+  text: string;
+  nativeSessionId?: string | null;
+}) {
   const scroll = useRef<ScrollViewInstance>(null);
   const following = useRef(true);
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const {contentOffset, contentSize, layoutMeasurement} = e.nativeEvent;
     following.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - 24;
   };
+  if (nativeSessionId) {
+    return <BRTerminalView testID="term-native" sessionId={nativeSessionId} style={styles.native} />;
+  }
   return (
     <ScrollView
       testID="term-view"
@@ -44,5 +57,6 @@ export function TerminalView({text}: {text: string}) {
 
 const styles = StyleSheet.create({
   log: {flex: 1, paddingHorizontal: 12},
+  native: {flex: 1},
   text: {color: '#ccc', fontFamily: 'monospace', fontSize: 13},
 });

@@ -4,6 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
+import {getConfiguration} from '../host/configuration';
 import {FileError} from '../host/files';
 import {
   kill,
@@ -175,11 +176,27 @@ export async function resizeTerm(
   bind.rows = size.rows;
 }
 
+/**
+ * T1: `"brcode.terminal.renderer": "native"` renders through Termux's TerminalView.
+ * Default stays the line-mode renderer until the native one has a device receipt.
+ */
+export function nativeTerminal(): boolean {
+  try {
+    return getConfiguration('brcode.terminal.renderer') === 'native';
+  } catch {
+    return false;
+  }
+}
+
 export function onPanelMetrics(
   bind: TermBind,
   windowWidth: number,
   panelHeight: number,
 ): Promise<void> {
+  // The native view sizes the PTY from its own font metrics; a JS estimate would fight it.
+  if (nativeTerminal()) {
+    return Promise.resolve();
+  }
   return resizeTerm(bind, ptySize(windowWidth, panelHeight));
 }
 

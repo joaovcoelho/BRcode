@@ -170,6 +170,7 @@ import {
   PROBE_LABEL,
   createTermBind,
   formatPtyEvent,
+  nativeTerminal,
   onPanelMetrics,
   openTerm,
   ptySize,
@@ -991,6 +992,15 @@ export function EditorShell() {
     }
   };
 
+  // Native view: keys go straight to the PTY; there is no line-mode input to append to.
+  // ponytail: sticky Ctrl is not wired to the native view yet (needs a ctrlArmed prop + event).
+  const onNativeTermKey = (key: string) => {
+    if (key !== 'Ctrl') {
+      termBytes(terminalKeyBytes(key));
+    }
+  };
+  const termNativeId = termSessionId && nativeTerminal() ? termSessionId : null;
+
   const onRestartTerm = async () => {
     try {
       const note = await restartTerm(term.current, ptySize(width, panelHeight - TERM_CHROME_HEIGHT));
@@ -1642,6 +1652,7 @@ export function EditorShell() {
         onTermFocus={setTermFocused}
         onRun={() => void runTerm()}
         termPlaceholder={termMode === 'probe' ? PROBE_LABEL : ''}
+        termNativeId={termNativeId}
         termCwd={term.current.session?.cwd ?? getWorkspaceIdentity()?.posixRoot ?? ''}
         showRestart={termMode === 'exited'}
         onRestart={() => void onRestartTerm()}
@@ -1864,13 +1875,13 @@ export function EditorShell() {
       ) : (
         mainColumn
       )}
-      {termFocused && layout.panelOpen && panelTab === 'terminal' ? (
+      {(termFocused || termNativeId) && layout.panelOpen && panelTab === 'terminal' ? (
         <ExtraKeys
           mode="terminal"
           keyboardHeight={keyboard}
           focused
           ctrlActive={ctrlArmed}
-          onKey={onTermKey}
+          onKey={termNativeId ? onNativeTermKey : onTermKey}
         />
       ) : (
         <ExtraKeys
