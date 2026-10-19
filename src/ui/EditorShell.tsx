@@ -170,6 +170,7 @@ import {
   PROBE_LABEL,
   createTermBind,
   formatPtyEvent,
+  nativeTerminal,
   onPanelMetrics,
   openTerm,
   ptySize,
@@ -991,6 +992,16 @@ export function EditorShell() {
     }
   };
 
+  // Native view: keys go straight to the PTY; sticky Ctrl is applied by the view (ctrlArmed).
+  const onNativeTermKey = (key: string) => {
+    if (key === 'Ctrl') {
+      setCtrlArmed((on) => !on);
+    } else {
+      termBytes(terminalKeyBytes(key));
+    }
+  };
+  const termNativeId = termSessionId && nativeTerminal() ? termSessionId : null;
+
   const onRestartTerm = async () => {
     try {
       const note = await restartTerm(term.current, ptySize(width, panelHeight - TERM_CHROME_HEIGHT));
@@ -1632,7 +1643,8 @@ export function EditorShell() {
       pointerEvents={layout.panelOpen ? 'auto' : 'none'}
     >
       <PanelHost
-        open={layout.panelOpen}
+        // The portrait drawer covers the panel: the terminal must give up the keyboard under it.
+        open={layout.panelOpen && (landscape || !layout.sidebarOpen)}
         activeTab={panelTab}
         onSelectTab={setPanelTab}
         onClose={() => setPanelOpen(false)}
@@ -1642,6 +1654,9 @@ export function EditorShell() {
         onTermFocus={setTermFocused}
         onRun={() => void runTerm()}
         termPlaceholder={termMode === 'probe' ? PROBE_LABEL : ''}
+        termNativeId={termNativeId}
+        termCtrlArmed={ctrlArmed}
+        onTermCtrlUsed={() => setCtrlArmed(false)}
         termCwd={term.current.session?.cwd ?? getWorkspaceIdentity()?.posixRoot ?? ''}
         showRestart={termMode === 'exited'}
         onRestart={() => void onRestartTerm()}
@@ -1864,13 +1879,13 @@ export function EditorShell() {
       ) : (
         mainColumn
       )}
-      {termFocused && layout.panelOpen && panelTab === 'terminal' ? (
+      {(termFocused || termNativeId) && layout.panelOpen && panelTab === 'terminal' ? (
         <ExtraKeys
           mode="terminal"
           keyboardHeight={keyboard}
           focused
           ctrlActive={ctrlArmed}
-          onKey={onTermKey}
+          onKey={termNativeId ? onNativeTermKey : onTermKey}
         />
       ) : (
         <ExtraKeys

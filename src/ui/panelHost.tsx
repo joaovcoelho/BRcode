@@ -45,6 +45,10 @@ export function PanelHost(props: {
   /** Terminal input focus drives the terminal-mode extra keys. */
   onTermFocus?: (focused: boolean) => void;
   termPlaceholder?: string;
+  /** Session rendered by the native Termux view (T1); hides the line-mode input. */
+  termNativeId?: string | null;
+  termCtrlArmed?: boolean;
+  onTermCtrlUsed?: () => void;
   termCwd?: string;
   showRestart?: boolean;
   onRestart?: () => void;
@@ -114,26 +118,36 @@ export function PanelHost(props: {
               {termCwd}
             </Text>
           ) : null}
-          <TerminalView text={termLog || termPlaceholder} />
+          <TerminalView
+            text={termLog || termPlaceholder}
+            nativeSessionId={props.termNativeId}
+            editable={props.open !== false}
+            ctrlArmed={props.termCtrlArmed}
+            onCtrlUsed={props.onTermCtrlUsed}
+          />
           <View style={styles.termInputRow}>
-            <TextInput
-              editable={props.open !== false}
-              value={termCmd}
-              onChangeText={onTermCmd}
-              onSubmitEditing={onRun}
-              submitBehavior="submit"
-              onFocus={() => props.onTermFocus?.(true)}
-              onBlur={() => props.onTermFocus?.(false)}
-              testID="term-input"
-              autoCapitalize="none"
-              autoCorrect={false}
-              style={styles.termInput}
-              placeholder="echo hi"
-              placeholderTextColor="#777"
-            />
-            <Pressable onPress={onRun} style={styles.run}>
-              <Text style={styles.runLabel}>Run</Text>
-            </Pressable>
+            {props.termNativeId ? null : (
+              <>
+                <TextInput
+                  editable={props.open !== false}
+                  value={termCmd}
+                  onChangeText={onTermCmd}
+                  onSubmitEditing={onRun}
+                  submitBehavior="submit"
+                  onFocus={() => props.onTermFocus?.(true)}
+                  onBlur={() => props.onTermFocus?.(false)}
+                  testID="term-input"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  style={styles.termInput}
+                  placeholder="echo hi"
+                  placeholderTextColor="#777"
+                />
+                <Pressable onPress={onRun} style={styles.run}>
+                  <Text style={styles.runLabel}>Run</Text>
+                </Pressable>
+              </>
+            )}
             {showRestart ? (
               <Pressable
                 testID="panel-terminal-restart"

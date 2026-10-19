@@ -10,6 +10,12 @@
 
 # shellcheck disable=SC2046
 adb shell input tap $(ui_center 'resource-id="panel-terminal-restart"')
+# The new session gets a fresh emulator; wait for it to replace the exited one's transcript.
+for _ in $(seq 1 20); do
+  term_text > "$OUT/terminal.txt"
+  grep -q '\[exit 3\]' "$OUT/terminal.txt" || break
+  sleep 1
+done
 term_wait ' \$'
 term_run 'rg --version'
 term_wait '^ripgrep 15\.2\.0'

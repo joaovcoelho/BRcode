@@ -1,0 +1,204 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file in the project root for details.
+ */
+package com.brcode.app
+
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.inputmethod.InputMethodManager
+import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.WritableMap
+import com.facebook.react.module.annotations.ReactModule
+import com.facebook.react.uimanager.SimpleViewManager
+import com.facebook.react.uimanager.ThemedReactContext
+import com.facebook.react.uimanager.UIManagerHelper
+import com.facebook.react.uimanager.ViewManagerDelegate
+import com.facebook.react.uimanager.events.Event
+import com.facebook.react.viewmanagers.BRTerminalViewManagerDelegate
+import com.facebook.react.viewmanagers.BRTerminalViewManagerInterface
+import com.termux.terminal.TermBridge
+import com.termux.terminal.TerminalSession
+import com.termux.view.TerminalView
+import com.termux.view.TerminalViewClient
+import java.util.WeakHashMap
+
+/** Fabric host for Termux's TerminalView, attached to a NativeBRCorePty session by id (T1). */
+@ReactModule(name = BRTerminalViewManager.NAME)
+class BRTerminalViewManager :
+  SimpleViewManager<TerminalView>(), BRTerminalViewManagerInterface<TerminalView> {
+  private val delegate = BRTerminalViewManagerDelegate(this)
+
+  // Not view.tag: React Native stores the testID there.
+  private val clients = WeakHashMap<TerminalView, Client>()
+
+  private fun client(view: TerminalView) = clients.getValue(view)
+
+  override fun getDelegate(): ViewManagerDelegate<TerminalView> = delegate
+
+  override fun getName() = NAME
+
+  override fun createViewInstance(context: ThemedReactContext): TerminalView {
+    val view = TerminalView(context, null)
+    val client = Client(view)
+    clients[view] = client
+    view.setTerminalViewClient(client)
+    view.setTextSize(client.fontPx())
+    view.isFocusable = true
+    view.isFocusableInTouchMode = true
+    view.keepScreenOn = true
+    view.setBackgroundColor(BACKGROUND)
+    return view
+  }
+
+  override fun setSessionId(view: TerminalView, value: String?) {
+    val client = client(view)
+    client.bridge?.view = null
+    val session = value?.let { NativeBRCorePtyModule.sessions[it] }
+    val bridge = session?.attach(view.context)
+    client.bridge = bridge
+    if (bridge != null) {
+      bridge.view = view
+      bridge.describeScreen = BuildConfig.DEBUG
+      view.attachSession(bridge.session)
+      view.onScreenUpdated()
+      if (bridge.describeScreen) {
+        bridge.describeNow.run()
+      }
+    }
+  }
+
+  /** A closed panel keeps the view mounted at zero height; it must not keep the keyboard. */
+  override fun setEditable(view: TerminalView, value: Boolean) {
+    if (!value) {
+      hideKeyboard(view)
+    }
+    view.isFocusable = value
+    view.isFocusableInTouchMode = value
+  }
+
+  private fun hideKeyboard(view: TerminalView) {
+    if (view.hasFocus()) {
+      view.context.getSystemService(InputMethodManager::class.java)
+        ?.hideSoftInputFromWindow(view.windowToken, 0)
+      view.clearFocus()
+    }
+  }
+
+  override fun setCtrlArmed(view: TerminalView, value: Boolean) {
+    client(view).ctrlArmed = value
+  }
+
+  override fun getExportedCustomDirectEventTypeConstants(): Map<String, Any> =
+    mapOf(CtrlUsedEvent.NAME to mapOf("registrationName" to "onCtrlUsed"))
+
+  override fun onDropViewInstance(view: TerminalView) {
+    hideKeyboard(view)
+    clients.remove(view)?.bridge?.view = null
+    super.onDropViewInstance(view)
+  }
+
+  /** TerminalViewClient: tap shows the soft keyboard, pinch changes the font size. */
+  private class Client(private val view: TerminalView) : TerminalViewClient {
+    var bridge: TermBridge? = null
+    var ctrlArmed = false
+    private var fontDp = DEFAULT_FONT_DP
+
+    fun fontPx(): Int = (fontDp * view.resources.displayMetrics.scaledDensity).toInt()
+
+    override fun onScale(scale: Float): Float {
+      if (scale in 0.9f..1.1f) {
+        return scale
+      }
+      fontDp = (fontDp + if (scale > 1f) 1 else -1).coerceIn(MIN_FONT_DP, MAX_FONT_DP)
+      view.setTextSize(fontPx())
+      return 1f
+    }
+
+    override fun onSingleTapUp(e: MotionEvent) {
+      if (!view.isFocusable) {
+        return
+      }
+      view.context.getSystemService(InputMethodManager::class.java)?.showSoftInput(view, 0)
+    }
+
+    override fun shouldBackButtonBeMappedToEscape() = false
+
+    override fun shouldEnforceCharBasedInput() = false
+
+    override fun shouldUseCtrlSpaceWorkaround() = false
+
+    override fun isTerminalViewSelected() = true
+
+    override fun copyModeChanged(copyMode: Boolean) {}
+
+    override fun onKeyDown(keyCode: Int, e: KeyEvent, session: TerminalSession) = false
+
+    override fun onKeyUp(keyCode: Int, e: KeyEvent) = false
+
+    override fun onLongPress(event: MotionEvent) = false
+
+    /** Read once per typed key: an armed Ctrl applies to that key, then JS disarms it. */
+    override fun readControlKey(): Boolean {
+      if (!ctrlArmed) {
+        return false
+      }
+      ctrlArmed = false
+      UIManagerHelper.getEventDispatcherForReactTag(view.context as ThemedReactContext, view.id)
+        ?.dispatchEvent(CtrlUsedEvent(UIManagerHelper.getSurfaceId(view), view.id))
+      return true
+    }
+
+    override fun readAltKey() = false
+
+    override fun readShiftKey() = false
+
+    override fun readFnKey() = false
+
+    override fun onCodePoint(codePoint: Int, ctrlDown: Boolean, session: TerminalSession) = false
+
+    override fun onEmulatorSet() {}
+
+    override fun logError(tag: String, message: String) {
+      android.util.Log.e(tag, message)
+    }
+
+    override fun logWarn(tag: String, message: String) {
+      android.util.Log.w(tag, message)
+    }
+
+    override fun logInfo(tag: String, message: String) {}
+
+    override fun logDebug(tag: String, message: String) {}
+
+    override fun logVerbose(tag: String, message: String) {}
+
+    override fun logStackTraceWithMessage(tag: String, message: String, e: Exception) {
+      android.util.Log.e(tag, message, e)
+    }
+
+    override fun logStackTrace(tag: String, e: Exception) {
+      android.util.Log.e(tag, "", e)
+    }
+  }
+
+  private class CtrlUsedEvent(surfaceId: Int, viewId: Int) :
+    Event<CtrlUsedEvent>(surfaceId, viewId) {
+    override fun getEventName() = NAME
+
+    override fun getEventData(): WritableMap = Arguments.createMap()
+
+    companion object {
+      const val NAME = "topCtrlUsed"
+    }
+  }
+
+  companion object {
+    const val NAME = "BRTerminalView"
+    private const val BACKGROUND = 0xff1e1e1e.toInt()
+    private const val DEFAULT_FONT_DP = 13
+    private const val MIN_FONT_DP = 8
+    private const val MAX_FONT_DP = 28
+  }
+}

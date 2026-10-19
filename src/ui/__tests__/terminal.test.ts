@@ -22,6 +22,9 @@ jest.mock('../../host/mirror', () => ({
   syncPosix: jest.fn(() => Promise.resolve({})),
 }));
 
+// The JS resize estimate only runs for the line-mode renderer.
+jest.mock('../../host/configuration', () => ({getConfiguration: () => 'line'}));
+
 import {getWorkspaceIdentity} from '../../host/workspace';
 import * as pty from '../../host/pty';
 import {

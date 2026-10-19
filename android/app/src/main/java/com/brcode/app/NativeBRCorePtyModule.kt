@@ -6,6 +6,7 @@
 package com.brcode.app
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -15,6 +16,8 @@ import com.brcode.specs.NativeBRCorePtySpec
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
+import com.termux.terminal.TermBridge
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -49,8 +52,6 @@ object Pty {
 class NativeBRCorePtyModule(reactContext: ReactApplicationContext) :
   NativeBRCorePtySpec(reactContext) {
 
-  private val sessions = ConcurrentHashMap<String, Session>()
-
   override fun spawn(
     cwd: String,
     cols: Double,
@@ -77,7 +78,7 @@ class NativeBRCorePtyModule(reactContext: ReactApplicationContext) :
         // argv[0] "-sh"-style login is not needed: mksh reads $ENV for interactive shells.
         val fd = Pty.spawn(sh, dir.path, arrayOf(sh), envp, pid, rows.toInt(), cols.toInt())
         val id = UUID.randomUUID().toString()
-        val session = Session(fd, pid[0])
+        val session = Session(fd, pid[0], cols.toInt(), rows.toInt())
         sessions[id] = session
         val tag = "pty:$id"
         // Acquire before start so a shell that exits at once cannot release before it acquires.
@@ -118,6 +119,8 @@ class NativeBRCorePtyModule(reactContext: ReactApplicationContext) :
     }
     if (session.exitCode == null) {
       Pty.resize(session.pfd.fd, rows.toInt(), cols.toInt())
+      session.cols = cols.toInt()
+      session.rows = rows.toInt()
     }
     promise.resolve(null)
   }
@@ -189,13 +192,38 @@ class NativeBRCorePtyModule(reactContext: ReactApplicationContext) :
     return file
   }
 
-  private class Session(fd: Int, val pid: Int) {
+  internal class Session(fd: Int, val pid: Int, @Volatile var cols: Int, @Volatile var rows: Int) {
     val pfd: ParcelFileDescriptor = ParcelFileDescriptor.adoptFd(fd)
     val output = FileOutputStream(pfd.fileDescriptor)
     private val lock = Object()
     private val out = StringBuilder()
     private val exitListeners = mutableListOf<(Int) -> Unit>()
     @Volatile var exitCode: Int? = null
+    /** Set once a BRTerminalView renders this session; from then on output bypasses `out`. */
+    private var terminal: TermBridge? = null
+    /** Raw output until a view attaches; JS may already have drained `out` by then. */
+    private val replay = ByteArrayOutputStream()
+
+    /** Main thread. Everything the shell printed so far is replayed into the emulator first. */
+    fun attach(context: Context): TermBridge =
+      synchronized(lock) {
+        terminal ?: TermBridge(context, pfd.fd, pid, cols, rows, output).also {
+          it.appendNow(replay.toByteArray())
+          replay.reset()
+          exitCode?.let(it::exited)
+          terminal = it
+        }
+      }
+
+    private fun keepForReplay(buf: ByteArray, n: Int) {
+      replay.write(buf, 0, n)
+      // ponytail: keeps the last 128-256 KiB; a cut can land mid-escape, the emulator shrugs it off.
+      if (replay.size() > REPLAY_CAP) {
+        val all = replay.toByteArray()
+        replay.reset()
+        replay.write(all, all.size - REPLAY_CAP / 2, REPLAY_CAP / 2)
+      }
+    }
 
     fun start(onDone: () -> Unit) {
       val reader =
@@ -203,6 +231,7 @@ class NativeBRCorePtyModule(reactContext: ReactApplicationContext) :
           val input = FileInputStream(pfd.fileDescriptor)
           val buf = ByteArray(4096)
           val utf8 = Utf8Stream()
+          val marks = CommandEndScanner()
           try {
             while (true) {
               val n = input.read(buf)
@@ -210,24 +239,39 @@ class NativeBRCorePtyModule(reactContext: ReactApplicationContext) :
                 break
               }
               val text = utf8.decode(buf, n)
-              synchronized(lock) { out.append(text) }
+              val hits = marks.scan(buf, n)
+              val term =
+                synchronized(lock) {
+                  // JS still polls read(): it keeps getting the OSC 633;D markers (mirror sync).
+                  terminal?.also { repeat(hits) { out.append(COMMAND_END) } } ?: run {
+                    out.append(text)
+                    keepForReplay(buf, n)
+                    null
+                  }
+                }
+              term?.feed(buf, n)
             }
           } catch (_: Exception) {
             // EIO once the last slave fd closes.
           }
           val tail = utf8.finish()
-          synchronized(lock) { out.append(tail) }
+          synchronized(lock) {
+            if (terminal == null) {
+              out.append(tail)
+            }
+          }
         }
       reader.start()
       Thread {
         val code = Pty.waitFor(pid)
         // Let the reader drain the final output; a background child holding the slave open must not block exit.
         reader.join(500)
-        val listeners =
+        val (listeners, term) =
           synchronized(lock) {
             exitCode = code
-            exitListeners.toList().also { exitListeners.clear() }
+            exitListeners.toList().also { exitListeners.clear() } to terminal
           }
+        term?.exited(code)
         listeners.forEach { it(code) }
         onDone()
       }.start()
@@ -268,7 +312,41 @@ class NativeBRCorePtyModule(reactContext: ReactApplicationContext) :
 
   companion object {
     const val NAME = NativeBRCorePtySpec.NAME
+    // Process-wide so BRTerminalViewManager can find a session by id.
+    internal val sessions = ConcurrentHashMap<String, Session>()
+    private const val COMMAND_END = "\u001b]633;D\u0007"
+    private const val REPLAY_CAP = 256 * 1024
     private const val DEFAULT_SHELL = "/system/bin/sh"
     @Volatile private var asked = false
+  }
+}
+
+/** Counts OSC 633;D command-end markers (KTD23) in raw PTY bytes, across read boundaries. */
+class CommandEndScanner {
+  private var matched = 0
+
+  fun scan(buf: ByteArray, n: Int): Int {
+    var hits = 0
+    for (i in 0 until n) {
+      val b = buf[i]
+      matched =
+        when {
+          // Terminator: BEL, or ESC of ESC \.
+          matched == PREFIX.size -> {
+            if (b == BEL || b == ESC) hits++
+            if (b == ESC) 1 else 0
+          }
+          b == PREFIX[matched] -> matched + 1
+          b == ESC -> 1
+          else -> 0
+        }
+    }
+    return hits
+  }
+
+  private companion object {
+    val PREFIX = "\u001b]633;D".toByteArray(StandardCharsets.US_ASCII)
+    const val ESC: Byte = 0x1b
+    const val BEL: Byte = 0x07
   }
 }

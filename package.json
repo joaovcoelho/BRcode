@@ -56,7 +56,7 @@
   },
   "codegenConfig": {
     "name": "AppSpecs",
-    "type": "modules",
+    "type": "all",
     "jsSrcsDir": "specs",
     "android": {
       "javaPackageName": "com.brcode.specs"

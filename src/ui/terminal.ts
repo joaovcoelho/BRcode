@@ -4,6 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
+import {getConfiguration} from '../host/configuration';
 import {FileError} from '../host/files';
 import {
   kill,
@@ -175,11 +176,27 @@ export async function resizeTerm(
   bind.rows = size.rows;
 }
 
+/**
+ * T1: Termux's TerminalView renders the PTY by default.
+ * `"brcode.terminal.renderer": "line"` keeps the line-mode renderer as an escape hatch.
+ */
+export function nativeTerminal(): boolean {
+  try {
+    return getConfiguration('brcode.terminal.renderer') !== 'line';
+  } catch {
+    return true;
+  }
+}
+
 export function onPanelMetrics(
   bind: TermBind,
   windowWidth: number,
   panelHeight: number,
 ): Promise<void> {
+  // The native view sizes the PTY from its own font metrics; a JS estimate would fight it.
+  if (nativeTerminal()) {
+    return Promise.resolve();
+  }
   return resizeTerm(bind, ptySize(windowWidth, panelHeight));
 }
 
