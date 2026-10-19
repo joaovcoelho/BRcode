@@ -204,6 +204,7 @@ class NativeBRCoreProcModule(reactContext: ReactApplicationContext) :
     // os.tmpdir() falls back to /tmp, which Android does not have.
     env["TMPDIR"] = reactApplicationContext.cacheDir.path
     env.putAll(gitEnv(reactApplicationContext.filesDir))
+    env.putAll(nodeEnv(env["NODE_OPTIONS"]))
     return builder
   }
 
