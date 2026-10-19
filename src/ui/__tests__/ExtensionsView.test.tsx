@@ -123,7 +123,7 @@ test('opening the view checks updates: a newer version shows Update, the same ve
   expect(tree.root.findAll(n => typeof n.props.accessibilityLabel === 'string' && n.props.accessibilityLabel.startsWith('Update brcode.')).length).toBe(0);
   mkt.installFromMarketplace.mockResolvedValueOnce({name: 'Prettier', version: '12.4.0'});
   await press(tree, 'Update esbenp.prettier-vscode to 12.4.0');
-  expect(mkt.installFromMarketplace).toHaveBeenCalledWith('esbenp.prettier-vscode', confirmCode);
+  expect(mkt.installFromMarketplace).toHaveBeenCalledWith('esbenp.prettier-vscode', confirmCode, expect.any(Function));
   expect(has(tree, {accessibilityLabel: 'Update esbenp.prettier-vscode to 12.4.0'})).toBe(false);
 });
 

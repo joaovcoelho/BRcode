@@ -26,6 +26,12 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 
+// Agent extensions bundle their CLI (openai.chatgpt is ~230 MB), so the VSIX streams to disk.
+// A dead connection fails after STALL_MS with no data; a live but slow one gets LIMIT_MS in total.
+const STALL_MS = Number(process.env.BRCODE_DL_STALL_MS) || 20000;
+const LIMIT_MS = Number(process.env.BRCODE_DL_LIMIT_MS) || 180000;
+const mb = n => (n / 1048576).toFixed(1);
+
 const [mode, a, b, c] = process.argv.slice(2);
 
 try {
@@ -107,19 +113,63 @@ function safeName(name, allowStaging) {
   return !name.includes('/') && ((allowStaging && /^\.(staging|download)-/.test(name)) || !name.startsWith('.'));
 }
 
-// ponytail: the whole VSIX in memory (Open VSX caps uploads; ms-python.python is ~10 MB), stream when that hurts.
+/** Writes the VSIX to `dest` and "<received> <total>" to `dest.progress` (polled by the app). */
 async function download(url, dest) {
   // The CDN Open VSX redirects to is dual-stack; the real ETIMEDOUT fix is the 2.5 s happy-eyeballs
   // attempt timeout every Node child gets (nodeEnv in ExecSupport.kt). IPv4 first skips the dead IPv6
   // attempt on networks without IPv6 (the AVD). One retry for a dropped mobile request.
   require('dns').setDefaultResultOrder('ipv4first');
-  const res = await fetch(url, {redirect: 'follow'}).catch(() => fetch(url, {redirect: 'follow'}));
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status}`);
+  const progress = `${dest}.progress`;
+  const ac = new AbortController();
+  let reason = '';
+  let received = 0;
+  let total = 0;
+  const stop = why => {
+    reason = why;
+    ac.abort();
+  };
+  const limit = setTimeout(() => {
+    const got = total ? `${mb(received)} of ${mb(total)} MB` : `${mb(received)} MB`;
+    stop(`the connection is too slow (${got} in ${LIMIT_MS / 60000} minutes). Try again on a faster connection.`);
+  }, LIMIT_MS);
+  let stall;
+  const arm = () => {
+    clearTimeout(stall);
+    stall = setTimeout(() => stop(`no data arrived for ${STALL_MS / 1000} s. Check the connection and try again.`), STALL_MS);
+  };
+  arm();
+  try {
+    const go = () => fetch(url, {redirect: 'follow', signal: ac.signal});
+    const res = await go().catch(err => (reason ? Promise.reject(err) : go()));
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    total = Number(res.headers.get('content-length')) || 0;
+    const hash = crypto.createHash('sha256');
+    const fd = fs.openSync(dest, 'w');
+    let shown = 0;
+    try {
+      for await (const chunk of res.body) {
+        arm();
+        fs.writeSync(fd, chunk);
+        hash.update(chunk);
+        received += chunk.length;
+        if (Date.now() - shown > 500) {
+          shown = Date.now();
+          fs.writeFileSync(progress, `${received} ${total}`);
+        }
+      }
+    } finally {
+      fs.closeSync(fd);
+    }
+    return hash.digest('hex');
+  } catch (err) {
+    throw reason ? new Error(reason) : err;
+  } finally {
+    clearTimeout(limit);
+    clearTimeout(stall);
+    fs.rmSync(progress, {force: true});
   }
-  const buf = new Uint8Array(await res.arrayBuffer());
-  fs.writeFileSync(dest, buf);
-  return crypto.createHash('sha256').update(buf).digest('hex');
 }
 
 function idOf(dir) {

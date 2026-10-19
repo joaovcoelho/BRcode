@@ -126,6 +126,14 @@ async function allow(): Promise<void> {
 
 beforeAll(async () => {
   server = http.createServer((req, res) => {
+    // /stall sends 10 of 1000 bytes and goes quiet; /trickle keeps sending a byte every 50 ms.
+    if (req.url === '/stall.vsix' || req.url === '/trickle.vsix') {
+      res.writeHead(200, {'content-length': 1000});
+      res.write(Buffer.alloc(10));
+      const tick = req.url === '/trickle.vsix' && setInterval(() => res.write(Buffer.alloc(1)), 50);
+      res.on('close', () => tick && clearInterval(tick));
+      return;
+    }
     const id = (req.url ?? '').slice(1).replace(/\.vsix$/, '') as keyof typeof VSIX;
     res.writeHead(VSIX[id] ? 200 : 404);
     res.end(VSIX[id] ?? '');
@@ -157,7 +165,11 @@ beforeEach(async () => {
   setVsixRunner(args => {
     modes.push(args[0]);
     return new Promise(resolve =>
-      execFile(process.execPath, [path.join(ROOT, 'src/host/vsix-unpack.js'), ...args.map(a => a.replace(DL, local))], (err, stdout, stderr) =>
+      execFile(
+        process.execPath,
+        [path.join(ROOT, 'src/host/vsix-unpack.js'), ...args.map(a => a.replace(DL, local))],
+        {env: {...process.env, BRCODE_DL_STALL_MS: '300', BRCODE_DL_LIMIT_MS: '900'}},
+        (err, stdout, stderr) =>
         resolve({stdout, stderr, exitCode: err ? Number(err.code) || 1 : 0}),
       ),
     );
@@ -256,6 +268,17 @@ test('a mismatching sha256 deletes the download, installs nothing and returns a 
   expect(modes).toEqual(['download', 'remove']);
   expect(fs.readdirSync(EXT_DIR)).toEqual([]);
   expect(listExtensions()).toEqual([]);
+});
+
+test('a stalled or too slow download stops with a Network error and leaves no files', async () => {
+  await allow();
+  for (const [file, says] of [['stall', 'no data arrived'], ['trickle', 'too slow']]) {
+    fetchMock.mockImplementationOnce(async () =>
+      respond({...fixtureMeta('brcode.brcode-snippets', false), files: {download: `${DL}/${file}.vsix`, sha256: `${REG}/sha/brcode.brcode-snippets`}}),
+    );
+    await expect(installFromMarketplace('brcode.brcode-snippets')).rejects.toMatchObject({code: 'Network', message: expect.stringContaining(says)});
+    expect(fs.readdirSync(EXT_DIR)).toEqual([]);
+  }
 });
 
 test('offline or an HTTP failure is a typed Network error', async () => {

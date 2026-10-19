@@ -56,7 +56,8 @@ import { Icon } from './Icon';
 export const OPEN_VSX_ABOUT =
   'Open VSX is a vendor-neutral open-source alternative to the Visual Studio Marketplace. It provides a server application that manages VS Code extensions in a database, a web application similar to the VS Code Marketplace...';
 
-type Banner = { kind: 'progress' | 'error' | 'info'; text: string } | null;
+/** `fraction` (0..1) draws a thin bar under a progress banner (marketplace downloads). */
+type Banner = { kind: 'progress' | 'error' | 'info'; text: string; fraction?: number } | null;
 
 /** The install-time warning for an extension with a `main` (TERMS.md section 4), plus a line for an unverified publisher. */
 export function confirmCode(ext: ExtensionDTO, verified = true): Promise<boolean> {
@@ -216,7 +217,9 @@ export function ExtensionsView(): React.JSX.Element {
     inFlight.current.add(id);
     setBusyIds([...inFlight.current]);
     await run(`Downloading ${id}`, async () => {
-      const ext = await installFromMarketplace(id, confirmCode);
+      const ext = await installFromMarketplace(id, confirmCode, (text, fraction) =>
+        setBanner({ kind: 'progress', text, fraction }),
+      );
       setUpdates(({ [id]: _done, ...rest }) => rest);
       return `Installed ${ext.name} ${ext.version}`;
     });
@@ -292,6 +295,11 @@ export function ExtensionsView(): React.JSX.Element {
           >
             {banner.text}
           </Text>
+        ) : null}
+        {banner?.kind === 'progress' && banner.fraction !== undefined ? (
+          <View style={styles.track}>
+            <View style={[styles.fill, { width: `${Math.round(banner.fraction * 100)}%` }]} />
+          </View>
         ) : null}
         {tab === 'marketplace' && consent !== 'deny' ? (
           consent !== 'allow' ? (
@@ -582,6 +590,8 @@ const styles = StyleSheet.create({
   banner: { color: '#eee', backgroundColor: '#2d2d30', padding: 8, marginVertical: 4 },
   progress: { backgroundColor: '#007acc' },
   error: { backgroundColor: '#5a1d1d' },
+  track: { height: 2, marginTop: -4, marginBottom: 4, backgroundColor: '#2d2d30' },
+  fill: { height: 2, backgroundColor: '#3794ff' },
   item: {
     paddingVertical: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,

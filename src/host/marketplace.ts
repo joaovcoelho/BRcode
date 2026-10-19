@@ -196,6 +196,7 @@ export async function checkUpdates(installed: ExtensionDTO[]): Promise<{[id: str
 export async function installFromMarketplace(
   id: string,
   confirm?: (ext: ExtensionDTO, verified: boolean) => Promise<boolean>,
+  onStatus?: (text: string, fraction?: number) => void,
 ): Promise<ExtensionDTO> {
   const raw = await metadata(id);
   const verified = raw.verified === true;
@@ -205,7 +206,14 @@ export async function installFromMarketplace(
   }
   const expected = (await (await get(files.sha256)).text()).trim().split(/\s+/)[0].toLowerCase();
   online(files.download);
-  const dl = await downloadVsix(files.download, `${id}-${String(raw.version)}`);
+  const mb = (n: number) => (n / 1048576).toFixed(1);
+  const dl = await downloadVsix(files.download, `${id}-${String(raw.version)}`, (got, total) =>
+    onStatus?.(
+      total ? `Downloading ${id}  ${mb(got)} / ${mb(total)} MB` : `Downloading ${id}  ${mb(got)} MB`,
+      total ? got / total : undefined,
+    ),
+  );
+  onStatus?.(`Installing ${id}`);
   if (dl.sha256 !== expected) {
     await discardDownload(dl.path);
     throw mktError('Sha256Mismatch', `${id}: sha256 ${dl.sha256} does not match the published ${expected}`);
