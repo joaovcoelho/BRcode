@@ -9,7 +9,9 @@
 #   1. Consent reset, relaunch: the Marketplace tab asks; "Stay offline" leaves Installed only,
 #      and reopening the view makes no request. "Allow online search" brings the tab back and the
 #      palette's "Marketplace: Stay Offline" removes it again, both with no relaunch.
-#   2. Consent reset, relaunch: Allow, search "prettier", open esbenp.prettier-vscode (README,
+#   2. Consent reset, relaunch: Allow opens the browse list (all extensions by relevance, total
+#      count from the API, compatibility notice, Open VSX (i) balloon), sort by Downloads from the
+#      anchored sort menu, drag the list to load the next page, search "prettier", open esbenp.prettier-vscode (README,
 #      Verified publisher), install it (sha256 checked by the host, code warning accepted), see it
 #      in Installed, reopen the view (update check, no Update for the same version), uninstall.
 # Only esbenp.prettier-vscode is installed; other search results are never opened or installed.
@@ -17,6 +19,7 @@
 SETTINGS=files/user/user-settings.json
 MKT_ID=esbenp.prettier-vscode
 mkt_gets() { log_count '\[mkt\] GET'; }
+banner_text() { ui_dump | grep -oE 'text="[^"]*" resource-id="extensions-banner"' || echo none; }
 # Remove brcode.network.marketplace from user settings while the app is stopped (the config
 # cache is read at boot), then launch and wait for React to mount again.
 reset_consent_relaunch() {
@@ -78,7 +81,48 @@ open_extensions
 tap_ui 'content-desc="Marketplace tab"'
 ui_wait 'resource-id="marketplace-consent"'
 tap_ui 'content-desc="Allow marketplace network access"'
-ui_wait 'resource-id="marketplace-search"'
+ui_wait 'resource-id="marketplace-count"'
+ui_dump | grep -qE 'text="All extensions: [0-9,]+ extensions found"' || die "the browse list shows no total count"
+js_log | grep -q '\[mkt\] GET https://open-vsx.org/api/-/search?query=&size=20&offset=0&sortBy=relevance&sortOrder=desc' \
+  || die "the browse list did not load all extensions by relevance"
+ui_wait 'resource-id="compat-notice"'
+ui_wait 'text="Open VSX"'
+shot u8b-browse
+tap_ui 'content-desc="About Open VSX"'
+ui_wait 'resource-id="openvsx-info"'
+ui_wait 'content-desc="Open open-vsx.org in the browser"'
+shot u8b-openvsx-info
+tap_ui 'content-desc="About Open VSX"' # under the popup layer: the tap closes the balloon
+[ -z "$(ui_center 'resource-id="openvsx-info"')" ] || die "the Open VSX balloon did not close"
+tap_ui 'content-desc="Sort by Relevance"'
+ui_wait 'resource-id="sort-menu"'
+ui_wait 'content-desc="Sort option Published date"'
+shot u8b-sort-menu
+tap_ui 'content-desc="Sort option Downloads"'
+log_wait_more '\[mkt\] GET .*query=&size=20&offset=0&sortBy=downloadCount&sortOrder=desc' 0
+# The sort label changes only when the reloaded page lands; a failed reload leaves an error banner.
+for _ in $(seq 1 30); do
+  [ -n "$(ui_center 'content-desc="Sort by Downloads"')" ] && break
+  sleep 1
+done
+[ -n "$(ui_center 'content-desc="Sort by Downloads"')" ] || die "the Downloads sort never applied; banner: $(banner_text)"
+# Next page: drag inside the list's own bounds (from a fresh dump) until offset=20 is requested.
+PAGE2='\[mkt\] GET .*query=&size=20&offset=20&sortBy=downloadCount'
+read -r LX LT LB < <(ui_dump | python3 -c '
+import re, sys
+m = re.search(r"resource-id=\"activity-extensions\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", sys.stdin.read())
+print((int(m[1]) + int(m[3])) // 2, int(m[2]) + 150, int(m[4]) - 150) if m else print("")
+')
+[ -n "${LB:-}" ] || die "no Extensions list bounds in the UI dump"
+for _ in $(seq 1 8); do
+  [ "$(log_count "$PAGE2")" -gt 0 ] && break
+  adb shell input swipe "$LX" "$LB" "$LX" "$LT" 400
+  sleep 2
+done
+[ "$(log_count "$PAGE2")" -gt 0 ] || die "8 drags on the list never requested page 2; banner: $(banner_text)"
+for _ in 1 2 3 4 5 6; do adb shell input swipe "$LX" "$LT" "$LX" "$LB" 200; done
+sleep 1
+ui_wait 'content-desc="Sort by Downloads"' # back on top: page 2 landed without resetting the sort
 tap_ui 'resource-id="marketplace-search"' # focus first: no double-R reload with the keyboard up
 adb shell input text prettier
 adb shell input keyevent 66
@@ -103,7 +147,13 @@ js_log | grep -q "\[mkt\] GET https://open-vsx.org/api/esbenp/prettier-vscode/12
 tap_ui 'content-desc="Installed tab"'
 ui_wait "resource-id=\"extension-$MKT_ID\""
 shot u8b-installed
-log_wait_more "\[eh\] activated $MKT_ID" "$na" # so uninstall below restarts the host (KTD27)
+# In a trusted folder (the full smoke, after 60-eh) prettier activates, so uninstall restarts the
+# host (KTD27); with no trusted folder it stays restricted and uninstall is a delta.
+activated=0
+for _ in $(seq 1 30); do
+  [ "$(log_count "\[eh\] activated $MKT_ID")" -gt "$na" ] && { activated=1; break; }
+  sleep 1
+done
 adb shell "run-as $APP sh -c 'ls -a files/extensions'" | grep -q '\.download-' && die "the download was left behind"
 
 META='\[mkt\] GET https://open-vsx.org/api/esbenp/prettier-vscode[[:space:]]*$'
@@ -116,7 +166,7 @@ shot u8b-reopened
 
 tap_ui "content-desc=\"Uninstall $MKT_ID\""
 ui_wait 'content-desc="Uninstalled Prettier - Code formatter"'
-log_wait_more '\[eh\] ready in' "$n"
+[ "$activated" = 0 ] || log_wait_more '\[eh\] ready in' "$n"
 shot u8b-uninstalled
 adb shell "run-as $APP sh -c 'ls files/extensions'" | grep -qi prettier && die "uninstall left a dir"
 log "marketplace: declined consent made no request; prettier searched, README + verified badge, sha256-checked install, no update for the same version, uninstalled"

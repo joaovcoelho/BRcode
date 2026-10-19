@@ -9,7 +9,7 @@
 # runs echo / exit 3 through the real PTY and asserts the rendered text, read
 # back from the UI tree (resource-id term-text).
 
-ui_dump() { adb shell uiautomator dump /sdcard/brcode-ui.xml > /dev/null; adb shell cat /sdcard/brcode-ui.xml; }
+ui_dump() { ADB_TIMEOUT=30 adb shell uiautomator dump /sdcard/brcode-ui.xml > /dev/null; ADB_TIMEOUT=30 adb shell cat /sdcard/brcode-ui.xml; }
 # Center of the first node matching an attribute fragment, in device pixels.
 ui_center() {
   ui_dump | python3 -c '
