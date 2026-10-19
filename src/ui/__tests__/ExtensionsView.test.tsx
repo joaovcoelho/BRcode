@@ -247,3 +247,53 @@ test('the Marketplace shows the Open VSX title, its (i) card with the link, and 
   await press(tree, 'Close popup');
   expect(has(tree, {testID: 'openvsx-info'})).toBe(false);
 });
+
+test('a search submitted while the browse load is pending wins; the stale browse page is dropped', async () => {
+  mkt.marketplaceConsent.mockReturnValue('allow');
+  let finishBrowse!: (p: unknown) => void;
+  mkt.searchMarketplace
+    .mockImplementationOnce(() => new Promise(resolve => (finishBrowse = resolve)))
+    .mockResolvedValueOnce({rows: [DETAIL], total: 3});
+  const tree = await render();
+  await press(tree, 'Marketplace tab');
+  await ReactTestRenderer.act(async () =>
+    tree.root.findByProps({testID: 'marketplace-search'}).props.onSubmitEditing({nativeEvent: {text: 'prettier'}}),
+  );
+  expect(mkt.searchMarketplace).toHaveBeenLastCalledWith('prettier', {offset: 0, sortBy: 'relevance', sortOrder: 'desc'});
+  await ReactTestRenderer.act(async () => finishBrowse(page(0)));
+  expect(text(tree, 'marketplace-count')).toBe('"prettier": 3 extensions found');
+  expect(has(tree, {accessibilityLabel: 'Open esbenp.prettier-vscode'})).toBe(true);
+  expect(has(tree, {accessibilityLabel: 'Open p.e0'})).toBe(false);
+  expect(has(tree, {testID: 'extensions-banner'})).toBe(false);
+});
+
+test('a double tap on Update runs one download and one code warning; the button is disabled meanwhile', async () => {
+  mkt.marketplaceConsent.mockReturnValue('allow');
+  mkt.searchMarketplace.mockResolvedValueOnce({rows: [DETAIL], total: 1});
+  mkt.getMarketplaceDetail.mockResolvedValueOnce(DETAIL);
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  mkt.installFromMarketplace.mockImplementation(async (_id: string, confirm: (e: object, v: boolean) => Promise<boolean>) => {
+    await confirm({id: DETAIL.id, name: 'Prettier', version: '12.4.0', hasCode: true}, true);
+    return {name: 'Prettier', version: '12.4.0'};
+  });
+  const tree = await render();
+  await press(tree, 'Marketplace tab');
+  await press(tree, 'Open esbenp.prettier-vscode');
+  const action = () => tree.root.findByProps({testID: 'extension-detail-action'});
+  expect(action().props.disabled).toBe(false);
+  // Not awaited: the first install waits on the code warning.
+  const tap = () => ReactTestRenderer.act(async () => {
+    action().props.onPress();
+  });
+  await tap();
+  expect(action().props.disabled).toBe(true);
+  await tap();
+  expect(mkt.installFromMarketplace).toHaveBeenCalledTimes(1);
+  expect(alert).toHaveBeenCalledTimes(1);
+  const buttons = alert.mock.calls[0][2] as Array<{text: string; onPress: () => void}>;
+  await ReactTestRenderer.act(async () => buttons.find(b => b.text === 'Install')!.onPress());
+  expect(action().props.disabled).toBe(false);
+  expect(tree.root.findByProps({testID: 'extensions-banner'}).props.accessibilityLabel).toBe('Installed Prettier 12.4.0');
+  mkt.installFromMarketplace.mockReset();
+  alert.mockRestore();
+});

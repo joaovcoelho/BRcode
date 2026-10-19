@@ -112,6 +112,15 @@ adb shell rm -rf /sdcard/Download/demo
 adb push "$DEMO" /sdcard/Download/demo > /dev/null
 
 # Helpers for journey steps ------------------------------------------------
+# Every adb call from here on is bounded (no coreutils timeout on macOS: perl alarm + exec). A frozen
+# device, or a host that went to sleep mid-run, fails the run loudly instead of hanging it.
+ADB_BIN=$(command -v adb)
+adb() {
+  local rc=0
+  perl -e 'alarm shift; exec @ARGV' "${ADB_TIMEOUT:-120}" "$ADB_BIN" "$@" || rc=$?
+  [ "$rc" != 142 ] || echo "[smoke] FAIL: adb timed out after ${ADB_TIMEOUT:-120}s: adb $*" >&2
+  return "$rc"
+}
 read -r DEV_W DEV_H < <(adb shell wm size | tail -1 | sed 's/.*: //; s/x/ /' | tr -d '\r')
 tap() { adb shell input tap $(($1 * DEV_W / 1080)) $(($2 * DEV_H / 2400)); sleep 1; }
 shot() { adb exec-out screencap -p > "$OUT/$1.png"; log "shot $OUT/$1.png"; }

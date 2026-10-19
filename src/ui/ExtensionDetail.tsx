@@ -125,12 +125,15 @@ export function ExtensionDetail(props: {
   detail: MarketplaceDetail;
   installedVersion?: string;
   updateTo?: string;
+  /** An install or update of this id is in flight: Install/Update is disabled. */
+  busy?: boolean;
   onBack: () => void;
   onInstall: () => void;
   onUninstall: () => void;
 }): React.JSX.Element {
   const {detail: d, installedVersion} = props;
   const action = !installedVersion ? 'Install' : props.updateTo ? 'Update' : 'Uninstall';
+  const busy = !!props.busy && action !== 'Uninstall';
   return (
     <View testID={`extension-detail-${d.id}`}>
       <Pressable style={styles.back} accessibilityLabel="Back to results" onPress={props.onBack}>
@@ -156,8 +159,10 @@ export function ExtensionDetail(props: {
       <Text style={styles.warn}>{COMPAT_NOTICE}</Text>
       <Pressable
         testID="extension-detail-action"
-        style={styles.action}
+        style={[styles.action, busy ? styles.busy : null]}
         accessibilityLabel={`${action} ${d.id}`}
+        disabled={busy}
+        accessibilityState={{disabled: busy}}
         onPress={action === 'Uninstall' ? props.onUninstall : props.onInstall}>
         <Text style={styles.actionText}>{action}</Text>
       </Pressable>
@@ -174,6 +179,7 @@ const styles = StyleSheet.create({
   badge: {color: '#fff', backgroundColor: '#007acc', alignSelf: 'flex-start', paddingHorizontal: 6, marginVertical: 4},
   warn: {color: '#cca700', fontSize: 14, marginVertical: 4},
   action: {minHeight: 44, justifyContent: 'center', alignItems: 'center', backgroundColor: '#0e639c', marginVertical: 8},
+  busy: {opacity: 0.5},
   actionText: {color: '#fff', fontSize: 15},
   h: {color: '#eee', fontSize: 17, marginTop: 12},
   p: {color: '#ccc', fontSize: 14, marginTop: 6},

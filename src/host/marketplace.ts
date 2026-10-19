@@ -6,7 +6,9 @@
 
 // U8b: Open VSX client (search, detail, update check) and the sha256-checked install that hands the
 // download to the U8 path. Every request passes online(), which refuses without network consent
-// (T4) and logs "[mkt] GET <url>", so a device run can prove that no request was made.
+// (T4) or a non-https URL and logs "[mkt] GET <url>", so a device run can prove that no request was made.
+// Consent and the registry URL are read from the user layer only: a workspace .brcode/settings.json
+// (any repo the user opens) must not grant network access or swap the registry.
 
 import {contributeCommand} from './commands';
 import {getConfiguration, updateConfiguration} from './configuration';
@@ -18,7 +20,7 @@ export const CONSENT_KEY = 'brcode.network.marketplace';
 const PAGE = 20;
 
 export type Consent = 'ask' | 'allow' | 'deny';
-export type MarketplaceErrorCode = 'NoConsent' | 'Network' | 'Sha256Mismatch';
+export type MarketplaceErrorCode = 'NoConsent' | 'Insecure' | 'Network' | 'Sha256Mismatch';
 
 export type MarketplaceRow = {
   id: string;
@@ -56,7 +58,7 @@ function mktError(code: MarketplaceErrorCode, message: string): Error & {code: M
 }
 
 export function marketplaceConsent(): Consent {
-  const v = getConfiguration(CONSENT_KEY);
+  const v = getConfiguration(CONSENT_KEY, 'user');
   return v === 'allow' || v === 'deny' ? v : 'ask';
 }
 
@@ -89,13 +91,17 @@ export function registerMarketplace(): void {
 }
 
 export function registryUrl(): string {
-  const v = getConfiguration(REGISTRY_KEY);
+  const v = getConfiguration(REGISTRY_KEY, 'user');
   return (typeof v === 'string' && v ? v : DEFAULT_REGISTRY).replace(/\/+$/, '');
 }
 
 function online(url: string): void {
   if (marketplaceConsent() !== 'allow') {
     throw mktError('NoConsent', 'network access for the marketplace is not allowed');
+  }
+  // Registry, sha256, README and VSIX URLs all pass here; the registry metadata supplies the last three.
+  if (!/^https:\/\//i.test(url)) {
+    throw mktError('Insecure', `refusing a non-https marketplace URL: ${url}`);
   }
   console.log(`[mkt] GET ${url}`);
 }
