@@ -8,10 +8,14 @@ package com.brcode.app
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.inputmethod.InputMethodManager
+import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.WritableMap
 import com.facebook.react.module.annotations.ReactModule
 import com.facebook.react.uimanager.SimpleViewManager
 import com.facebook.react.uimanager.ThemedReactContext
+import com.facebook.react.uimanager.UIManagerHelper
 import com.facebook.react.uimanager.ViewManagerDelegate
+import com.facebook.react.uimanager.events.Event
 import com.facebook.react.viewmanagers.BRTerminalViewManagerDelegate
 import com.facebook.react.viewmanagers.BRTerminalViewManagerInterface
 import com.termux.terminal.TermBridge
@@ -54,6 +58,13 @@ class BRTerminalViewManager :
     }
   }
 
+  override fun setCtrlArmed(view: TerminalView, value: Boolean) {
+    (view.tag as Client).ctrlArmed = value
+  }
+
+  override fun getExportedCustomDirectEventTypeConstants(): Map<String, Any> =
+    mapOf(CtrlUsedEvent.NAME to mapOf("registrationName" to "onCtrlUsed"))
+
   override fun onDropViewInstance(view: TerminalView) {
     (view.tag as? Client)?.bridge?.view = null
     super.onDropViewInstance(view)
@@ -62,6 +73,7 @@ class BRTerminalViewManager :
   /** TerminalViewClient: tap shows the soft keyboard, pinch changes the font size. */
   private class Client(private val view: TerminalView) : TerminalViewClient {
     var bridge: TermBridge? = null
+    var ctrlArmed = false
     private var fontDp = DEFAULT_FONT_DP
 
     fun fontPx(): Int = (fontDp * view.resources.displayMetrics.scaledDensity).toInt()
@@ -95,9 +107,16 @@ class BRTerminalViewManager :
 
     override fun onLongPress(event: MotionEvent) = false
 
-    // ponytail: the ExtraKeys sticky Ctrl does not reach the native view yet; a `ctrlArmed`
-    // prop plus a consumed event would wire it.
-    override fun readControlKey() = false
+    /** Read once per typed key: an armed Ctrl applies to that key, then JS disarms it. */
+    override fun readControlKey(): Boolean {
+      if (!ctrlArmed) {
+        return false
+      }
+      ctrlArmed = false
+      UIManagerHelper.getEventDispatcherForReactTag(view.context as ThemedReactContext, view.id)
+        ?.dispatchEvent(CtrlUsedEvent(UIManagerHelper.getSurfaceId(view), view.id))
+      return true
+    }
 
     override fun readAltKey() = false
 
@@ -129,6 +148,17 @@ class BRTerminalViewManager :
 
     override fun logStackTrace(tag: String, e: Exception) {
       android.util.Log.e(tag, "", e)
+    }
+  }
+
+  private class CtrlUsedEvent(surfaceId: Int, viewId: Int) :
+    Event<CtrlUsedEvent>(surfaceId, viewId) {
+    override fun getEventName() = NAME
+
+    override fun getEventData(): WritableMap = Arguments.createMap()
+
+    companion object {
+      const val NAME = "topCtrlUsed"
     }
   }
 

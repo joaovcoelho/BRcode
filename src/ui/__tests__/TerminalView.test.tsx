@@ -33,9 +33,15 @@ test('line mode renders the text; a native session id renders BRTerminalView bou
   const line = render(<TerminalView text="$ ls" />);
   expect(line.root.findByProps({testID: 'term-text'}).props.children).toBe('$ ls');
 
-  const native = render(<TerminalView text="ignored" nativeSessionId="s1" />);
+  const onCtrlUsed = jest.fn();
+  const native = render(
+    <TerminalView text="ignored" nativeSessionId="s1" ctrlArmed onCtrlUsed={onCtrlUsed} />,
+  );
   const host = native.root.findByProps({testID: 'term-native'});
   expect(host.props.sessionId).toBe('s1');
+  expect(host.props.ctrlArmed).toBe(true);
+  host.props.onCtrlUsed();
+  expect(onCtrlUsed).toHaveBeenCalledTimes(1);
   expect(native.root.findAllByProps({testID: 'term-text'})).toHaveLength(0);
 });
 

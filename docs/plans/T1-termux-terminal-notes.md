@@ -58,7 +58,9 @@ and is not used.
 7. **Input.** Tap focuses the view and shows the soft keyboard (`InputMethodManager.showSoftInput`).
    TerminalView's own `InputConnection` turns IME text and hardware keys into PTY bytes. The
    ExtraKeys row shows whenever the native terminal is on screen with the keyboard up. Its keys
-   write bytes directly through `NativeBRCorePty.write`.
+   write bytes directly through `NativeBRCorePty.write`. Sticky Ctrl is the `ctrlArmed` prop:
+   `TerminalViewClient.readControlKey()` applies it to the next typed key and fires `onCtrlUsed`,
+   and JS disarms the key.
 
 8. **Fallback.** Setting `"brcode.terminal.renderer": "native"` turns the new renderer on. Any
    other value or no value keeps the line-mode renderer. The default flips once there is an
@@ -80,8 +82,6 @@ Not verified: anything on device. `assembleDebug` (the C++ codegen part) was not
 session.
 
 Remaining:
-- Sticky Ctrl from ExtraKeys into the native view (a `ctrlArmed` prop read by
-  `TerminalViewClient.readControlKey()`, plus a `onCtrlConsumed` event to disarm the JS state).
 - Colors and theme (TerminalEmulator defaults to its own palette; map to `#1e1e1e` tokens), font
   size persisted to settings, a cursor blink rate.
 - Text selection uses Termux's floating action mode. Check that it works inside the RN Activity.
@@ -101,10 +101,12 @@ Remaining:
    changes.
 5. `vi /tmp/x` (or `busybox vi`), insert text, Esc from ExtraKeys, `:wq`. Run `top`, quit with
    `q`. Run `less` on a long file. All three should draw full-screen and restore the prompt.
-6. Pinch to zoom changes the font, and cols/rows follow. Fling scrolls back through `seq 1 3000`.
+6. ExtraKeys Ctrl, then `r` on the soft keyboard, starts reverse search (^R) and the Ctrl key
+   un-highlights.
+7. Pinch to zoom changes the font, and cols/rows follow. Fling scrolls back through `seq 1 3000`.
    Long-press selects text and Copy works.
-7. In the workspace, `touch newfile` then check that the explorer shows it about 1 s later. That
+8. In the workspace, `touch newfile` then check that the explorer shows it about 1 s later. That
    proves OSC 633;D still reaches `commandEndSync` → `syncPosix`.
-8. Switch to Problems and back. Scrollback is intact. Type `exit`. `[exit 0]` shows and Restart
+9. Switch to Problems and back. Scrollback is intact. Type `exit`. `[exit 0]` shows and Restart
    appears.
-9. Remove the setting and reload. The line-mode terminal works as before.
+10. Remove the setting and reload. The line-mode terminal works as before.

@@ -992,10 +992,11 @@ export function EditorShell() {
     }
   };
 
-  // Native view: keys go straight to the PTY; there is no line-mode input to append to.
-  // ponytail: sticky Ctrl is not wired to the native view yet (needs a ctrlArmed prop + event).
+  // Native view: keys go straight to the PTY; sticky Ctrl is applied by the view (ctrlArmed).
   const onNativeTermKey = (key: string) => {
-    if (key !== 'Ctrl') {
+    if (key === 'Ctrl') {
+      setCtrlArmed((on) => !on);
+    } else {
       termBytes(terminalKeyBytes(key));
     }
   };
@@ -1653,6 +1654,8 @@ export function EditorShell() {
         onRun={() => void runTerm()}
         termPlaceholder={termMode === 'probe' ? PROBE_LABEL : ''}
         termNativeId={termNativeId}
+        termCtrlArmed={ctrlArmed}
+        onTermCtrlUsed={() => setCtrlArmed(false)}
         termCwd={term.current.session?.cwd ?? getWorkspaceIdentity()?.posixRoot ?? ''}
         showRestart={termMode === 'exited'}
         onRestart={() => void onRestartTerm()}

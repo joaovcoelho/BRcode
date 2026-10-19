@@ -22,9 +22,13 @@ import BRTerminalView from '../../specs/BRTerminalViewNativeComponent';
 export function TerminalView({
   text,
   nativeSessionId,
+  ctrlArmed,
+  onCtrlUsed,
 }: {
   text: string;
   nativeSessionId?: string | null;
+  ctrlArmed?: boolean;
+  onCtrlUsed?: () => void;
 }) {
   const scroll = useRef<ScrollViewInstance>(null);
   const following = useRef(true);
@@ -33,7 +37,15 @@ export function TerminalView({
     following.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - 24;
   };
   if (nativeSessionId) {
-    return <BRTerminalView testID="term-native" sessionId={nativeSessionId} style={styles.native} />;
+    return (
+      <BRTerminalView
+        testID="term-native"
+        sessionId={nativeSessionId}
+        ctrlArmed={!!ctrlArmed}
+        onCtrlUsed={onCtrlUsed}
+        style={styles.native}
+      />
+    );
   }
   return (
     <ScrollView

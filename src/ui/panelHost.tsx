@@ -47,6 +47,8 @@ export function PanelHost(props: {
   termPlaceholder?: string;
   /** Session rendered by the native Termux view (T1); hides the line-mode input. */
   termNativeId?: string | null;
+  termCtrlArmed?: boolean;
+  onTermCtrlUsed?: () => void;
   termCwd?: string;
   showRestart?: boolean;
   onRestart?: () => void;
@@ -116,7 +118,12 @@ export function PanelHost(props: {
               {termCwd}
             </Text>
           ) : null}
-          <TerminalView text={termLog || termPlaceholder} nativeSessionId={props.termNativeId} />
+          <TerminalView
+            text={termLog || termPlaceholder}
+            nativeSessionId={props.termNativeId}
+            ctrlArmed={props.termCtrlArmed}
+            onCtrlUsed={props.onTermCtrlUsed}
+          />
           <View style={styles.termInputRow}>
             {props.termNativeId ? null : (
               <>
