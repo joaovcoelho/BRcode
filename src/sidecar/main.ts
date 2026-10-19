@@ -10,7 +10,8 @@
 // Hermes side (src/core/extHost.ts), NDJSON over stdio:
 //   -> {type:'VSCODE_EXTHOST_IPC_READY'}         at once
 //   <- StartDTO                                    first line
-//   -> {type:'commands', items}                    contributed commands of the runnable extensions
+//   -> {type:'commands', items, removed?}          contributed commands of the runnable extensions
+//   <- {type:'delta', disabledExtensionIds}        rescan; add/remove through $deltaExtensions
 //   -> {type:'initialized', pid, socket, ms, ...}  vendor host Initialized, config + workspace sent
 //   <- {type:'rpc', id, name, args}  -> {type:'rpcResult'|'rpcError', id, ...}
 //   <- {type:'document', ...} -> {type:'diagnostics'|'output', ...}   see features.ts
@@ -33,7 +34,8 @@ import {NodeSocket} from '../../vendor/vscode/src/vs/base/parts/ipc/node/ipc.net
 import {ExtHostContext, MainContext} from '../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol.js';
 import {isMessageOfType, MessageType} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/extensionHostProtocol.js';
 import {RPCProtocol} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/rpcProtocol.js';
-import {featureHandlers, isFeatureRequest, learnLanguages, provide, syncDocument} from './features.js';
+import {activationEventsOf, configurationDefaults, contributedCommands, scanExtensions} from './extensions.js';
+import {featureHandlers, isFeatureRequest, learnLanguages, openLanguages, provide, syncDocument} from './features.js';
 import {createActors} from './mainThread.js';
 
 export type StartDTO = {
@@ -58,6 +60,9 @@ const t0 = Date.now();
 const commands = new Set<string>();
 let rpc: RPCProtocol | undefined;
 let host: cp.ChildProcess | undefined;
+let current: StartDTO | undefined;
+let running: Json[] = [];
+let versionId = 1;
 
 function emit(msg: Json): void {
   process.stdout.write(JSON.stringify(msg) + '\n');
@@ -65,70 +70,6 @@ function emit(msg: Json): void {
 
 function log(text: string): void {
   emit({type: 'log', text: text.length > 2000 ? text.slice(0, 2000) + '...' : text});
-}
-
-function scanExtensions(dto: StartDTO): {runnable: Json[]; restricted: string[]} {
-  const disabled = new Set(dto.disabledExtensionIds.map(id => id.toLowerCase()));
-  const runnable: Json[] = [];
-  const restricted: string[] = [];
-  let entries: string[] = [];
-  try {
-    entries = fs.readdirSync(dto.extensionsDir).sort();
-  } catch {
-    // no extensions installed yet
-  }
-  for (const entry of entries) {
-    if (entry.startsWith('.')) {
-      continue; // .staging-* from a VSIX install in progress
-    }
-    const location = path.join(dto.extensionsDir, entry);
-    let pkg: Json;
-    try {
-      pkg = JSON.parse(fs.readFileSync(path.join(location, 'package.json'), 'utf8'));
-    } catch {
-      continue;
-    }
-    if (typeof pkg.name !== 'string') {
-      continue;
-    }
-    const publisher = typeof pkg.publisher === 'string' ? pkg.publisher : 'brcode';
-    const id = `${publisher}.${pkg.name}`;
-    if (disabled.has(id.toLowerCase())) {
-      continue;
-    }
-    if (!dto.trusted && pkg.main) {
-      restricted.push(id);
-      continue;
-    }
-    runnable.push({
-      ...pkg,
-      publisher,
-      version: typeof pkg.version === 'string' ? pkg.version : '0.0.0',
-      engines: pkg.engines ?? {vscode: '*'},
-      identifier: {value: id, _lower: id.toLowerCase()},
-      extensionLocation: URI.file(location).toJSON(),
-      isBuiltin: false,
-      isUserBuiltin: false,
-      isUnderDevelopment: false,
-      targetPlatform: 'undefined',
-      preRelease: false,
-    });
-  }
-  return {runnable, restricted};
-}
-
-function contributedCommands(runnable: Json[]): Array<{id: string; title: string}> {
-  const out: Array<{id: string; title: string}> = [];
-  for (const ext of runnable) {
-    const list = (ext.contributes as {commands?: unknown} | undefined)?.commands;
-    for (const raw of Array.isArray(list) ? list : []) {
-      if (raw && typeof raw.command === 'string' && typeof raw.title === 'string') {
-        // ponytail: %nls% titles stay as keys until U8 resolves package.nls.json.
-        out.push({id: raw.command, title: typeof raw.category === 'string' ? `${raw.category}: ${raw.title}` : raw.title});
-      }
-    }
-  }
-  return out;
 }
 
 function initData(dto: StartDTO, runnable: Json[], workspaceId: string, name: string): Json {
@@ -155,9 +96,7 @@ function initData(dto: StartDTO, runnable: Json[], workspaceId: string, name: st
       versionId: 1,
       allExtensions: runnable,
       myExtensions: runnable.map(e => e.identifier),
-      activationEvents: Object.fromEntries(
-        runnable.map(e => [(e.identifier as {value: string}).value, Array.isArray(e.activationEvents) ? e.activationEvents : []]),
-      ),
+      activationEvents: activationEventsOf(runnable),
     },
     telemetryInfo: {sessionId: 'brcode', machineId: 'brcode', sqmId: '', devDeviceId: 'brcode', firstSessionDate: new Date(0).toUTCString()},
     logLevel: 3, // Info
@@ -171,6 +110,16 @@ function initData(dto: StartDTO, runnable: Json[], workspaceId: string, name: st
 }
 
 const emptyModel = () => ({contents: {}, keys: [], overrides: []});
+const configData = (runnable: Json[]) => ({
+  defaults: configurationDefaults(runnable),
+  policy: emptyModel(),
+  application: emptyModel(),
+  userLocal: emptyModel(),
+  userRemote: emptyModel(),
+  workspace: emptyModel(),
+  folders: [],
+  configurationScopes: [],
+});
 
 function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: string, name: string): RPCProtocol {
   const r = new RPCProtocol(protocol);
@@ -178,16 +127,7 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
   for (const id of Object.values(MainContext)) {
     r.set(id, actor(id.sid) as never);
   }
-  r.getProxy(ExtHostContext.ExtHostConfiguration).$initializeConfiguration({
-    defaults: emptyModel(),
-    policy: emptyModel(),
-    application: emptyModel(),
-    userLocal: emptyModel(),
-    userRemote: emptyModel(),
-    workspace: emptyModel(),
-    folders: [],
-    configurationScopes: [],
-  });
+  r.getProxy(ExtHostContext.ExtHostConfiguration).$initializeConfiguration(configData(running) as never);
   // ponytail: the host only sees the open workspace, but nothing stops extension code from reading
   // other workspaces under filesDir; real isolation needs an Android isolatedProcess (deferred).
   r.getProxy(ExtHostContext.ExtHostWorkspace).$initializeWorkspace(
@@ -201,6 +141,8 @@ function start(dto: StartDTO): void {
   const name = dto.name || path.basename(dto.posixRoot);
   const workspaceId = path.basename(dto.posixRoot);
   const {runnable, restricted} = scanExtensions(dto);
+  current = dto;
+  running = runnable;
   learnLanguages(runnable);
   emit({type: 'commands', items: contributedCommands(runnable)});
   if (restricted.length) {
@@ -254,6 +196,55 @@ function start(dto: StartDTO): void {
   });
 }
 
+const idOf = (e: Json) => (e.identifier as {value: string}).value;
+
+/**
+ * KTD27: install and enable add through $deltaExtensions, no restart; a disable or uninstall of a
+ * never-activated extension removes it the same way (Hermes restarts the host for activated ones).
+ */
+async function applyDelta(msg: {disabledExtensionIds?: unknown}): Promise<void> {
+  if (!rpc || !current) {
+    return;
+  }
+  const disabled = Array.isArray(msg.disabledExtensionIds) ? msg.disabledExtensionIds.map(String) : current.disabledExtensionIds;
+  current = {...current, disabledExtensionIds: disabled};
+  const {runnable} = scanExtensions(current);
+  const before = new Set(running.map(idOf));
+  const after = new Set(runnable.map(idOf));
+  const toAdd = runnable.filter(e => !before.has(idOf(e)));
+  const toRemove = running.filter(e => !after.has(idOf(e)));
+  running = runnable;
+  if (!toAdd.length && !toRemove.length) {
+    return;
+  }
+  learnLanguages(toAdd);
+  rpc.getProxy(ExtHostContext.ExtHostConfiguration).$acceptConfigurationChanged(configData(runnable) as never, {
+    keys: configurationDefaults([...toAdd, ...toRemove]).keys,
+    overrides: [],
+  });
+  const removeIds = toRemove.map(e => e.identifier);
+  await rpc.getProxy(ExtHostContext.ExtHostExtensionService).$deltaExtensions({
+    versionId: ++versionId,
+    toAdd: toAdd as never,
+    toRemove: removeIds as never,
+    addActivationEvents: activationEventsOf(toAdd),
+    myToAdd: toAdd.map(e => e.identifier) as never,
+    myToRemove: removeIds as never,
+  });
+  emit({type: 'commands', items: contributedCommands(toAdd), removed: contributedCommands(toRemove).map(c => c.id)});
+  log(`delta: +${toAdd.map(idOf).join(',') || '-'} -${toRemove.map(idOf).join(',') || '-'}`);
+  // The host fires each activation event once, so an added extension whose event already fired
+  // (an open python file, '*') is activated by id, as the workbench does after a delta.
+  const fired = new Set(['*', 'onStartupFinished', ...openLanguages().map(l => `onLanguage:${l}`)]);
+  const service = rpc.getProxy(ExtHostContext.ExtHostExtensionService);
+  for (const ext of toAdd) {
+    const activationEvent = (ext.activationEvents as string[]).find(e => fired.has(e));
+    if (activationEvent) {
+      await service.$activate(ext.identifier as never, {startup: false, extensionId: ext.identifier as never, activationEvent});
+    }
+  }
+}
+
 async function handleRpc(msg: {id: number; name: string; args?: unknown}): Promise<void> {
   try {
     if (!rpc) {
@@ -291,6 +282,8 @@ function onLine(line: string): void {
     if (typeof d.uri === 'string' && typeof d.text === 'string') {
       syncDocument(rpc, d.uri, d.text, typeof d.versionId === 'number' ? d.versionId : undefined);
     }
+  } else if (msg.type === 'delta') {
+    applyDelta(msg as {disabledExtensionIds?: unknown}).catch(err => log(`delta failed: ${err instanceof Error ? err.message : String(err)}`));
   } else if (msg.type === 'rpc' && typeof msg.id === 'number' && typeof msg.name === 'string') {
     void handleRpc(msg as {id: number; name: string; args?: unknown});
   }

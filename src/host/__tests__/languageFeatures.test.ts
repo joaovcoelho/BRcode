@@ -32,6 +32,7 @@ jest.mock('../../../specs/NativeBRCoreProc', () => ({
       throw new Error('not found');
     }),
     execFile: jest.fn(),
+    prepareEh: jest.fn(async () => '/data/user/0/com.brcode.app/files/eh/dist'),
   },
 }));
 

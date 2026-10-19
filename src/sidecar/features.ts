@@ -123,6 +123,11 @@ function languageOf(uri: URI): string {
   return languageByExt.get(path.extname(uri.path).toLowerCase()) ?? 'plaintext';
 }
 
+/** Languages of the mirrored documents: their onLanguage events already fired. */
+export function openLanguages(): string[] {
+  return [...new Set([...docs.values()].map(d => d.languageId))];
+}
+
 export function syncDocument(rpc: RPCProtocol, raw: string, text: string, versionId?: number): void {
   const uri = URI.parse(raw);
   const key = uri.toString();

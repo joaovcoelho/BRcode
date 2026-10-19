@@ -74,7 +74,7 @@ function startSidecar(trusted: boolean, preArgs: string[] = []) {
     disabledExtensionIds: [],
     quality: 'stable',
   });
-  return {child, msgs, send, waitFor, files};
+  return {child, msgs, send, waitFor, files, extensionsDir};
 }
 
 const children: ChildProcess[] = [];
@@ -120,6 +120,42 @@ const children: ChildProcess[] = [];
     children.push(s.child);
     const line = await s.waitFor(m => m.type === 'log' && /brcode-noop activated/.test(String(m.text)));
     expect(line.text).toContain('platform=linux os=linux real=android');
+  }, 30000);
+
+  test('a delta adds an NLS-titled extension with its configuration defaults, then removes it', async () => {
+    const s = startSidecar(true);
+    children.push(s.child);
+    await s.waitFor(m => m.type === 'initialized');
+    const dir = path.join(s.extensionsDir, 'brcode.brcode-nls-0.0.1');
+    fs.mkdirSync(dir);
+    fs.writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({
+        name: 'brcode-nls',
+        publisher: 'brcode',
+        version: '0.0.1',
+        main: './extension.js',
+        activationEvents: ['onStartupFinished'], // already fired: activated by id after the delta
+        contributes: {
+          commands: [{command: 'brcodeNls.hi', title: '%hi.title%', category: '%cat%'}],
+          configuration: {properties: {'brcodeNls.greeting': {type: 'string', default: 'hi'}}},
+        },
+      }),
+    );
+    fs.writeFileSync(path.join(dir, 'package.nls.json'), JSON.stringify({'hi.title': 'Say Hi', cat: 'NLS'}));
+    fs.writeFileSync(
+      path.join(dir, 'extension.js'),
+      "exports.activate = () => { require('vscode').commands.registerCommand('brcodeNls.hi', () => require('vscode').workspace.getConfiguration('brcodeNls').get('greeting')); };\n",
+    );
+    s.send({type: 'delta', disabledExtensionIds: []});
+    const added = await s.waitFor(m => m.type === 'commands' && Array.isArray(m.items) && m.items.length > 0 && !!m.removed);
+    expect(added.items).toEqual([{id: 'brcodeNls.hi', title: 'NLS: Say Hi'}]);
+    await s.waitFor(m => m.type === 'activated' && m.id === 'brcode.brcode-nls');
+    s.send({type: 'rpc', id: 7, name: 'executeContributedCommand', args: 'brcodeNls.hi'});
+    expect((await s.waitFor(m => m.type === 'rpcResult' && m.id === 7)).result).toBe('hi');
+    s.send({type: 'delta', disabledExtensionIds: ['brcode.brcode-nls']});
+    const gone = await s.waitFor(m => m.type === 'commands' && Array.isArray(m.removed) && m.removed.length > 0);
+    expect(gone.removed).toEqual(['brcodeNls.hi']);
   }, 30000);
 
   test('an untrusted workspace runs in restricted mode', async () => {

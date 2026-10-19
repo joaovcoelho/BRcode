@@ -24,7 +24,7 @@ function forHost(position?: FeaturePosition): FeaturePosition | undefined {
 }
 
 export function registerLanguageFeatures(): void {
-  // providers live on the Node sidecar (eh-bootstrap vscode.languages)
+  // providers live on the Node sidecar (src/sidecar/features.ts)
 }
 
 export async function completeItems(position?: FeaturePosition): Promise<CompletionDTO[]> {
@@ -35,7 +35,7 @@ export async function completeItems(position?: FeaturePosition): Promise<Complet
     // ponytail: EH not ready → skip contributed completions
   }
   const snippets = await loadSnippetCompletions();
-  return [...ehItems, ...snippets];
+  return [...ehItems, ...snippets, ...enabledExtensionSnippets(position?.uri)];
 }
 
 export async function hoverAt(position?: FeaturePosition): Promise<string> {
@@ -63,6 +63,17 @@ export async function formatText(text?: string): Promise<string | undefined> {
     return mapFormat(await invokeMainThread('provideDocumentFormattingEdits', {text}));
   } catch {
     return undefined;
+  }
+}
+
+function enabledExtensionSnippets(uri?: string): CompletionDTO[] {
+  const {contributedLanguage, extensionSnippets} = require('./extensions') as typeof import('./extensions');
+  const {languageOf} = require('../ui/languageOf') as typeof import('../ui/languageOf');
+  const name = uri ? decodeURIComponent(uri).replace(/^.*[/:]/, '') : '';
+  try {
+    return extensionSnippets(name ? contributedLanguage(name) ?? languageOf(name) : undefined);
+  } catch {
+    return []; // no configuration service (unit tests)
   }
 }
 

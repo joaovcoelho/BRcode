@@ -102,7 +102,7 @@ describe('G-EH', () => {
     bootServices();
     registerCommands();
     registerExtHost();
-    proc.prepareEh.mockResolvedValue('');
+    proc.prepareEh.mockResolvedValue('/data/user/0/com.brcode.app/files/eh/dist');
   });
 
   afterEach(async () => {
@@ -244,8 +244,18 @@ describe('G-EH', () => {
     expect(isNoopActivated()).toBe(false);
   });
 
-  test('native spawn without assets/eh: which(node) symlink farm, shim sibling, lines split across reads', async () => {
+  test('an APK without assets/eh crashes instead of running a shim', async () => {
+    proc.prepareEh.mockResolvedValueOnce('');
+    const { spawn } = mockSpawn();
+    setExtHostSpawn(spawn);
+    const status = await startExtHost({ posixRoot: POSIX, execPath: EXEC });
+    expect(status).toMatchObject({ state: 'crashed', lastError: 'this APK ships no extension host (assets/eh)' });
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  test('native spawn: which(node) symlink farm, lines split across reads', async () => {
     const BIN = '/data/user/0/com.brcode.app/files/bin';
+    const DIST = '/data/user/0/com.brcode.app/files/eh/dist';
     proc.which.mockResolvedValueOnce(`${BIN}/node`);
     proc.spawn.mockResolvedValueOnce({ id: 's1', pid: 99 });
     const chunks = ['{"type":"VSCODE_EXT', 'HOST_IPC_READY"}\n{"type":"initia'];
@@ -257,7 +267,7 @@ describe('G-EH', () => {
     expect(status).toEqual({ state: 'ready', protocol: 'vscode-ext-host', pid: 99 });
     expect(proc.spawn).toHaveBeenCalledWith(
       `${BIN}/node`,
-      [`${BIN}/eh-bootstrap.js`, 'stable', EXT_DIR],
+      ['--require', `${DIST}/eh-preload.cjs`, `${DIST}/sidecar.js`],
       '/tmp/brcode-ws',
     );
   });

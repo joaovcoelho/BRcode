@@ -129,3 +129,12 @@ export function wireExtHostSidecar(): void {
   };
   getServices().get(IExtHostService).setHooks(hooks);
 }
+
+/** KTD27: rescan in the running host through $deltaExtensions; false when it is not ready. */
+export function deltaExtHost(disabledExtensionIds: string[]): boolean {
+  return getServices().get(IExtHostService).deltaExtensions(disabledExtensionIds);
+}
+
+export function isExtensionActivated(id: string): boolean {
+  return getServices().get(IExtHostService).isActivated(id);
+}

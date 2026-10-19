@@ -5,7 +5,7 @@
  */
 
 import {createDecorator, getServices} from './instantiation';
-import {contributeCommand} from './commands';
+import {contributeCommand, removeCommand} from './commands';
 import {asFileUri, toAbs} from './files';
 import type {MarkerDTO} from './markers';
 import type {Spec as ProcSpec} from '../../specs/NativeBRCoreProc';
@@ -85,6 +85,10 @@ export interface IExtHostService {
   setSpawn(spawn: ExtHostSpawnAdapter | undefined): void;
   setHooks(hooks: SidecarHooks | undefined): void;
   isNoopActivated(): boolean;
+  /** Ids the running host reported activated since it started. */
+  isActivated(id: string): boolean;
+  /** KTD27: the sidecar rescans and adds or removes through $deltaExtensions; false when not ready. */
+  deltaExtensions(disabledExtensionIds: string[]): boolean;
 }
 
 export const IExtHostService = createDecorator<IExtHostService>('extHostService');
@@ -117,6 +121,24 @@ class ExtHostSupervisor implements IExtHostService {
   private lastLine = '';
   /** Bumped by stop() and each boot: a boot that awaited past a newer one gives up. */
   private generation = 0;
+  private activated = new Set<string>();
+  /** Palette entries the sidecar contributed; a new host re-sends those still enabled. */
+  private contributed = new Set<string>();
+
+  isActivated(id: string): boolean {
+    return this.activated.has(id.toLowerCase());
+  }
+
+  deltaExtensions(disabledExtensionIds: string[]): boolean {
+    if (this.state !== 'ready' || !this.child?.write) {
+      return false;
+    }
+    if (this.lastDto) {
+      this.lastDto = {...this.lastDto, disabledExtensionIds};
+    }
+    this.child.write(JSON.stringify({type: 'delta', disabledExtensionIds}) + '\n');
+    return true;
+  }
 
   setSpawn(spawn: ExtHostSpawnAdapter | undefined): void {
     this.spawnAdapter = spawn;
@@ -193,6 +215,9 @@ class ExtHostSupervisor implements IExtHostService {
     this.pid = undefined;
     this.noopActivated = false;
     this.lastLine = '';
+    this.activated.clear();
+    this.contributed.forEach(removeCommand);
+    this.contributed.clear();
 
     let execPath: string;
     try {
@@ -226,10 +251,11 @@ class ExtHostSupervisor implements IExtHostService {
     const quality: ExtHostStartDTO['quality'] = 'stable';
     // KTD22: extensions and their state live in app storage, never in the mirrored workspace.
     const extensionsDir = dto?.extensionsDir ?? asFileUri(dirs.extensionsDir);
-    const args = dist
-      ? ['--require', `${dist}/eh-preload.cjs`, `${dist}/sidecar.js`]
-      : // ponytail: the hand-written shim runs only when the APK ships no assets/eh; U8 deletes it.
-        [sibling(execPath, 'eh-bootstrap.js'), quality, extensionsDir];
+    if (!dist) {
+      this.markCrashed(1, 'this APK ships no extension host (assets/eh)');
+      return this.getStatus();
+    }
+    const args = ['--require', `${dist}/eh-preload.cjs`, `${dist}/sidecar.js`];
     this.initLine =
       JSON.stringify({
         type: 'start',
@@ -343,12 +369,18 @@ class ExtHostSupervisor implements IExtHostService {
     }
     if (msg.type === 'activated' && typeof msg.id === 'string') {
       console.log(`[eh] activated ${msg.id}`);
+      this.activated.add(msg.id.toLowerCase());
       return;
     }
     if (msg.type === 'commands' && Array.isArray(msg.items)) {
+      for (const id of Array.isArray(msg.removed) ? msg.removed : []) {
+        removeCommand(String(id));
+        this.contributed.delete(String(id));
+      }
       for (const cmd of msg.items as Array<{id?: unknown; title?: unknown}>) {
         if (typeof cmd.id === 'string' && typeof cmd.title === 'string') {
           const id = cmd.id;
+          this.contributed.add(id);
           contributeCommand({id, title: cmd.title}, async () => this.invokeMainThread('executeContributedCommand', id));
         }
       }
@@ -447,6 +479,7 @@ type SidecarMsg = {
   id?: unknown;
   uri?: unknown;
   items?: unknown;
+  removed?: unknown;
   name?: unknown;
   text?: unknown;
   result?: unknown;
@@ -472,14 +505,6 @@ function isInitialized(line: string): boolean {
 function handshakePid(line: string): number | undefined {
   const pid = parseLine(line)?.pid;
   return typeof pid === 'number' ? pid : undefined;
-}
-
-function sibling(execPath: string, name: string): string {
-  const cut = Math.max(execPath.lastIndexOf('/'), execPath.lastIndexOf('\\'));
-  if (cut < 0) {
-    return name;
-  }
-  return `${execPath.slice(0, cut)}/${name}`;
 }
 
 async function resolveExecPath(explicit?: string): Promise<string> {

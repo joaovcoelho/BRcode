@@ -1,0 +1,10 @@
+{
+  "name": "brcode-snippets",
+  "publisher": "brcode",
+  "version": "0.0.1",
+  "displayName": "%displayName%",
+  "engines": {"vscode": "*"},
+  "contributes": {
+    "snippets": [{"language": "python", "path": "./snippets/python.json"}]
+  }
+}

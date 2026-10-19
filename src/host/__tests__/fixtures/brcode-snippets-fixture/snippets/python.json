@@ -1,0 +1,3 @@
+{
+  "Main guard": {"prefix": "ifmain", "body": ["if __name__ == '__main__':", "    main()"]}
+}

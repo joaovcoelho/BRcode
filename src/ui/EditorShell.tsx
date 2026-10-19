@@ -43,14 +43,10 @@ import { isUntitled, openUntitled, saveActive } from '../host/workingCopy';
 import { getConfiguration, updateConfiguration } from '../host/configuration';
 import {
   contributedLanguage,
-  contributedViews,
   installExtension,
-  listExtensions,
-  setEnablement,
-  subscribeExtensions,
-  type ExtensionDTO,
   customEditorPatterns,
 } from '../host/extensions';
+import { ExtensionsView, confirmCode } from './ExtensionsView';
 import {
   createWebview,
   customEditorHtml,
@@ -365,7 +361,6 @@ export function EditorShell() {
   const [debugStopped, setDebugStopped] = useState(getStopped());
   const [debugNote, setDebugNote] = useState(DEBUG_UNAVAILABLE);
   const [breakLines, setBreakLines] = useState<number[]>([]);
-  const [extensions, setExtensions] = useState<ExtensionDTO[]>([]);
   const [activeWebview, setActiveWebview] = useState<WebviewDTO | null>(null);
   const lineRef = useRef(1);
   const colRef = useRef(1);
@@ -579,11 +574,6 @@ export function EditorShell() {
   }, []);
 
   useEffect(() => subscribeDebug(pullDebug), [pullDebug]);
-
-  useEffect(() => {
-    setExtensions(listExtensions());
-    return subscribeExtensions(() => setExtensions(listExtensions()));
-  }, []);
 
   useEffect(() => {
     monaco.current?.font(fontSize);
@@ -1308,8 +1298,6 @@ export function EditorShell() {
       continueDebug();
     } else if (id === 'workbench.action.debug.stop') {
       stopDebug();
-    } else if (id === 'workbench.extensions.action.refresh') {
-      setExtensions(listExtensions());
     } else if (id === 'workbench.extensions.action.installVSIX') {
       setVsixError('');
       setVsixPath('');
@@ -1407,8 +1395,7 @@ export function EditorShell() {
       return;
     }
     try {
-      await installExtension(path);
-      setExtensions(listExtensions());
+      await installExtension(path, confirmCode);
       setVsixOpen(false);
       setVsixError('');
     } catch (err) {
@@ -1835,47 +1822,7 @@ export function EditorShell() {
           ))}
         </ScrollView>
       ) : (
-        <ScrollView testID="activity-extensions" style={styles.placeholderBox}>
-          <Pressable
-            testID="install-vsix"
-            style={styles.menuRow}
-            onPress={() => {
-              setVsixError('');
-              setVsixPath('');
-              setVsixOpen(true);
-            }}
-            accessibilityLabel="Install from VSIX"
-          >
-            <Text style={styles.menuLabel}>Install from VSIX</Text>
-          </Pressable>
-          {extensions.length === 0 ? (
-            <Text style={styles.placeholderText}>No extensions</Text>
-          ) : (
-            extensions.map((ext) => (
-              <Pressable
-                key={ext.id}
-                testID={`extension-${ext.id}`}
-                onPress={() =>
-                  void setEnablement(
-                    ext.id,
-                    ext.enablement === 'enabled' ? 'disabled' : 'enabled',
-                  )
-                }
-                style={styles.menuRow}
-                accessibilityLabel={`${ext.name} ${ext.version}`}
-              >
-                <Text style={styles.menuLabel}>
-                  {ext.name} {ext.version} · {ext.enablement}
-                </Text>
-              </Pressable>
-            ))
-          )}
-          {contributedViews().map((view) => (
-            <Text key={view.id} style={styles.placeholderText}>
-              {view.name}
-            </Text>
-          ))}
-        </ScrollView>
+        <ExtensionsView />
       )}
     </View>
   );
