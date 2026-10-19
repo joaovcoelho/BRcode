@@ -135,6 +135,9 @@ function mapCompletions(raw: unknown): CompletionDTO[] {
     if (typeof detail === 'string') {
       item.detail = detail;
     }
+    if ((row as {snippet?: unknown}).snippet === true) {
+      item.snippet = true;
+    }
     items.push(item);
   }
   return items;

@@ -143,6 +143,7 @@ require(['vs/editor/editor.main'], function () {
               label: item.label,
               kind: completionKinds[item.kind] || monaco.languages.CompletionItemKind.Text,
               insertText: item.insertText,
+              insertTextRules: item.snippet ? monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet : undefined,
               detail: item.detail,
               range: range
             };

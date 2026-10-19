@@ -75,6 +75,8 @@ jobs:
           key: vendor-deps-${{ runner.os }}-node24-${{ hashFiles('vendor/vscode/package-lock.json', 'vendor/vscode/build/package-lock.json', 'vendor/vscode/remote/package-lock.json') }}
       - run: node scripts/build-eh.js --android ${{ steps.vendor-deps.outputs.cache-hit == 'true' && '--skip-install' || '' }}
       - run: npx jest src/sidecar
+        env:
+          BRCODE_REQUIRE_EH: '1'
       - run: ./gradlew assembleDebug :app:testDebugUnitTest :app:lintDebug
         working-directory: android
       - name: APK ships git

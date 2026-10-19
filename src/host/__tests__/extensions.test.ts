@@ -302,7 +302,7 @@ describe('G-EXT', () => {
 
   test('snippets of an enabled extension complete for python and vanish when it is disabled', async () => {
     await installExtension(vsix(path.join(FIXTURES, 'brcode-snippets-fixture'), 's.vsix'));
-    const item = {label: 'ifmain', insertText: "if __name__ == '__main__':\n    main()", kind: 'snippet'};
+    const item = {label: 'ifmain', insertText: "if __name__ == '__main__':\n    main()", kind: 'snippet', snippet: true};
     expect(extensionSnippets('python')).toEqual([item]);
     expect(extensionSnippets('javascript')).toEqual([]);
     await setEnablement('brcode.brcode-snippets', 'disabled');

@@ -136,11 +136,10 @@ class ExtHostSupervisor implements IExtHostService {
   }
 
   deltaExtensions(disabledExtensionIds: string[]): boolean {
+    // Kept even when not ready: a (re)boot starts with it and Initialized sends what changed.
+    this.lastDto = {...this.lastDto, disabledExtensionIds};
     if (this.state !== 'ready' || !this.child?.write) {
       return false;
-    }
-    if (this.lastDto) {
-      this.lastDto = {...this.lastDto, disabledExtensionIds};
     }
     this.child.write(JSON.stringify({type: 'delta', disabledExtensionIds}) + '\n');
     return true;
@@ -366,6 +365,10 @@ class ExtHostSupervisor implements IExtHostService {
     if (this.state === 'starting' && isInitialized(line)) {
       clearTimeout(this.startTimer);
       this.markReady(line);
+      const disabled = this.lastDto?.disabledExtensionIds ?? [];
+      if (JSON.stringify(disabled) !== JSON.stringify(JSON.parse(this.initLine).disabledExtensionIds)) {
+        this.deltaExtensions(disabled); // enable/disable while it was starting
+      }
       console.log(`[eh] ready in ${Date.now() - this.spawnedAt} ms after extraction (extract ${extractMs} ms)`);
       finish();
     }

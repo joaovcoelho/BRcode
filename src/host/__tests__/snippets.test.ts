@@ -11,7 +11,7 @@ test('maps prefix and body to CompletionDTO', () => {
     'Print to console': {prefix: 'log', body: 'console.log($1);'},
   });
   expect(parseSnippetFile(json)).toEqual([
-    {label: 'log', insertText: 'console.log($1);', kind: 'snippet'},
+    {label: 'log', insertText: 'console.log($1);', kind: 'snippet', snippet: true},
   ]);
 });
 
@@ -20,7 +20,7 @@ test('joins array body with newline', () => {
     block: {prefix: 'fn', body: ['function $1() {', '  $0', '}']},
   });
   expect(parseSnippetFile(json)).toEqual([
-    {label: 'fn', insertText: 'function $1() {\n  $0\n}', kind: 'snippet'},
+    {label: 'fn', insertText: 'function $1() {\n  $0\n}', kind: 'snippet', snippet: true},
   ]);
 });
 
@@ -29,8 +29,8 @@ test('array prefix yields one completion per prefix', () => {
     log: {prefix: ['log', 'clog'], body: 'console.log($1);'},
   });
   expect(parseSnippetFile(json)).toEqual([
-    {label: 'log', insertText: 'console.log($1);', kind: 'snippet'},
-    {label: 'clog', insertText: 'console.log($1);', kind: 'snippet'},
+    {label: 'log', insertText: 'console.log($1);', kind: 'snippet', snippet: true},
+    {label: 'clog', insertText: 'console.log($1);', kind: 'snippet', snippet: true},
   ]);
 });
 

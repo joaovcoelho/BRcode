@@ -17,6 +17,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
+import {StringDecoder} from 'string_decoder';
 import {CancellationToken} from '../../vendor/vscode/src/vs/base/common/cancellation.js';
 import {URI, type UriComponents} from '../../vendor/vscode/src/vs/base/common/uri.js';
 import {score} from '../../vendor/vscode/src/vs/editor/common/languageSelector.js';
@@ -42,7 +43,7 @@ const languageByExt = new Map<string, string>([
 ]);
 const providers = new Map<number, Provider>();
 const docs = new Map<string, Doc>();
-const outputs = new Map<string, {name: string; file: string; offset: number}>();
+const outputs = new Map<string, {name: string; file: string; offset: number; decoder: StringDecoder}>();
 
 export function learnLanguages(runnable: Json[]): void {
   for (const ext of runnable) {
@@ -68,15 +69,32 @@ export function featureHandlers(emit: (msg: Json) => void): Record<string, (...a
     if (!ch) {
       return;
     }
-    let buf: Buffer;
+    // Only the new bytes [offset, size); the decoder carries a UTF-8 sequence split across reads.
+    let text = '';
     try {
-      buf = fs.readFileSync(ch.file);
+      const size = fs.statSync(ch.file).size;
+      if (size < ch.offset) {
+        // ponytail: a rewrite that is already longer than offset is not seen as a truncation.
+        ch.offset = 0; // truncated (Clear): start over
+        ch.decoder = new StringDecoder('utf8');
+      }
+      if (size === ch.offset) {
+        return;
+      }
+      const buf = Buffer.alloc(size - ch.offset);
+      const fd = fs.openSync(ch.file, 'r');
+      try {
+        const n = fs.readSync(fd, buf, 0, buf.length, ch.offset);
+        ch.offset += n;
+        text = ch.decoder.write(buf.subarray(0, n));
+      } finally {
+        fs.closeSync(fd);
+      }
     } catch {
       return; // not written yet
     }
-    if (buf.length > ch.offset) {
-      emit({type: 'output', name: ch.name, text: buf.subarray(ch.offset).toString('utf8')});
-      ch.offset = buf.length;
+    if (text) {
+      emit({type: 'output', name: ch.name, text});
     }
   };
   return {
@@ -109,7 +127,7 @@ export function featureHandlers(emit: (msg: Json) => void): Record<string, (...a
     // ponytail: 300 ms polling, and Clear/Replace are not mirrored (Hermes keeps shown text).
     'MainThreadOutputService.$register': (label: string, file: UriComponents) => {
       const id = `brcode.output.${outputs.size + 1}`;
-      outputs.set(id, {name: label, file: URI.revive(file).fsPath, offset: 0});
+      outputs.set(id, {name: label, file: URI.revive(file).fsPath, offset: 0, decoder: new StringDecoder('utf8')});
       if (outputs.size === 1) {
         setInterval(() => outputs.forEach((_ch, key) => tail(key)), 300).unref();
       }
@@ -228,7 +246,9 @@ export async function provide(rpc: RPCProtocol, name: string, args: Request): Pr
     return results.flatMap(r =>
       (r?.b ?? []).map((item: any) => {
         const label = typeof item.a === 'string' ? item.a : item.a.label;
-        return {label, insertText: typeof item.h === 'string' ? item.h : label, ...(item.c ? {detail: item.c} : {})};
+        // item.i is CompletionItemInsertTextRule; 4 is InsertAsSnippet.
+        const snippet = typeof item.i === 'number' && Math.floor(item.i / 4) % 2 === 1;
+        return {label, insertText: typeof item.h === 'string' ? item.h : label, ...(item.c ? {detail: item.c} : {}), ...(snippet ? {snippet} : {})};
       }),
     );
   }

@@ -72,6 +72,11 @@ describe('monaco protocol', () => {
     expect(html).toMatch(/msg\.type === 'bufferUri' && typeof msg\.uri === 'string'\) \{\s*bufferUri = msg\.uri;/);
   });
 
+  test('snippet completions are inserted as snippets, others as plain text', () => {
+    const {html} = require('../../../../scripts/copy-monaco') as {html: string};
+    expect(html).toContain('insertTextRules: item.snippet ? monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet : undefined');
+  });
+
   test('HTML script payload round-trips as plain text', () => {
     const evil = '</script><script>alert(1)</script>';
     const inbound = parseWebMessage(JSON.stringify({type: 'text', text: evil}));

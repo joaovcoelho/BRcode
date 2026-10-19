@@ -11,6 +11,7 @@ import { IExtHostService, START_TIMEOUT_MS, registerExtHost } from '../../core/e
 import { getServices } from '../../core/instantiation';
 import { storageSet } from '../configuration';
 import {
+  deltaExtHost,
   getExtHostStatus,
   invokeMainThread,
   isNoopActivated,
@@ -272,6 +273,17 @@ describe('G-EH', () => {
     expect(onDiagnostics).toHaveBeenLastCalledWith('file:///a.py', [marker]);
     await stopExtHost();
     expect(onDiagnostics).toHaveBeenLastCalledWith('file:///a.py', []);
+  });
+
+  test('a disable while starting reaches the host as a delta on Initialized', async () => {
+    const { spawn, written } = mockSpawn();
+    setExtHostSpawn(spawn);
+    const started = startExtHost({ posixRoot: POSIX, execPath: EXEC, disabledExtensionIds: [] });
+    expect(getExtHostStatus().state).toBe('starting');
+    expect(deltaExtHost(['brcode.brcode-noop'])).toBe(false);
+    await started;
+    expect(written.map(w => JSON.parse(w).type)).toEqual(['start', 'delta']);
+    expect(JSON.parse(written[1]).disabledExtensionIds).toEqual(['brcode.brcode-noop']);
   });
 
   test('a stop during extraction does not spawn a stale host', async () => {

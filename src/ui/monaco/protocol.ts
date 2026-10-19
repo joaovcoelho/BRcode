@@ -21,6 +21,8 @@ export type CompletionDTO = {
   kind?: string;
   insertText: string;
   detail?: string;
+  /** insertText is snippet syntax ($1, ${1:x}); Monaco expands it with InsertAsSnippet. */
+  snippet?: boolean;
 };
 
 /** The buffer and versionId a save reply was taken at; echoed in saveResult (#1). Never a save target. */

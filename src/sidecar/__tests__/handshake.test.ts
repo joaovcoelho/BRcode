@@ -8,7 +8,8 @@
 
 // Desktop integration: the bundled sidecar forks the real vendor extension host, reaches
 // Initialized, activates the brcode-noop fixture and runs its command. Needs the vendor EH
-// bundle (node scripts/build-eh.js); skips with a message when it is absent (CI quality job).
+// bundle (node scripts/build-eh.js); skips with a message when it is absent (CI quality job),
+// fails instead when BRCODE_REQUIRE_EH=1 (CI android job).
 
 import {execFileSync, spawn, type ChildProcess} from 'child_process';
 import * as fs from 'fs';
@@ -20,6 +21,9 @@ const VENDOR_EH = path.join(ROOT, 'vendor/vscode/out-brcode-eh');
 const FIXTURE = path.join(ROOT, 'src/host/__tests__/fixtures/brcode-noop');
 const HAVE_VENDOR = fs.existsSync(VENDOR_EH);
 
+if (!HAVE_VENDOR && process.env.BRCODE_REQUIRE_EH === '1') {
+  throw new Error(`BRCODE_REQUIRE_EH=1 but ${VENDOR_EH} is absent (run node scripts/build-eh.js)`);
+}
 if (!HAVE_VENDOR) {
   console.log(`sidecar integration tests skipped: ${VENDOR_EH} is absent (run node scripts/build-eh.js)`);
 }
