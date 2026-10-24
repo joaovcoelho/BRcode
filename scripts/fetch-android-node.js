@@ -17,9 +17,9 @@ const {spawnSync} = require('child_process');
 
 const NODE_VERSION = '24.21.0';
 // arm64-v8a only: phones are arm64; x86_64 (PC emulators) was dropped 2026-10-20.
-// Pinned from the published android-node release; `null` until it exists.
+// The sha256 of the libnode.so built by scripts/build-android-node.sh and published in that release.
 const SHA256 = {
-  'arm64-v8a': null,
+  'arm64-v8a': '908428266bb2166693ed70b3cbe1d3ffd2977e87f0ffc8196b98b3a678d8d6aa',
 };
 const NDK_VERSION = '27.1.12297006';
 
