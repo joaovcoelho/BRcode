@@ -1,0 +1,690 @@
+{
+  "MainThreadAuthentication": {
+    "$registerAuthenticationProvider": "Promise<undefined>",
+    "$unregisterAuthenticationProvider": "Promise<undefined>",
+    "$ensureProvider": "Promise<undefined>",
+    "$sendDidChangeSessions": "Promise<undefined>",
+    "$getSession": "Promise<undefined>",
+    "$getAccounts": "Promise<array>",
+    "$removeSession": "Promise<undefined>",
+    "$waitForUriHandler": "Promise<uriArg0>",
+    "$showContinueNotification": "Promise<false>",
+    "$showDeviceCodeModal": "Promise<false>",
+    "$promptForClientRegistration": "Promise<undefined>",
+    "$promptForResourceClientSecret": "Promise<undefined>",
+    "$registerDynamicAuthenticationProvider": "Promise<undefined>",
+    "$setSessionsForDynamicAuthProvider": "Promise<undefined>",
+    "$sendDidChangeDynamicProviderInfo": "Promise<undefined>"
+  },
+  "MainThreadBulkEdits": {
+    "$tryApplyWorkspaceEdit": "Promise<false>"
+  },
+  "MainThreadLanguageModels": {
+    "$registerLanguageModelProvider": "undefined",
+    "$onLMProviderChange": "undefined",
+    "$unregisterProvider": "undefined",
+    "$tryStartChatRequest": "Promise<undefined>",
+    "$reportResponsePart": "Promise<undefined>",
+    "$reportResponseDone": "Promise<undefined>",
+    "$selectChatModels": "Promise<array>",
+    "$countTokens": "Promise<undefined>",
+    "$cancelLanguageModelChatRequest": "undefined",
+    "$fileIsIgnored": "Promise<false>",
+    "$registerFileIgnoreProvider": "undefined",
+    "$unregisterFileIgnoreProvider": "undefined"
+  },
+  "MainThreadEmbeddings": {
+    "$registerEmbeddingProvider": "undefined",
+    "$unregisterEmbeddingProvider": "undefined",
+    "$computeEmbeddings": "Promise<array>"
+  },
+  "MainThreadChatAgents2": {
+    "$registerAgent": "undefined",
+    "$registerChatParticipantDetectionProvider": "undefined",
+    "$unregisterChatParticipantDetectionProvider": "undefined",
+    "$registerPromptFileProvider": "undefined",
+    "$unregisterPromptFileProvider": "undefined",
+    "$onDidChangePromptFiles": "undefined",
+    "$registerChatSessionCustomizationProvider": "undefined",
+    "$unregisterChatSessionCustomizationProvider": "undefined",
+    "$onDidChangeCustomizations": "undefined",
+    "$registerAgentCompletionsProvider": "undefined",
+    "$unregisterAgentCompletionsProvider": "undefined",
+    "$updateAgent": "undefined",
+    "$unregisterAgent": "undefined",
+    "$transferActiveChatSession": "Promise<undefined>",
+    "$provideCustomAgents": "Promise<array>",
+    "$provideInstructions": "Promise<array>",
+    "$provideSkills": "Promise<array>",
+    "$provideSlashCommands": "Promise<array>",
+    "$provideHooks": "Promise<array>",
+    "$providePlugins": "Promise<array>",
+    "$handleProgressChunk": "Promise<undefined>",
+    "$handleAnchorResolve": "undefined"
+  },
+  "MainThreadCodeMapper": {
+    "$registerCodeMapperProvider": "undefined",
+    "$unregisterCodeMapperProvider": "undefined",
+    "$handleProgress": "Promise<undefined>"
+  },
+  "MainThreadChatSkills": {
+    "$getTools": "Promise<array>",
+    "$acceptToolProgress": "undefined",
+    "$invokeTool": "Promise<undefined>",
+    "$countTokensForInvocation": "Promise<undefined>",
+    "$registerTool": "undefined",
+    "$registerToolWithDefinition": "undefined",
+    "$unregisterTool": "undefined"
+  },
+  "MainThreadGitExtension": {
+    "$onDidChangeRepository": "Promise<undefined>"
+  },
+  "MainThreadClipboard": {
+    "$readText": "Promise<undefined>",
+    "$writeText": "Promise<undefined>"
+  },
+  "MainThreadCommands": {
+    "$registerCommand": "undefined",
+    "$unregisterCommand": "undefined",
+    "$fireCommandActivationEvent": "undefined",
+    "$executeCommand": "Promise<undefined>",
+    "$getCommands": "Promise<array>"
+  },
+  "MainThreadComments": {
+    "$registerCommentController": "undefined",
+    "$unregisterCommentController": "undefined",
+    "$updateCommentControllerFeatures": "undefined",
+    "$createCommentThread": "undefined",
+    "$updateCommentThread": "undefined",
+    "$deleteCommentThread": "undefined",
+    "$updateCommentingRanges": "undefined",
+    "$revealCommentThread": "Promise<undefined>",
+    "$hideCommentThread": "undefined"
+  },
+  "MainThreadConfiguration": {
+    "$updateConfigurationOption": "Promise<undefined>",
+    "$removeConfigurationOption": "Promise<undefined>"
+  },
+  "MainThreadConsole": {
+    "$logExtensionHostMessage": "undefined"
+  },
+  "MainThreadDebugService": {
+    "$registerDebugTypes": "undefined",
+    "$sessionCached": "undefined",
+    "$acceptDAMessage": "undefined",
+    "$acceptDAError": "undefined",
+    "$acceptDAExit": "undefined",
+    "$registerDebugConfigurationProvider": "Promise<undefined>",
+    "$registerDebugAdapterDescriptorFactory": "Promise<undefined>",
+    "$unregisterDebugConfigurationProvider": "undefined",
+    "$unregisterDebugAdapterDescriptorFactory": "undefined",
+    "$startDebugging": "Promise<false>",
+    "$stopDebugging": "Promise<undefined>",
+    "$setDebugSessionName": "undefined",
+    "$customDebugAdapterRequest": "Promise<undefined>",
+    "$getDebugProtocolBreakpoint": "Promise<undefined>",
+    "$appendDebugConsole": "undefined",
+    "$registerBreakpoints": "Promise<undefined>",
+    "$unregisterBreakpoints": "Promise<undefined>",
+    "$registerDebugVisualizer": "undefined",
+    "$unregisterDebugVisualizer": "undefined",
+    "$registerDebugVisualizerTree": "undefined",
+    "$unregisterDebugVisualizerTree": "undefined"
+  },
+  "MainThreadDecorations": {
+    "$registerDecorationProvider": "undefined",
+    "$unregisterDecorationProvider": "undefined",
+    "$onDidChange": "undefined"
+  },
+  "MainThreadDiagnostics": {
+    "$changeMany": "undefined",
+    "$clear": "undefined"
+  },
+  "MainThreadDiaglogs": {
+    "$showOpenDialog": "Promise<undefined>",
+    "$showSaveDialog": "Promise<undefined>"
+  },
+  "MainThreadDocuments": {
+    "$tryCreateDocument": "Promise<uriArg0>",
+    "$tryOpenDocument": "Promise<uriArg0>",
+    "$trySaveDocument": "Promise<false>"
+  },
+  "MainThreadDocumentContentProviders": {
+    "$registerTextContentProvider": "undefined",
+    "$unregisterTextContentProvider": "undefined",
+    "$onVirtualDocumentChange": "Promise<undefined>"
+  },
+  "MainThreadTextEditors": {
+    "$tryShowTextDocument": "Promise<undefined>",
+    "$registerTextEditorDecorationType": "undefined",
+    "$removeTextEditorDecorationType": "undefined",
+    "$tryShowEditor": "Promise<undefined>",
+    "$tryHideEditor": "Promise<undefined>",
+    "$trySetOptions": "Promise<undefined>",
+    "$trySetDecorations": "Promise<undefined>",
+    "$trySetDecorationsFast": "Promise<undefined>",
+    "$tryRevealRange": "Promise<undefined>",
+    "$trySetSelections": "Promise<undefined>",
+    "$tryApplyEdits": "Promise<false>",
+    "$tryInsertSnippet": "Promise<false>",
+    "$getDiffInformation": "Promise<array>"
+  },
+  "MainThreadEditorInsets": {
+    "$createEditorInset": "Promise<undefined>",
+    "$disposeEditorInset": "undefined",
+    "$setHtml": "undefined",
+    "$setOptions": "undefined",
+    "$postMessage": "Promise<false>"
+  },
+  "MainThreadEditorTabs": {
+    "$moveTab": "undefined",
+    "$closeTab": "Promise<false>",
+    "$closeGroup": "Promise<false>"
+  },
+  "MainThreadErrors": {
+    "$onUnexpectedError": "undefined"
+  },
+  "MainThreadTreeViews": {
+    "$registerTreeViewDataProvider": "Promise<undefined>",
+    "$refresh": "Promise<undefined>",
+    "$reveal": "Promise<undefined>",
+    "$setMessage": "undefined",
+    "$setTitle": "undefined",
+    "$setBadge": "undefined",
+    "$resolveDropFileData": "Promise<undefined>",
+    "$disposeTree": "Promise<undefined>",
+    "$logResolveTreeNodeFailure": "undefined"
+  },
+  "MainThreadDownloadService": {
+    "$download": "Promise<undefined>"
+  },
+  "MainThreadLanguageFeatures": {
+    "$unregister": "undefined",
+    "$registerDocumentSymbolProvider": "undefined",
+    "$registerCodeLensSupport": "undefined",
+    "$emitCodeLensEvent": "undefined",
+    "$registerDefinitionSupport": "undefined",
+    "$registerDeclarationSupport": "undefined",
+    "$registerImplementationSupport": "undefined",
+    "$registerTypeDefinitionSupport": "undefined",
+    "$registerHoverProvider": "undefined",
+    "$registerEvaluatableExpressionProvider": "undefined",
+    "$registerInlineValuesProvider": "undefined",
+    "$emitInlineValuesEvent": "undefined",
+    "$registerDocumentHighlightProvider": "undefined",
+    "$registerMultiDocumentHighlightProvider": "undefined",
+    "$registerLinkedEditingRangeProvider": "undefined",
+    "$registerReferenceSupport": "undefined",
+    "$registerCodeActionSupport": "undefined",
+    "$registerPasteEditProvider": "undefined",
+    "$registerDocumentFormattingSupport": "undefined",
+    "$registerRangeFormattingSupport": "undefined",
+    "$registerOnTypeFormattingSupport": "undefined",
+    "$registerNavigateTypeSupport": "undefined",
+    "$registerRenameSupport": "undefined",
+    "$registerNewSymbolNamesProvider": "undefined",
+    "$registerDocumentSemanticTokensProvider": "undefined",
+    "$emitDocumentSemanticTokensEvent": "undefined",
+    "$registerDocumentRangeSemanticTokensProvider": "undefined",
+    "$emitDocumentRangeSemanticTokensEvent": "undefined",
+    "$registerCompletionsProvider": "undefined",
+    "$registerInlineCompletionsSupport": "undefined",
+    "$emitInlineCompletionsChange": "undefined",
+    "$emitInlineCompletionModelInfoChange": "undefined",
+    "$emitInlineCompletionProviderOptionsChange": "undefined",
+    "$registerSignatureHelpProvider": "undefined",
+    "$registerInlayHintsProvider": "undefined",
+    "$emitInlayHintsEvent": "undefined",
+    "$registerDocumentLinkProvider": "undefined",
+    "$registerDocumentColorProvider": "undefined",
+    "$registerFoldingRangeProvider": "undefined",
+    "$emitFoldingRangeEvent": "undefined",
+    "$registerSelectionRangeProvider": "undefined",
+    "$registerCallHierarchyProvider": "undefined",
+    "$registerTypeHierarchyProvider": "undefined",
+    "$registerDocumentOnDropEditProvider": "undefined",
+    "$resolvePasteFileData": "Promise<undefined>",
+    "$resolveDocumentOnDropFileData": "Promise<undefined>",
+    "$setLanguageConfiguration": "undefined"
+  },
+  "MainThreadLanguages": {
+    "$changeLanguage": "Promise<undefined>",
+    "$tokensAtPosition": "Promise<undefined>",
+    "$computeFullSyntaxHighlighting": "Promise<undefined>",
+    "$setLanguageStatus": "undefined",
+    "$removeLanguageStatus": "undefined"
+  },
+  "MainThreadLogger": {
+    "$log": "undefined",
+    "$flush": "undefined",
+    "$createLogger": "Promise<undefined>",
+    "$registerLogger": "Promise<undefined>",
+    "$deregisterLogger": "Promise<undefined>",
+    "$setVisibility": "Promise<undefined>"
+  },
+  "MainThreadMessageService": {
+    "$showMessage": "Promise<undefined>"
+  },
+  "MainThreadOutputService": {
+    "$register": "Promise<undefined>",
+    "$update": "Promise<undefined>",
+    "$reveal": "Promise<undefined>",
+    "$close": "Promise<undefined>",
+    "$dispose": "Promise<undefined>"
+  },
+  "MainThreadProgress": {
+    "$startProgress": "Promise<undefined>",
+    "$progressReport": "undefined",
+    "$progressEnd": "undefined"
+  },
+  "MainThreadQuickDiff": {
+    "$registerQuickDiffProvider": "Promise<undefined>",
+    "$unregisterQuickDiffProvider": "Promise<undefined>",
+    "$createSourceControlDiffInformation": "Promise<undefined>",
+    "$disposeSourceControlDiffInformation": "Promise<undefined>"
+  },
+  "MainThreadAgentEditorComments": {
+    "$createAgentEditorComments": "Promise<undefined>",
+    "$addComment": "Promise<undefined>",
+    "$deleteComment": "Promise<undefined>",
+    "$disposeAgentEditorComments": "Promise<undefined>"
+  },
+  "MainThreadDocumentDiff": {
+    "$computeDocumentDiff": "Promise<undefined>"
+  },
+  "MainThreadQuickOpen": {
+    "$show": "Promise<undefined>",
+    "$setItems": "Promise<undefined>",
+    "$setError": "Promise<undefined>",
+    "$input": "Promise<undefined>",
+    "$createOrUpdate": "Promise<undefined>",
+    "$dispose": "Promise<undefined>"
+  },
+  "MainThreadStatusBar": {
+    "$setEntry": "undefined",
+    "$disposeEntry": "undefined"
+  },
+  "MainThreadSecretState": {
+    "$getPassword": "Promise<undefined>",
+    "$setPassword": "Promise<undefined>",
+    "$deletePassword": "Promise<undefined>",
+    "$getKeys": "Promise<array>"
+  },
+  "MainThreadStorage": {
+    "$initializeExtensionStorage": "Promise<undefined>",
+    "$setValue": "Promise<undefined>",
+    "$registerExtensionStorageKeysToSync": "undefined"
+  },
+  "MainThreadSpeechProvider": {
+    "$registerProvider": "undefined",
+    "$unregisterProvider": "undefined",
+    "$emitSpeechToTextEvent": "undefined",
+    "$emitTextToSpeechEvent": "undefined",
+    "$emitKeywordRecognitionEvent": "undefined"
+  },
+  "MainThreadTelemetry": {
+    "$publicLog": "undefined",
+    "$publicLog2": "undefined"
+  },
+  "MainThreadMeteredConnection": {},
+  "MainThreadTerminalService": {
+    "$createTerminal": "Promise<undefined>",
+    "$dispose": "undefined",
+    "$hide": "undefined",
+    "$sendText": "undefined",
+    "$show": "undefined",
+    "$registerProcessSupport": "undefined",
+    "$registerProfileProvider": "undefined",
+    "$unregisterProfileProvider": "undefined",
+    "$registerCompletionProvider": "undefined",
+    "$unregisterCompletionProvider": "undefined",
+    "$registerQuickFixProvider": "undefined",
+    "$unregisterQuickFixProvider": "undefined",
+    "$setEnvironmentVariableCollection": "undefined",
+    "$startSendingDataEvents": "undefined",
+    "$stopSendingDataEvents": "undefined",
+    "$startSendingCommandEvents": "undefined",
+    "$stopSendingCommandEvents": "undefined",
+    "$startLinkProvider": "undefined",
+    "$stopLinkProvider": "undefined",
+    "$sendProcessData": "undefined",
+    "$sendProcessReady": "undefined",
+    "$sendProcessProperty": "undefined",
+    "$sendProcessExit": "undefined"
+  },
+  "MainThreadTerminalShellIntegration": {
+    "$executeCommand": "undefined"
+  },
+  "MainThreadWebviews": {
+    "$setHtml": "undefined",
+    "$setOptions": "undefined",
+    "$postMessage": "Promise<false>"
+  },
+  "MainThreadWebviewPanels": {
+    "$createWebviewPanel": "undefined",
+    "$disposeWebview": "undefined",
+    "$reveal": "undefined",
+    "$setTitle": "undefined",
+    "$setIconPath": "undefined",
+    "$registerSerializer": "undefined",
+    "$unregisterSerializer": "undefined"
+  },
+  "MainThreadWebviewViews": {
+    "$registerWebviewViewProvider": "undefined",
+    "$unregisterWebviewViewProvider": "undefined",
+    "$setWebviewViewTitle": "undefined",
+    "$setWebviewViewDescription": "undefined",
+    "$setWebviewViewBadge": "undefined",
+    "$show": "undefined"
+  },
+  "MainThreadCustomEditors": {
+    "$registerTextEditorProvider": "undefined",
+    "$registerCustomEditorProvider": "undefined",
+    "$unregisterEditorProvider": "undefined",
+    "$onDidEdit": "undefined",
+    "$onContentChange": "undefined"
+  },
+  "MainThreadUrls": {
+    "$registerUriHandler": "Promise<undefined>",
+    "$unregisterUriHandler": "Promise<undefined>",
+    "$createAppUri": "Promise<uriArg0>"
+  },
+  "MainThreadUriOpeners": {
+    "$registerUriOpener": "Promise<undefined>",
+    "$unregisterUriOpener": "Promise<undefined>"
+  },
+  "MainThreadProfileContentHandlers": {
+    "$registerProfileContentHandler": "Promise<undefined>",
+    "$unregisterProfileContentHandler": "Promise<undefined>"
+  },
+  "MainThreadWorkspace": {
+    "$startFileSearch": "Promise<undefined>",
+    "$startTextSearch": "Promise<undefined>",
+    "$checkExists": "Promise<false>",
+    "$save": "Promise<undefined>",
+    "$saveAll": "Promise<false>",
+    "$updateWorkspaceFolders": "Promise<undefined>",
+    "$resolveProxy": "Promise<undefined>",
+    "$lookupAuthorization": "Promise<undefined>",
+    "$lookupKerberosAuthorization": "Promise<undefined>",
+    "$loadCertificates": "Promise<array>",
+    "$requestResourceTrust": "Promise<undefined>",
+    "$requestWorkspaceTrust": "Promise<undefined>",
+    "$isResourceTrusted": "Promise<false>",
+    "$registerEditSessionIdentityProvider": "undefined",
+    "$unregisterEditSessionIdentityProvider": "undefined",
+    "$registerCanonicalUriProvider": "undefined",
+    "$unregisterCanonicalUriProvider": "undefined",
+    "$resolveDecoding": "Promise<undefined>",
+    "$validateDetectedEncoding": "Promise<undefined>",
+    "$resolveEncoding": "Promise<undefined>"
+  },
+  "MainThreadFileSystem": {
+    "$registerFileSystemProvider": "Promise<undefined>",
+    "$unregisterProvider": "undefined",
+    "$onFileSystemChange": "undefined",
+    "$stat": "Promise<undefined>",
+    "$readdir": "Promise<array>",
+    "$readFile": "Promise<undefined>",
+    "$writeFile": "Promise<undefined>",
+    "$rename": "Promise<undefined>",
+    "$copy": "Promise<undefined>",
+    "$mkdir": "Promise<undefined>",
+    "$delete": "Promise<undefined>",
+    "$ensureActivation": "Promise<undefined>"
+  },
+  "MainThreadFileSystemEventService": {
+    "$watch": "undefined",
+    "$unwatch": "undefined"
+  },
+  "MainThreadExtensionService": {
+    "$getExtension": "Promise<undefined>",
+    "$activateExtension": "Promise<undefined>",
+    "$onWillActivateExtension": "Promise<undefined>",
+    "$onDidActivateExtension": "undefined",
+    "$onExtensionActivationError": "Promise<undefined>",
+    "$onExtensionRuntimeError": "undefined",
+    "$setPerformanceMarks": "Promise<undefined>",
+    "$asBrowserUri": "Promise<uriArg0>"
+  },
+  "MainThreadSCM": {
+    "$registerSourceControl": "Promise<undefined>",
+    "$updateSourceControl": "Promise<undefined>",
+    "$unregisterSourceControl": "Promise<undefined>",
+    "$registerGroups": "Promise<undefined>",
+    "$updateGroup": "Promise<undefined>",
+    "$updateGroupLabel": "Promise<undefined>",
+    "$unregisterGroup": "Promise<undefined>",
+    "$spliceResourceStates": "Promise<undefined>",
+    "$setInputBoxValue": "Promise<undefined>",
+    "$setInputBoxPlaceholder": "Promise<undefined>",
+    "$setInputBoxEnablement": "Promise<undefined>",
+    "$setInputBoxVisibility": "Promise<undefined>",
+    "$showValidationMessage": "Promise<undefined>",
+    "$setValidationProviderIsEnabled": "Promise<undefined>",
+    "$onDidChangeHistoryProviderCurrentHistoryItemRefs": "Promise<undefined>",
+    "$onDidChangeHistoryProviderHistoryItemRefs": "Promise<undefined>",
+    "$onDidChangeArtifacts": "Promise<undefined>"
+  },
+  "MainThreadSearch": {
+    "$registerFileSearchProvider": "undefined",
+    "$registerAITextSearchProvider": "undefined",
+    "$registerTextSearchProvider": "undefined",
+    "$unregisterProvider": "undefined",
+    "$handleFileMatch": "undefined",
+    "$handleTextMatch": "undefined",
+    "$handleKeywordResult": "undefined",
+    "$handleTelemetry": "undefined"
+  },
+  "MainThreadShare": {
+    "$registerShareProvider": "undefined",
+    "$unregisterShareProvider": "undefined"
+  },
+  "MainThreadTask": {
+    "$createTaskId": "Promise<undefined>",
+    "$registerTaskProvider": "Promise<undefined>",
+    "$unregisterTaskProvider": "Promise<undefined>",
+    "$fetchTasks": "Promise<array>",
+    "$getTaskExecution": "Promise<undefined>",
+    "$executeTask": "Promise<undefined>",
+    "$terminateTask": "Promise<undefined>",
+    "$registerTaskSystem": "undefined",
+    "$customExecutionComplete": "Promise<undefined>",
+    "$registerSupportedExecutions": "Promise<undefined>"
+  },
+  "MainThreadWindow": {
+    "$getInitialState": "Promise<undefined>",
+    "$openUri": "Promise<false>",
+    "$asExternalUri": "Promise<uriArg0>"
+  },
+  "MainThreadPower": {
+    "$getSystemIdleState": "Promise<undefined>",
+    "$getSystemIdleTime": "Promise<undefined>",
+    "$getCurrentThermalState": "Promise<undefined>",
+    "$isOnBatteryPower": "Promise<false>",
+    "$startPowerSaveBlocker": "Promise<undefined>",
+    "$stopPowerSaveBlocker": "Promise<false>",
+    "$isPowerSaveBlockerStarted": "Promise<false>"
+  },
+  "MainThreadLabelService": {
+    "$registerResourceLabelFormatter": "undefined",
+    "$unregisterResourceLabelFormatter": "undefined"
+  },
+  "MainThreadNotebook": {
+    "$registerNotebookSerializer": "undefined",
+    "$unregisterNotebookSerializer": "undefined",
+    "$registerNotebookCellStatusBarItemProvider": "Promise<undefined>",
+    "$unregisterNotebookCellStatusBarItemProvider": "Promise<undefined>",
+    "$emitCellStatusBarEvent": "undefined"
+  },
+  "MainThreadNotebookDocumentsShape": {
+    "$tryCreateNotebook": "Promise<uriArg0>",
+    "$tryOpenNotebook": "Promise<uriArg0>",
+    "$trySaveNotebook": "Promise<false>"
+  },
+  "MainThreadNotebookEditorsShape": {
+    "$tryShowNotebookDocument": "Promise<undefined>",
+    "$tryRevealRange": "Promise<undefined>",
+    "$trySetSelections": "undefined"
+  },
+  "MainThreadNotebookKernels": {
+    "$postMessage": "Promise<false>",
+    "$addKernel": "Promise<undefined>",
+    "$updateKernel": "undefined",
+    "$removeKernel": "undefined",
+    "$updateNotebookPriority": "undefined",
+    "$createExecution": "undefined",
+    "$updateExecution": "undefined",
+    "$completeExecution": "undefined",
+    "$createNotebookExecution": "undefined",
+    "$beginNotebookExecution": "undefined",
+    "$completeNotebookExecution": "undefined",
+    "$addKernelDetectionTask": "Promise<undefined>",
+    "$removeKernelDetectionTask": "undefined",
+    "$addKernelSourceActionProvider": "Promise<undefined>",
+    "$removeKernelSourceActionProvider": "undefined",
+    "$emitNotebookKernelSourceActionsChangeEvent": "undefined",
+    "$receiveVariable": "undefined",
+    "$variablesUpdated": "undefined"
+  },
+  "MainThreadNotebookRenderers": {
+    "$postMessage": "Promise<false>"
+  },
+  "MainThreadInteractive": {},
+  "MainThreadTheming": {},
+  "MainThreadTunnelService": {
+    "$openTunnel": "Promise<undefined>",
+    "$closeTunnel": "Promise<undefined>",
+    "$getTunnels": "Promise<array>",
+    "$setTunnelProvider": "Promise<undefined>",
+    "$hasTunnelProvider": "Promise<false>",
+    "$setRemoteTunnelService": "Promise<undefined>",
+    "$setCandidateFilter": "Promise<undefined>",
+    "$onFoundNewCandidates": "Promise<undefined>",
+    "$setCandidatePortSource": "Promise<undefined>",
+    "$registerPortsAttributesProvider": "Promise<undefined>",
+    "$unregisterPortsAttributesProvider": "Promise<undefined>"
+  },
+  "MainThreadManagedSockets": {
+    "$registerSocketFactory": "Promise<undefined>",
+    "$unregisterSocketFactory": "Promise<undefined>",
+    "$onDidManagedSocketHaveData": "undefined",
+    "$onDidManagedSocketClose": "undefined",
+    "$onDidManagedSocketEnd": "undefined"
+  },
+  "MainThreadBrowserTunnelProxy": {
+    "$updateProxyInfo": "undefined"
+  },
+  "MainThreadTimeline": {
+    "$registerTimelineProvider": "undefined",
+    "$unregisterTimelineProvider": "undefined",
+    "$emitTimelineChangeEvent": "undefined"
+  },
+  "MainThreadTesting": {
+    "$registerTestController": "undefined",
+    "$updateController": "undefined",
+    "$unregisterTestController": "undefined",
+    "$subscribeToDiffs": "undefined",
+    "$unsubscribeFromDiffs": "undefined",
+    "$publishDiff": "undefined",
+    "$getCoverageDetails": "Promise<array>",
+    "$publishTestRunProfile": "undefined",
+    "$updateTestRunConfig": "undefined",
+    "$removeTestProfile": "undefined",
+    "$runTests": "Promise<undefined>",
+    "$addTestsToRun": "undefined",
+    "$updateTestStateInRun": "undefined",
+    "$appendTestMessagesInRun": "undefined",
+    "$appendOutputToRun": "undefined",
+    "$appendCoverage": "undefined",
+    "$startedTestRunTask": "undefined",
+    "$finishedTestRunTask": "undefined",
+    "$startedExtensionTestRun": "undefined",
+    "$finishedExtensionTestRun": "undefined",
+    "$markTestRetired": "undefined"
+  },
+  "MainThreadLocalizationShape": {
+    "$fetchBuiltInBundleUri": "Promise<undefined>",
+    "$fetchBundleContents": "Promise<undefined>"
+  },
+  "MainThreadMcpShape": {
+    "$onDidChangeState": "undefined",
+    "$onDidPublishLog": "undefined",
+    "$onDidReceiveMessage": "undefined",
+    "$upsertMcpCollection": "undefined",
+    "$deleteMcpCollection": "undefined",
+    "$getTokenFromServerMetadata": "Promise<undefined>",
+    "$getTokenForProviderId": "Promise<undefined>",
+    "$logMcpAuthSetup": "undefined",
+    "$startMcpGateway": "Promise<undefined>",
+    "$disposeMcpGateway": "undefined"
+  },
+  "MainThreadAiRelatedInformation": {
+    "$getAiRelatedInformation": "Promise<array>",
+    "$registerAiRelatedInformationProvider": "undefined",
+    "$unregisterAiRelatedInformationProvider": "undefined"
+  },
+  "MainThreadAiEmbeddingVector": {
+    "$registerAiEmbeddingVectorProvider": "undefined",
+    "$unregisterAiEmbeddingVectorProvider": "undefined"
+  },
+  "MainThreadChatStatus": {
+    "$setEntry": "undefined",
+    "$disposeEntry": "undefined"
+  },
+  "MainThreadChatQuota": {
+    "$updateQuotas": "undefined"
+  },
+  "MainThreadChatInputNotification": {
+    "$setNotification": "undefined",
+    "$disposeNotification": "undefined"
+  },
+  "MainThreadAiSettingsSearch": {
+    "$registerAiSettingsSearchProvider": "undefined",
+    "$unregisterAiSettingsSearchProvider": "undefined",
+    "$handleSearchResult": "undefined"
+  },
+  "MainThreadDataChannels": {},
+  "MainThreadChatSessions": {
+    "$registerChatSessionItemController": "undefined",
+    "$updateChatSessionItemControllerCapabilities": "undefined",
+    "$unregisterChatSessionItemController": "undefined",
+    "$updateChatSessionItems": "Promise<undefined>",
+    "$addOrUpdateChatSessionItem": "Promise<undefined>",
+    "$onDidCommitChatSessionItem": "undefined",
+    "$registerChatSessionContentProvider": "undefined",
+    "$unregisterChatSessionContentProvider": "undefined",
+    "$onDidChangeChatSessionOptions": "undefined",
+    "$onDidChangeChatSessionProviderOptions": "undefined",
+    "$updateChatSessionInputState": "undefined",
+    "$handleProgressChunk": "Promise<undefined>",
+    "$handleAnchorResolve": "undefined",
+    "$handleProgressComplete": "undefined"
+  },
+  "MainThreadChatOutputRenderer": {
+    "$registerChatOutputRenderer": "undefined",
+    "$unregisterChatOutputRenderer": "undefined"
+  },
+  "MainThreadChatContext": {
+    "$registerChatWorkspaceContextProvider": "undefined",
+    "$registerChatExplicitContextProvider": "undefined",
+    "$registerChatResourceContextProvider": "undefined",
+    "$unregisterChatContextProvider": "undefined",
+    "$updateWorkspaceContextItems": "undefined",
+    "$executeChatContextItemCommand": "Promise<undefined>"
+  },
+  "MainThreadChatDebug": {
+    "$registerChatDebugLogProvider": "undefined",
+    "$unregisterChatDebugLogProvider": "undefined",
+    "$acceptChatDebugEvent": "undefined",
+    "$subscribeToCoreDebugEvents": "undefined",
+    "$unsubscribeFromCoreDebugEvents": "undefined"
+  },
+  "MainThreadBrowsers": {
+    "$openBrowserTab": "Promise<undefined>",
+    "$closeBrowserTab": "Promise<undefined>",
+    "$startCDPSession": "Promise<undefined>",
+    "$closeCDPSession": "Promise<undefined>",
+    "$sendCDPMessage": "Promise<undefined>"
+  }
+}
