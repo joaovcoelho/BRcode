@@ -149,6 +149,8 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
+            // Already stripped; stripping it again after patchelf breaks it (segfault at start).
+            keepDebugSymbols += ["**/libpython3.13_musl.so"]
         }
     }
 }

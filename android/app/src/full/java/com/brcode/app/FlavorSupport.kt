@@ -6,8 +6,14 @@
 package com.brcode.app
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.os.Build
 import android.system.Os
+import android.util.Log
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * full flavor: run a user-installed native program from the terminal.
@@ -40,9 +46,93 @@ object FlavorSupport {
     if (!lib.exists()) {
       return
     }
-    val link = File(ctx.filesDir, "bin/brexec")
+    link(lib, File(ctx.filesDir, "bin/brexec"))
+  }
+
+  /**
+   * musl CPython 3.13 becomes `python`, `python3` and `python3.13`, so pip installs PyPI musllinux
+   * wheels (scripts/fetch-android-python-musl.js). The bionic 3.14 stays as `python3.14`. Runs after
+   * extractPython: both share PYTHONHOME (filesDir/python) under versioned stdlib dirs. Skipped, so
+   * `python` stays the bionic 3.14, when this ABI has no musl runtime or filesDir is not the path baked
+   * into the interpreter's PT_INTERP.
+   */
+  fun preparePython(ctx: Context) {
+    val libDir = ctx.applicationInfo.nativeLibraryDir
+    val loader = File(libDir, "libld-musl.so")
+    val python = File(libDir, "libpython3.13_musl.so")
+    val zip = "python-musl/python-musl-${Build.SUPPORTED_ABIS[0]}.zip"
+    val stamp =
+      runCatching { ctx.assets.open("python-musl/stamp").bufferedReader().use { it.readText().trim() } }.getOrNull()
+    // ponytail: PT_INTERP holds the user-0 path; a secondary Android user keeps the bionic python.
+    if (!loader.exists() || !python.exists() || stamp == null || ctx.filesDir.canonicalPath != File(MUSL_FILES).canonicalPath) {
+      return
+    }
+    link(loader, File(ctx.filesDir, "bin/$MUSL_LOADER"))
+    for (name in listOf("python", "python3", "python3.13")) {
+      link(python, File(ctx.filesDir, "bin/$name"))
+    }
+    // musl reads <loader dir>/../etc/ld-musl-aarch64.path for its library search path.
+    File(ctx.filesDir, "etc/ld-musl-aarch64.path").writeText(File(ctx.filesDir, "python/lib").path + "\n")
+    val home = File(ctx.filesDir, "python")
+    val mark = File(home, ".stamp-musl")
+    if (!(mark.exists() && mark.readText() == stamp)) {
+      // Drop the old 3.13 files first, so files trimmed from the new zip do not linger.
+      File(home, "lib/python3.13").deleteRecursively()
+      File(home, "lib/libz.so.1").delete()
+      ctx.assets.open(zip).use { unzipTo(it, home) }
+      mark.writeText(stamp)
+    }
+  }
+
+  /**
+   * Writes filesDir/etc/resolv.conf, the file our musl build reads in place of /etc/resolv.conf
+   * (Android has none), from the default network's DNS servers. Called before every spawn; the first
+   * call also registers a default-network callback that rewrites the file when the DNS servers change,
+   * so a running process sees the new servers too. Never throws: a failure is logged and the old file
+   * stays.
+   */
+  fun refreshDns(ctx: Context) {
+    runCatching {
+      val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return
+      val filesDir = ctx.filesDir
+      writeResolvConf(filesDir, cm.getLinkProperties(cm.activeNetwork))
+      if (dnsCallback.compareAndSet(false, true)) {
+        cm.registerDefaultNetworkCallback(
+          object : ConnectivityManager.NetworkCallback() {
+            override fun onLinkPropertiesChanged(network: Network, props: LinkProperties) {
+              runCatching { writeResolvConf(filesDir, props) }.onFailure { Log.w(TAG, "resolv.conf update failed", it) }
+            }
+          },
+        )
+      }
+    }.onFailure { Log.w(TAG, "resolv.conf refresh failed", it) }
+  }
+
+  /** Skips an unchanged file; else writes resolv.conf.tmp and renames it over resolv.conf (atomic). */
+  @Synchronized
+  private fun writeResolvConf(filesDir: File, props: LinkProperties?) {
+    val servers = props?.dnsServers?.mapNotNull { it.hostAddress }.orEmpty()
+    if (servers.isEmpty()) {
+      return
+    }
+    val text = resolvConf(servers)
+    val file = File(filesDir, "etc/resolv.conf")
+    if (file.exists() && file.readText() == text) {
+      return
+    }
+    val tmp = File(filesDir, "etc/resolv.conf.tmp")
+    tmp.writeText(text)
+    check(tmp.renameTo(file)) { "rename $tmp failed" }
+  }
+
+  private fun link(target: File, link: File) {
     link.parentFile?.mkdirs()
     link.delete()
-    Os.symlink(lib.path, link.path)
+    Os.symlink(target.path, link.path)
   }
+
+  private const val MUSL_FILES = "/data/data/com.brcode.app/files"
+  private const val MUSL_LOADER = "ld-musl-aarch64.so.1"
+  private const val TAG = "BRDns"
+  private val dnsCallback = AtomicBoolean(false)
 }

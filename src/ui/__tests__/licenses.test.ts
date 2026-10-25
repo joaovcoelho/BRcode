@@ -19,6 +19,9 @@ const DEST = [
   'node-24.21.0-LICENSE.txt',
   'GPL-2.0.txt',
   'GPL-3.0.txt',
+  'cpython-3.13-LICENSE.txt',
+  'musl-1.2.6-COPYRIGHT.txt',
+  'zlib-1.3.2-LICENSE.txt',
   'Apache-2.0.txt',
 ];
 

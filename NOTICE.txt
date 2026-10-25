@@ -141,3 +141,28 @@ libffi, zlib, bzip2, xz (liblzma), zstd, expat, HACL* and mpdecimal
   (assets/python/python-<abi>.zip, lib-dynload). Their license texts are reproduced in
   "Licenses and Acknowledgements for Incorporated Software":
   https://docs.python.org/3/license.html#licenses-and-acknowledgements-for-incorporated-software
+
+CPython 3.13.17 for musl Linux, full build only (android/app/src/full/jniLibs/arm64-v8a/
+libpython3.13_musl.so, android/app/src/full/assets/python-musl/)
+  The unmodified python-build-standalone 20261021 release (Astral), fetched by
+  scripts/fetch-android-python-musl.js. Only the ELF interpreter path is rewritten (patchelf), and the
+  standard library ships trimmed (no test, idlelib, tkinter, turtledemo). It links OpenSSL 3.5.9
+  (Apache License 2.0), SQLite (public domain), libedit (BSD), libffi, zlib, bzip2, xz, expat and
+  mpdecimal statically. Licensed under the Python Software Foundation License Version 2
+  (assets/licenses/cpython-3.13-LICENSE.txt). The incorporated components' license texts are
+  reproduced in "Licenses and Acknowledgements for Incorporated Software":
+  https://docs.python.org/3.13/license.html#licenses-and-acknowledgements-for-incorporated-software
+  https://github.com/astral-sh/python-build-standalone
+
+musl 1.2.6, full build only (android/app/src/full/jniLibs/arm64-v8a/libld-musl.so)
+  Built from the official release by scripts/build-musl.sh with two changes: DNS reads the app's
+  resolv.conf, and system calls blocked by Android's app sandbox fail with ENOSYS.
+  Copyright (c) 2005-2020 Rich Felker, et al.
+  Licensed under the MIT License (assets/licenses/musl-1.2.6-COPYRIGHT.txt).
+  https://musl.libc.org/
+
+zlib 1.3.2, full build only (assets/python-musl/, lib/libz.so.1)
+  Built from the official release by scripts/build-musl.sh, for musllinux wheels that link it.
+  Copyright (C) 1995-2026 Jean-loup Gailly and Mark Adler.
+  Licensed under the zlib License (assets/licenses/zlib-1.3.2-LICENSE.txt).
+  https://zlib.net/
