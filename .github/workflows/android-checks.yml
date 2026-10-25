@@ -1,0 +1,64 @@
+# Native side: does the Kotlin/Gradle code still compile, pass its unit tests and lint, in both
+# flavors, and does the play APK stay free of full-only loader code? No runtime downloads and no
+# release signing: this only proves the code is not broken. Runs when native code can change.
+name: Android checks
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - 'specs/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'scripts/build-brexec.sh'
+      - 'scripts/check-play-clean.sh'
+      - '.github/workflows/android-checks.yml'
+  pull_request:
+    paths:
+      - 'android/**'
+      - 'specs/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'scripts/build-brexec.sh'
+      - 'scripts/check-play-clean.sh'
+      - '.github/workflows/android-checks.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile-test-lint:
+    name: Compile, unit test and lint (play + full)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: zulu
+          java-version: '17'
+          cache: gradle
+      # Use the SDK preinstalled on the runner; versions match android/build.gradle.
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" "platform-tools" "platforms;android-37" "build-tools;37.0.0" "ndk;27.1.12297006"
+      # The React Native Gradle plugin and codegen read node_modules.
+      - run: npm ci
+      # debug.keystore is gitignored; generate the standard throwaway debug key for CI.
+      - run: |
+          [ -f android/app/debug.keystore ] || keytool -genkeypair -v -keystore android/app/debug.keystore \
+            -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
+            -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+      # Both flavors must compile and pass their unit tests; a missing flavor or source set fails here.
+      - run: ./gradlew :app:testFullDebugUnitTest :app:testPlayDebugUnitTest :app:lintFullDebug :app:assemblePlayDebug
+        working-directory: android
+      - name: Play APK has no loader artifacts
+        run: bash scripts/check-play-clean.sh android/app/build/outputs/apk/play/debug/app-play-debug.apk
