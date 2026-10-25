@@ -27,7 +27,8 @@ jobs:
       - run: npm test
       - run: npm run lint
 
-  # The APK build is manual only: PRs run typecheck, test and lint.
+  # The APK builds only on demand: PRs and merges run typecheck, test and lint, to save runner
+  # minutes. Release APKs build from a release tag (release_android.yml).
   android:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -87,9 +88,9 @@ jobs:
       - run: npx jest src/sidecar
         env:
           BRCODE_REQUIRE_EH: '1'
-      - run: ./gradlew assembleDebug :app:testDebugUnitTest :app:lintDebug
+      - run: ./gradlew assembleFullDebug :app:testFullDebugUnitTest :app:lintFullDebug
         working-directory: android
       - name: APK ships git
-        run: unzip -l android/app/build/outputs/apk/debug/app-debug.apk | grep -q 'lib/arm64-v8a/libgit.so'
+        run: unzip -l android/app/build/outputs/apk/full/debug/app-full-debug.apk | grep -q 'lib/arm64-v8a/libgit.so'
       - name: APK ships the extension host
-        run: unzip -l android/app/build/outputs/apk/debug/app-debug.apk | grep -q 'assets/eh/dist.zip'
+        run: unzip -l android/app/build/outputs/apk/full/debug/app-full-debug.apk | grep -q 'assets/eh/dist.zip'

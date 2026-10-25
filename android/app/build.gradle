@@ -31,7 +31,7 @@ react {
     //   The list of variants to that are debuggable. For those we're going to
     //   skip the bundling of the JS bundle and the assets. Default is "debug", "debugOptimized".
     //   If you add flavors like lite, prod, etc. you'll have to list your debuggableVariants.
-    // debuggableVariants = ["liteDebug", "liteDebugOptimized", "prodDebug", "prodDebugOptimized"]
+    debuggableVariants = ["playDebug", "fullDebug"]
 
     /* Bundling */
     // Android Studio's Gradle daemon does not inherit nvm PATH.
@@ -92,9 +92,26 @@ android {
         applicationId "com.brcode.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.133.0-r1"
+        // BRcode v0.80: versionCode is the version without the dot (0.80 -> 80, 1.00 -> 100).
+        versionCode 80
+        versionName "v0.80"
     }
+    // play: the Google Play build (no downloaded executables). full: GitHub releases, adds the
+    // loader and its tools. Shared code checks BuildConfig.LOADER through NativeBRCoreApp.capabilities().
+    flavorDimensions "distribution"
+    productFlavors {
+        play {
+            dimension "distribution"
+            versionNameSuffix "-PLAY"
+            buildConfigField "boolean", "LOADER", "false"
+        }
+        full {
+            dimension "distribution"
+            versionNameSuffix "-FULL"
+            buildConfigField "boolean", "LOADER", "true"
+        }
+    }
+    buildFeatures { buildConfig true }
     lint {
         // minSdk 31: any API newer than that must sit behind a Build.VERSION.SDK_INT guard.
         checkOnly 'NewApi', 'InlinedApi'

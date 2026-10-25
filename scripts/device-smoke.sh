@@ -25,7 +25,7 @@ export PATH="$ANDROID_HOME/platform-tools:$PATH"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="$ROOT/build/device-smoke/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$OUT"
-APK="$ROOT/android/app/build/outputs/apk/debug/app-debug.apk"
+APK="$ROOT/android/app/build/outputs/apk/full/debug/app-full-debug.apk"
 
 log() { echo "[smoke] $*"; }
 die() { echo "[smoke] FAIL: $*" >&2; exit 1; }
@@ -39,9 +39,9 @@ for arg in "$@"; do
 done
 
 if [ "$BUILD" = 1 ]; then
-  log "assembleDebug"
-  (cd "$ROOT/android" && ./gradlew :app:assembleDebug) > "$OUT/gradle.log" 2>&1 \
-    || die "assembleDebug failed, see $OUT/gradle.log"
+  log "assembleFullDebug"
+  (cd "$ROOT/android" && ./gradlew :app:assembleFullDebug) > "$OUT/gradle.log" 2>&1 \
+    || die "assembleFullDebug failed, see $OUT/gradle.log"
 fi
 [ -f "$APK" ] || die "no APK at $APK (run without --no-build)"
 

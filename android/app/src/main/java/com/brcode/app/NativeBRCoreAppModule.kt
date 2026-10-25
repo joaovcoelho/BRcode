@@ -102,6 +102,9 @@ class NativeBRCoreAppModule(reactContext: ReactApplicationContext) :
     WebviewRegistry.remove(handle)
   }
 
+  override fun capabilities(): WritableMap =
+    Arguments.createMap().apply { putBoolean("loader", BuildConfig.LOADER) }
+
   override fun moveTaskToBack() {
     val activity = reactApplicationContext.currentActivity ?: return
     activity.runOnUiThread { activity.moveTaskToBack(true) }

@@ -101,3 +101,24 @@ export async function openDeviceSetting(kind: string): Promise<void> {
   const app = require('../../specs/NativeBRCoreApp').default as {openDeviceSetting(k: string): Promise<void>};
   await app.openDeviceSetting(kind);
 }
+
+export type Capabilities = {loader: boolean};
+let caps: Capabilities | undefined;
+
+/** Read once; a missing or failing native method means the play flavor (loader off). */
+export function capabilities(): Capabilities {
+  if (!caps) {
+    let raw: {loader?: unknown} | undefined;
+    try {
+      raw = (require('../../specs/NativeBRCoreApp').default as {capabilities?: () => {loader?: unknown}}).capabilities?.();
+    } catch {
+      raw = undefined;
+    }
+    caps = {loader: raw?.loader === true};
+  }
+  return caps;
+}
+
+export function resetCapabilities(): void {
+  caps = undefined;
+}
