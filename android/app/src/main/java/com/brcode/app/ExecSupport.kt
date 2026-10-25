@@ -57,15 +57,84 @@ private val EXECUTABLES =
   listOf(
     "node" to "node",
     "git" to "git",
+    // git runs remote helpers from GIT_EXEC_PATH (bin); https uses the same binary as http.
+    "git-remote-http" to "git-remote-http",
+    "git-remote-https" to "git-remote-http",
+    "bash" to "bash",
     "python3" to "python3_exec",
     "python" to "python3_exec",
     "rg" to "rg",
     "jq" to "jq",
   )
-private val SCRIPTS = listOf("vsix-unpack.js", "brcode-cli.js")
+private val SCRIPTS = listOf("vsix-unpack.js", "brcode-cli.js", "brcode-pip.py")
 private const val PREFS = "brcode.exec"
 private const val STAMP_KEY = "binStamp"
 private val execLock = Any()
+
+/**
+ * pip, npm and npx as shell functions, shared by MKSHRC and BASHRC (both define BRCODE_BIN first).
+ * Written to work in bash and mksh. BRCODE_FLAVOR=play blocks native code (Play policy).
+ */
+private val TOOLS_RC =
+  """
+  # W^X: scripts in app storage cannot be exec'd, so pip, npm, npx and the bins they install are
+  # functions that hand their script to python or node. Names must be valid function names.
+  __brcode_valid() { case "${'$'}1" in ''|[!A-Za-z_]*|*[!A-Za-z0-9_-]*) return 1;; esac; }
+  __brcode_pybin() { [ -r "${'$'}PYTHONUSERBASE/brcode-pybin.sh" ] && . "${'$'}PYTHONUSERBASE/brcode-pybin.sh"; return 0; }
+  pip() { python "${'$'}BRCODE_BIN/brcode-pip.py" "${'$'}@"; local r=${'$'}?; __brcode_pybin; return ${'$'}r; }
+  pip3() { pip "${'$'}@"; }
+  __brcode_npmbins() {
+    local f n
+    for f in "${'$'}npm_config_prefix/bin"/*; do
+      n=${'$'}{f##*/}
+      [ -f "${'$'}f" ] && __brcode_valid "${'$'}n" || continue
+      case "${'$'}n" in npm|npx) continue;; esac
+      eval "${'$'}n() { node \"\${'$'}npm_config_prefix/bin/${'$'}n\" \"\${'$'}@\"; }"
+    done
+  }
+  # Play build: no native code. Removes *.node files and fails the command that brought them.
+  __brcode_native_check() {
+    [ "${'$'}BRCODE_FLAVOR" = play ] || return 0
+    local out
+    out=${'$'}(find node_modules "${'$'}npm_config_prefix/lib/node_modules" -name '*.node' -type f 2>/dev/null | while IFS= read -r f; do
+      rm -f "${'$'}f"; echo "BRcode Play build: removed native module ${'$'}f. Use a BRcode pack."
+    done)
+    [ -z "${'$'}out" ] && return 0
+    echo "${'$'}out" >&2
+    return 1
+  }
+  __brcode_npmx() {
+    local cli=${'$'}1 r
+    shift
+    [ "${'$'}BRCODE_FLAVOR" = play ] && export npm_config_ignore_scripts=true
+    BASH_ENV="${'$'}{BRCODE_BIN%/bin}/etc/npm-env.sh" npm_config_script_shell="${'$'}BRCODE_BIN/bash" node "${'$'}BRCODE_NPM/bin/${'$'}cli" "${'$'}@"
+    r=${'$'}?
+    __brcode_native_check || r=1
+    __brcode_npmbins
+    return ${'$'}r
+  }
+  npm() { __brcode_npmx npm-cli.js "${'$'}@"; }
+  npx() { __brcode_npmx npx-cli.js "${'$'}@"; }
+  __brcode_pybin
+  __brcode_npmbins
+  """.trimIndent() + "\n"
+
+/** filesDir/etc/npm-env.sh: BASH_ENV for the bash that npm run and npx spawn. */
+val NPM_ENV =
+  """
+  # npm run and npx start bash with BASH_ENV set to this file. W^X: JS files in node_modules/.bin
+  # cannot be exec'd, so each becomes a function that runs it with node. PATH is walked last to first.
+  IFS=: read -ra __p <<< "${'$'}PATH"
+  for ((__i = ${'$'}{#__p[@]} - 1; __i >= 0; __i--)); do
+    case "${'$'}{__p[__i]}" in */node_modules/.bin) ;; *) continue;; esac
+    for __f in "${'$'}{__p[__i]}"/*; do
+      __n=${'$'}{__f##*/}
+      case "${'$'}__n" in ''|[!A-Za-z_]*|*[!A-Za-z0-9_-]*) continue;; esac
+      [ -f "${'$'}__f" ] && eval "${'$'}__n() { node \"${'$'}__f\" \"\${'$'}@\"; }"
+    done
+  done
+  unset __p __i __f __n
+  """.trimIndent() + "\n"
 
 /**
  * Default interactive profile, passed as ENV to /system/bin/sh (mksh). The prompt starts with
@@ -77,7 +146,23 @@ val MKSHRC =
   PS1=${'$'}'\1\r\1\e]633;D\a\1''${'$'}{PWD##*/} ${'$'} '
   # Scripts in app storage cannot be exec'd (W^X), so `brcode` is a function that hands its JS to node.
   brcode() { node "${'$'}{ENV%/etc/mkshrc}/bin/brcode-cli.js" "${'$'}@"; }
-  """.trimIndent() + "\n"
+  BRCODE_BIN="${'$'}{ENV%/etc/mkshrc}/bin"
+  """.trimIndent() + "\n" + TOOLS_RC
+
+/**
+ * bash's rcfile (BRCODE_RC): the same OSC 633;D command-end prompt marker as MKSHRC (KTD23) and the
+ * `brcode` function. Rewritten on every app update; ~/.bashrc only sources it, so user edits survive.
+ */
+val BASHRC =
+  """
+  # BRcode bash profile. Rewritten on every app update; put your own settings in ~/.bashrc.
+  PS1='\[\r\e]633;D\a\]\W \$ '
+  brcode() { node "${'$'}{BRCODE_RC%/etc/bashrc}/bin/brcode-cli.js" "${'$'}@"; }
+  BRCODE_BIN="${'$'}{BRCODE_RC%/etc/bashrc}/bin"
+  """.trimIndent() + "\n" + TOOLS_RC
+
+/** Written to HOME/.bashrc only when it is missing, so it never overwrites the user's file. */
+val USER_BASHRC = "# BRcode: keep this line for the BRcode prompt and commands.\n[ -r \"${'$'}BRCODE_RC\" ] && . \"${'$'}BRCODE_RC\"\n"
 
 /**
  * filesDir/bin: fixed names for executables shipped as jniLibs (`node` -> nativeLibraryDir/libnode.so)
@@ -115,8 +200,12 @@ fun prepareExecDirs(ctx: Context): File =
     }
     File(ctx.filesDir, GIT_TEMPLATES).mkdirs()
     File(ctx.filesDir, "etc/mkshrc").writeText(MKSHRC)
+    File(ctx.filesDir, "etc/bashrc").writeText(BASHRC)
+    File(ctx.filesDir, "etc/npm-env.sh").writeText(NPM_ENV)
+    File(ctx.filesDir, "home/.bashrc").let { if (!it.exists()) it.writeText(USER_BASHRC) }
     writeCaBundle(File(ctx.filesDir, CA_BUNDLE))
     extractPython(ctx)
+    extractNpm(ctx)
     prefs.edit().putString(STAMP_KEY, stamp).commit()
     bin
   }
@@ -151,6 +240,20 @@ private fun extractPython(ctx: Context) {
   for (asset in listOf("python/stdlib.zip", abiZip)) {
     ctx.assets.open(asset).use { unzipTo(it, home) }
   }
+  mark.writeText(stamp)
+}
+
+/** filesDir/npm/package is npm (assets/npm/npm.zip from scripts/fetch-android-npm.js), re-extracted when assets/npm/stamp changes. */
+private fun extractNpm(ctx: Context) {
+  val stamp =
+    runCatching { ctx.assets.open("npm/stamp").bufferedReader().use { it.readText().trim() } }.getOrNull() ?: return
+  val home = File(ctx.filesDir, "npm")
+  val mark = File(home, ".stamp")
+  if (mark.exists() && mark.readText() == stamp) {
+    return
+  }
+  home.deleteRecursively()
+  ctx.assets.open("npm/npm.zip").use { unzipTo(it, home) }
   mark.writeText(stamp)
 }
 
@@ -209,10 +312,36 @@ fun gitEnv(filesDir: File): Map<String, String> =
     "GIT_TEMPLATE_DIR" to File(filesDir, GIT_TEMPLATES).path,
     "GIT_PAGER" to "cat",
     "GIT_EDITOR" to "true",
+    // The CA bundle written by prepareExecDirs: Android stores its CAs under old OpenSSL hash names.
+    "GIT_SSL_CAINFO" to File(filesDir, CA_BUNDLE).path,
     "HOME" to File(filesDir, "home").path,
   )
 
 const val GIT_TEMPLATES = "etc/git-templates"
+
+/**
+ * pip and npm settings for Proc and PTY children. User installs go to home/.local, not filesDir/python,
+ * which extractPython wipes on a python stamp change. BRCODE_FLAVOR ("play" or "full") drives the
+ * native-code block in the shell functions.
+ */
+fun toolEnv(filesDir: File, flavor: String): Map<String, String> {
+  val local = File(filesDir, "home/.local").path
+  return mapOf(
+    "PYTHONUSERBASE" to local,
+    "PIP_USER" to "1",
+    "PIP_DISABLE_PIP_VERSION_CHECK" to "1",
+    "BRCODE_FLAVOR" to flavor,
+    "BRCODE_NPM" to File(filesDir, "npm/package").path,
+    "npm_config_prefix" to local,
+    "npm_config_cache" to File(filesDir, "home/.npm").path,
+    "npm_config_update_notifier" to "false",
+    "npm_config_fund" to "false",
+    "npm_config_audit" to "false",
+  )
+}
+
+// ponytail: the build has no product flavors yet, so every build is "full"; read BuildConfig.FLAVOR once they exist.
+const val BUILD_FLAVOR = "full"
 
 /**
  * Node children (sidecar, extension host, vsix-unpack downloads, terminal node): Node's happy

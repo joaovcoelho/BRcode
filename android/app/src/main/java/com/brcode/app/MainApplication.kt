@@ -19,6 +19,9 @@ class MainApplication : Application(), ReactApplication {
       context = applicationContext,
       packageList =
         PackageList(this).packages.apply {
+          // react-native-webview stays autolinked (its codegen); its package is swapped for one whose WebViews get BrcodeWebViewClient (U12).
+          removeAll { it is com.reactnativecommunity.webview.RNCWebViewPackage }
+          add(BrcodeWebViewPackage())
           add(BRCoreFSPackage())
           add(BRCorePtyPackage())
           add(BRCoreProcPackage())
@@ -30,5 +33,6 @@ class MainApplication : Application(), ReactApplication {
   override fun onCreate() {
     super.onCreate()
     loadReactNative(this)
+    installServiceWorkerBlock()
   }
 }

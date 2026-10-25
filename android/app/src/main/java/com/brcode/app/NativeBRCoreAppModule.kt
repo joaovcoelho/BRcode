@@ -19,6 +19,7 @@ import com.brcode.specs.NativeBRCoreAppSpec
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.WritableMap
 import java.io.File
 
@@ -91,6 +92,14 @@ class NativeBRCoreAppModule(reactContext: ReactApplicationContext) :
       putString("extensionsPath", extensions.absolutePath)
       putString("nativeLibDir", ctx.applicationInfo.nativeLibraryDir)
     }
+  }
+
+  override fun registerWebview(handle: String, html: String, roots: ReadableArray) {
+    WebviewRegistry.put(handle, WebviewRegistry.Entry(html, List(roots.size()) { roots.getString(it) ?: "" }))
+  }
+
+  override fun unregisterWebview(handle: String) {
+    WebviewRegistry.remove(handle)
   }
 
   override fun moveTaskToBack() {
