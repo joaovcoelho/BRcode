@@ -4,7 +4,7 @@
  * See LICENSE file for details.
  */
 
-// Places libgit.so (git built by scripts/build-android-git.sh) into jniLibs.
+// Places libgit.so (git built by scripts/build-android-git.sh) and libbash.so into jniLibs.
 // Uses a local build when present, else the pinned GitHub release asset.
 const crypto = require('crypto');
 const fs = require('fs');
@@ -14,18 +14,24 @@ const path = require('path');
 const {spawnSync} = require('child_process');
 
 const GIT_VERSION = '2.56.0';
+// git with HTTPS (static OpenSSL + curl, scripts/build-android-curl.sh), arm64-v8a only.
 const SHA256 = {
-  'arm64-v8a': 'a9ede4514c644727a472ae6360fb15f09c5e8069d806c17a5e0b1aeef4d5a976',
-  'x86_64': '944652ba856fe7a63853e37a402cdcd5e422da901713ade9bdd3fa43170af929',
+  'arm64-v8a': 'c5f6434ebcda5bfeef0cdb14308c4d482f893cd7d203e50d54b951a1c40b52a2',
 };
 const NDK_VERSION = '27.1.12297006';
 
 const root = path.join(__dirname, '..');
-const localRoot = path.join(root, 'build', 'android-git', 'out');
 const destRoot = path.join(root, 'android', 'app', 'src', 'main', 'jniLibs');
 
+const ARTIFACTS = [
+  {lib: 'git', tag: `android-git-${GIT_VERSION}-2`, local: path.join(root, 'build', 'android-git', 'out'), sha256: SHA256},
+  {lib: 'git-remote-http', tag: `android-git-${GIT_VERSION}-2`, local: path.join(root, 'build', 'android-git', 'out'),
+   sha256: {'arm64-v8a': '9f79f9defde8a40d215d4fe1237d570dad9a2655108d992627cc477eede639ce'}},
+  {lib: 'bash', tag: 'android-bash-5.3.020-2', local: path.join(root, 'build', 'android-bash', 'out'),
+   sha256: {'arm64-v8a': '9e4e42089a6da8b29e57b75d86eea609782f54aa1f2617104dc95eeda8c53188'}},
+];
+
 const REPO = 'joaovcoelho/BRcode';
-const TAG = `android-git-${GIT_VERSION}`;
 const TOKEN = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
 
 // `headers` go to the first hop only: the asset redirect is a pre-signed URL that rejects auth.
@@ -82,15 +88,15 @@ function getJson(url) {
 }
 
 // The release sits on a private repo until it goes public: with a token, go through the API.
-async function downloadAsset(abi, dest) {
-  const name = `libgit-${abi}.so`;
+async function downloadAsset({lib, tag}, abi, dest) {
+  const name = `lib${lib}-${abi}.so`;
   if (!TOKEN) {
-    return download(`https://github.com/${REPO}/releases/download/${TAG}/${name}`, dest);
+    return download(`https://github.com/${REPO}/releases/download/${tag}/${name}`, dest);
   }
-  const release = await getJson(`https://api.github.com/repos/${REPO}/releases/tags/${TAG}`);
+  const release = await getJson(`https://api.github.com/repos/${REPO}/releases/tags/${tag}`);
   const asset = (release.assets || []).find(a => a.name === name);
   if (!asset) {
-    throw new Error(`${TAG} has no asset ${name}`);
+    throw new Error(`${tag} has no asset ${name}`);
   }
   return download(asset.url, dest, {Accept: 'application/octet-stream', Authorization: `Bearer ${TOKEN}`});
 }
@@ -125,24 +131,26 @@ function assertAligned(readelf, file) {
   }
 }
 
-async function fetchAbi(abi, readelf) {
-  const dest = path.join(destRoot, abi, 'libgit.so');
-  if (fs.existsSync(dest) && sha256(dest) === SHA256[abi]) {
+async function fetchAbi(art, abi, readelf) {
+  const file = `lib${art.lib}.so`;
+  const expected = art.sha256[abi];
+  const dest = path.join(destRoot, abi, file);
+  if (fs.existsSync(dest) && sha256(dest) === expected) {
     return;
   }
-  const local = path.join(localRoot, abi, 'libgit.so');
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'brcode-git-'));
+  const local = path.join(art.local, abi, file);
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), `brcode-${art.lib}-`));
   try {
     let candidate = local;
     if (fs.existsSync(local)) {
-      console.log(`android git ${abi}: using local build ${path.relative(root, local)}`);
+      console.log(`android ${art.lib} ${abi}: using local build ${path.relative(root, local)}`);
     } else {
-      candidate = path.join(tmpDir, 'libgit.so');
-      console.log(`fetch android git ${abi} (${GIT_VERSION})`);
-      await downloadAsset(abi, candidate);
+      candidate = path.join(tmpDir, file);
+      console.log(`fetch android ${art.lib} ${abi} (${art.tag})`);
+      await downloadAsset(art, abi, candidate);
       const actual = sha256(candidate);
-      if (actual !== SHA256[abi]) {
-        throw Object.assign(new Error(`sha256 mismatch for ${abi}: expected ${SHA256[abi]}, got ${actual}`), {fatal: true});
+      if (actual !== expected) {
+        throw Object.assign(new Error(`sha256 mismatch for ${art.lib} ${abi}: expected ${expected}, got ${actual}`), {fatal: true});
       }
     }
     try {
@@ -164,8 +172,10 @@ async function fetchAbi(abi, readelf) {
     if (!readelf) {
       throw Object.assign(new Error(`llvm-readelf not found (install NDK ${NDK_VERSION} or set ANDROID_NDK_HOME)`), {fatal: true});
     }
-    for (const abi of Object.keys(SHA256)) {
-      await fetchAbi(abi, readelf);
+    for (const art of ARTIFACTS) {
+      for (const abi of Object.keys(art.sha256)) {
+        await fetchAbi(art, abi, readelf);
+      }
     }
   } catch (err) {
     // Integrity failures stop the build; an unreachable release only warns, like fetch-android-node.
