@@ -127,6 +127,29 @@ class ExecSupportTest {
   }
 
   @Test
+  fun buildFlavorFollowsTheVariant() {
+    assertEquals(if (BuildConfig.LOADER) "full" else "play", BUILD_FLAVOR)
+  }
+
+  @Test
+  fun installPipUnzipsTheBundledWheelIntoUserSiteAndKeepsAnExistingPip() {
+    val files = Files.createTempDirectory("files").toFile()
+    try {
+      assertFalse(installPip(files))
+      val bundled = File(files, "python/lib/python3.14/ensurepip/_bundled").apply { mkdirs() }
+      File(bundled, "pip-26.2.1-py3-none-any.whl").outputStream().use { zipOf("pip/__init__.py" to "v1\n").copyTo(it) }
+      assertTrue(installPip(files))
+      val init = File(files, "home/.local/lib/python3.14/site-packages/pip/__init__.py")
+      assertEquals("v1\n", init.readText())
+      init.writeText("upgraded\n")
+      installPip(files)
+      assertEquals("upgraded\n", init.readText())
+    } finally {
+      files.deleteRecursively()
+    }
+  }
+
+  @Test
   fun shellProfilesDefinePipNpmAndNpx() {
     for (rc in listOf(BASHRC, MKSHRC)) {
       for (name in listOf("pip", "npm", "npx")) {

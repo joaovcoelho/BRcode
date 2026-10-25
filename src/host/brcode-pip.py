@@ -70,10 +70,13 @@ def main(argv):
     rc = ensure_pip()
     if rc != 0:
         return rc
-    if argv[:1] == ['install'] and os.environ.get('BRCODE_FLAVOR') == 'play':
-        rc = play_check(argv[1:])
-        if rc != 0:
-            return rc
+    if argv[:1] == ['install']:
+        if os.environ.get('BRCODE_FLAVOR') == 'play':
+            rc = play_check(argv[1:])
+            if rc != 0:
+                return rc
+        # Console scripts run as shell functions (write_pybin), so the "not on PATH" warning is wrong.
+        argv = ['install', '--no-warn-script-location'] + argv[1:]
     rc = run(['pip'] + argv).returncode
     write_pybin()
     return rc

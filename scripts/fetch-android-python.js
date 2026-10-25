@@ -29,8 +29,8 @@ const ASSETS = {
 };
 const LIBS = ['libpython3.14.so', 'libpython3.so', 'libssl_python.so', 'libcrypto_python.so', 'libsqlite3_python.so'];
 const LAUNCHER = 'libpython3_exec.so';
-// ponytail: no pip preinstalled. `python3 -m ensurepip` installs pip into PYTHONHOME (verified on
-// the emulator); only pure-Python packages work, native wheels need cp314 Android builds.
+// pip comes from the stdlib's ensurepip wheel: ExecSupport.installPip unzips it into the user
+// site-packages at first launch. Only pure-Python packages work; native wheels need cp314 Android builds.
 // Relative to lib/python3.14. Tests, GUI toolkits without a display, and build-only files.
 const STDLIB_DROP = ['test', 'idlelib', 'tkinter', 'turtledemo', 'turtle.py', 'curses', 'lib-dynload', 'build-details.json'];
 const DYNLOAD_DROP = /^(_test|_xxtestfuzz|xxlimited|xxsubtype|_ctypes_test)/;
