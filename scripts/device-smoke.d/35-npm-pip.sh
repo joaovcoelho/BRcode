@@ -12,6 +12,9 @@ term_run 'npm --version; echo npm-rc=$?'
 term_wait '^npm-rc=0$'
 term_run 'npx --version; echo npx-rc=$?'
 term_wait '^npx-rc=0$'
+# pip is preinstalled at first launch: python -m pip works before the pip function ever ran.
+term_run 'python -m pip --version; echo pipm-rc=$?'
+term_wait '^pipm-rc=0$'
 term_run 'pip install six==1.17.0 && python -c "import six; print(six.__version__)"'
 for _ in $(seq 1 120); do
   term_text > "$OUT/terminal.txt"
