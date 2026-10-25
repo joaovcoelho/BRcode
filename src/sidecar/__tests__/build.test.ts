@@ -44,6 +44,18 @@ describe('KTD18 platform preload', () => {
     expect(out).toBe('linux');
   });
 
+  // Node for Android builds without process.getuid & co; extensions compare them to stat uids
+  // (Codex: "IPC directory is not owned by the current user").
+  test('on android, process.getuid and friends exist and match the user', () => {
+    const noIds = fake.replace(/\.cjs$/, '-noids.cjs');
+    fs.writeFileSync(noIds, fs.readFileSync(fake, 'utf8') + 'for (const f of ["getuid", "geteuid", "getgid", "getegid"]) delete process[f];\n');
+    const out = probe(
+      ['--require', noIds, '--require', PRELOAD],
+      "const u = require('os').userInfo(); console.log(JSON.stringify([process.getuid() === u.uid, process.geteuid() === u.uid, process.getgid() === u.gid, process.getegid() === u.gid]))",
+    );
+    expect(out).toEqual([true, true, true, true]);
+  });
+
   test('is a no-op on desktop', () => {
     const out = probe(['--require', PRELOAD], 'console.log(JSON.stringify([process.platform, process.env.BRCODE_REAL_PLATFORM ?? null]))');
     expect(out).toEqual([process.platform, null]);
