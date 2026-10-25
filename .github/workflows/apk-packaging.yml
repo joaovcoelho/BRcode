@@ -60,12 +60,16 @@ jobs:
             vendor/vscode/remote/node_modules
           key: vendor-deps-${{ runner.os }}-node24-${{ hashFiles('vendor/vscode/package-lock.json', 'vendor/vscode/build/package-lock.json', 'vendor/vscode/remote/package-lock.json') }}
       - run: node scripts/build-eh.js --android ${{ steps.vendor-deps.outputs.cache-hit == 'true' && '--skip-install' || '' }}
-      - run: ./gradlew :app:assembleFullDebug
+      # Phones are arm64; building one ABI halves the native (NDK) build.
+      - name: Build full and play debug APKs (arm64)
         working-directory: android
-      - name: APK ships its runtimes, loader and extension host
+        run: ./gradlew -PreactNativeArchitectures=arm64-v8a :app:assembleFullDebug :app:assemblePlayDebug
+      - name: Full APK ships its runtimes, loader and extension host
         run: |
           apk=android/app/build/outputs/apk/full/debug/app-full-debug.apk
           list=$(unzip -l "$apk")
           for entry in lib/arm64-v8a/libnode.so lib/arm64-v8a/libgit.so lib/arm64-v8a/libbash.so lib/arm64-v8a/libbrexec.so assets/eh/dist.zip; do
             echo "$list" | grep -q "$entry" || { echo "missing $entry"; exit 1; }
           done
+      - name: Play APK has no loader artifacts
+        run: bash scripts/check-play-clean.sh android/app/build/outputs/apk/play/debug/app-play-debug.apk

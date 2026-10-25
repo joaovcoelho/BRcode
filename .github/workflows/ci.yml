@@ -12,6 +12,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: js-checks-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   js-checks:
     name: Typecheck, test and lint

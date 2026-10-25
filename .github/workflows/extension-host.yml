@@ -34,6 +34,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: extension-host-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   bundle-and-integration-test:
     name: Bundle and integration test
