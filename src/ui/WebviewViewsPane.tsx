@@ -12,10 +12,37 @@ import {
   resolveWebviewView,
   subscribeExtWebviews,
 } from '../host/extWebviews';
-import {isWorkspaceTrusted, setWorkspaceTrust} from '../host/extHost';
+import {
+  getExtHostStatus,
+  isWorkspaceTrusted,
+  RESTART_EXT_HOST_COMMAND_ID,
+  setWorkspaceTrust,
+} from '../host/extHost';
+import {executeCommand} from '../host/commands';
 import {contributedViews, subscribeExtensions} from '../host/extensions';
 import {getPublishedIdentity} from '../core/workspace';
 import {ExtHostWebView} from './ExtWebView';
+import {Icon} from './Icon';
+
+/** Sidebar title action, like VS Code's Running Extensions restart; disabled while the host starts. */
+export function RestartExtHostAction() {
+  const [pending, setPending] = useState(false);
+  const disabled = pending || getExtHostStatus().state === 'starting';
+  return (
+    <Pressable
+      testID="restart-ext-host"
+      accessibilityLabel="Restart Extension Host"
+      accessibilityState={{disabled}}
+      disabled={disabled}
+      style={styles.action}
+      onPress={() => {
+        setPending(true);
+        void executeCommand(RESTART_EXT_HOST_COMMAND_ID).finally(() => setPending(false));
+      }}>
+      <Icon name="refresh" size={20} color={disabled ? '#8b949e' : undefined} />
+    </Pressable>
+  );
+}
 
 type Row = {viewType: string; extensionId: string; title: string};
 
@@ -131,6 +158,7 @@ export function WebviewViewsPane() {
 
 const styles = StyleSheet.create({
   fill: {flex: 1},
+  action: {minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center'},
   row: {minHeight: 44, paddingHorizontal: 12, justifyContent: 'center'},
   text: {color: '#cccccc', fontSize: 13},
   muted: {color: '#8b949e', fontSize: 13},

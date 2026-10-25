@@ -48,7 +48,7 @@ import {
 } from '../host/extensions';
 import { setMarketplaceConsent } from '../host/marketplace';
 import { ExtensionsView, confirmCode } from './ExtensionsView';
-import { WebviewViewsPane } from './WebviewViewsPane';
+import { RestartExtHostAction, WebviewViewsPane } from './WebviewViewsPane';
 import {
   createWebview,
   customEditorHtml,
@@ -1800,6 +1800,8 @@ export function EditorShell() {
             onRefresh={() => void reloadTree()}
             onCollapse={() => collapseExpanded()}
           />
+        ) : activeActivity === 'webviews' || activeActivity === 'extensions' ? (
+          <RestartExtHostAction />
         ) : null}
         <Pressable
           onPress={() => setSidebarOpen(false)}

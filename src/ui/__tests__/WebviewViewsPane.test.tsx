@@ -21,6 +21,8 @@ jest.mock('../../../specs/NativeBRCoreApp', () => ({
   default: {registerWebview: jest.fn(), unregisterWebview: jest.fn()},
 }));
 jest.mock('../../host/extHost', () => ({
+  RESTART_EXT_HOST_COMMAND_ID: 'workbench.action.restartExtensionHost',
+  getExtHostStatus: jest.fn(() => ({state: 'ready'})),
   invokeMainThread: jest.fn(async () => null),
   isWorkspaceTrusted: jest.fn(() => true),
   setWorkspaceTrust: jest.fn(async () => ({})),
@@ -31,11 +33,13 @@ jest.mock('../../host/extensions', () => ({
   subscribeExtensions: jest.fn(() => () => {}),
 }));
 jest.mock('../../core/workspace', () => ({getPublishedIdentity: jest.fn(() => null)}));
+jest.mock('../../host/commands', () => ({executeCommand: jest.fn(async () => undefined)}));
 
 import {getExtWebview, handleWebviewEvent, resetExtWebviews} from '../../host/extWebviews';
-import {WebviewViewsPane} from '../WebviewViewsPane';
+import {RestartExtHostAction, WebviewViewsPane} from '../WebviewViewsPane';
 
-const {invokeMainThread, isWorkspaceTrusted, setWorkspaceTrust} = jest.requireMock('../../host/extHost');
+const {getExtHostStatus, invokeMainThread, isWorkspaceTrusted, setWorkspaceTrust} = jest.requireMock('../../host/extHost');
+const {executeCommand} = jest.requireMock('../../host/commands');
 const {contributedViews} = jest.requireMock('../../host/extensions');
 const {getPublishedIdentity} = jest.requireMock('../../core/workspace');
 const PROVIDER = {type: 'webviewViewProvider', viewType: 'x.view', extensionId: 'pub.ext'};
@@ -58,6 +62,7 @@ beforeEach(() => {
   contributedViews.mockReturnValue([]);
   isWorkspaceTrusted.mockReturnValue(true);
   getPublishedIdentity.mockReturnValue(null);
+  getExtHostStatus.mockReturnValue({state: 'ready'});
 });
 
 test('shows the empty text with no providers', async () => {
@@ -150,4 +155,24 @@ test('a restricted folder shows the trust note, and Trust this folder calls setW
   });
   expect(setWorkspaceTrust).toHaveBeenCalledWith(true);
   expect(find('webview-trust')).toHaveLength(0);
+});
+
+test('Restart Extension Host runs workbench.action.restartExtensionHost', async () => {
+  await ReactTestRenderer.act(() => {
+    root = ReactTestRenderer.create(<RestartExtHostAction />);
+  });
+  const btn = root.root.find(n => n.props.accessibilityLabel === 'Restart Extension Host' && n.props.onPress);
+  expect(btn.props.disabled).toBe(false);
+  await ReactTestRenderer.act(async () => {
+    btn.props.onPress();
+  });
+  expect(executeCommand).toHaveBeenCalledWith('workbench.action.restartExtensionHost');
+});
+
+test('Restart Extension Host is disabled while the host is starting', async () => {
+  getExtHostStatus.mockReturnValue({state: 'starting'});
+  await ReactTestRenderer.act(() => {
+    root = ReactTestRenderer.create(<RestartExtHostAction />);
+  });
+  expect(find('restart-ext-host')[0].props.disabled).toBe(true);
 });
