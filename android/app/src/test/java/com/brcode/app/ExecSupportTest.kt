@@ -150,6 +150,28 @@ class ExecSupportTest {
   }
 
   @Test
+  fun installPipCoversEveryPythonVersionAndSkipsABasePip() {
+    val files = Files.createTempDirectory("files").toFile()
+    try {
+      for (py in listOf("python3.13", "python3.14")) {
+        val bundled = File(files, "python/lib/$py/ensurepip/_bundled").apply { mkdirs() }
+        File(bundled, "pip-26.2.1-py3-none-any.whl").outputStream().use { zipOf("pip/__init__.py" to "$py\n").copyTo(it) }
+      }
+      File(files, "python/lib/python3.13/site-packages/pip").mkdirs()
+      assertTrue(installPip(files))
+      assertFalse(File(files, "home/.local/lib/python3.13/site-packages/pip").exists())
+      assertEquals("python3.14\n", File(files, "home/.local/lib/python3.14/site-packages/pip/__init__.py").readText())
+    } finally {
+      files.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun resolvConfListsEveryServer() {
+    assertEquals("nameserver 10.0.2.3\nnameserver 2001:4860:4860::8888\n", resolvConf(listOf("10.0.2.3", "2001:4860:4860::8888")))
+  }
+
+  @Test
   fun shellProfilesDefinePipNpmAndNpx() {
     for (rc in listOf(BASHRC, MKSHRC)) {
       for (name in listOf("pip", "npm", "npx")) {

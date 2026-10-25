@@ -61,8 +61,10 @@ private val EXECUTABLES =
     "git-remote-http" to "git-remote-http",
     "git-remote-https" to "git-remote-http",
     "bash" to "bash",
+    // The full flavor repoints python and python3 at the musl 3.13 (FlavorSupport.preparePython).
     "python3" to "python3_exec",
     "python" to "python3_exec",
+    "python3.14" to "python3_exec",
     "rg" to "rg",
     "jq" to "jq",
   )
@@ -179,6 +181,8 @@ fun prepareExecDirs(ctx: Context): File =
     val installed = ctx.packageManager.getPackageInfo(ctx.packageName, 0).lastUpdateTime
     val stamp = execStamp(libDir, installed)
     val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    File(ctx.filesDir, "etc").mkdirs()
+    FlavorSupport.refreshDns(ctx)
     if (!farmStale(prefs.getString(STAMP_KEY, null), stamp)) {
       return bin
     }
@@ -208,6 +212,8 @@ fun prepareExecDirs(ctx: Context): File =
     File(ctx.filesDir, "home/.bashrc").let { if (!it.exists()) it.writeText(USER_BASHRC) }
     writeCaBundle(File(ctx.filesDir, CA_BUNDLE))
     extractPython(ctx)
+    // full flavor: musl 3.13 becomes the default python; play keeps the bionic one.
+    FlavorSupport.preparePython(ctx)
     installPip(ctx.filesDir)
     extractNpm(ctx)
     prefs.edit().putString(STAMP_KEY, stamp).commit()
@@ -249,22 +255,28 @@ private fun extractPython(ctx: Context) {
 
 /**
  * pip ready on first use (`pip`, `python -m pip`): unzips the stdlib's bundled pip wheel into the
- * user site-packages (PYTHONUSERBASE, see toolEnv), as `ensurepip --user` would. Skipped when pip
- * is already there, so a user-upgraded pip is kept. Returns false when no wheel is bundled.
+ * user site-packages (PYTHONUSERBASE, see toolEnv), as `ensurepip --user` would. One pass per Python
+ * version in PYTHONHOME (bionic 3.14, full's musl 3.13). Skipped when pip is already in the user site
+ * (a user-upgraded pip is kept) or ships in the base site-packages. Returns false when no wheel is bundled.
  */
 fun installPip(filesDir: File): Boolean {
-  val wheel =
-    File(filesDir, "python/lib").listFiles()?.firstNotNullOfOrNull { lib ->
+  var found = false
+  for (lib in File(filesDir, "python/lib").listFiles().orEmpty()) {
+    val wheel =
       File(lib, "ensurepip/_bundled").listFiles()?.firstOrNull { it.name.startsWith("pip-") && it.name.endsWith(".whl") }
-    } ?: return false
-  // .../lib/python3.X/ensurepip/_bundled/pip-*.whl -> home/.local/lib/python3.X/site-packages
-  val pyDir = wheel.parentFile!!.parentFile!!.parentFile!!.name
-  val site = File(filesDir, "home/.local/lib/$pyDir/site-packages")
-  if (!File(site, "pip").isDirectory) {
-    wheel.inputStream().use { unzipTo(it, site) }
+        ?: continue
+    found = true
+    // lib/python3.X/ensurepip/_bundled/pip-*.whl -> home/.local/lib/python3.X/site-packages
+    val site = File(filesDir, "home/.local/lib/${lib.name}/site-packages")
+    if (!File(site, "pip").isDirectory && !File(lib, "site-packages/pip").isDirectory) {
+      wheel.inputStream().use { unzipTo(it, site) }
+    }
   }
-  return true
+  return found
 }
+
+/** resolv.conf text for the musl resolver (full flavor, FlavorSupport.refreshDns). */
+fun resolvConf(servers: List<String>): String = servers.joinToString("") { "nameserver $it\n" }
 
 /** filesDir/npm/package is npm (assets/npm/npm.zip from scripts/fetch-android-npm.js), re-extracted when assets/npm/stamp changes. */
 private fun extractNpm(ctx: Context) {
