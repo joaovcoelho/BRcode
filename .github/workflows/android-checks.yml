@@ -49,7 +49,7 @@ jobs:
         run: |
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$sdkmanager" --licenses > /dev/null || true
-          "$sdkmanager" "platform-tools" "platforms;android-37" "build-tools;37.0.0" "ndk;27.1.12297006"
+          "$sdkmanager" "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.1.12297006"
       # The React Native Gradle plugin and codegen read node_modules.
       - run: npm ci
       # debug.keystore is gitignored; generate the standard throwaway debug key for CI.
