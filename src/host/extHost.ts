@@ -16,7 +16,7 @@ import {
   type SidecarHooks,
 } from '../core/extHost';
 import {storageGet, storageSet} from './configuration';
-import {handleWebviewEvent} from './extWebviews';
+import {handleWebviewEvent, resetExtWebviews} from './extWebviews';
 import {setMarkers} from './markers';
 import {appendOutput} from './output';
 
@@ -76,9 +76,10 @@ export function startExtHost(dto?: Partial<ExtHostStartDTO>): Promise<ExtHostSta
   return getServices().get(IExtHostService).start({...dto, disabledExtensionIds: disabled, trusted});
 }
 
-/** R31 Restart action: also resets the auto-restart budget. */
+/** R31 Restart action: also resets the auto-restart budget. Webviews of the old host are dead, so they go too. */
 export async function restartExtHost(): Promise<ExtHostStatusDTO> {
   await stopExtHost();
+  resetExtWebviews();
   return startExtHost();
 }
 
