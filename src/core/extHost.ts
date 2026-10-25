@@ -452,17 +452,24 @@ class ExtHostSupervisor implements IExtHostService {
 
   private async answerHostRequest(id: number, name: string, args: unknown): Promise<void> {
     const child = this.child;
-    let reply: object;
+    let reply: string;
     try {
       const handler = this.hostHandlers.get(name);
       if (!handler) {
         throw new Error(`no host handler for ${name}`);
       }
-      reply = {type: 'hostResult', id, result: await handler(args)};
+      reply = JSON.stringify({type: 'hostResult', id, result: await handler(args)});
     } catch (err) {
-      reply = {type: 'hostError', id, message: err instanceof Error ? err.message : String(err)};
+      reply = JSON.stringify({type: 'hostError', id, message: err instanceof Error ? err.message : String(err)});
     }
-    child?.write?.(JSON.stringify(reply) + '\n');
+    if (this.child !== child) {
+      return; // that host is gone; a restarted sidecar never asked
+    }
+    try {
+      child?.write?.(reply + '\n');
+    } catch (err) {
+      console.log(`[eh] hostRequest reply failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 
   private callRpc(name: string, args?: unknown): Promise<unknown> {

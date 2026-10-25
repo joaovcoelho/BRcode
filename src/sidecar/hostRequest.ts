@@ -35,7 +35,7 @@ export function createHostRequests(emit: (msg: Json) => void) {
       pending.delete(msg.id as number);
       clearTimeout(p.timer);
       if (msg.type === 'hostError') {
-        p.reject(new Error(String(msg.message)));
+        p.reject(new Error(String(msg.message ?? 'hostError')));
       } else {
         p.resolve(msg.result);
       }

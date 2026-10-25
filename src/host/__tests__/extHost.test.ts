@@ -296,6 +296,34 @@ describe('G-EH', () => {
     ]);
   });
 
+  test('a hostRequest result that cannot be serialized goes back as a hostError', async () => {
+    const circular: { self?: unknown } = {};
+    circular.self = circular;
+    getServices().get(IExtHostService).setHostRequestHandler('loop', () => circular);
+    const { spawn, written } = mockSpawn();
+    setExtHostSpawn(spawn);
+    await startExtHost({ posixRoot: POSIX, execPath: EXEC });
+    spawn.mock.calls[0][0].onStdout(JSON.stringify({ type: 'hostRequest', id: 4, name: 'loop' }));
+    await new Promise<void>(r => setTimeout(r, 0));
+    expect(JSON.parse(written[1])).toMatchObject({ type: 'hostError', id: 4, message: expect.stringContaining('circular') });
+  });
+
+  test('a hostRequest answer is dropped when the host restarted while the handler ran', async () => {
+    let release!: (value: string) => void;
+    getServices().get(IExtHostService).setHostRequestHandler('slow', () => new Promise(r => (release = r)));
+    const first = mockSpawn();
+    setExtHostSpawn(first.spawn);
+    await startExtHost({ posixRoot: POSIX, execPath: EXEC });
+    first.spawn.mock.calls[0][0].onStdout(JSON.stringify({ type: 'hostRequest', id: 5, name: 'slow' }));
+    await stopExtHost();
+    const second = mockSpawn();
+    setExtHostSpawn(second.spawn);
+    await startExtHost({ posixRoot: POSIX, execPath: EXEC });
+    release('late');
+    await new Promise<void>(r => setTimeout(r, 0));
+    expect([...first.written, ...second.written].map(w => JSON.parse(w).type)).toEqual(['start', 'start']);
+  });
+
   test('a disable while starting reaches the host as a delta on Initialized', async () => {
     const { spawn, written } = mockSpawn();
     setExtHostSpawn(spawn);

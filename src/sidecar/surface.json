@@ -7,7 +7,7 @@
     "$getSession": "Promise<undefined>",
     "$getAccounts": "Promise<array>",
     "$removeSession": "Promise<undefined>",
-    "$waitForUriHandler": "Promise<uriArg0>",
+    "$waitForUriHandler": "Promise<undefined>",
     "$showContinueNotification": "Promise<false>",
     "$showDeviceCodeModal": "Promise<false>",
     "$promptForClientRegistration": "Promise<undefined>",
@@ -145,7 +145,7 @@
     "$showSaveDialog": "Promise<undefined>"
   },
   "MainThreadDocuments": {
-    "$tryCreateDocument": "Promise<uriArg0>",
+    "$tryCreateDocument": "Promise<undefined>",
     "$tryOpenDocument": "Promise<uriArg0>",
     "$trySaveDocument": "Promise<false>"
   },
@@ -518,7 +518,7 @@
     "$emitCellStatusBarEvent": "undefined"
   },
   "MainThreadNotebookDocumentsShape": {
-    "$tryCreateNotebook": "Promise<uriArg0>",
+    "$tryCreateNotebook": "Promise<undefined>",
     "$tryOpenNotebook": "Promise<uriArg0>",
     "$trySaveNotebook": "Promise<false>"
   },

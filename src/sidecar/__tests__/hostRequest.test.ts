@@ -33,6 +33,14 @@ test('a hostError rejects with its message', async () => {
   await expect(done).rejects.toThrow('no handler');
 });
 
+test('a hostError without a message still rejects with a reason', async () => {
+  const emit = jest.fn();
+  const h = createHostRequests(emit);
+  const done = h.request('pick', undefined, 1000);
+  h.settle({type: 'hostError', id: emit.mock.calls[0][0].id});
+  await expect(done).rejects.toThrow('hostError');
+});
+
 test('a request without an answer rejects after its timeout', async () => {
   jest.useFakeTimers();
   const h = createHostRequests(jest.fn());

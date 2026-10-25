@@ -7,8 +7,9 @@
 // Writes src/sidecar/surface.json: for each MainContext proxy id of the vendor protocol, every
 // $method of its MainThread*Shape mapped to the empty value of its declared return type.
 // src/sidecar/mainThread.ts answers unbuilt methods with it.
-//   void -> undefined, T[] -> array, boolean -> false, UriComponents -> uriArg0 (first argument),
-//   anything else -> undefined; a Promise<T> return is written Promise<kind>.
+//   void -> undefined, T[] -> array, boolean -> false, anything else -> undefined;
+//   UriComponents -> uriArg0 (the first argument) when that argument is a UriComponents too;
+//   a Promise<T> return is written Promise<kind>. An unresolved interface is warned on stderr.
 //
 // usage: node scripts/vscode-surface.js [protocol.ts]
 //   default is the pinned vendor extHost.protocol.ts
@@ -20,10 +21,14 @@ const ts = require('typescript');
 const ROOT = path.resolve(__dirname, '..');
 const PROTOCOL = path.join(ROOT, 'vendor/vscode/src/vs/workbench/api/common/extHost.protocol.ts');
 const OUT = path.join(ROOT, 'src/sidecar/surface.json');
+// Echoing the expected redirect URI back would fake a finished sign-in.
+const NO_ECHO = new Set(['MainThreadAuthenticationShape.$waitForUriHandler']);
 
 const typeName = node => (ts.isTypeReferenceNode(node) ? node.typeName.getText() : '');
 
-function kindOf(node) {
+const isUri = node => typeName(node) === 'UriComponents' || (ts.isUnionTypeNode(node) && node.types.some(isUri));
+
+function kindOf(node, echo) {
   while (ts.isParenthesizedTypeNode(node) || (ts.isTypeOperatorNode(node) && node.operator === ts.SyntaxKind.ReadonlyKeyword)) {
     node = node.type;
   }
@@ -33,18 +38,20 @@ function kindOf(node) {
   if (node.kind === ts.SyntaxKind.BooleanKeyword) {
     return 'false';
   }
-  return typeName(node) === 'UriComponents' ? 'uriArg0' : 'undefined';
+  return echo && typeName(node) === 'UriComponents' ? 'uriArg0' : 'undefined';
 }
 
-function returnKind(node) {
+function returnKind(node, echo) {
   if (!node) {
     return 'undefined';
   }
   if (typeName(node) === 'Promise' && node.typeArguments?.length === 1) {
-    return `Promise<${kindOf(node.typeArguments[0])}>`;
+    return `Promise<${kindOf(node.typeArguments[0], echo)}>`;
   }
-  return kindOf(node);
+  return kindOf(node, echo);
 }
+
+const warn = (name, f) => console.warn(`vscode-surface: cannot resolve ${name} from ${f}`);
 
 /** Parses `file` and the files it imports interfaces from; `read` is injectable for tests. */
 function surfaceOf(file, read = f => fs.readFileSync(f, 'utf8')) {
@@ -62,16 +69,14 @@ function surfaceOf(file, read = f => fs.readFileSync(f, 'utf8')) {
     return parsed.get(f);
   };
 
-  // Methods of interface `name` as seen from `f`, own members first, then each base.
+  // Adds the methods of interface `name` as seen from `f`, own members first, then each base;
+  // false when it is not found.
   const methodsOf = (f, name, out) => {
     const source = parse(f);
-    if (!source) {
-      return;
-    }
-    const decl = source.statements.find(s => ts.isInterfaceDeclaration(s) && s.name.text === name);
+    const decl = source?.statements.find(s => ts.isInterfaceDeclaration(s) && s.name.text === name);
     if (!decl) {
       // Imported: follow a relative `import {name} from './x.js'` to x.ts.
-      const imp = source.statements.find(
+      const imp = source?.statements.find(
         s =>
           ts.isImportDeclaration(s) &&
           s.importClause?.namedBindings &&
@@ -79,22 +84,23 @@ function surfaceOf(file, read = f => fs.readFileSync(f, 'utf8')) {
           s.importClause.namedBindings.elements.some(e => e.name.text === name),
       );
       const spec = imp?.moduleSpecifier.text;
-      if (spec?.startsWith('.')) {
-        methodsOf(path.join(path.dirname(f), spec.replace(/\.js$/, '.ts')), name, out);
-      }
-      return;
+      return !!spec?.startsWith('.') && methodsOf(path.join(path.dirname(f), spec.replace(/\.js$/, '.ts')), name, out);
     }
     for (const m of decl.members) {
       const key = m.name?.getText();
       if (ts.isMethodSignature(m) && key?.startsWith('$') && !(key in out)) {
-        out[key] = returnKind(m.type);
+        const arg0 = m.parameters[0]?.type;
+        out[key] = returnKind(m.type, !!arg0 && isUri(arg0) && !NO_ECHO.has(`${name}.${key}`));
       }
     }
     for (const clause of decl.heritageClauses ?? []) {
       for (const base of clause.types) {
-        methodsOf(f, base.expression.getText(), out);
+        if (!methodsOf(f, base.expression.getText(), out)) {
+          warn(base.expression.getText(), f);
+        }
       }
     }
+    return true;
   };
 
   const source = parse(file);
@@ -107,7 +113,9 @@ function surfaceOf(file, read = f => fs.readFileSync(f, 'utf8')) {
     const call = prop.initializer;
     const sid = call.arguments[0].text;
     surface[sid] = {};
-    methodsOf(file, typeName(call.typeArguments[0]), surface[sid]);
+    if (!methodsOf(file, typeName(call.typeArguments[0]), surface[sid])) {
+      warn(typeName(call.typeArguments[0]), file);
+    }
   }
   return surface;
 }
