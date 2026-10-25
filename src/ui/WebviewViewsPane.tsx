@@ -8,26 +8,22 @@ import React, {useEffect, useState} from 'react';
 import {Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {
   disposeWebviewView,
+  getExtWebview,
   listWebviewViewProviders,
   resolveWebviewView,
   subscribeExtWebviews,
 } from '../host/extWebviews';
-import {
-  getExtHostStatus,
-  isWorkspaceTrusted,
-  RESTART_EXT_HOST_COMMAND_ID,
-  setWorkspaceTrust,
-} from '../host/extHost';
+import {isWorkspaceTrusted, RESTART_EXT_HOST_COMMAND_ID, setWorkspaceTrust} from '../host/extHost';
 import {executeCommand} from '../host/commands';
 import {contributedViews, subscribeExtensions} from '../host/extensions';
 import {getPublishedIdentity} from '../core/workspace';
 import {ExtHostWebView} from './ExtWebView';
 import {Icon} from './Icon';
 
-/** Sidebar title action, like VS Code's Running Extensions restart; disabled while the host starts. */
+/** Sidebar title action, like VS Code's Running Extensions restart; disabled while a restart runs. */
 export function RestartExtHostAction() {
   const [pending, setPending] = useState(false);
-  const disabled = pending || getExtHostStatus().state === 'starting';
+  const disabled = pending;
   return (
     <Pressable
       testID="restart-ext-host"
@@ -69,7 +65,11 @@ export function WebviewViewsPane() {
   const [trusted, setTrusted] = useState(false);
 
   useEffect(() => {
-    const refresh = () => setProviders(readRows());
+    const refresh = () => {
+      setProviders(readRows());
+      // A restarted host drops every webview: leave a view whose handle is gone.
+      setHandle(h => (h && getExtWebview(h) ? h : null));
+    };
     const offWebviews = subscribeExtWebviews(refresh);
     const offExtensions = subscribeExtensions(refresh);
     return () => {

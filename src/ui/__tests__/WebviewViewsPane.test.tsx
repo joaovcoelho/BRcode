@@ -22,7 +22,6 @@ jest.mock('../../../specs/NativeBRCoreApp', () => ({
 }));
 jest.mock('../../host/extHost', () => ({
   RESTART_EXT_HOST_COMMAND_ID: 'workbench.action.restartExtensionHost',
-  getExtHostStatus: jest.fn(() => ({state: 'ready'})),
   invokeMainThread: jest.fn(async () => null),
   isWorkspaceTrusted: jest.fn(() => true),
   setWorkspaceTrust: jest.fn(async () => ({})),
@@ -38,7 +37,7 @@ jest.mock('../../host/commands', () => ({executeCommand: jest.fn(async () => und
 import {getExtWebview, handleWebviewEvent, resetExtWebviews} from '../../host/extWebviews';
 import {RestartExtHostAction, WebviewViewsPane} from '../WebviewViewsPane';
 
-const {getExtHostStatus, invokeMainThread, isWorkspaceTrusted, setWorkspaceTrust} = jest.requireMock('../../host/extHost');
+const {invokeMainThread, isWorkspaceTrusted, setWorkspaceTrust} = jest.requireMock('../../host/extHost');
 const {executeCommand} = jest.requireMock('../../host/commands');
 const {contributedViews} = jest.requireMock('../../host/extensions');
 const {getPublishedIdentity} = jest.requireMock('../../core/workspace');
@@ -62,7 +61,6 @@ beforeEach(() => {
   contributedViews.mockReturnValue([]);
   isWorkspaceTrusted.mockReturnValue(true);
   getPublishedIdentity.mockReturnValue(null);
-  getExtHostStatus.mockReturnValue({state: 'ready'});
 });
 
 test('shows the empty text with no providers', async () => {
@@ -169,10 +167,37 @@ test('Restart Extension Host runs workbench.action.restartExtensionHost', async 
   expect(executeCommand).toHaveBeenCalledWith('workbench.action.restartExtensionHost');
 });
 
-test('Restart Extension Host is disabled while the host is starting', async () => {
-  getExtHostStatus.mockReturnValue({state: 'starting'});
+test('Restart Extension Host is disabled until the restart finishes', async () => {
+  let finish = () => {};
+  executeCommand.mockReturnValueOnce(new Promise<void>(resolve => (finish = resolve)));
   await ReactTestRenderer.act(() => {
     root = ReactTestRenderer.create(<RestartExtHostAction />);
   });
+  await ReactTestRenderer.act(async () => {
+    find('restart-ext-host')[0].props.onPress();
+  });
   expect(find('restart-ext-host')[0].props.disabled).toBe(true);
+  await ReactTestRenderer.act(async () => {
+    finish();
+  });
+  expect(find('restart-ext-host')[0].props.disabled).toBe(false);
+});
+
+test('an open view whose webview is gone after a restart goes back to the list', async () => {
+  await render();
+  await ReactTestRenderer.act(() => {
+    handleWebviewEvent(PROVIDER);
+  });
+  await ReactTestRenderer.act(async () => {
+    find('webview-provider-x.view')[0].props.onPress();
+  });
+  await ReactTestRenderer.act(() => {
+    handleWebviewEvent({type: 'webviewHtml', handle: 'view-1', html: '<p>hi</p>'});
+  });
+  expect(find('ext-webview-view-1').length).toBeGreaterThan(0);
+  await ReactTestRenderer.act(() => {
+    resetExtWebviews();
+  });
+  expect(find('ext-webview-view-1')).toHaveLength(0);
+  expect(find('webview-empty').length).toBeGreaterThan(0);
 });

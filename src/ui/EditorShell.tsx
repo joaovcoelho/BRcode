@@ -1369,7 +1369,10 @@ export function EditorShell() {
       });
     } else if (id === RESTART_EXT_HOST_COMMAND_ID) {
       setStatus('Restarting extension host');
-      return restartExtHost().then((s) => setStatus(describeExtHostStatus(s)));
+      return restartExtHost().then(
+        (s) => setStatus(describeExtHostStatus(s)),
+        (err) => setStatus(err instanceof Error ? err.message : String(err)),
+      );
     } else if (id === EXT_HOST_STATUS_COMMAND_ID) {
       setStatus(describeExtHostStatus(getExtHostStatus()));
     } else if (id === TRUST_WORKSPACE_COMMAND_ID || id === RESTRICT_WORKSPACE_COMMAND_ID) {

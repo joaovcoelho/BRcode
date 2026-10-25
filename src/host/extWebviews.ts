@@ -197,4 +197,5 @@ export function resetExtWebviews(): void {
   messageListeners.clear();
   queued.clear();
   seq = 0;
+  notify();
 }
