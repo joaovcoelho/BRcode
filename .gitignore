@@ -185,3 +185,6 @@ docs/plans/
 docs/tickets/
 decisions-log.md
 progress.md
+
+# full-flavor loader, built by scripts/build-brexec.sh
+android/app/src/full/jniLibs/

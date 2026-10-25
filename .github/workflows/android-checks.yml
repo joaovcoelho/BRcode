@@ -1,0 +1,97 @@
+# Native side, per PR: does the Kotlin code compile and pass its unit tests in both flavors, does
+# the play flavor stay free of loader code, and does lint pass? No native (NDK) build and no APK:
+# release_android.yml builds the APK once, from a tag, and signs that same APK. Runs only when
+# native code can change; a newer push to the same PR cancels the older run.
+name: Android checks
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - 'specs/**'
+      - 'package.json'
+      - 'scripts/build-brexec.sh'
+      - '.github/workflows/android-checks.yml'
+  pull_request:
+    paths:
+      - 'android/**'
+      - 'specs/**'
+      - 'package.json'
+      - 'scripts/build-brexec.sh'
+      - '.github/workflows/android-checks.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit-tests:
+    name: Kotlin compile and unit tests (play + full)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: zulu
+          java-version: '17'
+          cache: gradle
+      # Use the SDK preinstalled on the runner; versions match android/build.gradle.
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.1.12297006"
+      # The React Native Gradle plugin and codegen read node_modules.
+      - run: npm ci
+      - name: Full flavor compiles and passes unit tests
+        working-directory: android
+        run: ./gradlew --build-cache :app:testFullDebugUnitTest
+      - name: Play flavor compiles and passes unit tests
+        working-directory: android
+        run: ./gradlew --build-cache :app:testPlayDebugUnitTest
+      # The play build must never carry the full-only loader (Google Play policy). The full check
+      # proves the grep can see the loader at all, so a clean play result is not vacuous.
+      - name: Play flavor has no loader code
+        run: |
+          classes=android/app/build/intermediates/built_in_kotlinc
+          grep -rlaq 'brexec' "$classes/fullDebug/compileFullDebugKotlin/classes" || { echo "full classes lack the loader: check is blind"; exit 1; }
+          if grep -rlaE 'brexec|ld-musl' "$classes/playDebug/compilePlayDebugKotlin/classes"; then echo "play classes reference the loader"; exit 1; fi
+          if find android/app/src/main android/app/src/play \( -name '*brexec*' -o -name 'ld-musl*' \) | grep .; then echo "loader file outside src/full"; exit 1; fi
+          echo "play flavor is loader-free"
+
+  lint:
+    name: Android lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: zulu
+          java-version: '17'
+          cache: gradle
+      # Use the SDK preinstalled on the runner; versions match android/build.gradle.
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.1.12297006"
+      - run: npm ci
+      # minSdk 31: lint fails on any newer API used without a version guard (NewApi is an error).
+      - name: Lint (full flavor, covers main sources)
+        working-directory: android
+        run: ./gradlew --build-cache :app:lintFullDebug

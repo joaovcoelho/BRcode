@@ -4,6 +4,8 @@ name: Release [Android]
 
 on:
   # A full release is a tag like v0.80-FULL; a Play build will use v0.80-PLAY (separate job, later).
+  # Play loader-freedom is checked per PR on compiled classes (android-checks.yml); the Play job
+  # will run scripts/check-play-clean.sh on its own APK, so this job never builds play.
   push:
     tags:
       - 'v[0-9]+.[0-9][0-9]-FULL'

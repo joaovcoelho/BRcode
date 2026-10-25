@@ -1,12 +1,12 @@
 {
   "name": "brcode",
-  "version": "1.133.0-r1",
+  "version": "0.80.0",
   "private": true,
   "description": "High-performance native Android port of VS Code using React Native and JSI.",
   "license": "BSL-1.1",
   "author": "João Vitor Coelho",
   "scripts": {
-    "android": "react-native run-android",
+    "android": "react-native run-android --mode fullDebug",
     "ios": "react-native run-ios",
     "lint": "eslint .",
     "start": "react-native start",

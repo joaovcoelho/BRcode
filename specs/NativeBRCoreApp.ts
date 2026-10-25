@@ -16,6 +16,8 @@ export type AppDirs = {
   nativeLibDir: string;
 };
 
+export type Capabilities = {loader: boolean};
+
 /** What this device needs for long-running sessions (minSdk 31 to targetSdk 36). */
 export type DeviceCheck = {
   sdk: number;
@@ -29,6 +31,8 @@ export interface Spec extends TurboModule {
   share(title: string, text: string): Promise<void>;
   openExternal(url: string): Promise<void>;
   appDirs(): AppDirs;
+  /** Flavor capabilities: loader is true only in the full flavor (BuildConfig.LOADER). */
+  capabilities(): Capabilities;
   // Back with nothing left to close: background the task instead of finishing it.
   moveTaskToBack(): void;
   deviceCheck(): DeviceCheck;

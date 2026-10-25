@@ -11,16 +11,18 @@ jest.mock('../../../specs/NativeBRCoreApp', () => ({
     share: jest.fn(),
     openExternal: jest.fn(),
     appDirs: jest.fn(),
+    capabilities: jest.fn(),
   },
 }));
 
 import NativeBRCoreApp from '../../../specs/NativeBRCoreApp';
-import {clipboard, openExternal, share} from '../app';
+import {capabilities, clipboard, openExternal, resetCapabilities, share} from '../app';
 
 const app = NativeBRCoreApp as unknown as {
   clipboard: jest.Mock;
   share: jest.Mock;
   openExternal: jest.Mock;
+  capabilities?: jest.Mock;
 };
 
 describe('G-APP', () => {
@@ -52,5 +54,39 @@ describe('G-APP', () => {
     app.openExternal.mockResolvedValue(undefined);
     await openExternal('https://example.com');
     expect(app.openExternal).toHaveBeenCalledWith('https://example.com');
+  });
+});
+
+describe('capabilities', () => {
+  const native = NativeBRCoreApp as unknown as {capabilities?: jest.Mock};
+  const original = native.capabilities as jest.Mock;
+
+  beforeEach(() => {
+    resetCapabilities();
+    original.mockReset();
+    native.capabilities = original;
+  });
+
+  afterAll(() => {
+    native.capabilities = original;
+    resetCapabilities();
+  });
+
+  test('capabilities reads loader from the native module once', () => {
+    original.mockReturnValue({loader: true});
+    expect(capabilities()).toEqual({loader: true});
+    expect(capabilities()).toEqual({loader: true});
+    expect(original).toHaveBeenCalledTimes(1);
+  });
+
+  test('capabilities is loader=false when the native method is missing or throws', () => {
+    native.capabilities = undefined;
+    expect(capabilities()).toEqual({loader: false});
+    resetCapabilities();
+    native.capabilities = original;
+    original.mockImplementation(() => {
+      throw new Error('boom');
+    });
+    expect(capabilities()).toEqual({loader: false});
   });
 });

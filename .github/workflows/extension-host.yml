@@ -1,0 +1,75 @@
+# Extension host: bundle the vendor VS Code extension host with the sidecar and run the sidecar
+# integration tests against it (the JS checks skip them without a bundle). Runs when the sidecar,
+# the bundling scripts or the vendor submodule can change.
+name: Extension host
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/sidecar/**'
+      - 'src/core/extHost.ts'
+      - 'scripts/build-eh.js'
+      - 'scripts/eh-preload.cjs'
+      - 'scripts/eh-shims/**'
+      - 'vendor/vscode'
+      - '.gitmodules'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/extension-host.yml'
+  pull_request:
+    paths:
+      - 'src/sidecar/**'
+      - 'src/core/extHost.ts'
+      - 'scripts/build-eh.js'
+      - 'scripts/eh-preload.cjs'
+      - 'scripts/eh-shims/**'
+      - 'vendor/vscode'
+      - '.gitmodules'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/extension-host.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: extension-host-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bundle-and-integration-test:
+    name: Bundle and integration test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      # The vendor npm ci needs more disk than the runner has free; drop toolchains we never use.
+      - name: Free runner disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/local/lib/node_modules/@angular
+          sudo docker image prune --all --force > /dev/null
+          df -h /
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+      # Node 24 matches the app's bundled Node, which runs the vendor extension host.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      # Vendor npm ci builds native modules the bundle never ships, so it needs these headers.
+      - run: sudo apt-get update && sudo apt-get install -y libkrb5-dev libxkbfile-dev libsecret-1-dev libx11-dev
+      - id: vendor-deps
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            vendor/vscode/node_modules
+            vendor/vscode/build/node_modules
+            vendor/vscode/remote/node_modules
+          key: vendor-deps-${{ runner.os }}-node24-${{ hashFiles('vendor/vscode/package-lock.json', 'vendor/vscode/build/package-lock.json', 'vendor/vscode/remote/package-lock.json') }}
+      - run: node scripts/build-eh.js --android ${{ steps.vendor-deps.outputs.cache-hit == 'true' && '--skip-install' || '' }}
+      - run: npx jest src/sidecar
+        env:
+          BRCODE_REQUIRE_EH: '1'

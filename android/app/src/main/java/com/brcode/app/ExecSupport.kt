@@ -199,8 +199,11 @@ fun prepareExecDirs(ctx: Context): File =
       }
     }
     File(ctx.filesDir, GIT_TEMPLATES).mkdirs()
-    File(ctx.filesDir, "etc/mkshrc").writeText(MKSHRC)
-    File(ctx.filesDir, "etc/bashrc").writeText(BASHRC)
+    // full flavor only: symlink the loader and add its shell function; the play stub adds nothing.
+    FlavorSupport.prepareLoader(ctx)
+    val loaderRc = FlavorSupport.loaderRcLines(ctx.filesDir)
+    File(ctx.filesDir, "etc/mkshrc").writeText(MKSHRC + loaderRc)
+    File(ctx.filesDir, "etc/bashrc").writeText(BASHRC + loaderRc)
     File(ctx.filesDir, "etc/npm-env.sh").writeText(NPM_ENV)
     File(ctx.filesDir, "home/.bashrc").let { if (!it.exists()) it.writeText(USER_BASHRC) }
     writeCaBundle(File(ctx.filesDir, CA_BUNDLE))
