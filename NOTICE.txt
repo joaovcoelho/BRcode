@@ -148,8 +148,10 @@ libpython3.13_musl.so, android/app/src/full/assets/python-musl/)
   scripts/fetch-android-python-musl.js. Only the ELF interpreter path is rewritten (patchelf), and the
   standard library ships trimmed (no test, idlelib, tkinter, turtledemo). It links OpenSSL 3.5.9
   (Apache License 2.0), SQLite (public domain), libedit (BSD), libffi, zlib, bzip2, xz, expat and
-  mpdecimal statically. Licensed under the Python Software Foundation License Version 2; the
-  incorporated components' texts are in assets/licenses/cpython-3.13-LICENSE.txt.
+  mpdecimal statically. Licensed under the Python Software Foundation License Version 2
+  (assets/licenses/cpython-3.13-LICENSE.txt). The incorporated components' license texts are
+  reproduced in "Licenses and Acknowledgements for Incorporated Software":
+  https://docs.python.org/3.13/license.html#licenses-and-acknowledgements-for-incorporated-software
   https://github.com/astral-sh/python-build-standalone
 
 musl 1.2.6, full build only (android/app/src/full/jniLibs/arm64-v8a/libld-musl.so)

@@ -7,9 +7,13 @@ package com.brcode.app
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
 import android.os.Build
 import android.system.Os
+import android.util.Log
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * full flavor: run a user-installed native program from the terminal.
@@ -72,22 +76,53 @@ object FlavorSupport {
     val home = File(ctx.filesDir, "python")
     val mark = File(home, ".stamp-musl")
     if (!(mark.exists() && mark.readText() == stamp)) {
+      // Drop the old 3.13 files first, so files trimmed from the new zip do not linger.
+      File(home, "lib/python3.13").deleteRecursively()
+      File(home, "lib/libz.so.1").delete()
       ctx.assets.open(zip).use { unzipTo(it, home) }
       mark.writeText(stamp)
     }
   }
 
   /**
-   * filesDir/etc/resolv.conf, the file our musl build reads in place of /etc/resolv.conf (Android has
-   * none): the active network's DNS servers. Rewritten before every spawn, so a network change applies
-   * to the next process.
+   * Writes filesDir/etc/resolv.conf, the file our musl build reads in place of /etc/resolv.conf
+   * (Android has none), from the default network's DNS servers. Called before every spawn; the first
+   * call also registers a default-network callback that rewrites the file when the DNS servers change,
+   * so a running process sees the new servers too. Never throws: a failure is logged and the old file
+   * stays.
    */
   fun refreshDns(ctx: Context) {
-    val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return
-    val servers = cm.getLinkProperties(cm.activeNetwork)?.dnsServers?.mapNotNull { it.hostAddress } ?: return
-    if (servers.isNotEmpty()) {
-      File(ctx.filesDir, "etc/resolv.conf").writeText(resolvConf(servers))
+    runCatching {
+      val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return
+      val filesDir = ctx.filesDir
+      writeResolvConf(filesDir, cm.getLinkProperties(cm.activeNetwork))
+      if (dnsCallback.compareAndSet(false, true)) {
+        cm.registerDefaultNetworkCallback(
+          object : ConnectivityManager.NetworkCallback() {
+            override fun onLinkPropertiesChanged(network: Network, props: LinkProperties) {
+              runCatching { writeResolvConf(filesDir, props) }.onFailure { Log.w(TAG, "resolv.conf update failed", it) }
+            }
+          },
+        )
+      }
+    }.onFailure { Log.w(TAG, "resolv.conf refresh failed", it) }
+  }
+
+  /** Skips an unchanged file; else writes resolv.conf.tmp and renames it over resolv.conf (atomic). */
+  @Synchronized
+  private fun writeResolvConf(filesDir: File, props: LinkProperties?) {
+    val servers = props?.dnsServers?.mapNotNull { it.hostAddress }.orEmpty()
+    if (servers.isEmpty()) {
+      return
     }
+    val text = resolvConf(servers)
+    val file = File(filesDir, "etc/resolv.conf")
+    if (file.exists() && file.readText() == text) {
+      return
+    }
+    val tmp = File(filesDir, "etc/resolv.conf.tmp")
+    tmp.writeText(text)
+    check(tmp.renameTo(file)) { "rename $tmp failed" }
   }
 
   private fun link(target: File, link: File) {
@@ -98,4 +133,6 @@ object FlavorSupport {
 
   private const val MUSL_FILES = "/data/data/com.brcode.app/files"
   private const val MUSL_LOADER = "ld-musl-aarch64.so.1"
+  private const val TAG = "BRDns"
+  private val dnsCallback = AtomicBoolean(false)
 }

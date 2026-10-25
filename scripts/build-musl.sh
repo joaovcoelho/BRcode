@@ -43,7 +43,7 @@ fetch() {
   fi
   local got
   got="$(shasum -a 256 "$file" | cut -d' ' -f1)"
-  [ "$got" = "$2" ] || { rm -f "$file"; echo "${1##*/} sha256 $got != pinned $2"; exit 1; }
+  [ "$got" = "$2" ] || { rm -f "$file"; echo "${1##*/} sha256 $got != pinned $2" >&2; exit 1; }
   echo "$file"
 }
 

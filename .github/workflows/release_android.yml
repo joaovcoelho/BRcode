@@ -63,7 +63,7 @@ jobs:
         run: |
           bash scripts/build-brexec.sh
           bash scripts/build-musl.sh
-          pip install patchelf==0.19.1.0
+          sudo apt-get update -q && sudo apt-get install -y patchelf
           node scripts/fetch-android-python-musl.js
 
       - name: Copy bundled assets
@@ -95,6 +95,13 @@ jobs:
           for dir in assets/licenses/ assets/monaco/; do
             echo "$list" | grep -q "$dir." || { echo "missing $dir"; exit 1; }
           done
+          echo "$list" | grep -q assets/python-musl/python-musl-arm64-v8a.zip || { echo "missing assets/python-musl/python-musl-arm64-v8a.zip"; exit 1; }
+          # AGP must ship the patched musl interpreter as-is (no re-strip), with its PT_INTERP intact.
+          musl=$(mktemp -d)
+          unzip -q -o "$apk" lib/arm64-v8a/libpython3.13_musl.so -d "$musl"
+          cmp "$musl/lib/arm64-v8a/libpython3.13_musl.so" android/app/src/full/jniLibs/arm64-v8a/libpython3.13_musl.so
+          readelf -l "$musl/lib/arm64-v8a/libpython3.13_musl.so" | grep -qF '[Requesting program interpreter: /data/data/com.brcode.app/files/bin/ld-musl-aarch64.so.1]' ||
+            { echo "libpython3.13_musl.so has the wrong PT_INTERP"; exit 1; }
 
       - name: Upload unsigned APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -6,6 +6,7 @@
 # Bootstraps pip from the bundled ensurepip wheel, blocks native wheels in the Play build,
 # and regenerates $PYTHONUSERBASE/brcode-pybin.sh: app storage cannot exec console scripts
 # (W^X), so each one becomes a shell function that hands the script to python.
+import glob
 import json
 import os
 import re
@@ -51,16 +52,34 @@ def play_check(rest):
     return 1 if bad else 0
 
 
+def script_owners(base):
+    # Maps each console script to the python3.X whose user site-packages installed it: a RECORD path is
+    # relative to site-packages, so $PYTHONUSERBASE/bin/<name> is listed as ../../../bin/<name>.
+    owners = {}
+    for record in sorted(glob.glob(os.path.join(base, 'lib', 'python3.*', 'site-packages', '*.dist-info', 'RECORD'))):
+        version = record.split(os.sep)[-4]
+        if not re.fullmatch(r'python3\.\d+', version):
+            continue
+        with open(record, errors='replace') as f:
+            for row in f:
+                path = row.split(',', 1)[0]
+                if path.startswith('../../../bin/'):
+                    owners[path[len('../../../bin/'):]] = version
+    return owners
+
+
 def write_pybin():
     base = os.environ.get('PYTHONUSERBASE')
     if not base:
         return
     bindir = os.path.join(base, 'bin')
+    owners = script_owners(base)
     lines = []  # pip and pip3 stay the shell functions that wrap this script
     if os.path.isdir(bindir):
         for name in sorted(os.listdir(bindir)):
             if VALID_NAME.match(name) and name not in ('pip', 'pip3') and os.path.isfile(os.path.join(bindir, name)):
-                lines.append(f'{name}() {{ python "$PYTHONUSERBASE/bin/{name}" "$@"; }}\n')
+                python = owners.get(name, 'python')
+                lines.append(f'{name}() {{ {python} "$PYTHONUSERBASE/bin/{name}" "$@"; }}\n')
     os.makedirs(base, exist_ok=True)
     with open(os.path.join(base, 'brcode-pybin.sh'), 'w') as f:
         f.writelines(lines)
