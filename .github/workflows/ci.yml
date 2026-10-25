@@ -1,6 +1,5 @@
-# JS/TS side of every change. Kotlin, the extension host and APK packaging have their own
-# workflows (android-checks.yml, extension-host.yml, apk-packaging.yml), so a red check names
-# the layer that broke.
+# JS/TS side of every change. Kotlin and the extension host have their own workflows
+# (android-checks.yml, extension-host.yml), so a red check names the layer that broke.
 name: JS checks
 
 on:

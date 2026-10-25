@@ -1,7 +1,7 @@
 # Native side, per PR: does the Kotlin code compile and pass its unit tests in both flavors, does
 # the play flavor stay free of loader code, and does lint pass? No native (NDK) build and no APK:
-# those run in apk-packaging.yml (manual) and release_android.yml (tag). Runs only when native code
-# can change; a newer push to the same PR cancels the older run.
+# release_android.yml builds the APK once, from a tag, and signs that same APK. Runs only when
+# native code can change; a newer push to the same PR cancels the older run.
 name: Android checks
 
 on:
@@ -12,7 +12,6 @@ on:
       - 'specs/**'
       - 'package.json'
       - 'scripts/build-brexec.sh'
-      - 'scripts/check-play-clean.sh'
       - '.github/workflows/android-checks.yml'
   pull_request:
     paths:
@@ -20,7 +19,6 @@ on:
       - 'specs/**'
       - 'package.json'
       - 'scripts/build-brexec.sh'
-      - 'scripts/check-play-clean.sh'
       - '.github/workflows/android-checks.yml'
   workflow_dispatch:
 
