@@ -17,6 +17,8 @@
 //   <- {type:'document', ...} -> {type:'diagnostics'|'output', ...}   see features.ts
 //   -> {type:'webview*', ...} <- rpc resolveWebviewView|postMessageToWebview   see webviews.ts
 //   -> {type:'log', text} / {type:'activated', id}
+//   -> {type:'hostRequest', id, name, args} <- {type:'hostResult'|'hostError', id, ...}   see hostRequest.ts
+//   <- rpc fallbackInventory -> every unbuilt MainThread method an extension called (mainThread.ts)
 // Vendor side: PersistentProtocol + RPCProtocol over a unix socket under stateDir/run, to a
 // forked extensionHostProcess that inherits our execArgv (the KTD18 platform preload).
 //
@@ -37,7 +39,8 @@ import {isMessageOfType, MessageType} from '../../vendor/vscode/src/vs/workbench
 import {RPCProtocol} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/rpcProtocol.js';
 import {activationEventsOf, configurationDefaults, contributedCommands, scanExtensions} from './extensions.js';
 import {featureHandlers, isFeatureRequest, learnLanguages, openLanguages, provide, syncDocument} from './features.js';
-import {createActors} from './mainThread.js';
+import {createHostRequests} from './hostRequest.js';
+import {createActors, type FallbackHit} from './mainThread.js';
 import {isWebviewRequest, webviewHandlers, webviewRequest} from './webviews.js';
 
 export type StartDTO = {
@@ -60,6 +63,7 @@ type Json = Record<string, unknown>;
 const DIST = path.dirname(fileURLToPath(import.meta.url));
 const t0 = Date.now();
 const commands = new Set<string>();
+const inventory = new Map<string, FallbackHit>();
 let rpc: RPCProtocol | undefined;
 let host: cp.ChildProcess | undefined;
 let current: StartDTO | undefined;
@@ -72,6 +76,19 @@ function emit(msg: Json): void {
 
 function log(text: string): void {
   emit({type: 'log', text: text.length > 2000 ? text.slice(0, 2000) + '...' : text});
+}
+
+const hostRequests = createHostRequests(emit);
+
+/** Asks Hermes (src/core/extHost.ts setHostRequestHandler) and waits for its answer. */
+export function hostRequest(name: string, args: unknown, timeoutMs: number): Promise<unknown> {
+  return hostRequests.request(name, args, timeoutMs);
+}
+
+function logInventory(): void {
+  for (const hit of inventory.values()) {
+    log(`fallback: ${hit.sid}.${hit.method} x${hit.count}${hit.extensionId ? ` (${hit.extensionId})` : ''}`);
+  }
 }
 
 function initData(dto: StartDTO, runnable: Json[], workspaceId: string, name: string): Json {
@@ -125,7 +142,7 @@ const configData = (runnable: Json[]) => ({
 
 function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: string, name: string): RPCProtocol {
   const r = new RPCProtocol(protocol);
-  const actor = createActors({log, commands, onActivated: id => emit({type: 'activated', id}), extra: {...featureHandlers(emit), ...webviewHandlers(emit)}});
+  const actor = createActors({log, commands, inventory, onActivated: id => emit({type: 'activated', id}), extra: {...featureHandlers(emit), ...webviewHandlers(emit)}});
   for (const id of Object.values(MainContext)) {
     r.set(id, actor(id.sid) as never);
   }
@@ -193,6 +210,8 @@ function start(dto: StartDTO): void {
     }
     host.on('exit', (code, signal) => {
       log(`extension host exited (${code ?? signal})`);
+      logInventory();
+      hostRequests.rejectAll('extension host exited');
       process.exit(1);
     });
   });
@@ -249,6 +268,10 @@ async function applyDelta(msg: {disabledExtensionIds?: unknown}): Promise<void> 
 
 async function handleRpc(msg: {id: number; name: string; args?: unknown}): Promise<void> {
   try {
+    if (msg.name === 'fallbackInventory') {
+      emit({type: 'rpcResult', id: msg.id, result: [...inventory.values()]});
+      return;
+    }
     if (!rpc) {
       throw new Error('extension host not ready');
     }
@@ -275,7 +298,7 @@ async function handleRpc(msg: {id: number; name: string; args?: unknown}): Promi
 }
 
 function onLine(line: string): void {
-  let msg: {type?: unknown; id?: unknown; name?: unknown; args?: unknown};
+  let msg: {type?: unknown; id?: unknown; name?: unknown; args?: unknown; result?: unknown; message?: unknown};
   try {
     msg = JSON.parse(line);
   } catch {
@@ -290,6 +313,8 @@ function onLine(line: string): void {
     }
   } else if (msg.type === 'delta') {
     applyDelta(msg as {disabledExtensionIds?: unknown}).catch(err => log(`delta failed: ${err instanceof Error ? err.message : String(err)}`));
+  } else if (msg.type === 'hostResult' || msg.type === 'hostError') {
+    hostRequests.settle(msg);
   } else if (msg.type === 'rpc' && typeof msg.id === 'number' && typeof msg.name === 'string') {
     void handleRpc(msg as {id: number; name: string; args?: unknown});
   }
@@ -304,6 +329,7 @@ process.stdin.on('data', (chunk: string) => {
 });
 // Hermes went away (kill or app death): take the host down with us.
 process.stdin.on('end', () => {
+  hostRequests.rejectAll('stdin closed');
   host?.kill();
   process.exit(0);
 });

@@ -44,6 +44,9 @@ export type ExtHostSpawnHandle = {
   kill: () => void;
 };
 
+/** Answers a sidecar hostRequest (src/sidecar/hostRequest.ts); a throw goes back as hostError. */
+export type HostRequestHandler = (args: unknown) => unknown;
+
 export type ExtHostSpawnAdapter = (
   req: ExtHostSpawnRequest,
 ) => ExtHostSpawnHandle | Promise<ExtHostSpawnHandle>;
@@ -72,6 +75,7 @@ const RPC_METHODS = new Set([
   'resolveWebviewView',
   'postMessageToWebview',
   'disposeWebviewPanel',
+  'fallbackInventory',
 ]);
 
 const RPC_TIMEOUT_MS = 2000;
@@ -92,6 +96,7 @@ export interface IExtHostService {
   syncDocument(uri: string, text: string, versionId: number): void;
   setSpawn(spawn: ExtHostSpawnAdapter | undefined): void;
   setHooks(hooks: SidecarHooks | undefined): void;
+  setHostRequestHandler(name: string, handler: HostRequestHandler | undefined): void;
   isNoopActivated(): boolean;
   /** Ids the running host reported activated since it started. */
   isActivated(id: string): boolean;
@@ -137,6 +142,7 @@ class ExtHostSupervisor implements IExtHostService {
   /** Settles the start() awaiting Initialized, so stop() never leaves it pending. */
   private finishStart: (() => void) | undefined;
   private readyAt = 0;
+  private hostHandlers = new Map<string, HostRequestHandler>();
 
   isActivated(id: string): boolean {
     return this.activated.has(id.toLowerCase());
@@ -158,6 +164,14 @@ class ExtHostSupervisor implements IExtHostService {
 
   setHooks(hooks: SidecarHooks | undefined): void {
     this.hooks = hooks;
+  }
+
+  setHostRequestHandler(name: string, handler: HostRequestHandler | undefined): void {
+    if (handler) {
+      this.hostHandlers.set(name, handler);
+    } else {
+      this.hostHandlers.delete(name);
+    }
   }
 
   isNoopActivated(): boolean {
@@ -427,9 +441,28 @@ class ExtHostSupervisor implements IExtHostService {
       this.hooks?.onWebview?.(msg as {type: string});
       return;
     }
+    if (msg.type === 'hostRequest' && typeof msg.id === 'number' && typeof msg.name === 'string') {
+      void this.answerHostRequest(msg.id, msg.name, msg.args);
+      return;
+    }
     if (msg.type === 'rpcResult' || msg.type === 'rpcError') {
       this.settleRpc(msg);
     }
+  }
+
+  private async answerHostRequest(id: number, name: string, args: unknown): Promise<void> {
+    const child = this.child;
+    let reply: object;
+    try {
+      const handler = this.hostHandlers.get(name);
+      if (!handler) {
+        throw new Error(`no host handler for ${name}`);
+      }
+      reply = {type: 'hostResult', id, result: await handler(args)};
+    } catch (err) {
+      reply = {type: 'hostError', id, message: err instanceof Error ? err.message : String(err)};
+    }
+    child?.write?.(JSON.stringify(reply) + '\n');
   }
 
   private callRpc(name: string, args?: unknown): Promise<unknown> {
@@ -521,6 +554,7 @@ type SidecarMsg = {
   items?: unknown;
   removed?: unknown;
   name?: unknown;
+  args?: unknown;
   text?: unknown;
   result?: unknown;
   error?: unknown;

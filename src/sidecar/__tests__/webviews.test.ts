@@ -121,11 +121,11 @@ test('panel calls emit events and an unknown webview sub-call logs once and retu
   type Handlers = Record<string, (...args: any[]) => unknown>;
   const {webviewHandlers} = require('../webviews') as {webviewHandlers: (emit: (msg: Msg) => void) => Handlers};
   const {createActors} = require('../mainThread') as {
-    createActors: (ctx: {log: (t: string) => void; onActivated: () => void; commands: Set<string>; extra?: Handlers}) => (sid: string) => Handlers;
+    createActors: (ctx: {log: (t: string) => void; onActivated: () => void; commands: Set<string>; inventory: Map<string, unknown>; extra?: Handlers}) => (sid: string) => Handlers;
   };
   const emit = jest.fn();
   const log = jest.fn();
-  const actor = createActors({log, onActivated: () => {}, commands: new Set(), extra: webviewHandlers(emit)});
+  const actor = createActors({log, onActivated: () => {}, commands: new Set(), inventory: new Map(), extra: webviewHandlers(emit)});
   const panels = actor('MainThreadWebviewPanels') ;
   panels.$createWebviewPanel({id: {value: 'a.b'}}, 'p1', 'my.panel', {title: 'T', webviewOptions: {}, panelOptions: {}}, {viewColumn: 1});
   panels.$setTitle('p1', 'T2');
@@ -139,5 +139,5 @@ test('panel calls emit events and an unknown webview sub-call logs once and retu
   const webviews = actor('MainThreadWebviews') ;
   expect(webviews.$unknownCall('h')).toBeUndefined();
   expect(webviews.$unknownCall('h')).toBeUndefined();
-  expect(log.mock.calls).toEqual([['MainThreadWebviews.$unknownCall not supported in BRcode']]);
+  expect(log.mock.calls).toEqual([['MainThreadWebviews.$unknownCall not supported in BRcode (fallback: undefined)']]);
 });
