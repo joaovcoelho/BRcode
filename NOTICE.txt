@@ -47,16 +47,51 @@ JitPack, linked into the APK with its libtermux.so)
   https://github.com/termux/termux-app/tree/v0.118.3/terminal-view
   https://www.apache.org/licenses/LICENSE-2.0
 
-git 2.56.0 (android/app/src/main/jniLibs/<abi>/libgit.so)
+git 2.56.0 (android/app/src/main/jniLibs/arm64-v8a/libgit.so and libgit-remote-http.so)
   Built from the unmodified upstream git 2.56.0 release by scripts/build-android-git.sh
-  (Android NDK r27, NO_CURL, NO_OPENSSL) and run as a separate program; BRcode code does
-  not link against it. Fetched by scripts/fetch-android-git.js.
+  (Android NDK r27), with HTTPS through the statically linked OpenSSL and curl below, and run
+  as separate programs; BRcode code does not link against them. Fetched by
+  scripts/fetch-android-git.js.
   Copyright (c) Linus Torvalds, Junio C Hamano and the git contributors.
-  Licensed under the GNU General Public License, version 2.
+  Licensed under the GNU General Public License, version 2 (assets/licenses/GPL-2.0.txt).
   https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-  Source offer: the complete corresponding source (git-2.56.0.tar.xz) is attached to
-  the release that ships the binaries, and the build script is in this repository:
-  https://github.com/joaovcoelho/BRcode/releases/tag/android-git-2.56.0
+  Source offer: the complete corresponding source (git-2.56.0.tar.xz, and the OpenSSL and curl
+  tarballs) is attached to the release that ships the binaries, and the build scripts are in
+  this repository: https://github.com/joaovcoelho/BRcode/releases/tag/android-git-2.56.0-2
+
+OpenSSL 3.5.9 (statically linked into libgit-remote-http.so)
+  Built from the unmodified upstream release by scripts/build-android-curl.sh.
+  Copyright (c) The OpenSSL Project Authors. Licensed under the Apache License, Version 2.0
+  (assets/licenses/Apache-2.0.txt). https://openssl-library.org/
+
+curl 8.23.0 (libcurl, statically linked into libgit-remote-http.so)
+  Built from the unmodified upstream release by scripts/build-android-curl.sh.
+  Copyright (c) Daniel Stenberg, <daniel@haxx.se>, and many contributors.
+  Licensed under the curl license (MIT/X derivate): permission to use, copy, modify and
+  distribute this software for any purpose with or without fee is granted, provided that the
+  copyright notice and this permission notice appear in all copies. https://curl.se/docs/copyright.html
+
+Node.js 24.21.0 (android/app/src/main/jniLibs/arm64-v8a/libnode.so)
+  Built from the unmodified upstream node-v24.21.0 source release (signature checked against
+  the Node.js release keys) by scripts/build-android-node.sh with Node's own android-configure,
+  and run as a separate program. Fetched by scripts/fetch-android-node.js.
+  Copyright Node.js contributors. MIT License; the bundled dependencies (V8, libuv, OpenSSL,
+  ICU, zlib and others) are under their own licenses, all listed in Node's LICENSE file, shipped
+  as assets/licenses/node-24.21.0-LICENSE.txt.
+  https://github.com/nodejs/node/blob/v24.21.0/LICENSE
+
+GNU bash 5.3, patch level 020 (android/app/src/main/jniLibs/arm64-v8a/libbash.so)
+  Built from the unmodified upstream bash-5.3 release and its 20 official patches (each checked
+  by sha256 and by GPG signature against the maintainer's key) by scripts/build-android-bash.sh,
+  and run as a separate program; BRcode code does not link against it. Fetched by
+  scripts/fetch-android-git.js.
+  Copyright (C) Free Software Foundation, Inc.
+  Licensed under the GNU General Public License, version 3 or later (assets/licenses/GPL-3.0.txt).
+  https://www.gnu.org/licenses/gpl-3.0.html
+  Source offer: the complete corresponding source (bash-5.3-source.tar: the upstream tarball,
+  the official patches and their signatures) is attached to the release that ships the binary,
+  and the build scripts are in this repository:
+  https://github.com/joaovcoelho/BRcode/releases/tag/android-bash-5.3.020-2
 
 ripgrep 15.2.0 (android/app/src/main/jniLibs/<abi>/librg.so)
   The unmodified upstream static musl release binary, fetched by
@@ -72,6 +107,14 @@ jq 1.8.2 (android/app/src/main/jniLibs/<abi>/libjq.so)
   Copyright (c) Stephen Dolan and the jq contributors.
   Licensed under the MIT License.
   https://github.com/jqlang/jq
+
+npm 11.19.0 (android/app/src/main/assets/npm/npm.zip)
+  The unmodified npm CLI that ships with Node 24.21.0, fetched as the registry tarball
+  (https://registry.npmjs.org/npm/-/npm-11.19.0.tgz, sha512 pinned) by
+  scripts/fetch-android-npm.js and run by Node as a separate program.
+  Copyright (c) npm, Inc. and Contributors.
+  Licensed under the Artistic License 2.0.
+  https://github.com/npm/cli
 
 CPython for Android 3.14.8 (android/app/src/main/jniLibs/<abi>/libpython3*.so,
 android/app/src/main/assets/python/)

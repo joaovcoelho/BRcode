@@ -129,6 +129,10 @@ beforeAll(async () => {
     // /stall sends 10 of 1000 bytes and goes quiet; /trickle keeps sending a byte every 50 ms.
     if (req.url === '/stall.vsix' || req.url === '/trickle.vsix') {
       res.writeHead(200, {'content-length': 1000});
+      if (req.method === 'HEAD') {
+        res.end();
+        return;
+      }
       res.write(Buffer.alloc(10));
       const tick = req.url === '/trickle.vsix' && setInterval(() => res.write(Buffer.alloc(1)), 50);
       res.on('close', () => tick && clearInterval(tick));
@@ -168,7 +172,7 @@ beforeEach(async () => {
       execFile(
         process.execPath,
         [path.join(ROOT, 'src/host/vsix-unpack.js'), ...args.map(a => a.replace(DL, local))],
-        {env: {...process.env, BRCODE_DL_STALL_MS: '300', BRCODE_DL_LIMIT_MS: '900'}},
+        {env: {...process.env, BRCODE_DL_STALL_MS: '300', BRCODE_DL_GRACE_MS: '900'}},
         (err, stdout, stderr) =>
         resolve({stdout, stderr, exitCode: err ? Number(err.code) || 1 : 0}),
       ),

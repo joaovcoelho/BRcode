@@ -116,7 +116,8 @@ android {
         release {
             // Caution! In production, you need to generate your own keystore file.
             // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig = signingConfigs.debug
+            // CI builds the release unsigned; the release workflow signs it in a separate job.
+            signingConfig = System.getenv("BRCODE_UNSIGNED_RELEASE") ? null : signingConfigs.debug
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }
@@ -148,6 +149,8 @@ dependencies {
     implementation("com.facebook.react:react-android")
     // Pinned: TermBridge.kt reaches into TerminalSession internals of this exact version.
     implementation("com.github.termux.termux-app:terminal-view:v0.118.3")
+    // Same version react-native-webview uses; it declares it `implementation`, so the app needs its own line.
+    implementation("androidx.webkit:webkit:1.14.0")
     testImplementation("junit:junit:4.13.2")
 
     if (hermesEnabled.toBoolean()) {

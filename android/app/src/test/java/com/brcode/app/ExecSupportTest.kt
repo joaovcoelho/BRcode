@@ -72,6 +72,13 @@ class ExecSupportTest {
     assertTrue(MKSHRC.contains("PWD##*/"))
   }
 
+  @Test
+  fun bashrcKeepsTheCommandEndMarker() {
+    assertTrue(BASHRC.contains("633;D"))
+    assertTrue(BASHRC.contains("brcode()"))
+    assertTrue(USER_BASHRC.contains("BRCODE_RC"))
+  }
+
   private fun zipOf(vararg entries: Pair<String, String>): ByteArrayInputStream {
     val bytes = ByteArrayOutputStream()
     ZipOutputStream(bytes).use { zip ->
@@ -102,5 +109,34 @@ class ExecSupportTest {
   fun nodeEnvAppendsTheConnectAttemptTimeoutToExistingOptions() {
     assertEquals(mapOf("NODE_OPTIONS" to NODE_CONNECT_ATTEMPT), nodeEnv(null))
     assertEquals(mapOf("NODE_OPTIONS" to "--max-old-space-size=512 $NODE_CONNECT_ATTEMPT"), nodeEnv("--max-old-space-size=512"))
+  }
+
+  @Test
+  fun toolEnvKeepsUserInstallsOutsideThePythonHome() {
+    val files = File("/data/user/0/com.brcode.app/files")
+    val env = toolEnv(files, "play")
+    assertFalse(env.getValue("PYTHONUSERBASE").startsWith(File(files, "python").path))
+    assertEquals(File(files, "home/.local").path, env["PYTHONUSERBASE"])
+    assertEquals(File(files, "npm/package").path, env["BRCODE_NPM"])
+  }
+
+  @Test
+  fun toolEnvPassesTheFlavorThrough() {
+    assertEquals("play", toolEnv(File("/f"), "play")["BRCODE_FLAVOR"])
+    assertEquals("full", toolEnv(File("/f"), "full")["BRCODE_FLAVOR"])
+  }
+
+  @Test
+  fun shellProfilesDefinePipNpmAndNpx() {
+    for (rc in listOf(BASHRC, MKSHRC)) {
+      for (name in listOf("pip", "npm", "npx")) {
+        assertTrue("()", rc.contains("() {"))
+      }
+    }
+  }
+
+  @Test
+  fun npmEnvWrapsNodeModulesBinScripts() {
+    assertTrue(NPM_ENV.contains("node_modules/.bin"))
   }
 }

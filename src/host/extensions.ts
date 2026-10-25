@@ -30,6 +30,7 @@ export type ExtensionErrorCode = 'CorruptVsix' | 'Foreign' | 'Cancelled' | 'NotI
 /** Runs src/host/vsix-unpack.js with these args (Node on device; tests inject one). */
 export type VsixRunner = (args: string[]) => Promise<{stdout: string; stderr: string; exitCode: number}>;
 
+type Json = import('../core/configuration').Json;
 type Snippets = Array<{language: string; items: CompletionDTO[]}>;
 
 /** TERMS.md section 4, shown before installing an extension that runs code. */
@@ -40,9 +41,11 @@ export const EXTENSION_CODE_WARNING =
 const ENABLEMENT_KEY = 'extensions.enablement';
 const INSTALLED_KEY = 'extensions.installed';
 const SNIPPETS_KEY = 'extensions.snippets';
+const CONTRIBUTES_KEY = 'extensions.contributes';
 const listeners = new Set<() => void>();
 const extraLang = new Map<string, string>();
-const views: Array<{id: string; name: string}> = [];
+type ContributedView = {id: string; name: string; type: 'webview' | 'tree'; extensionId: string};
+const views: ContributedView[] = [];
 const customPatterns: string[] = [];
 let installed: ExtensionDTO[] = [];
 let runner: VsixRunner | undefined;
@@ -89,7 +92,7 @@ export function contributedLanguage(name: string): string | undefined {
   return extraLang.get(name.slice(i).toLowerCase()) ?? extraLang.get(name.slice(i + 1).toLowerCase());
 }
 
-export function contributedViews(): Array<{id: string; name: string}> {
+export function contributedViews(): ContributedView[] {
   return views.map(row => ({...row}));
 }
 
@@ -167,12 +170,15 @@ export async function installExtension(
   installed = installed.filter(row => row.id !== dto.id).concat(dto);
   const bag = enablementBag();
   delete bag[dto.id];
-  applyContributes(pkg);
+  const contributes = contributesBag();
+  contributes[out.id] = {publisher: pkg.publisher, name: pkg.name, contributes: pkg.contributes ?? {}};
   await Promise.all([
     storageSet(SNIPPETS_KEY, snippets, 'app'),
     storageSet(ENABLEMENT_KEY, bag, 'app'),
     storageSet(INSTALLED_KEY, installed, 'app'),
+    storageSet(CONTRIBUTES_KEY, contributes as Json, 'app'),
   ]);
+  reapplyContributes();
   await applyToHost(dto.id);
   notify();
   return {...dto};
@@ -234,6 +240,7 @@ export async function setEnablement(
   const bag = enablementBag();
   bag[id] = enablement;
   await storageSet(ENABLEMENT_KEY, bag, 'app');
+  reapplyContributes();
   await applyToHost(id);
   notify();
 }
@@ -251,11 +258,15 @@ export async function uninstallExtension(id: ExtensionId): Promise<void> {
   delete bag[id];
   const snippets = snippetBag();
   delete snippets[id];
+  const contributes = contributesBag();
+  delete contributes[id];
   await Promise.all([
     storageSet(SNIPPETS_KEY, snippets, 'app'),
     storageSet(ENABLEMENT_KEY, bag, 'app'),
     storageSet(INSTALLED_KEY, installed, 'app'),
+    storageSet(CONTRIBUTES_KEY, contributes as Json, 'app'),
   ]);
+  reapplyContributes();
   await applyToHost(id);
   notify();
 }
@@ -271,9 +282,7 @@ async function applyToHost(id: ExtensionId): Promise<void> {
 
 export function registerExtensions(): void {
   installed = readInstalled();
-  extraLang.clear();
-  views.splice(0, views.length);
-  customPatterns.splice(0, customPatterns.length);
+  reapplyContributes();
   bindCommand('workbench.extensions.action.refresh', async () => listExtensions());
   bindCommand('workbench.extensions.action.installVSIX', async args => {
     const path = Array.isArray(args) ? args[0] : undefined;
@@ -282,6 +291,68 @@ export function registerExtensions(): void {
     }
     return installExtension(path.trim());
   });
+  void backfillContributes().catch(() => {});
+}
+
+function reapplyContributes(): void {
+  extraLang.clear();
+  views.splice(0, views.length);
+  customPatterns.splice(0, customPatterns.length);
+  const bag = contributesBag();
+  for (const row of installed) {
+    if (enablementOf(row.id) !== 'disabled' && bag[row.id]) {
+      applyContributes(bag[row.id]);
+    }
+  }
+}
+
+/** Replaces every string that is exactly %key% with nls[key] (a string or {message}), anywhere in the manifest. */
+export function localizeManifest(value: unknown, nls: Record<string, unknown>): unknown {
+  if (typeof value === 'string') {
+    const m = /^%([^%]+)%$/.exec(value);
+    const msg = m ? nls[m[1]] : undefined;
+    const text = isObj(msg) ? msg.message : msg;
+    return typeof text === 'string' ? text : value;
+  }
+  if (Array.isArray(value)) {
+    return value.map(v => localizeManifest(v, nls));
+  }
+  if (isObj(value)) {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, localizeManifest(v, nls)]));
+  }
+  return value;
+}
+
+/** Extensions stored without contributions, or with unlocalized %key% strings: read their package.json again. */
+export async function backfillContributes(): Promise<void> {
+  const bag = contributesBag();
+  let added = false;
+  for (const dto of installed) {
+    if (bag[dto.id] && !/"%[^"%]+%"/.test(JSON.stringify(bag[dto.id]))) {
+      continue;
+    }
+    try {
+      const dir = toAbs(dto.location);
+      const raw = JSON.parse((await readText(`${dir}/package.json`)) ?? '');
+      let nls: Record<string, unknown> = {};
+      try {
+        const parsed = JSON.parse((await readText(`${dir}/package.nls.json`)) ?? '');
+        nls = isObj(parsed) ? parsed : {};
+      } catch {
+        // no English strings file: keep the placeholders
+      }
+      const pkg = localizeManifest(raw, nls) as Record<string, unknown>;
+      bag[dto.id] = {publisher: pkg.publisher, name: pkg.name, contributes: pkg.contributes ?? {}};
+      added = true;
+    } catch {
+      // unreadable manifest: leave it without contributions
+    }
+  }
+  if (added) {
+    await storageSet(CONTRIBUTES_KEY, bag as Json, 'app');
+    reapplyContributes();
+    notify();
+  }
 }
 
 export function applyContributes(pkg: Record<string, unknown>): void {
@@ -305,6 +376,8 @@ export function applyContributes(pkg: Record<string, unknown>): void {
     }
   }
   const viewBags = contributes.views;
+  const extensionId =
+    typeof pkg.publisher === 'string' && typeof pkg.name === 'string' ? `${pkg.publisher}.${pkg.name}` : '';
   if (isObj(viewBags)) {
     for (const list of Object.values(viewBags)) {
       if (!Array.isArray(list)) {
@@ -312,7 +385,7 @@ export function applyContributes(pkg: Record<string, unknown>): void {
       }
       for (const raw of list) {
         if (isObj(raw) && typeof raw.id === 'string' && typeof raw.name === 'string') {
-          views.push({id: raw.id, name: raw.name});
+          views.push({id: raw.id, name: raw.name, type: raw.type === 'webview' ? 'webview' : 'tree', extensionId});
         }
       }
     }
@@ -350,7 +423,7 @@ function configProperties(raw: unknown): {[key: string]: {default?: import('../c
 
 // Unzipping a 230 MB agent extension (openai.chatgpt) takes tens of seconds on a phone.
 const VSIX_TIMEOUT_MS = 2 * 60 * 1000;
-const DOWNLOAD_BACKSTOP_MS = 3 * 60 * 1000 + 15 * 1000;
+const DOWNLOAD_BACKSTOP_MS = 10 * 60 * 1000 + 30 * 1000;
 
 async function runVsix(args: string[]): Promise<{stdout: string; stderr: string; exitCode: number}> {
   let res;
@@ -359,7 +432,7 @@ async function runVsix(args: string[]): Promise<{stdout: string; stderr: string;
   } else {
     const proc = loadProc();
     const node = await proc.which('node');
-    // Downloads stop themselves (vsix-unpack.js: 20 s stall, 3 min total); this is the backstop.
+    // Downloads stop themselves (vsix-unpack.js: 20 s stall, too slow, or 10 min); this is the backstop.
     const ms = args[0] === 'download' ? DOWNLOAD_BACKSTOP_MS : VSIX_TIMEOUT_MS;
     res = await proc.execFile(node, [sibling(node, 'vsix-unpack.js'), ...args], extensionsDirAbs(), ms);
   }
@@ -376,6 +449,11 @@ async function runVsix(args: string[]): Promise<{stdout: string; stderr: string;
 function snippetBag(): {[id: string]: Snippets} {
   const raw = storageGet(SNIPPETS_KEY, 'app');
   return isObj(raw) ? (raw as unknown as {[id: string]: Snippets}) : {};
+}
+
+function contributesBag(): {[id: string]: Record<string, unknown>} {
+  const raw = storageGet(CONTRIBUTES_KEY, 'app');
+  return isObj(raw) ? (raw as unknown as {[id: string]: Record<string, unknown>}) : {};
 }
 
 function readInstalled(): ExtensionDTO[] {

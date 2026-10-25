@@ -48,6 +48,7 @@ import {
 } from '../host/extensions';
 import { setMarketplaceConsent } from '../host/marketplace';
 import { ExtensionsView, confirmCode } from './ExtensionsView';
+import { WebviewViewsPane } from './WebviewViewsPane';
 import {
   createWebview,
   customEditorHtml,
@@ -107,6 +108,7 @@ import {
 } from '../host/testing';
 import { clipboard, moveTaskToBack } from '../host/app';
 import { DeviceCheck } from './DeviceCheck';
+import { LicensesView } from './LicensesView';
 import { baseStat, flushHotExit, loadHotExit, scheduleHotExit, staleUris } from '../host/hotExit';
 import {
   chordFromNativeEvent,
@@ -126,7 +128,8 @@ import {
 import type { MarkerDTO, SaveAck } from './monaco/protocol';
 import { filterFiles } from './commands';
 import { HoverOverlay } from './hover';
-import { ExtWebView } from './ExtWebView';
+import { ExtHostWebView, ExtWebView } from './ExtWebView';
+import { disposeExtWebviewPanel, listWebviewPanels, subscribeExtWebviews } from '../host/extWebviews';
 import { EmptyWorkspace } from './EmptyWorkspace';
 import {
   createNamed,
@@ -350,6 +353,7 @@ export function EditorShell() {
   const [themeId, setThemeId] = useState(themeFromConfig);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [deviceCheckOpen, setDeviceCheckOpen] = useState(false);
+  const [licensesOpen, setLicensesOpen] = useState(false);
   const [settingsError, setSettingsError] = useState('');
   const [taskOpen, setTaskOpen] = useState(false);
   const [taskChoices, setTaskChoices] = useState<TaskDTO[]>([]);
@@ -364,6 +368,21 @@ export function EditorShell() {
   const [debugNote, setDebugNote] = useState(DEBUG_UNAVAILABLE);
   const [breakLines, setBreakLines] = useState<number[]>([]);
   const [activeWebview, setActiveWebview] = useState<WebviewDTO | null>(null);
+  const [webviewPanels, setWebviewPanels] = useState(listWebviewPanels);
+  const [extPanelHandle, setExtPanelHandle] = useState<string | null>(null);
+  const knownPanels = useRef(new Set<string>());
+  useEffect(
+    () =>
+      subscribeExtWebviews(() => {
+        const next = listWebviewPanels();
+        setWebviewPanels(next);
+        // A new panel takes focus, as reveal does on desktop; a closed one gives it back.
+        const fresh = next.find(p => !knownPanels.current.has(p.handle));
+        knownPanels.current = new Set(next.map(p => p.handle));
+        setExtPanelHandle(cur => (fresh ? fresh.handle : cur && knownPanels.current.has(cur) ? cur : null));
+      }),
+    [],
+  );
   const lineRef = useRef(1);
   const colRef = useRef(1);
   const selectedUriRef = useRef(selectedUri);
@@ -462,7 +481,7 @@ export function EditorShell() {
   }, [workspaceUri]);
 
   const overlayOpen =
-    paletteOpen || quickOpen || menuOpen || !!nameKind || settingsOpen || vsixOpen || taskOpen || !!hover;
+    paletteOpen || quickOpen || menuOpen || !!nameKind || settingsOpen || vsixOpen || taskOpen || !!hover || licensesOpen;
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       // Overlays are Modals: Android routes Back to their onRequestClose. The drawer is a plain view.
@@ -633,6 +652,7 @@ export function EditorShell() {
   restoreRef.current = restoreSession;
 
   const loadFile = async (entry: { uri: string; name: string }, line?: number) => {
+    setExtPanelHandle(null);
     setDiffName(null); // the page drops its diff on the next load
     try {
       const buffered = editorTabs().dirty[entry.uri];
@@ -685,6 +705,7 @@ export function EditorShell() {
   };
 
   const openDiff = async (change: ScmChangeDTO) => {
+    setExtPanelHandle(null);
     try {
       const d = await scmDiff(change);
       const name = nameOf(change);
@@ -1286,6 +1307,10 @@ export function EditorShell() {
       return formatDocument();
     } else if (id === 'workbench.action.closeFolder') {
       closeFolder();
+    } else if (id === 'workbench.action.closeActiveEditor') {
+      if (selectedUriRef.current) {
+        closeTab(selectedUriRef.current);
+      }
     } else if (id === 'workbench.actions.view.problems') {
       setPanelOpen(true);
       setPanelTab('problems');
@@ -1521,7 +1546,7 @@ export function EditorShell() {
 
   const editorPart = (
     <View testID="part-editor" style={styles.editorCol}>
-      {tabs.length || diffName ? (
+      {tabs.length || diffName || webviewPanels.length ? (
         <ScrollView horizontal style={[styles.tabBar, {backgroundColor: tokens.sidebar}]} contentContainerStyle={styles.tabRow}>
           {/* First, so the transient tab is on screen however many tabs are open. */}
           {diffName ? (
@@ -1534,9 +1559,31 @@ export function EditorShell() {
               </Pressable>
             </View>
           ) : null}
+          {webviewPanels.map((p) => (
+            <View key={p.handle} style={[styles.tab, p.handle === extPanelHandle && styles.tabActive]}>
+              <Pressable onPress={() => setExtPanelHandle(p.handle)} style={styles.tabHit}>
+                <Text style={styles.tabLabel} numberOfLines={1}>
+                  {p.title}
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => disposeExtWebviewPanel(p.handle)}
+                accessibilityLabel={`Close ${p.title}`}
+                style={styles.tabClose}
+              >
+                <Icon name="close" size={16} color="#888888" />
+              </Pressable>
+            </View>
+          ))}
           {tabs.map((tab) => (
-            <View key={tab.uri} style={[styles.tab, !diffName && tab.uri === selectedUri && styles.tabActive]}>
-              <Pressable onPress={() => onOpenFile({ ...tab, type: 'file' })} style={styles.tabHit}>
+            <View key={tab.uri} style={[styles.tab, !diffName && !extPanelHandle && tab.uri === selectedUri && styles.tabActive]}>
+              <Pressable
+                onPress={() => {
+                  setExtPanelHandle(null);
+                  onOpenFile({ ...tab, type: 'file' });
+                }}
+                style={styles.tabHit}
+              >
                 <Text style={styles.tabLabel} numberOfLines={1}>
                   {tab.name}
                   {(tab.uri === selectedUri ? dirty : !!dirtyBuffers[tab.uri]) ? ' •' : ''}
@@ -1571,7 +1618,9 @@ export function EditorShell() {
         </View>
       ) : null}
       <View style={styles.editor}>
-        {activeWebview ? (
+        {extPanelHandle ? (
+          <ExtHostWebView handle={extPanelHandle} />
+        ) : activeWebview ? (
           <ExtWebView dto={activeWebview} />
         ) : !selectedUri && !diffName ? (
           <WelcomeEditor
@@ -1840,6 +1889,8 @@ export function EditorShell() {
             </Text>
           ))}
         </ScrollView>
+      ) : activeActivity === 'webviews' ? (
+        <WebviewViewsPane />
       ) : (
         <ExtensionsView />
       )}
@@ -2002,29 +2053,29 @@ export function EditorShell() {
       <DeviceCheck forceOpen={deviceCheckOpen} onClose={() => setDeviceCheckOpen(false)} />
       <CardModal visible={settingsOpen} onClose={() => setSettingsOpen(false)} title="Settings">
         {settingsError ? <Text style={styles.err}>{settingsError}</Text> : null}
-        <Text style={styles.menuLabel}>editor.fontSize · {fontSize}px</Text>
+        <Text style={[styles.menuLabel, styles.settingSection]}>editor.fontSize · {fontSize}px</Text>
         <View style={styles.cardRow}>
           <Pressable
             onPress={() => bumpFont(-1)}
-            style={styles.cardBtn}
+            style={styles.settingBtn}
             accessibilityLabel="Decrease Font Size"
           >
             <Text style={styles.menuLabel}>−</Text>
           </Pressable>
           <Pressable
             onPress={() => bumpFont(1)}
-            style={styles.cardBtn}
+            style={styles.settingBtn}
             accessibilityLabel="Increase Font Size"
           >
             <Text style={styles.menuLabel}>+</Text>
           </Pressable>
         </View>
-        <Text style={styles.menuLabel}>Color Theme</Text>
+        <Text style={[styles.menuLabel, styles.settingSection]}>Color Theme</Text>
         {COLOR_THEME_IDS.map(id => (
           <Pressable
             key={id}
             onPress={() => void applyTheme(id)}
-            style={styles.menuRow}
+            style={styles.settingRow}
             accessibilityLabel={id}
           >
             <Text style={styles.menuLabel}>
@@ -2033,6 +2084,24 @@ export function EditorShell() {
             </Text>
           </Pressable>
         ))}
+        <Pressable
+          style={styles.settingRow}
+          accessibilityLabel="Open-source licenses"
+          testID="settings-licenses"
+          onPress={() => {
+            setSettingsOpen(false);
+            setLicensesOpen(true);
+          }}
+        >
+          <Text style={styles.menuLabel}>Open-source licenses</Text>
+        </Pressable>
+      </CardModal>
+      <CardModal
+        visible={licensesOpen}
+        onClose={() => setLicensesOpen(false)}
+        title="Open-Source Licenses"
+        scroll={false}>
+        <LicensesView />
       </CardModal>
 
       <CardModal visible={vsixOpen} onClose={() => setVsixOpen(false)} title="Install from VSIX">
@@ -2187,6 +2256,28 @@ const styles = StyleSheet.create({
   menu: { backgroundColor: '#3c3c3c', minWidth: 200, borderRadius: 4, paddingVertical: 4 },
   menuRow: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 16 },
   menuLabel: { color: '#eee', fontSize: 16 },
+  settingRow: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    marginTop: 8,
+    borderWidth: 1,
+    borderColor: '#3c3c3c',
+    borderRadius: 4,
+    backgroundColor: '#2d2d2d',
+  },
+  settingBtn: {
+    minHeight: 44,
+    minWidth: 56,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+    borderWidth: 1,
+    borderColor: '#3c3c3c',
+    borderRadius: 4,
+    backgroundColor: '#2d2d2d',
+  },
+  settingSection: { color: '#9d9d9d', fontSize: 13, marginTop: 16 },
   input: {
     backgroundColor: '#1e1e1e',
     color: '#fff',

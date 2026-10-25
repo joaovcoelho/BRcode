@@ -34,6 +34,10 @@ export interface Spec extends TurboModule {
   deviceCheck(): DeviceCheck;
   /** kind: notifications | battery | autostart | developer. Falls back to the app's info screen. */
   openDeviceSetting(kind: string): Promise<void>;
+  /** Hands a webview's HTML and its allowed local folders to the native interceptor. */
+  registerWebview(handle: string, html: string, roots: Array<string>): void;
+  /** Drops what registerWebview stored for this handle. */
+  unregisterWebview(handle: string): void;
 }
 
 export default TurboModuleRegistry.getEnforcing<Spec>('NativeBRCoreApp');

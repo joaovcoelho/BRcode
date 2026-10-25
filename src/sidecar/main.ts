@@ -15,6 +15,7 @@
 //   -> {type:'initialized', pid, socket, ms, ...}  vendor host Initialized, config + workspace sent
 //   <- {type:'rpc', id, name, args}  -> {type:'rpcResult'|'rpcError', id, ...}
 //   <- {type:'document', ...} -> {type:'diagnostics'|'output', ...}   see features.ts
+//   -> {type:'webview*', ...} <- rpc resolveWebviewView|postMessageToWebview   see webviews.ts
 //   -> {type:'log', text} / {type:'activated', id}
 // Vendor side: PersistentProtocol + RPCProtocol over a unix socket under stateDir/run, to a
 // forked extensionHostProcess that inherits our execArgv (the KTD18 platform preload).
@@ -37,6 +38,7 @@ import {RPCProtocol} from '../../vendor/vscode/src/vs/workbench/services/extensi
 import {activationEventsOf, configurationDefaults, contributedCommands, scanExtensions} from './extensions.js';
 import {featureHandlers, isFeatureRequest, learnLanguages, openLanguages, provide, syncDocument} from './features.js';
 import {createActors} from './mainThread.js';
+import {isWebviewRequest, webviewHandlers, webviewRequest} from './webviews.js';
 
 export type StartDTO = {
   type: 'start';
@@ -123,7 +125,7 @@ const configData = (runnable: Json[]) => ({
 
 function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: string, name: string): RPCProtocol {
   const r = new RPCProtocol(protocol);
-  const actor = createActors({log, commands, onActivated: id => emit({type: 'activated', id}), extra: featureHandlers(emit)});
+  const actor = createActors({log, commands, onActivated: id => emit({type: 'activated', id}), extra: {...featureHandlers(emit), ...webviewHandlers(emit)}});
   for (const id of Object.values(MainContext)) {
     r.set(id, actor(id.sid) as never);
   }
@@ -252,6 +254,10 @@ async function handleRpc(msg: {id: number; name: string; args?: unknown}): Promi
     }
     if (isFeatureRequest(msg.name)) {
       emit({type: 'rpcResult', id: msg.id, result: (await provide(rpc, msg.name, msg.args as never)) ?? null});
+      return;
+    }
+    if (isWebviewRequest(msg.name)) {
+      emit({type: 'rpcResult', id: msg.id, result: await webviewRequest(rpc, msg.name, msg.args as never)});
       return;
     }
     if (msg.name !== 'executeContributedCommand') {

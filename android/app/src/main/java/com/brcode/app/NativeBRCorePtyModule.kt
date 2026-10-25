@@ -69,13 +69,14 @@ class NativeBRCorePtyModule(reactContext: ReactApplicationContext) :
     Thread {
       try {
         prepareExecDirs(reactApplicationContext)
-        val sh = shell.ifBlank { DEFAULT_SHELL }
+        // bash ships only for arm64; a missing shell falls back to the system mksh.
+        val sh = shell.takeIf { it.isNotBlank() && File(it).exists() } ?: DEFAULT_SHELL
         val pid = IntArray(1)
         val envp = mergeEnv(
-          System.getenv() + gitEnv(reactApplicationContext.filesDir) + nodeEnv(System.getenv("NODE_OPTIONS")),
+          System.getenv() + gitEnv(reactApplicationContext.filesDir) + toolEnv(reactApplicationContext.filesDir, BUILD_FLAVOR) + nodeEnv(System.getenv("NODE_OPTIONS")),
           env.toHashMap(),
         )
-        // argv[0] "-sh"-style login is not needed: mksh reads $ENV for interactive shells.
+        // bash reads HOME/.bashrc (which sources BRCODE_RC); mksh reads $ENV. No login shell needed.
         val fd = Pty.spawn(sh, dir.path, arrayOf(sh), envp, pid, rows.toInt(), cols.toInt())
         val id = UUID.randomUUID().toString()
         val session = Session(fd, pid[0], cols.toInt(), rows.toInt())

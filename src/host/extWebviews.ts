@@ -1,0 +1,200 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file for details.
+ */
+
+// U11: state of extension webviews (views and panels) fed by the sidecar webview* events (src/sidecar/webviews.ts).
+// The UI reads it; src/host/webview.ts stays the fake until U19.
+
+import {toAbs} from '../core/files';
+import {getPublishedIdentity} from '../core/workspace';
+import {invokeMainThread} from './extHost';
+import {listExtensions} from './extensions';
+import {rewriteWebviewHtml} from './webview';
+
+export type WebviewViewProviderDTO = {viewType: string; extensionId: string};
+export type ExtWebviewDTO = {
+  handle: string;
+  kind: 'view' | 'panel';
+  viewType: string;
+  extensionId?: string;
+  title: string;
+  html: string;
+  options?: unknown;
+};
+
+/** Local folders a webview may load files from: its localResourceRoots, else its extension folder and the workspace. */
+export function webviewRoots(dto: ExtWebviewDTO): string[] {
+  const given = (dto.options as {localResourceRoots?: unknown} | undefined)?.localResourceRoots;
+  if (Array.isArray(given)) {
+    return given
+      .filter((u): u is {scheme: string; path: string} => u?.scheme === 'file' && typeof u.path === 'string')
+      .map(u => u.path);
+  }
+  const ext = listExtensions().find(e => e.id === dto.extensionId);
+  const posixRoot = getPublishedIdentity()?.posixRoot;
+  return [ext && toAbs(ext.location), posixRoot && toAbs(posixRoot)].filter((p): p is string => !!p);
+}
+
+const providers = new Map<string, WebviewViewProviderDTO>();
+const webviews = new Map<string, ExtWebviewDTO>();
+const listeners = new Set<() => void>();
+const messageListeners = new Map<string, Set<(json: string) => void>>();
+const queued = new Map<string, string[]>();
+let seq = 0;
+
+function notify(): void {
+  for (const fn of listeners) {
+    fn();
+  }
+}
+
+export function handleWebviewEvent(event: {type: string; [key: string]: unknown}): void {
+  const handle = String(event.handle);
+  const viewType = String(event.viewType);
+  const extensionId = typeof event.extensionId === 'string' ? event.extensionId : undefined;
+  switch (event.type) {
+    case 'webviewViewProvider':
+      providers.set(viewType, {viewType, extensionId: String(event.extensionId)});
+      notify();
+      break;
+    case 'webviewViewProviderRemoved':
+      providers.delete(viewType);
+      notify();
+      break;
+    case 'webviewHtml': {
+      const row = webviews.get(handle);
+      if (row) {
+        row.html = rewriteWebviewHtml(String(event.html));
+        notify();
+      }
+      break;
+    }
+    case 'webviewOptions': {
+      const row = webviews.get(handle);
+      if (row) {
+        row.options = event.options;
+        notify();
+      }
+      break;
+    }
+    case 'webviewViewTitle':
+    case 'webviewPanelTitle': {
+      const row = webviews.get(handle);
+      if (row && typeof event.title === 'string') {
+        row.title = event.title;
+        notify();
+      }
+      break;
+    }
+    case 'webviewMessage': {
+      const subscribed = messageListeners.get(handle);
+      if (!subscribed || subscribed.size === 0) {
+        const backlog = queued.get(handle) ?? [];
+        backlog.push(String(event.message));
+        queued.set(handle, backlog);
+        break;
+      }
+      for (const fn of subscribed) {
+        fn(String(event.message));
+      }
+      break;
+    }
+    case 'webviewPanelCreate':
+      webviews.set(handle, {
+        handle,
+        kind: 'panel',
+        viewType,
+        extensionId,
+        title: typeof event.title === 'string' ? event.title : viewType,
+        html: '',
+        options: event.options,
+      });
+      notify();
+      break;
+    case 'webviewPanelDispose':
+      webviews.delete(handle);
+      messageListeners.delete(handle);
+      queued.delete(handle);
+      notify();
+      break;
+    // ponytail: reveal, show and description events are ignored until the UI has focus and subtitle slots.
+    default:
+      break;
+  }
+}
+
+export function listWebviewViewProviders(): WebviewViewProviderDTO[] {
+  return [...providers.values()].map(row => ({...row})).sort((a, b) => a.viewType.localeCompare(b.viewType));
+}
+
+export function listWebviewPanels(): ExtWebviewDTO[] {
+  return [...webviews.values()].filter(row => row.kind === 'panel').map(row => ({...row}));
+}
+
+export function getExtWebview(handle: string): ExtWebviewDTO | undefined {
+  const row = webviews.get(handle);
+  return row ? {...row} : undefined;
+}
+
+export function subscribeExtWebviews(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
+}
+
+export function subscribeWebviewMessages(handle: string, fn: (json: string) => void): () => void {
+  const set = messageListeners.get(handle) ?? new Set<(json: string) => void>();
+  set.add(fn);
+  messageListeners.set(handle, set);
+  const backlog = queued.get(handle);
+  queued.delete(handle);
+  backlog?.forEach(json => fn(json));
+  return () => {
+    set.delete(fn);
+  };
+}
+
+export async function resolveWebviewView(viewType: string): Promise<string> {
+  const handle = `view-${++seq}`;
+  webviews.set(handle, {handle, kind: 'view', viewType, title: viewType, html: ''});
+  notify();
+  try {
+    if ((await invokeMainThread('resolveWebviewView', {viewType, handle})) === undefined) {
+      throw new Error('the view did not open: the extension host did not answer');
+    }
+  } catch (error) {
+    webviews.delete(handle);
+    notify();
+    throw error;
+  }
+  return handle;
+}
+
+export function postToExtWebview(handle: string, message: unknown): Promise<unknown> {
+  return invokeMainThread('postMessageToWebview', {handle, message});
+}
+
+/** The user closed a panel tab: tell the extension, then drop it here even if the host is gone. */
+export function disposeExtWebviewPanel(handle: string): void {
+  invokeMainThread('disposeWebviewPanel', {handle}).catch(() => {});
+  handleWebviewEvent({type: 'webviewPanelDispose', handle});
+}
+
+export function disposeWebviewView(handle: string): void {
+  // ponytail: the extension is not told ($disposeWebviewView is not routed yet).
+  webviews.delete(handle);
+  messageListeners.delete(handle);
+  queued.delete(handle);
+  notify();
+}
+
+export function resetExtWebviews(): void {
+  providers.clear();
+  webviews.clear();
+  messageListeners.clear();
+  queued.clear();
+  seq = 0;
+}

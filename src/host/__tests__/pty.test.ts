@@ -59,12 +59,15 @@ const pty = NativeBRCorePty as unknown as {
   waitFor: jest.Mock;
 };
 
+const BASH = `${FILES}/bin/bash`;
+
 const ENV = {
   PATH: `${FILES}/bin:/system/bin`,
   HOME: `${FILES}/home`,
   TMPDIR: '/data/user/0/com.brcode.app/cache',
   LD_LIBRARY_PATH: '/data/app/x/lib/arm64',
   ENV: `${FILES}/etc/mkshrc`,
+  BRCODE_RC: `${FILES}/etc/bashrc`,
   TERM: 'xterm-256color',
   PYTHONHOME: `${FILES}/python`,
   SSL_CERT_FILE: `${FILES}/etc/cacert.pem`,
@@ -92,8 +95,8 @@ describe('G-PTY', () => {
 
   test('spawn uses posixRoot and echo hi returns data', async () => {
     const session = await spawn();
-    expect(session).toEqual({id: 'sess-1', title: 'sh', cwd: POSIX});
-    expect(pty.spawn).toHaveBeenCalledWith(POSIX, 80, 24, ENV, '/system/bin/sh');
+    expect(session).toEqual({id: 'sess-1', title: 'bash', cwd: POSIX});
+    expect(pty.spawn).toHaveBeenCalledWith(POSIX, 80, 24, ENV, BASH);
     await write(session.id, 'echo hi\n');
     expect(pty.write).toHaveBeenCalledWith('sess-1', 'echo hi\n');
     await expect(read(session.id)).resolves.toEqual({type: 'data', bytes: 'hi'});
@@ -102,7 +105,15 @@ describe('G-PTY', () => {
 
   test('env is forwarded on spawn over the shell env', async () => {
     await spawn({env: {FOO: 'bar'}});
-    expect(pty.spawn).toHaveBeenCalledWith(POSIX, 80, 24, {...ENV, FOO: 'bar'}, '/system/bin/sh');
+    expect(pty.spawn).toHaveBeenCalledWith(POSIX, 80, 24, {...ENV, FOO: 'bar'}, BASH);
+  });
+
+  test('spawn defaults to the bundled bash and passes BRCODE_RC', async () => {
+    const session = await spawn();
+    expect(session.title).toBe('bash');
+    const call = pty.spawn.mock.calls[0];
+    expect(call[4]).toBe(`${FILES}/bin/bash`);
+    expect(call[3].BRCODE_RC).toBe(`${FILES}/etc/bashrc`);
   });
 
   test('shell env: PATH starts with filesDir/bin; HOME, TMPDIR, LD_LIBRARY_PATH, ENV set', async () => {

@@ -154,9 +154,12 @@ android/app/src/main/assets/monaco/
 android/app/src/main/assets/fonts/codicon.ttf
 android/app/src/main/assets/node/
 android/app/src/main/assets/python/
+android/app/src/main/assets/npm/
 android/app/src/main/assets/eh-bootstrap.js
 android/app/src/main/assets/vsix-unpack.js
 android/app/src/main/assets/brcode-cli.js
+android/app/src/main/assets/licenses/
+android/app/src/main/assets/brcode-pip.py
 
 # --- VS Code Submodule & Build ---
 # Ignore everything in vendor/vscode EXCEPT the git submodule link itself
@@ -175,3 +178,10 @@ Thumbs.db
 /build/
 android/app/src/main/jniLibs/
 android/app/src/main/assets/eh/
+
+# --- Local-only working notes (never committed) ---
+CLAUDE.md
+docs/plans/
+docs/tickets/
+decisions-log.md
+progress.md

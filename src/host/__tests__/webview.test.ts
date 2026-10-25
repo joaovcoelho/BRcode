@@ -29,6 +29,15 @@ describe('G-WV', () => {
     expect(html).toContain('https://localhost/ok.png');
   });
 
+  test('keeps extension resource URLs and still blanks look-alike hosts', () => {
+    const html = rewriteWebviewHtml(
+      '<script src="https://file+.vscode-resource.vscode-cdn.net/data/ext/a.js"></script>' +
+        '<img src="https://vscode-resource.vscode-cdn.net.evil.example/x.png">',
+    );
+    expect(html).toContain('https://file+.vscode-resource.vscode-cdn.net/data/ext/a.js');
+    expect(html).not.toContain('evil.example');
+  });
+
   test('createWebview snapshot and postMessage round-trip', () => {
     const dto = createWebview('Fixture', '<h1>hi</h1><script src="https://cdn.example/a.js">');
     expect(dto).toMatchObject({id: 'wv1', title: 'Fixture'});

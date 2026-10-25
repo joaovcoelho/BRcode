@@ -84,7 +84,6 @@ describe('G-PTY from UI', () => {
       cwd: POSIX,
       cols: SIZE.cols,
       rows: SIZE.rows,
-        shell: '/system/bin/sh',
     });
     expect(spawn.mock.calls[0][0].cwd).not.toBe(FILES_DIR);
     await submitTerm(bind, 'echo hi\n', {size: SIZE, probe: runCommand});

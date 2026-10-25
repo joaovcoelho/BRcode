@@ -8,11 +8,15 @@ import type {ReactNode} from 'react';
 import {Pressable, ScrollView, StyleSheet, Text} from 'react-native';
 import {SafeModal} from './SafeModal';
 
-/** Centered card over a scrim; tapping the scrim or Back closes it. */
+/**
+ * Centered card over a scrim; tapping the scrim or Back closes it. `scroll={false}` drops the outer
+ * ScrollView for content that scrolls itself (a WebView): on Android the outer one steals its drags.
+ */
 export function CardModal(props: {
   visible: boolean;
   onClose: () => void;
   title?: string;
+  scroll?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -20,7 +24,11 @@ export function CardModal(props: {
       <Pressable style={styles.scrim} onPress={props.onClose}>
         <Pressable style={styles.card} onPress={() => undefined}>
           {props.title ? <Text style={styles.title}>{props.title}</Text> : null}
-          <ScrollView keyboardShouldPersistTaps="handled">{props.children}</ScrollView>
+          {props.scroll === false ? (
+            props.children
+          ) : (
+            <ScrollView keyboardShouldPersistTaps="handled">{props.children}</ScrollView>
+          )}
         </Pressable>
       </Pressable>
     </SafeModal>

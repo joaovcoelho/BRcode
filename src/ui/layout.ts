@@ -9,7 +9,7 @@ import {Keyboard} from 'react-native';
 import type {IconName} from './icons';
 
 export type PartId = 'activity' | 'sidebar' | 'editor' | 'panel' | 'status' | 'title';
-export type ActivityId = 'explorer' | 'search' | 'scm' | 'debug' | 'extensions';
+export type ActivityId = 'explorer' | 'search' | 'scm' | 'debug' | 'extensions' | 'webviews';
 export type Orientation = 'portrait' | 'landscape';
 
 export type LayoutDTO = {
@@ -34,6 +34,7 @@ export const ACTIVITY_IDS: readonly ActivityId[] = [
   'scm',
   'debug',
   'extensions',
+  'webviews',
 ];
 
 export const PANEL_MIN_HEIGHT = 80;
@@ -53,6 +54,10 @@ export const WORKBENCH_CHROME_HEIGHT = 48 + 40 + 24 + ACTIVITY_BAR_SIZE;
 export const TITLE_FILE_MAX = 32;
 export const SIDEBAR_LANDSCAPE_MAX_FRACTION = 0.36;
 export const SIDEBAR_PORTRAIT_FRACTION = 0.78;
+/** Android's expanded width class: from here the sidebar sits beside the editor even in portrait. */
+export const WIDE_MIN_WIDTH = 840;
+/** Caps the side-by-side sidebar on tablets and external displays. */
+export const SIDEBAR_MAX_WIDTH = 420;
 
 export const ACTIVITY_LABEL: Record<ActivityId, string> = {
   explorer: 'Explorer',
@@ -60,6 +65,7 @@ export const ACTIVITY_LABEL: Record<ActivityId, string> = {
   scm: 'Source Control',
   debug: 'Run and Debug',
   extensions: 'Extensions',
+  webviews: 'Extension Views',
 };
 
 export const ACTIVITY_ICON: Record<ActivityId, IconName> = {
@@ -68,13 +74,15 @@ export const ACTIVITY_ICON: Record<ActivityId, IconName> = {
   scm: 'source-control',
   debug: 'debug-alt',
   extensions: 'extensions',
+  webviews: 'window',
 };
 
 export const ICON_FONT_SIZE = 24;
 export const WRAP_DEFAULT_ON = true;
 
+/** 'landscape' is the side-by-side layout: a landscape screen or a wide one (WIDE_MIN_WIDTH). */
 export function orientationOf(width: number, height: number): Orientation {
-  return width > height ? 'landscape' : 'portrait';
+  return width > height || width >= WIDE_MIN_WIDTH ? 'landscape' : 'portrait';
 }
 
 export function asActivityId(value: string): ActivityId {
@@ -139,7 +147,9 @@ export function sidebarWidthPx(orientation: Orientation, windowWidth: number): n
   }
   const fraction =
     orientation === 'landscape' ? SIDEBAR_LANDSCAPE_MAX_FRACTION : SIDEBAR_PORTRAIT_FRACTION;
-  return Math.floor(windowWidth * fraction);
+  return orientation === 'landscape'
+    ? Math.min(Math.floor(windowWidth * fraction), SIDEBAR_MAX_WIDTH)
+    : Math.floor(windowWidth * fraction);
 }
 
 export function toLayoutDTO(input: {

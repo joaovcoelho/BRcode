@@ -16,6 +16,7 @@ import {
   type SidecarHooks,
 } from '../core/extHost';
 import {storageGet, storageSet} from './configuration';
+import {handleWebviewEvent} from './extWebviews';
 import {setMarkers} from './markers';
 import {appendOutput} from './output';
 
@@ -126,6 +127,7 @@ export function wireExtHostSidecar(): void {
   const hooks: SidecarHooks = {
     onDiagnostics: (uri, items) => setMarkers(uri, items),
     onOutput: (name, text) => appendOutput(name, text),
+    onWebview: event => handleWebviewEvent(event),
   };
   getServices().get(IExtHostService).setHooks(hooks);
 }

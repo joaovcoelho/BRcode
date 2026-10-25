@@ -1,6 +1,13 @@
-// Fetches the upstream Android Node build into jniLibs/<abi>/libnode.so.
-// targetSdk >= 29 only lets an app exec files from nativeLibraryDir (W^X), so
-// Node ships as a "native library" and is linked as filesDir/bin/node at runtime.
+/*
+ * Copyright (c) 2025 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file for details.
+ */
+
+// Places libnode.so (Node built from the official source by scripts/build-android-node.sh)
+// into jniLibs. Uses a local build when present, else the pinned GitHub release asset.
+// targetSdk >= 29 only lets an app exec files from nativeLibraryDir (W^X), so Node ships
+// as a "native library" and is linked as filesDir/bin/node at runtime.
 const crypto = require('crypto');
 const fs = require('fs');
 const https = require('https');
@@ -8,37 +15,29 @@ const os = require('os');
 const path = require('path');
 const {spawnSync} = require('child_process');
 
-const VERSION = '24.21.0';
-// Bumping VERSION means re-pinning both hashes: `sha256` is the release asset
-// (matches the GitHub asset digest), `nodeSha256` the extracted binary.
-const ASSETS = {
-  'arm64-v8a': {
-    tag: 'node-android-arm64-24',
-    file: `node-android-arm64-${VERSION}.tar.xz`,
-    sha256: '08ec25a88585932ce7f5ffe6ccc0d27606027f130de6d9318f3ea08d4654990e',
-    nodeSha256: 'efde9d97d7034a17606084c32761aa07ebeaeff30c43551e0d7c2108d31cc70d',
-  },
-  'x86_64': {
-    tag: 'node-android-x64-24',
-    file: `node-android-x64-${VERSION}.tar.xz`,
-    sha256: 'e202d9a9c3279f61e53dedbcb63df29785e3de845cd9f057fe418afdd9707b81',
-    nodeSha256: '7d640e760577083b138220affabf6af666616e160807e14c634f266e10098f6e',
-  },
+const NODE_VERSION = '24.21.0';
+// arm64-v8a only: phones are arm64; x86_64 (PC emulators) was dropped 2026-10-20.
+// Pinned from the published android-node release; `null` until it exists.
+const SHA256 = {
+  'arm64-v8a': null,
 };
+const NDK_VERSION = '27.1.12297006';
 
-const mainDir = path.join(__dirname, '..', 'android', 'app', 'src', 'main');
-const jniLibs = path.join(mainDir, 'jniLibs');
-// Pre-jniLibs location: an exec'd copy from filesDir is denied by SELinux.
-const staleAssets = path.join(mainDir, 'assets', 'node');
+const root = path.join(__dirname, '..');
+const localRoot = path.join(root, 'build', 'android-node', 'out');
+const destRoot = path.join(root, 'android', 'app', 'src', 'main', 'jniLibs');
 
-class Fatal extends Error {}
+const REPO = 'joaovcoelho/BRcode';
+const TAG = `android-node-${NODE_VERSION}`;
+const TOKEN = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
 
-function download(url, dest) {
+// `headers` go to the first hop only: the asset redirect is a pre-signed URL that rejects auth.
+function download(url, dest, headers = {}) {
   return new Promise((resolve, reject) => {
     const tmp = `${dest}.part`;
     const out = fs.createWriteStream(tmp);
     https
-      .get(url, {headers: {'User-Agent': 'brcode-fetch-android-node'}}, res => {
+      .get(url, {headers: {'User-Agent': 'brcode-fetch-android-node', ...headers}}, res => {
         if (res.statusCode != null && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
           out.close();
           fs.rmSync(tmp, {force: true});
@@ -66,113 +65,110 @@ function download(url, dest) {
   });
 }
 
-function sha256(file) {
-  return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+function getJson(url) {
+  return new Promise((resolve, reject) => {
+    const headers = {
+      'User-Agent': 'brcode-fetch-android-node',
+      Accept: 'application/vnd.github+json',
+      Authorization: `Bearer ${TOKEN}`,
+    };
+    https
+      .get(url, {headers}, res => {
+        let body = '';
+        res.on('data', chunk => (body += chunk));
+        res.on('end', () =>
+          res.statusCode === 200 ? resolve(JSON.parse(body)) : reject(new Error(`${url} -> ${res.statusCode}`)),
+        );
+      })
+      .on('error', reject);
+  });
 }
 
-function findNodeBinary(dir) {
-  const found = [];
-  const walk = current => {
-    for (const name of fs.readdirSync(current)) {
-      const next = path.join(current, name);
-      const st = fs.statSync(next);
-      if (st.isDirectory()) {
-        walk(next);
-      } else if (name === 'node' && st.size > 1_000_000) {
-        found.push(next);
-      }
-    }
-  };
-  walk(dir);
-  found.sort((a, b) => fs.statSync(b).size - fs.statSync(a).size);
-  return found[0];
+// The release sits on a private repo until it goes public: with a token, go through the API.
+async function downloadAsset(abi, dest) {
+  const name = `libnode-${abi}.so`;
+  if (!TOKEN) {
+    return download(`https://github.com/${REPO}/releases/download/${TAG}/${name}`, dest);
+  }
+  const release = await getJson(`https://api.github.com/repos/${REPO}/releases/tags/${TAG}`);
+  const asset = (release.assets || []).find(a => a.name === name);
+  if (!asset) {
+    throw new Error(`${TAG} has no asset ${name}`);
+  }
+  return download(asset.url, dest, {Accept: 'application/octet-stream', Authorization: `Bearer ${TOKEN}`});
 }
+
+const sha256 = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 
 function findReadelf() {
-  const host = process.platform === 'darwin' ? 'darwin-x86_64' : `${process.platform}-x86_64`;
-  const tool = path.join('toolchains', 'llvm', 'prebuilt', host, 'bin', 'llvm-readelf');
-  const ndks = [process.env.ANDROID_NDK_HOME, process.env.ANDROID_NDK_ROOT].filter(Boolean);
-  const sdk =
-    process.env.ANDROID_HOME ||
-    process.env.ANDROID_SDK_ROOT ||
-    path.join(os.homedir(), 'Library', 'Android', 'sdk');
-  const ndkDir = path.join(sdk, 'ndk');
-  if (fs.existsSync(ndkDir)) {
-    ndks.push(...fs.readdirSync(ndkDir).sort().reverse().map(v => path.join(ndkDir, v)));
+  const hosts = process.platform === 'darwin' ? ['darwin-x86_64'] : ['linux-x86_64'];
+  const sdks = [process.env.ANDROID_HOME, process.env.ANDROID_SDK_ROOT, path.join(os.homedir(), 'Library', 'Android', 'sdk')];
+  const ndks = [process.env.ANDROID_NDK_HOME, ...sdks.filter(Boolean).map(sdk => path.join(sdk, 'ndk', NDK_VERSION))];
+  for (const ndk of ndks.filter(Boolean)) {
+    for (const host of hosts) {
+      const bin = path.join(ndk, 'toolchains', 'llvm', 'prebuilt', host, 'bin', 'llvm-readelf');
+      if (fs.existsSync(bin)) {
+        return bin;
+      }
+    }
   }
-  return ndks.map(ndk => path.join(ndk, tool)).find(p => fs.existsSync(p));
+  return spawnSync('llvm-readelf', ['--version']).status === 0 ? 'llvm-readelf' : null;
 }
 
-// KTD3: a NEEDED libc++_shared.so would bind to React Native's copy in
-// nativeLibraryDir, so it is fatal. 4 KB LOAD alignment cannot exec on 16 KB-page
-// devices; upstream Node is 4 KB today, so it only warns (16 KB build is deferred).
-function checkElf(abi, file) {
-  const readelf = findReadelf();
-  if (!readelf) {
-    console.warn(`fetch-android-node: llvm-readelf not found (set ANDROID_NDK_HOME), ELF checks skipped for ${abi}`);
+// KTD3: every LOAD segment must be 16 KB aligned or Android 15+ 16 KB devices reject it.
+function assertAligned(readelf, file) {
+  const res = spawnSync(readelf, ['-lW', file], {encoding: 'utf8'});
+  if (res.status !== 0) {
+    throw new Error(`llvm-readelf failed on ${file}: ${res.stderr}`);
+  }
+  const loads = res.stdout.split('\n').filter(line => /^\s*LOAD\s/.test(line));
+  const bad = loads.filter(line => parseInt(line.trim().split(/\s+/).pop(), 16) < 0x4000);
+  if (loads.length === 0 || bad.length > 0) {
+    throw new Error(`${file} is not 16 KB aligned:\n${bad.join('\n') || res.stdout}`);
+  }
+}
+
+// KTD3: a NEEDED libc++_shared.so would bind to React Native's copy in nativeLibraryDir.
+function assertNoSharedLibcxx(readelf, file) {
+  const res = spawnSync(readelf, ['-d', file], {encoding: 'utf8', maxBuffer: 64 * 1024 * 1024});
+  if (res.status !== 0 || /\[libc\+\+_shared\.so\]/.test(res.stdout)) {
+    throw new Error(`${file} needs libc++_shared.so (conflicts with React Native's) or is unreadable`);
+  }
+}
+
+async function fetchAbi(abi, readelf) {
+  const dest = path.join(destRoot, abi, 'libnode.so');
+  if (fs.existsSync(dest) && sha256(dest) === SHA256[abi]) {
     return;
   }
-  const run = flag => {
-    const res = spawnSync(readelf, [flag, file], {encoding: 'utf8', maxBuffer: 64 * 1024 * 1024});
-    if (res.status !== 0) {
-      throw new Fatal(`llvm-readelf ${flag} failed for ${abi}: ${res.stderr}`);
-    }
-    return res.stdout;
-  };
-  const needed = [...run('-d').matchAll(/\(NEEDED\)\s+Shared library: \[(.+?)\]/g)].map(m => m[1]);
-  console.log(`node ${abi} NEEDED: ${needed.join(', ')}`);
-  if (needed.includes('libc++_shared.so')) {
-    throw new Fatal(`${abi} libnode.so needs libc++_shared.so (conflicts with React Native's)`);
-  }
-  const aligns = run('-lW')
-    .split('\n')
-    .filter(line => /^\s*LOAD\s/.test(line))
-    .map(line => parseInt(line.trim().split(/\s+/).pop(), 16));
-  const min = Math.min(...aligns);
-  console.log(`node ${abi} LOAD align: ${aligns.map(a => `0x${a.toString(16)}`).join(', ')}`);
-  if (min < 16384) {
-    console.warn(`fetch-android-node: WARN ${abi} libnode.so is ${min}-byte aligned; it will not exec on 16 KB-page devices`);
-  }
-}
-
-async function fetchAbi(abi, spec) {
-  const destDir = path.join(jniLibs, abi);
-  const dest = path.join(destDir, 'libnode.so');
-  if (fs.existsSync(dest)) {
-    if (sha256(dest) === spec.nodeSha256) {
-      checkElf(abi, dest);
-      return;
-    }
-    // Never leave an unpinned binary behind if the re-download below fails.
-    fs.rmSync(dest, {force: true});
-  }
-  const url = `https://github.com/Delusions6515/node-android-build/releases/download/${spec.tag}/${spec.file}`;
+  // Never leave an unpinned binary behind (e.g. the retired third-party build).
+  fs.rmSync(dest, {force: true});
+  const local = path.join(localRoot, abi, 'libnode.so');
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'brcode-node-'));
   try {
-    const archive = path.join(tmpDir, spec.file);
-    console.log(`fetch android node ${abi} (${spec.file})`);
-    await download(url, archive);
-    const got = sha256(archive);
-    if (got !== spec.sha256) {
-      throw new Fatal(`${spec.file} sha256 ${got} != pinned ${spec.sha256}`);
+    let candidate = local;
+    if (fs.existsSync(local)) {
+      console.log(`android node ${abi}: using local build ${path.relative(root, local)}`);
+    } else {
+      if (!SHA256[abi]) {
+        throw new Error(`no pinned android-node-${NODE_VERSION} build yet for ${abi}; run scripts/build-android-node.sh`);
+      }
+      candidate = path.join(tmpDir, 'libnode.so');
+      console.log(`fetch android node ${abi} (${NODE_VERSION})`);
+      await downloadAsset(abi, candidate);
+      const actual = sha256(candidate);
+      if (actual !== SHA256[abi]) {
+        throw Object.assign(new Error(`sha256 mismatch for ${abi}: expected ${SHA256[abi]}, got ${actual}`), {fatal: true});
+      }
     }
-    const extracted = path.join(tmpDir, 'out');
-    fs.mkdirSync(extracted, {recursive: true});
-    const tar = spawnSync('tar', ['-xJf', archive, '-C', extracted], {stdio: 'inherit'});
-    if (tar.status !== 0) {
-      throw new Error(`tar failed for ${spec.file}`);
+    try {
+      assertAligned(readelf, candidate);
+      assertNoSharedLibcxx(readelf, candidate);
+    } catch (err) {
+      throw Object.assign(err, {fatal: true});
     }
-    const binary = findNodeBinary(extracted);
-    if (!binary) {
-      throw new Fatal(`no node binary in ${spec.file}`);
-    }
-    const binSha = sha256(binary);
-    if (binSha !== spec.nodeSha256) {
-      throw new Fatal(`${abi} node sha256 ${binSha} != pinned ${spec.nodeSha256}`);
-    }
-    checkElf(abi, binary);
-    fs.mkdirSync(destDir, {recursive: true});
-    fs.copyFileSync(binary, dest);
+    fs.mkdirSync(path.dirname(dest), {recursive: true});
+    fs.copyFileSync(candidate, dest);
     fs.chmodSync(dest, 0o755);
   } finally {
     fs.rmSync(tmpDir, {recursive: true, force: true});
@@ -180,15 +176,18 @@ async function fetchAbi(abi, spec) {
 }
 
 (async () => {
-  fs.rmSync(staleAssets, {recursive: true, force: true});
   try {
-    for (const [abi, spec] of Object.entries(ASSETS)) {
-      await fetchAbi(abi, spec);
+    const readelf = findReadelf();
+    if (!readelf) {
+      throw Object.assign(new Error(`llvm-readelf not found (install NDK ${NDK_VERSION} or set ANDROID_NDK_HOME)`), {fatal: true});
+    }
+    for (const abi of Object.keys(SHA256)) {
+      await fetchAbi(abi, readelf);
     }
   } catch (err) {
-    console.error(`fetch-android-node: ${err instanceof Error ? err.message : err}`);
-    // Offline/network trouble stays a warning so `npm run android` still builds
-    // (the app falls back to "node execPath missing"); integrity failures do not.
-    process.exit(err instanceof Fatal ? 1 : 0);
+    // Integrity failures stop the build; an unreachable release only warns (the app then
+    // reports "node execPath missing").
+    console[err.fatal ? 'error' : 'warn'](`fetch-android-node: ${err instanceof Error ? err.message : err}`);
+    process.exit(err.fatal ? 1 : 0);
   }
 })();

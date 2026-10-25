@@ -23,7 +23,6 @@ export const PROBE_LABEL =
 
 const COL_PX = 8;
 const ROW_PX = 16;
-const DEFAULT_SHELL = '/system/bin/sh';
 
 export type TermMode = 'idle' | 'pty' | 'exited' | 'probe';
 
@@ -75,7 +74,6 @@ export async function openTerm(
       cwd: identity.posixRoot,
       cols: size.cols,
       rows: size.rows,
-      shell: DEFAULT_SHELL,
     });
     bind.mode = 'pty';
     bind.cols = size.cols;

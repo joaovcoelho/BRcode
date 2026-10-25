@@ -1,0 +1,45 @@
+name: build-android-node
+
+# Builds the bundled Node (libnode.so) from the official nodejs.org source
+# (scripts/build-android-node.sh). Manual only: private repos get 2-core runners
+# (3-5 h per ABI), so releases are built locally; this stays for rebuilds once the
+# repo is public (4 cores, free minutes). Artifacts only, no release.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a]
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - name: Free runner disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/local/lib/node_modules/@angular
+          sudo docker image prune --all --force > /dev/null
+          df -h /
+      - uses: actions/checkout@v4
+      - name: NDK 27.1.12297006 (Google sdkmanager)
+        run: |
+          yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "ndk;27.1.12297006" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.1.12297006" >> "$GITHUB_ENV"
+      # Node's signing keys, pinned to a nodejs/release-keys commit: the signed
+      # SHASUMS256.txt must list the tarball sha256 the script pins.
+      - name: Node release keys
+        run: |
+          git clone --quiet https://github.com/nodejs/release-keys.git "$RUNNER_TEMP/release-keys"
+          git -C "$RUNNER_TEMP/release-keys" checkout --quiet 481637f813e912c4aa3622d7964ab426c97b8e8d
+          chmod 700 "$RUNNER_TEMP/release-keys/gpg-only-active-keys"
+          echo "NODE_GNUPGHOME=$RUNNER_TEMP/release-keys/gpg-only-active-keys" >> "$GITHUB_ENV"
+      - run: scripts/build-android-node.sh ${{ matrix.abi }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libnode-${{ matrix.abi }}
+          path: build/android-node/out/${{ matrix.abi }}/
+          if-no-files-found: error

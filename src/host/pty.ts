@@ -28,12 +28,10 @@ export type TerminalSessionDTO = {
   cwd: string;
 };
 
-const DEFAULT_SHELL = '/system/bin/sh';
-
 /** Exit codes reported by native waitFor, consumed by read() once output is drained. */
 const exits = new Map<string, number>();
 
-/** KTD5 shell env: bundled bin first, app-private HOME/TMPDIR, mkshrc with the OSC 633;D prompt. */
+/** KTD5 shell env: bundled bin first, app-private HOME/TMPDIR, mkshrc (mksh) and bashrc (bash, via BRCODE_RC) carry the OSC 633;D prompt. */
 export function shellEnv(): {[k: string]: string} {
   const dirs = NativeBRCoreApp.appDirs();
   const files = dirs.appRoot;
@@ -43,6 +41,7 @@ export function shellEnv(): {[k: string]: string} {
     TMPDIR: dirs.tmpDir,
     LD_LIBRARY_PATH: dirs.nativeLibDir,
     ENV: `${files}/etc/mkshrc`,
+    BRCODE_RC: `${files}/etc/bashrc`,
     TERM: 'xterm-256color',
     // Written by ExecSupport.kt prepareExecDirs.
     PYTHONHOME: `${files}/python`,
@@ -62,7 +61,7 @@ export async function spawn(dto: Partial<PtySpawnDTO> = {}): Promise<TerminalSes
   const cols = dto.cols ?? 80;
   const rows = dto.rows ?? 24;
   const env = {...shellEnv(), ...dto.env};
-  const shell = dto.shell ?? DEFAULT_SHELL;
+  const shell = dto.shell ?? `${NativeBRCoreApp.appDirs().appRoot}/bin/bash`;
   const id = await NativeBRCorePty.spawn(cwd, cols, rows, env, shell);
   NativeBRCorePty.waitFor(id).then(
     code => exits.set(id, code),

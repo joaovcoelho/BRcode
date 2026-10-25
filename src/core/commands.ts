@@ -25,6 +25,7 @@ const WAVE0: Array<CommandDTO> = [
   {id: 'editor.action.fontZoomIn', title: 'Increase Font Size'},
   {id: 'editor.action.fontZoomOut', title: 'Decrease Font Size'},
   {id: 'workbench.action.terminal.toggleTerminal', title: 'Toggle Terminal'},
+  {id: 'workbench.action.closeActiveEditor', title: 'Close Editor'},
   {id: 'workbench.action.closeFolder', title: 'Close Folder'},
 ];
 
