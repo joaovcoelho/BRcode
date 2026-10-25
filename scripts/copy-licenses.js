@@ -16,6 +16,9 @@ const FILES = [
   ['licenses/node-24.21.0-LICENSE.txt', 'node-24.21.0-LICENSE.txt', 'Node.js 24.21.0 and its bundled dependencies'],
   ['licenses/GPL-2.0.txt', 'GPL-2.0.txt', 'GNU General Public License 2.0 (git)'],
   ['licenses/GPL-3.0.txt', 'GPL-3.0.txt', 'GNU General Public License 3.0 (bash)'],
+  ['licenses/cpython-3.13-LICENSE.txt', 'cpython-3.13-LICENSE.txt', 'CPython 3.13 and its bundled components (full build)'],
+  ['licenses/musl-1.2.6-COPYRIGHT.txt', 'musl-1.2.6-COPYRIGHT.txt', 'musl 1.2.6 (MIT, full build)'],
+  ['licenses/zlib-1.3.2-LICENSE.txt', 'zlib-1.3.2-LICENSE.txt', 'zlib 1.3.2 (full build)'],
   [
     'node_modules/typescript/LICENSE.txt',
     'Apache-2.0.txt',

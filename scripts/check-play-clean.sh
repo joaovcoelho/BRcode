@@ -7,7 +7,7 @@ apk="${1:?usage: check-play-clean.sh <play-apk>}"
 list=$(unzip -l "$apk")
 
 fail=0
-for lib in libbrexec.so ld-musl-aarch64.so.1 ld-musl-x86_64.so.1; do
+for lib in libbrexec.so ld-musl-aarch64.so.1 ld-musl-x86_64.so.1 libld-musl.so libpython3.13_musl.so python-musl/; do
   if echo "$list" | grep -q "$lib"; then
     echo "play APK must not contain $lib"
     fail=1
