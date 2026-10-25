@@ -17,8 +17,8 @@
  * Any other failure removes the staging dir and prints
  * "CORRUPT_VSIX: <reason>" on stderr with exit 3.
  * Zip: central directory, STORE + DEFLATE only, rejects path escape.
- * ponytail: top-level %nls% only (displayName, description) from package.nls.json, English;
- * the sidecar localizes the whole manifest with the vendor helper. Per-locale files deferred.
+ * ponytail: the whole manifest is localized from package.nls.json (English): every string that is
+ * exactly %key% becomes nls[key]. Per-locale files (package.nls.<locale>.json) deferred.
  */
 
 const crypto = require('crypto');
@@ -27,9 +27,16 @@ const path = require('path');
 const zlib = require('zlib');
 
 // Agent extensions bundle their CLI (openai.chatgpt is ~230 MB), so the VSIX streams to disk.
-// A dead connection fails after STALL_MS with no data; a live but slow one gets LIMIT_MS in total.
+// A dead connection fails after STALL_MS with no data. After GRACE_MS, a download fails when its
+// average speed is under MIN_BPS, or when the remaining bytes at that speed would pass MAX_MS in total.
+// MAX_MS also ends any download outright, so no connection stays open for long.
 const STALL_MS = Number(process.env.BRCODE_DL_STALL_MS) || 20000;
-const LIMIT_MS = Number(process.env.BRCODE_DL_LIMIT_MS) || 180000;
+const GRACE_MS = Number(process.env.BRCODE_DL_GRACE_MS) || 20000;
+const MIN_BPS = Number(process.env.BRCODE_DL_MIN_BPS) || 256 * 1024;
+const MAX_MS = Number(process.env.BRCODE_DL_MAX_MS) || 10 * 60 * 1000;
+// Open VSX's file server is slow per connection on a cache miss; ranges in parallel add up.
+const PART_MIN_BYTES = 16 * 1024 * 1024;
+const partsFor = size => Number(process.env.BRCODE_DL_PARTS) || (size >= 64 * 1024 * 1024 ? 6 : 4);
 const mb = n => (n / 1048576).toFixed(1);
 
 const [mode, a, b, c] = process.argv.slice(2);
@@ -73,7 +80,8 @@ function install(vsix, extensionsDir) {
     if (pkgText === undefined) {
       throw new Error('no extension/package.json');
     }
-    const pkg = JSON.parse(pkgText);
+    const nls = JSON.parse(readOr(path.join(staging, 'package.nls.json')) || '{}');
+    const pkg = localize(JSON.parse(pkgText), nls);
     if (typeof pkg.name !== 'string' || !/^[\w.-]+$/.test(pkg.name)) {
       throw new Error('package.json has no valid name');
     }
@@ -83,14 +91,6 @@ function install(vsix, extensionsDir) {
     const publisher = pkg.publisher || 'brcode';
     const version = typeof pkg.version === 'string' && /^[\w.+-]+$/.test(pkg.version) ? pkg.version : '0.0.0';
     const id = `${publisher}.${pkg.name}`;
-    const nls = JSON.parse(readOr(path.join(staging, 'package.nls.json')) || '{}');
-    for (const key of ['displayName', 'description']) {
-      const m = typeof pkg[key] === 'string' && /^%(.+)%$/.exec(pkg[key]);
-      const msg = m && nls[m[1]];
-      if (m) {
-        pkg[key] = typeof msg === 'string' ? msg : (msg && msg.message) || pkg[key];
-      }
-    }
     const snippets = [];
     const list = pkg.contributes && pkg.contributes.snippets;
     for (const row of Array.isArray(list) ? list : []) {
@@ -108,6 +108,23 @@ function install(vsix, extensionsDir) {
   }
 }
 
+/** Replaces every string that is exactly %key% with nls[key] (a string or {message}), anywhere in the manifest. */
+function localize(value, nls) {
+  if (typeof value === 'string') {
+    const m = /^%([^%]+)%$/.exec(value);
+    const msg = m && nls[m[1]];
+    const text = msg && typeof msg === 'object' ? msg.message : msg;
+    return typeof text === 'string' ? text : value;
+  }
+  if (Array.isArray(value)) {
+    return value.map(v => localize(v, nls));
+  }
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, localize(v, nls)]));
+  }
+  return value;
+}
+
 /** A plain entry name with no dot prefix, or a .staging-* dir / .download-* file when `allowStaging`. */
 function safeName(name, allowStaging) {
   return !name.includes('/') && ((allowStaging && /^\.(staging|download)-/.test(name)) || !name.startsWith('.'));
@@ -121,52 +138,101 @@ async function download(url, dest) {
   require('dns').setDefaultResultOrder('ipv4first');
   const progress = `${dest}.progress`;
   const ac = new AbortController();
+  const started = Date.now();
   let reason = '';
   let received = 0;
   let total = 0;
+  let shown = 0;
   const stop = why => {
     reason = why;
     ac.abort();
   };
-  const limit = setTimeout(() => {
-    const got = total ? `${mb(received)} of ${mb(total)} MB` : `${mb(received)} MB`;
-    stop(`the connection is too slow (${got} in ${LIMIT_MS / 60000} minutes). Try again on a faster connection.`);
-  }, LIMIT_MS);
   let stall;
   const arm = () => {
     clearTimeout(stall);
     stall = setTimeout(() => stop(`no data arrived for ${STALL_MS / 1000} s. Check the connection and try again.`), STALL_MS);
   };
+  const tick = () => {
+    const now = Date.now();
+    if (now - shown > 500) {
+      shown = now;
+      fs.writeFileSync(progress, `${received} ${total}`);
+    }
+    const elapsed = now - started;
+    const bps = received / (elapsed / 1000);
+    const eta = total && bps ? elapsed + ((total - received) / bps) * 1000 : 0;
+    if (elapsed > MAX_MS || (elapsed > GRACE_MS && (bps < MIN_BPS || eta > MAX_MS))) {
+      const minutes = eta ? `; at this speed it would take about ${Math.ceil(eta / 60000)} min` : '';
+      stop(`the connection is too slow (${(bps / 1024).toFixed(0)} KB/s, ${mb(received)}${total ? ` of ${mb(total)}` : ''} MB${minutes}). Try again on a faster connection.`);
+    }
+  };
   arm();
   try {
-    const go = () => fetch(url, {redirect: 'follow', signal: ac.signal});
-    const res = await go().catch(err => (reason ? Promise.reject(err) : go()));
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
-    }
-    total = Number(res.headers.get('content-length')) || 0;
-    const hash = crypto.createHash('sha256');
+    // A HEAD that hangs or fails falls back to one plain GET.
+    const headAc = new AbortController();
+    const headLimit = setTimeout(() => headAc.abort(), 10000);
+    ac.signal.addEventListener('abort', () => headAc.abort());
+    const head = await fetch(url, {method: 'HEAD', redirect: 'follow', signal: headAc.signal})
+      .catch(() => null)
+      .finally(() => clearTimeout(headLimit));
+    total = Number(head?.headers.get('content-length')) || 0;
+    const final = head?.url || url;
+    const ranged = head?.ok && /bytes/i.test(head.headers.get('accept-ranges') || '') && total >= PART_MIN_BYTES;
     const fd = fs.openSync(dest, 'w');
-    let shown = 0;
     try {
-      for await (const chunk of res.body) {
-        arm();
-        fs.writeSync(fd, chunk);
-        hash.update(chunk);
-        received += chunk.length;
-        if (Date.now() - shown > 500) {
-          shown = Date.now();
-          fs.writeFileSync(progress, `${received} ${total}`);
+      if (ranged) {
+        const part = async (start, end) => {
+          let pos = start;
+          for (let attempt = 1; ; attempt++) {
+            try {
+              const res = await fetch(final, {headers: {Range: `bytes=${pos}-${end - 1}`}, signal: ac.signal});
+              if (res.status !== 206) {
+                throw new Error('HTTP ' + res.status);
+              }
+              for await (const chunk of res.body) {
+                arm();
+                fs.writeSync(fd, chunk, 0, chunk.length, pos);
+                pos += chunk.length;
+                received += chunk.length;
+                tick();
+              }
+              if (pos !== end) {
+                throw new Error('short range');
+              }
+              break;
+            } catch (err) {
+              if (reason || attempt >= 2) {
+                throw err;
+              }
+            }
+          }
+        };
+        const parts = partsFor(total);
+        const size = Math.ceil(total / parts);
+        await Promise.all(Array.from({length: parts}, (_, i) => part(i * size, Math.min(total, (i + 1) * size))));
+      } else {
+        const go = () => fetch(url, {redirect: 'follow', signal: ac.signal});
+        const res = await go().catch(err => (reason ? Promise.reject(err) : go()));
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        total = total || Number(res.headers.get('content-length')) || 0;
+        for await (const chunk of res.body) {
+          arm();
+          fs.writeSync(fd, chunk);
+          received += chunk.length;
+          tick();
         }
       }
     } finally {
       fs.closeSync(fd);
     }
+    const hash = crypto.createHash('sha256');
+    await new Promise((ok, fail) => fs.createReadStream(dest).on('data', d => hash.update(d)).on('end', ok).on('error', fail));
     return hash.digest('hex');
   } catch (err) {
     throw reason ? new Error(reason) : err;
   } finally {
-    clearTimeout(limit);
     clearTimeout(stall);
     fs.rmSync(progress, {force: true});
   }

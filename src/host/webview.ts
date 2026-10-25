@@ -11,6 +11,8 @@ export type WebviewDTO = {
 };
 
 const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i;
+// asWebviewUri resources (U12): BrcodeWebViewClient serves them from the extension's folder only.
+const RESOURCE = /^https:\/\/[a-z0-9+%.-]+\.vscode-resource\.vscode-cdn\.net\//i;
 
 const webviews = new Map<string, WebviewDTO>();
 const inbox = new Map<string, unknown[]>();
@@ -32,7 +34,7 @@ export function subscribeWebviews(fn: () => void): () => void {
 
 export function rewriteWebviewHtml(html: string): string {
   return html.replace(/\b(src|href)\s*=\s*(["'])(https?:\/\/[^"']+)\2/gi, (full, attr, quote, url) => {
-    if (LOCAL.test(url)) {
+    if (LOCAL.test(url) || RESOURCE.test(url)) {
       return full;
     }
     return `${attr}=${quote}about:blank${quote}`;

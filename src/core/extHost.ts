@@ -51,6 +51,8 @@ export type ExtHostSpawnAdapter = (
 export type SidecarHooks = {
   onDiagnostics?: (uri: string, items: MarkerDTO[]) => void;
   onOutput?: (name: string, text: string) => void;
+  /** Every sidecar `webview*` event as sent (src/sidecar/webviews.ts); the UI renders from these. */
+  onWebview?: (event: {type: string; [key: string]: unknown}) => void;
 };
 
 const LANG_METHODS = new Set([
@@ -67,9 +69,14 @@ const RPC_METHODS = new Set([
   'listContributedTasks',
   'listTests',
   'runTest',
+  'resolveWebviewView',
+  'postMessageToWebview',
+  'disposeWebviewPanel',
 ]);
 
 const RPC_TIMEOUT_MS = 2000;
+/** Resolving a webview view may activate its extension first (onView:<id>). */
+const RESOLVE_VIEW_TIMEOUT_MS = 30000;
 /** Spawn to Initialized, counted after the KTD25 extraction. Measured on the API 34 emulator: see U6 receipt. */
 export const START_TIMEOUT_MS = 15000;
 const MAX_AUTO_RESTARTS = 3;
@@ -416,6 +423,10 @@ class ExtHostSupervisor implements IExtHostService {
       this.hooks?.onOutput?.(msg.name, msg.text);
       return;
     }
+    if (typeof msg.type === 'string' && msg.type.startsWith('webview')) {
+      this.hooks?.onWebview?.(msg as {type: string});
+      return;
+    }
     if (msg.type === 'rpcResult' || msg.type === 'rpcError') {
       this.settleRpc(msg);
     }
@@ -430,7 +441,7 @@ class ExtHostSupervisor implements IExtHostService {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         resolve(rpcClosed(name));
-      }, RPC_TIMEOUT_MS);
+      }, name === 'resolveWebviewView' ? RESOLVE_VIEW_TIMEOUT_MS : RPC_TIMEOUT_MS);
       this.pending.set(id, {
         resolve: value => {
           clearTimeout(timer);

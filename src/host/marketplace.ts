@@ -11,15 +11,24 @@
 // (any repo the user opens) must not grant network access or swap the registry.
 
 import {contributeCommand} from './commands';
-import {getConfiguration, updateConfiguration} from './configuration';
+import {getConfiguration} from './configuration';
+import {
+  consentKey,
+  networkConsent,
+  requireConsent,
+  setNetworkConsent,
+  subscribeNetworkConsent,
+  type Consent,
+} from './consent';
 import {discardDownload, downloadVsix, installExtension, type ExtensionDTO} from './extensions';
 
 export const DEFAULT_REGISTRY = 'https://open-vsx.org';
 export const REGISTRY_KEY = 'brcode.marketplace.url';
-export const CONSENT_KEY = 'brcode.network.marketplace';
+const FEATURE = 'marketplace';
+export const CONSENT_KEY = consentKey(FEATURE);
 const PAGE = 20;
 
-export type Consent = 'ask' | 'allow' | 'deny';
+export type {Consent};
 export type MarketplaceErrorCode = 'NoConsent' | 'Insecure' | 'Network' | 'Sha256Mismatch';
 
 export type MarketplaceRow = {
@@ -59,17 +68,11 @@ function mktError(code: MarketplaceErrorCode, message: string): Error & {code: M
 }
 
 export function marketplaceConsent(): Consent {
-  const v = getConfiguration(CONSENT_KEY, 'user');
-  return v === 'allow' || v === 'deny' ? v : 'ask';
+  return networkConsent(FEATURE);
 }
 
-const consentListeners = new Set<() => void>();
-
 export function subscribeConsent(fn: () => void): () => void {
-  consentListeners.add(fn);
-  return () => {
-    consentListeners.delete(fn);
-  };
+  return subscribeNetworkConsent(FEATURE, fn);
 }
 
 /**
@@ -78,8 +81,7 @@ export function subscribeConsent(fn: () => void): () => void {
  * ponytail: a hand edit of user-settings.json applies at the next launch (the config cache is read at boot).
  */
 export async function setMarketplaceConsent(consent: 'allow' | 'deny'): Promise<void> {
-  await updateConfiguration(CONSENT_KEY, consent, 'user');
-  consentListeners.forEach(fn => fn());
+  await setNetworkConsent(FEATURE, consent);
 }
 
 export function registerMarketplace(): void {
@@ -97,13 +99,9 @@ export function registryUrl(): string {
 }
 
 function online(url: string): void {
-  if (marketplaceConsent() !== 'allow') {
-    throw mktError('NoConsent', 'network access for the marketplace is not allowed');
-  }
   // Registry, sha256, README and VSIX URLs all pass here; the registry metadata supplies the last three.
-  if (!/^https:\/\//i.test(url)) {
-    throw mktError('Insecure', `refusing a non-https marketplace URL: ${url}`);
-  }
+  // requireConsent gates on the user-layer brcode.network.marketplace value and refuses non-https URLs.
+  requireConsent(FEATURE, url);
   console.log(`[mkt] GET ${url}`);
 }
 

@@ -1,0 +1,83 @@
+# Copyright (c) 2026 João Vitor Coelho
+# Licensed under the Business Source License 1.1 (BSL 1.1).
+# See LICENSE file for details.
+#
+# pip front end for the BRcode terminal (the `pip` shell function runs this with python).
+# Bootstraps pip from the bundled ensurepip wheel, blocks native wheels in the Play build,
+# and regenerates $PYTHONUSERBASE/brcode-pybin.sh: app storage cannot exec console scripts
+# (W^X), so each one becomes a shell function that hands the script to python.
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+VALID_NAME = re.compile(r'^[A-Za-z_][A-Za-z0-9_-]*$')
+
+
+def run(args, capture=False):
+    return subprocess.run([sys.executable, '-m'] + args, capture_output=capture, text=True)
+
+
+def ensure_pip():
+    if run(['pip', '--version'], True).returncode == 0:
+        return 0
+    res = run(['ensurepip', '--user'], True)
+    if res.returncode != 0:
+        sys.stderr.write(res.stdout + res.stderr)
+    return res.returncode
+
+
+def play_check(rest):
+    fd, report = tempfile.mkstemp(suffix='.json')
+    os.close(fd)
+    try:
+        res = run(['pip', 'install', '--dry-run', '--quiet', '--report', report] + rest, True)
+        if res.returncode != 0:
+            sys.stderr.write(res.stdout + res.stderr)
+            return res.returncode
+        with open(report) as f:
+            items = json.load(f).get('install', [])
+    finally:
+        os.unlink(report)
+    bad = [
+        i['metadata']['name']
+        for i in items
+        if not i['download_info']['url'].split('?')[0].split('#')[0].endswith('-none-any.whl')
+    ]
+    for name in bad:
+        sys.stderr.write(f'BRcode Play build: {name} has native code. Install it from a BRcode pack instead.\n')
+    return 1 if bad else 0
+
+
+def write_pybin():
+    base = os.environ.get('PYTHONUSERBASE')
+    if not base:
+        return
+    bindir = os.path.join(base, 'bin')
+    lines = []  # pip and pip3 stay the shell functions that wrap this script
+    if os.path.isdir(bindir):
+        for name in sorted(os.listdir(bindir)):
+            if VALID_NAME.match(name) and name not in ('pip', 'pip3') and os.path.isfile(os.path.join(bindir, name)):
+                lines.append(f'{name}() {{ python "$PYTHONUSERBASE/bin/{name}" "$@"; }}\n')
+    os.makedirs(base, exist_ok=True)
+    with open(os.path.join(base, 'brcode-pybin.sh'), 'w') as f:
+        f.writelines(lines)
+
+
+def main(argv):
+    rc = ensure_pip()
+    if rc != 0:
+        return rc
+    if argv[:1] == ['install'] and os.environ.get('BRCODE_FLAVOR') == 'play':
+        rc = play_check(argv[1:])
+        if rc != 0:
+            return rc
+    rc = run(['pip'] + argv).returncode
+    write_pybin()
+    return rc
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

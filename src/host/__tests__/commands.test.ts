@@ -75,6 +75,7 @@ describe('G-CMD', () => {
       'editor.action.fontZoomIn',
       'editor.action.fontZoomOut',
       'workbench.action.terminal.toggleTerminal',
+      'workbench.action.closeActiveEditor',
       'workbench.action.closeFolder',
       'workbench.action.restartExtensionHost',
       'brcode.extensionHost.showStatus',

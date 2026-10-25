@@ -20,15 +20,18 @@ import {registerExtHost} from '../../core/extHost';
 import {registerWorkspace} from '../../core/workspace';
 import {listCommands} from '../commands';
 import {setExtHostSpawn, startExtHost, stopExtHost} from '../extHost';
+import {storageSet} from '../configuration';
 import {closeFolder, openFolder} from '../workspace';
 import {buildVsix} from './fixtures/vsix';
 import {
   applyContributes,
+  backfillContributes,
   contributedLanguage,
   contributedViews,
   extensionSnippets,
   installExtension,
   listExtensions,
+  localizeManifest,
   registerExtensions,
   setEnablement,
   setVsixRunner,
@@ -43,6 +46,7 @@ jest.mock('../../../specs/NativeBRCoreFS', () => ({
     getLastTreeUri: jest.fn(() => ''),
     hasPersistedPermission: jest.fn(() => false),
     posixRoot: jest.fn(() => mockFiles),
+    posixReadText: jest.fn(async (p: string) => require('fs').readFileSync(p, 'utf8')),
     workspacePosixRoot: jest.fn(() => mockFiles),
   },
 }));
@@ -295,6 +299,129 @@ describe('G-EXT', () => {
       },
     });
     expect(contributedLanguage('note.fixture')).toBe('fixture');
-    expect(contributedViews()).toEqual([{id: 'fixture.view', name: 'Fixture View'}]);
+    expect(contributedViews()).toEqual([
+      {id: 'fixture.view', name: 'Fixture View', type: 'tree', extensionId: ''},
+    ]);
+  });
+
+  test('contributes.views records the view type and extension id', () => {
+    applyContributes({
+      publisher: 'pub',
+      name: 'ext',
+      contributes: {
+        views: {
+          explorer: [
+            {id: 'pub.web', name: 'Web', type: 'webview'},
+            {id: 'pub.tree', name: 'Tree'},
+          ],
+        },
+      },
+    });
+    expect(contributedViews().filter(v => v.id.startsWith('pub.'))).toEqual([
+      {id: 'pub.web', name: 'Web', type: 'webview', extensionId: 'pub.ext'},
+      {id: 'pub.tree', name: 'Tree', type: 'tree', extensionId: 'pub.ext'},
+    ]);
+  });
+
+  describe('persisted contributions', () => {
+    const contributes = {
+      languages: [{id: 'fixture', extensions: ['.fixture']}],
+      views: {explorer: [{id: 'brcode.web', name: 'Web', type: 'webview'}]},
+    };
+    const install = () => installExtension(vsix(variant('brcode-noop', {contributes}), 'c.vsix'));
+    const expectContributed = () => {
+      expect(contributedLanguage('a.fixture')).toBe('fixture');
+      expect(contributedViews()).toEqual([
+        {id: 'brcode.web', name: 'Web', type: 'webview', extensionId: 'brcode.brcode-noop'},
+      ]);
+    };
+
+    test('contributions survive a restart', async () => {
+      await install();
+      expectContributed();
+      registerExtensions();
+      expectContributed();
+    });
+
+    test('a disabled extension contributes nothing, and enabling restores it', async () => {
+      await install();
+      await setEnablement('brcode.brcode-noop', 'disabled');
+      expect(contributedViews()).toEqual([]);
+      expect(contributedLanguage('a.fixture')).toBeUndefined();
+      await setEnablement('brcode.brcode-noop', 'enabled');
+      expectContributed();
+    });
+
+    test('uninstalling removes its contributions', async () => {
+      await install();
+      await uninstallExtension('brcode.brcode-noop');
+      expect(contributedViews()).toEqual([]);
+      expect(contributedLanguage('a.fixture')).toBeUndefined();
+      registerExtensions();
+      expect(contributedViews()).toEqual([]);
+    });
+
+    test('extensions installed before contributions were stored are backfilled from package.json', async () => {
+      await install();
+      storageSet('extensions.contributes', {}, 'app');
+      registerExtensions();
+      await backfillContributes();
+      expectContributed();
+    });
+
+    describe('with %key% view names', () => {
+      const placeholders = {views: {explorer: [{id: 'brcode.web', name: '%web.title%', type: 'webview'}]}};
+      const installLocalized = () => {
+        const dir = variant('brcode-noop', {contributes: placeholders});
+        fs.writeFileSync(path.join(dir, 'package.nls.json'), JSON.stringify({'web.title': 'Pet Panel'}));
+        return installExtension(vsix(dir, 'n.vsix'));
+      };
+      const expectName = () =>
+        expect(contributedViews()).toEqual([
+          {id: 'brcode.web', name: 'Pet Panel', type: 'webview', extensionId: 'brcode.brcode-noop'},
+        ]);
+
+      test('install localizes nested contributes.views names', async () => {
+        await installLocalized();
+        expectName();
+      });
+
+      test('backfill localizes view names from package.nls.json', async () => {
+        await installLocalized();
+        storageSet('extensions.contributes', {}, 'app');
+        registerExtensions();
+        await backfillContributes();
+        expectName();
+      });
+
+      test('backfill re-reads a stored entry that still has a placeholder', async () => {
+        await installLocalized();
+        const stale = {publisher: 'brcode', name: 'brcode-noop', contributes: placeholders};
+        storageSet('extensions.contributes', {'brcode.brcode-noop': stale}, 'app');
+        registerExtensions();
+        await backfillContributes();
+        expectName();
+      });
+    });
+  });
+});
+
+test('localizeManifest replaces whole-string placeholders deeply', () => {
+  const nls = {a: 'Alpha', b: 'Beta', n: 3, w: {message: 'Wrapped', comment: ['x']}};
+  expect(
+    localizeManifest(
+      {
+        wrapped: '%w%',
+        title: '%a%',
+        contributes: {views: [{name: '%b%', other: 'x %a% y'}, {name: '%missing%'}], flag: true, count: 2},
+        bad: '%n%',
+      },
+      nls,
+    ),
+  ).toEqual({
+    wrapped: 'Wrapped',
+    title: 'Alpha',
+    contributes: {views: [{name: 'Beta', other: 'x %a% y'}, {name: '%missing%'}], flag: true, count: 2},
+    bad: '%n%',
   });
 });

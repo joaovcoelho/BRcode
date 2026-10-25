@@ -137,7 +137,7 @@ describe('G-TASK', () => {
       80,
       24,
       expect.objectContaining({PATH: '/files/bin:/system/bin'}),
-      '/system/bin/sh',
+      '/files/bin/bash',
     );
     expect(pty.write).toHaveBeenCalledWith('sess-task', 'echo hi\n');
   });

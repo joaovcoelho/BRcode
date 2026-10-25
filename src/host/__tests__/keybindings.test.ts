@@ -31,6 +31,19 @@ test('chordFromNativeEvent maps hardware ctrl+s onto the save chord', () => {
   expect(chordFromNativeEvent({key: 'Control', ctrlKey: true})).toBe('');
 });
 
+test('hardware chords map to the editor commands', () => {
+  for (const row of DEFAULT_KEYBINDINGS.slice(3)) {
+    expect(commandIdForKey(row.key)).toBe(row.command);
+  }
+  expect(DEFAULT_KEYBINDINGS.slice(3)).toHaveLength(9);
+  expect(commandIdForKey(chordFromNativeEvent({key: 'w', ctrlKey: true}))).toBe(
+    'workbench.action.closeActiveEditor',
+  );
+  expect(commandIdForKey(chordFromNativeEvent({key: 'F', ctrlKey: true, shiftKey: true}))).toBe(
+    'workbench.action.findInFiles',
+  );
+});
+
 test('workspace keybindings overlay defaults', () => {
   const merged = mergeKeybindings(DEFAULT_KEYBINDINGS, [
     {key: 'ctrl+s', command: 'workbench.action.tasks.runTask'},

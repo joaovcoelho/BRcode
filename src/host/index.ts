@@ -23,17 +23,16 @@ import {registerOutput} from './output';
 import {registerScm} from './scm';
 import {registerTasks} from './tasks';
 import {registerTesting} from './testing';
+import {resetExtWebviews} from './extWebviews';
 import {registerWebviews} from './webview';
 import NativeBRCore from '../../specs/NativeBRCore';
+import {APP_VERSION, VSCODE_VERSION} from './version';
 
 export type HostHandle = {
   ready: boolean;
   vscodeVersion: string;
-  revision: string;
+  version: string;
 };
-
-const VSCODE_VERSION = '1.133.0';
-const REVISION = 'r1';
 
 let handle: HostHandle | null = null;
 let bootError: unknown = null;
@@ -69,9 +68,10 @@ function startHost(configFs?: ConfigFs): HostHandle {
     registerExtensions();
     registerMarketplace();
     registerWebviews();
+    resetExtWebviews();
     registerTasks();
     registerTesting();
-    handle = {ready: true, vscodeVersion: VSCODE_VERSION, revision: REVISION};
+    handle = {ready: true, vscodeVersion: VSCODE_VERSION, version: APP_VERSION};
     return handle;
   } catch (err) {
     bootError = err;

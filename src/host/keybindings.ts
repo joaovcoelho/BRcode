@@ -10,6 +10,15 @@ export const DEFAULT_KEYBINDINGS: Keybinding[] = [
   {key: 'ctrl+s', command: 'workbench.action.files.save'},
   {key: 'ctrl+p', command: 'workbench.action.quickOpen'},
   {key: 'ctrl+shift+p', command: 'workbench.action.showCommands'},
+  {key: 'ctrl+f', command: 'actions.find'},
+  {key: 'ctrl+h', command: 'editor.action.startFindReplaceAction'},
+  {key: 'ctrl+g', command: 'workbench.action.gotoLine'},
+  {key: 'ctrl+shift+f', command: 'workbench.action.findInFiles'},
+  {key: 'ctrl+n', command: 'workbench.action.files.newFile'},
+  {key: 'ctrl+w', command: 'workbench.action.closeActiveEditor'},
+  {key: 'ctrl+`', command: 'workbench.action.terminal.toggleTerminal'},
+  {key: 'ctrl+=', command: 'editor.action.fontZoomIn'},
+  {key: 'ctrl+-', command: 'editor.action.fontZoomOut'},
 ];
 
 export function parseKeybindings(raw: string): Keybinding[] {

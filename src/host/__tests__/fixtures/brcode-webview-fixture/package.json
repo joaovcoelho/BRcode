@@ -1,0 +1,8 @@
+{
+  "name": "brcode-webview-fixture",
+  "main": "./extension.js",
+  "activationEvents": ["*"],
+  "engines": {
+    "vscode": "^1.133.0"
+  }
+}
