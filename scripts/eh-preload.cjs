@@ -23,6 +23,59 @@ if (process.platform === 'android') {
     process.getuid = process.geteuid = () => user.uid;
     process.getgid = process.getegid = () => user.gid;
   }
+  routeNativeSpawns();
   // ESM `import {platform} from 'os'` reads a snapshot of the builtin's exports.
   require('module').syncBuiltinESMExports();
+}
+
+/**
+ * full flavor: Android execs only from nativeLibraryDir (W^X), so a native program an extension
+ * ships in app storage (Codex's codex) is spawned through the BRcode loader, filesDir/bin/brexec,
+ * as the terminal's `brexec` does. HOME is filesDir/home (ExecSupport.gitEnv). The play build has
+ * no loader, so nothing changes there. ponytail: `shell: true` and exec() strings are not routed.
+ */
+function routeNativeSpawns() {
+  const fs = require('fs');
+  const path = require('path');
+  const cp = require('child_process');
+  const {Buffer} = require('buffer');
+  const files = process.env.HOME ? path.dirname(process.env.HOME) : '';
+  const brexec = files && path.join(files, 'bin', 'brexec');
+  if (!brexec || !fs.existsSync(brexec)) {
+    return;
+  }
+  const root = fs.realpathSync(files) + path.sep;
+  const appElf = file => {
+    if (typeof file !== 'string' || !path.isAbsolute(file)) {
+      return undefined;
+    }
+    try {
+      const real = fs.realpathSync(file);
+      if (!real.startsWith(root)) {
+        return undefined;
+      }
+      const head = Buffer.alloc(4);
+      const fd = fs.openSync(real, 'r');
+      try {
+        fs.readSync(fd, head, 0, 4, 0);
+      } finally {
+        fs.closeSync(fd);
+      }
+      return head.toString('latin1') === '\x7fELF' ? real : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  for (const name of ['spawn', 'spawnSync', 'execFile', 'execFileSync']) {
+    const orig = cp[name];
+    cp[name] = function (file, args, ...rest) {
+      const real = appElf(file);
+      if (!real) {
+        return orig.call(this, file, args, ...rest);
+      }
+      return Array.isArray(args)
+        ? orig.call(this, brexec, [real, ...args], ...rest)
+        : orig.call(this, brexec, [real], ...(args === undefined ? rest : [args, ...rest]));
+    };
+  }
 }

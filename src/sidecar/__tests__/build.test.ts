@@ -44,6 +44,34 @@ describe('KTD18 platform preload', () => {
     expect(out).toBe('linux');
   });
 
+  // W^X: an extension's own native program (Codex's codex) cannot be exec'd from app storage, so the
+  // full flavor hands it to the BRcode loader at filesDir/bin/brexec.
+  test('on android with the loader, an app-storage ELF is spawned through brexec; others are not', () => {
+    const files = fs.mkdtempSync(path.join(os.tmpdir(), 'brf-'));
+    fs.mkdirSync(path.join(files, 'home'));
+    fs.mkdirSync(path.join(files, 'bin'));
+    fs.mkdirSync(path.join(files, 'ext'));
+    const brexec = path.join(files, 'bin/brexec');
+    fs.writeFileSync(brexec, '#!/bin/sh\necho "via $*"\n', {mode: 0o755});
+    const elf = path.join(files, 'ext/tool');
+    fs.writeFileSync(elf, Buffer.from('\x7fELF-not-really', 'latin1'), {mode: 0o755});
+    const script = path.join(files, 'ext/tool.sh');
+    fs.writeFileSync(script, '#!/bin/sh\necho direct\n', {mode: 0o755});
+    const code = `const cp = require('child_process');
+      const a = cp.spawnSync(${JSON.stringify(elf)}, ['x'], {encoding: 'utf8'}).stdout.trim();
+      const b = cp.execFileSync(${JSON.stringify(elf)}, {encoding: 'utf8'}).trim();
+      const c = cp.spawnSync(${JSON.stringify(script)}, [], {encoding: 'utf8'}).stdout.trim();
+      cp.execFile(${JSON.stringify(elf)}, ['y'], (err, out) => console.log(JSON.stringify([a, b, c, err ? String(err) : out.trim()])));`;
+    const out = JSON.parse(
+      execFileSync(process.execPath, ['--require', fake, '--require', PRELOAD, '-e', code], {
+        encoding: 'utf8',
+        env: {...process.env, HOME: path.join(files, 'home')},
+      }),
+    );
+    const real = fs.realpathSync(elf);
+    expect(out).toEqual([`via ${real} x`, `via ${real}`, 'direct', `via ${real} y`]);
+  });
+
   // Node for Android builds without process.getuid & co; extensions compare them to stat uids
   // (Codex: "IPC directory is not owned by the current user").
   test('on android, process.getuid and friends exist and match the user', () => {
