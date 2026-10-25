@@ -208,6 +208,7 @@ fun prepareExecDirs(ctx: Context): File =
     File(ctx.filesDir, "home/.bashrc").let { if (!it.exists()) it.writeText(USER_BASHRC) }
     writeCaBundle(File(ctx.filesDir, CA_BUNDLE))
     extractPython(ctx)
+    installPip(ctx.filesDir)
     extractNpm(ctx)
     prefs.edit().putString(STAMP_KEY, stamp).commit()
     bin
@@ -244,6 +245,25 @@ private fun extractPython(ctx: Context) {
     ctx.assets.open(asset).use { unzipTo(it, home) }
   }
   mark.writeText(stamp)
+}
+
+/**
+ * pip ready on first use (`pip`, `python -m pip`): unzips the stdlib's bundled pip wheel into the
+ * user site-packages (PYTHONUSERBASE, see toolEnv), as `ensurepip --user` would. Skipped when pip
+ * is already there, so a user-upgraded pip is kept. Returns false when no wheel is bundled.
+ */
+fun installPip(filesDir: File): Boolean {
+  val wheel =
+    File(filesDir, "python/lib").listFiles()?.firstNotNullOfOrNull { lib ->
+      File(lib, "ensurepip/_bundled").listFiles()?.firstOrNull { it.name.startsWith("pip-") && it.name.endsWith(".whl") }
+    } ?: return false
+  // .../lib/python3.X/ensurepip/_bundled/pip-*.whl -> home/.local/lib/python3.X/site-packages
+  val pyDir = wheel.parentFile!!.parentFile!!.parentFile!!.name
+  val site = File(filesDir, "home/.local/lib/$pyDir/site-packages")
+  if (!File(site, "pip").isDirectory) {
+    wheel.inputStream().use { unzipTo(it, site) }
+  }
+  return true
 }
 
 /** filesDir/npm/package is npm (assets/npm/npm.zip from scripts/fetch-android-npm.js), re-extracted when assets/npm/stamp changes. */
@@ -343,8 +363,8 @@ fun toolEnv(filesDir: File, flavor: String): Map<String, String> {
   )
 }
 
-// ponytail: the build has no product flavors yet, so every build is "full"; read BuildConfig.FLAVOR once they exist.
-const val BUILD_FLAVOR = "full"
+/** "play" or "full": the native-code block in the shell functions keys on it. */
+const val BUILD_FLAVOR = BuildConfig.FLAVOR
 
 /**
  * Node children (sidecar, extension host, vsix-unpack downloads, terminal node): Node's happy
