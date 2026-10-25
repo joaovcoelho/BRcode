@@ -30,6 +30,8 @@ import {
   PANEL_MIN_HEIGHT,
   PART_IDS,
   SIDEBAR_LANDSCAPE_MAX_FRACTION,
+  SIDEBAR_MAX_WIDTH,
+  SIDEBAR_PORTRAIT_FRACTION,
   WRAP_DEFAULT_ON,
   asActivityId,
   backTarget,
@@ -46,7 +48,7 @@ import {
 
 describe('layout', () => {
   test('activity and part ids match C-UI-LAYOUT', () => {
-    expect(ACTIVITY_IDS).toEqual(['explorer', 'search', 'scm', 'debug', 'extensions']);
+    expect(ACTIVITY_IDS).toEqual(['explorer', 'search', 'scm', 'debug', 'extensions', 'webviews']);
     expect(PART_IDS).toEqual(['activity', 'sidebar', 'editor', 'panel', 'status', 'title']);
     expect(asActivityId('scm')).toBe('scm');
     expect(asActivityId('nope')).toBe('explorer');
@@ -91,6 +93,14 @@ describe('layout', () => {
     expect(sidebarWidthPx('landscape', 1000) / 1000).toBeLessThanOrEqual(0.36);
   });
 
+  test('a wide portrait screen gets the side-by-side layout, a phone does not', () => {
+    expect(orientationOf(900, 1200)).toBe('landscape');
+    expect(orientationOf(411, 891)).toBe('portrait');
+    expect(orientationOf(839, 1000)).toBe('portrait');
+    expect(sidebarWidthPx('landscape', 2560)).toBe(SIDEBAR_MAX_WIDTH);
+    expect(sidebarWidthPx('portrait', 411)).toBe(Math.floor(411 * SIDEBAR_PORTRAIT_FRACTION));
+  });
+
   test('burger maps to explorer with sidebar open', () => {
     const next = openExplorer(
       toLayoutDTO({
@@ -133,6 +143,7 @@ describe('layout', () => {
       'source-control',
       'debug-alt',
       'extensions',
+      'window',
     ]);
     expect(ICON_FONT_SIZE).toBe(24);
     expect(WRAP_DEFAULT_ON).toBe(true);

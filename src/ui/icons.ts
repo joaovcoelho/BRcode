@@ -15,6 +15,7 @@ export const CODICON = {
   'source-control': 0xea68,
   'debug-alt': 0xeb91,
   extensions: 0xeae6,
+  window: 0xeb7f,
   'chevron-up': 0xeab7,
   'chevron-down': 0xeab4,
   'chevron-right': 0xeab6,

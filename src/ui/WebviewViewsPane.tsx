@@ -1,0 +1,147 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file for details.
+ */
+
+import React, {useEffect, useState} from 'react';
+import {Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {
+  disposeWebviewView,
+  listWebviewViewProviders,
+  resolveWebviewView,
+  subscribeExtWebviews,
+} from '../host/extWebviews';
+import {isWorkspaceTrusted, setWorkspaceTrust} from '../host/extHost';
+import {contributedViews, subscribeExtensions} from '../host/extensions';
+import {getPublishedIdentity} from '../core/workspace';
+import {ExtHostWebView} from './ExtWebView';
+
+type Row = {viewType: string; extensionId: string; title: string};
+
+/** Manifest views first (they carry the title), then runtime providers not already listed. */
+function readRows(): Row[] {
+  const rows = new Map<string, Row>();
+  for (const v of contributedViews()) {
+    if (v.type === 'webview') {
+      rows.set(v.id, {viewType: v.id, extensionId: v.extensionId, title: v.name});
+    }
+  }
+  for (const p of listWebviewViewProviders()) {
+    if (!rows.has(p.viewType)) {
+      rows.set(p.viewType, {viewType: p.viewType, extensionId: p.extensionId, title: p.viewType});
+    }
+  }
+  return [...rows.values()];
+}
+
+export function WebviewViewsPane() {
+  const [providers, setProviders] = useState(readRows);
+  const [handle, setHandle] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [trusted, setTrusted] = useState(false);
+
+  useEffect(() => {
+    const refresh = () => setProviders(readRows());
+    const offWebviews = subscribeExtWebviews(refresh);
+    const offExtensions = subscribeExtensions(refresh);
+    return () => {
+      offWebviews();
+      offExtensions();
+    };
+  }, []);
+
+  const posixRoot = getPublishedIdentity()?.posixRoot;
+  const restricted = !!posixRoot && !trusted && !isWorkspaceTrusted(posixRoot);
+
+  useEffect(() => (handle ? () => disposeWebviewView(handle) : undefined), [handle]);
+
+  if (handle) {
+    return (
+      <View style={styles.fill}>
+        <Pressable
+          testID="webview-back"
+          accessibilityLabel="Back to extension views"
+          style={styles.row}
+          onPress={() => setHandle(null)}>
+          <Text style={styles.text}>Back</Text>
+        </Pressable>
+        <View style={styles.fill}>
+          <ExtHostWebView handle={handle} />
+        </View>
+      </View>
+    );
+  }
+  const note = restricted ? (
+    <View testID="webview-restricted" style={styles.note}>
+      <Text style={styles.text}>
+        This folder is in restricted mode, so extensions that run code do not start. Trust it only if you trust its
+        contents.
+      </Text>
+      <Pressable
+        testID="webview-trust"
+        accessibilityRole="button"
+        style={styles.trust}
+        onPress={() => {
+          setWorkspaceTrust(true).then(
+            () => setTrusted(true),
+            (e: unknown) => setError(e instanceof Error ? e.message : String(e)),
+          );
+        }}>
+        <Text style={styles.text}>Trust this folder</Text>
+      </Pressable>
+    </View>
+  ) : null;
+  if (providers.length === 0) {
+    return (
+      <View>
+        {note}
+        <Text testID="webview-empty" style={[styles.text, styles.row]}>
+          No extension views. Install an extension that contributes a webview view.
+        </Text>
+      </View>
+    );
+  }
+  return (
+    <ScrollView>
+      {note}
+      {error ? (
+        <Text testID="webview-error" style={[styles.text, styles.row]}>
+          {error}
+        </Text>
+      ) : null}
+      {providers.map(p => (
+        <Pressable
+          key={p.viewType}
+          testID={`webview-provider-${p.viewType}`}
+          style={styles.row}
+          onPress={() => {
+            setError(null);
+            resolveWebviewView(p.viewType).then(setHandle, (e: unknown) =>
+              setError(e instanceof Error ? e.message : String(e)),
+            );
+          }}>
+          <Text style={styles.text}>{p.title}</Text>
+          <Text style={styles.muted}>{p.extensionId ? `${p.extensionId} · ${p.viewType}` : p.viewType}</Text>
+        </Pressable>
+      ))}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: {flex: 1},
+  row: {minHeight: 44, paddingHorizontal: 12, justifyContent: 'center'},
+  text: {color: '#cccccc', fontSize: 13},
+  muted: {color: '#8b949e', fontSize: 13},
+  note: {margin: 12, padding: 12, gap: 8, borderWidth: 1, borderColor: '#3c3c3c', borderRadius: 4},
+  trust: {
+    minHeight: 44,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#3c3c3c',
+    borderRadius: 4,
+    backgroundColor: '#2d2d2d',
+  },
+});
