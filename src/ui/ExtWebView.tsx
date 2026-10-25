@@ -111,9 +111,11 @@ export function ExtHostWebView({handle}: {handle: string}) {
 
   const loaded = useRef(false);
   const outbox = useRef<string[]>([]);
+  // Same origin and source as a VS Code webview's host frame: webviews (Codex) drop a message whose
+  // origin is not their own, and a bare MessageEvent has origin ''.
   const inject = (json: string) =>
     ref.current?.injectJavaScript(
-      `window.dispatchEvent(new MessageEvent('message', {data: JSON.parse(${JSON.stringify(json)})}));true;`,
+      `window.dispatchEvent(new MessageEvent('message', {data: JSON.parse(${JSON.stringify(json)}), origin: location.origin, source: window.parent}));true;`,
     );
 
   const [registered, setRegistered] = useState(false);
