@@ -66,7 +66,7 @@ jobs:
           classes=android/app/build/intermediates/built_in_kotlinc
           grep -rlaq 'brexec' "$classes/fullDebug/compileFullDebugKotlin/classes" || { echo "full classes lack the loader: check is blind"; exit 1; }
           if grep -rlaE 'brexec|ld-musl' "$classes/playDebug/compilePlayDebugKotlin/classes"; then echo "play classes reference the loader"; exit 1; fi
-          if find android/app/src/main android/app/src/play \( -name '*brexec*' -o -name '*ld-musl*' -o -name '*_musl.so' -o -path '*python-musl*' \) | grep .; then echo "loader file outside src/full"; exit 1; fi
+          if find android/app/src/main android/app/src/play \( -name '*brexec*' -o -name '*ld-musl*' -o -name '*_musl.so' -o -path '*python-musl*' -o -path '*alpine-boot*' \) | grep .; then echo "loader file outside src/full"; exit 1; fi
           echo "play flavor is loader-free"
 
   lint:

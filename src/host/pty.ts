@@ -36,8 +36,8 @@ export function shellEnv(): {[k: string]: string} {
   const dirs = NativeBRCoreApp.appDirs();
   const files = dirs.appRoot;
   return {
-    // home/.local/bin: npm -g and pip --user programs.
-    PATH: `${files}/bin:${files}/home/.local/bin:/system/bin`,
+    // home/.local/bin: npm -g and pip --user programs. alpine: programs apk installs (full flavor).
+    PATH: `${files}/bin:${files}/home/.local/bin:${files}/alpine/usr/bin:${files}/alpine/usr/sbin:${files}/alpine/bin:${files}/alpine/sbin:/system/bin`,
     HOME: `${files}/home`,
     TMPDIR: dirs.tmpDir,
     LD_LIBRARY_PATH: dirs.nativeLibDir,

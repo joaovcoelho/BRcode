@@ -61,7 +61,7 @@ private val EXECUTABLES =
     "git-remote-http" to "git-remote-http",
     "git-remote-https" to "git-remote-http",
     "bash" to "bash",
-    // The full flavor repoints python and python3 at the musl 3.13 (FlavorSupport.preparePython).
+    // The full flavor repoints python and python3 at the musl 3.13 (FlavorSupport.prepareMusl).
     "python3" to "python3_exec",
     "python" to "python3_exec",
     "python3.14" to "python3_exec",
@@ -218,7 +218,7 @@ fun prepareExecDirs(ctx: Context): File =
     writeCaBundle(File(ctx.filesDir, CA_BUNDLE))
     extractPython(ctx)
     // full flavor: musl 3.13 becomes the default python; play keeps the bionic one.
-    FlavorSupport.preparePython(ctx)
+    FlavorSupport.prepareMusl(ctx)
     installPip(ctx.filesDir)
     extractNpm(ctx)
     prefs.edit().putString(STAMP_KEY, stamp).commit()

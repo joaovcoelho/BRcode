@@ -67,6 +67,7 @@ jobs:
           bash scripts/build-musl.sh
           sudo apt-get update -q && sudo apt-get install -y patchelf
           node scripts/fetch-android-python-musl.js
+          bash scripts/fetch-alpine-boot.sh
 
       - name: Copy bundled assets
         run: |
@@ -91,13 +92,14 @@ jobs:
           for lib in libnode.so libpython3_exec.so libgit.so libgit-remote-http.so libbash.so librg.so libjq.so libcurl_exec.so libbrexec.so libld-musl.so libpython3.13_musl.so; do
             echo "$list" | grep -q "lib/arm64-v8a/$lib" || { echo "missing lib/arm64-v8a/$lib"; exit 1; }
           done
-          for entry in lib/x86_64/libnode.so assets/eh/dist.zip assets/eh/stamp assets/python-musl/stamp; do
+          for entry in lib/x86_64/libnode.so assets/eh/dist.zip assets/eh/stamp assets/python-musl/stamp assets/alpine-boot/stamp; do
             echo "$list" | grep -q "$entry" || { echo "missing $entry"; exit 1; }
           done
           for dir in assets/licenses/ assets/monaco/; do
             echo "$list" | grep -q "$dir." || { echo "missing $dir"; exit 1; }
           done
           echo "$list" | grep -q assets/python-musl/python-musl-arm64-v8a.zip || { echo "missing assets/python-musl/python-musl-arm64-v8a.zip"; exit 1; }
+          echo "$list" | grep -q assets/alpine-boot/alpine-boot-arm64-v8a.zip || { echo "missing assets/alpine-boot/alpine-boot-arm64-v8a.zip"; exit 1; }
           # AGP must ship the patched musl interpreter as-is (no re-strip), with its PT_INTERP intact.
           musl=$(mktemp -d)
           unzip -q -o "$apk" lib/arm64-v8a/libpython3.13_musl.so -d "$musl"

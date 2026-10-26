@@ -189,3 +189,4 @@ progress.md
 # full-flavor loader, built by scripts/build-brexec.sh
 android/app/src/full/jniLibs/
 android/app/src/full/assets/python-musl/
+android/app/src/full/assets/alpine-boot/

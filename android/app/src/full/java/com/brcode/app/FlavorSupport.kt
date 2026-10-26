@@ -28,10 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 object FlavorSupport {
   const val HAS_LOADER = true
 
-  /**
-   * Shell lines (bash and mksh compatible) sourced at terminal start. `brexec` runs an ELF through the
-   * loader; `__brcode_elf` reports whether a file is a native program so wrappers can route it.
-   */
+  /** Shell lines (bash and mksh compatible) sourced at terminal start: `brexec` runs an ELF through the loader. */
   fun loaderRcLines(filesDir: File): String {
     val brexec = File(filesDir, "bin/brexec").path
     return """
@@ -51,41 +48,87 @@ object FlavorSupport {
   }
 
   /**
-   * musl CPython 3.13 becomes `python`, `python3` and `python3.13`, so pip installs PyPI musllinux
-   * wheels (scripts/fetch-android-python-musl.js). The bionic 3.14 stays as `python3.14`. Runs after
-   * extractPython: both share PYTHONHOME (filesDir/python) under versioned stdlib dirs. Skipped, so
-   * `python` stays the bionic 3.14, when this ABI has no musl runtime or filesDir is not the path baked
-   * into the interpreter's PT_INTERP.
+   * The musl runtime (scripts/build-musl.sh): its loader, the musl CPython 3.13 and the Alpine layout.
+   * Skipped when this ABI has no musl loader or filesDir is not the path baked into musl (PT_INTERP,
+   * the Alpine root).
    */
-  fun preparePython(ctx: Context) {
-    val libDir = ctx.applicationInfo.nativeLibraryDir
-    val loader = File(libDir, "libld-musl.so")
-    val python = File(libDir, "libpython3.13_musl.so")
-    val zip = "python-musl/python-musl-${Build.SUPPORTED_ABIS[0]}.zip"
-    val stamp =
-      runCatching { ctx.assets.open("python-musl/stamp").bufferedReader().use { it.readText().trim() } }.getOrNull()
-    // ponytail: PT_INTERP holds the user-0 path; a secondary Android user keeps the bionic python.
-    if (!loader.exists() || !python.exists() || stamp == null || ctx.filesDir.canonicalPath != File(MUSL_FILES).canonicalPath) {
+  fun prepareMusl(ctx: Context) {
+    val loader = File(ctx.applicationInfo.nativeLibraryDir, "libld-musl.so")
+    // ponytail: the paths are the user-0 ones; a secondary Android user keeps bionic python and no apk.
+    if (!loader.exists() || ctx.filesDir.canonicalPath != File(MUSL_FILES).canonicalPath) {
       return
     }
     link(loader, File(ctx.filesDir, "bin/$MUSL_LOADER"))
     // As on Alpine: installers (opencode, detect-libc) run `ldd --version` to pick a musl build.
     link(loader, File(ctx.filesDir, "bin/ldd"))
+    // musl reads <loader dir>/../etc/ld-musl-aarch64.path; /lib and /usr/lib are the Alpine layout.
+    File(ctx.filesDir, "etc/ld-musl-aarch64.path").writeText("/lib\n/usr/local/lib\n/usr/lib\n${File(ctx.filesDir, "python/lib").path}\n")
+    preparePython(ctx)
+    prepareAlpine(ctx)
+  }
+
+  /**
+   * musl CPython 3.13 becomes `python`, `python3` and `python3.13`, so pip installs PyPI musllinux
+   * wheels (scripts/fetch-android-python-musl.js). The bionic 3.14 stays as `python3.14`. Runs after
+   * extractPython: both share PYTHONHOME (filesDir/python) under versioned stdlib dirs.
+   */
+  private fun preparePython(ctx: Context) {
+    val python = File(ctx.applicationInfo.nativeLibraryDir, "libpython3.13_musl.so")
+    val stamp = assetText(ctx, "python-musl/stamp")
+    if (!python.exists() || stamp == null) {
+      return
+    }
     for (name in listOf("python", "python3", "python3.13")) {
       link(python, File(ctx.filesDir, "bin/$name"))
     }
-    // musl reads <loader dir>/../etc/ld-musl-aarch64.path for its library search path.
-    File(ctx.filesDir, "etc/ld-musl-aarch64.path").writeText(File(ctx.filesDir, "python/lib").path + "\n")
     val home = File(ctx.filesDir, "python")
     val mark = File(home, ".stamp-musl")
     if (!(mark.exists() && mark.readText() == stamp)) {
       // Drop the old 3.13 files first, so files trimmed from the new zip do not linger.
       File(home, "lib/python3.13").deleteRecursively()
       File(home, "lib/libz.so.1").delete()
-      ctx.assets.open(zip).use { unzipTo(it, home) }
+      ctx.assets.open("python-musl/python-musl-${Build.SUPPORTED_ABIS[0]}.zip").use { unzipTo(it, home) }
       mark.writeText(stamp)
     }
   }
+
+  /**
+   * Alpine packages live in filesDir/alpine, which BRcode's musl shows as /usr, /lib, /etc (build-musl.sh).
+   * The bootstrap (scripts/fetch-alpine-boot.sh) holds apk and its packages; the first `apk` call
+   * installs them. /etc gets the app's user, so programs that look it up (ssh) find one.
+   */
+  private fun prepareAlpine(ctx: Context) {
+    val stamp = assetText(ctx, "alpine-boot/stamp") ?: return
+    val root = File(ctx.filesDir, "alpine")
+    val mark = File(root, ".stamp-boot")
+    if (!(mark.exists() && mark.readText() == stamp)) {
+      ctx.assets.open("alpine-boot/alpine-boot-${Build.SUPPORTED_ABIS[0]}.zip").use { unzipTo(it, root) }
+      File(root, "sbin/apk").setExecutable(true)
+      mark.writeText(stamp)
+    }
+    File(root, "tmp").mkdirs()
+    val uid = Os.getuid()
+    val gid = Os.getgid()
+    // Android's name for an app uid (`id -un`): u<user>_a<app>.
+    val name = "u${uid / 100000}_a${uid % 100000 - 10000}"
+    File(root, "etc/passwd").writeText("$name:x:$uid:$gid::${File(ctx.filesDir, "home").path}:${File(ctx.filesDir, "bin/bash").path}\n")
+    File(root, "etc/group").writeText("$name:x:$gid:\n")
+    File(root, "etc/hosts").writeText("127.0.0.1 localhost\n::1 localhost\n")
+    val apk = File(root, "sbin/apk").path
+    File(ctx.filesDir, "bin/apk").apply {
+      writeText(
+        """
+        #!/system/bin/sh
+        # Alpine's scripts are not run: they expect root and a chroot.
+        [ -s "${root.path}/lib/apk/db/installed" ] || "$apk" --root "${root.path}" --usermode --initdb --no-scripts --no-network --force-overwrite add "${root.path}"/var/cache/brcode-boot/*.apk > /dev/null || exit
+        exec "$apk" --root "${root.path}" --no-scripts "${'$'}@"
+        """.trimIndent() + "\n",
+      )
+    }.setExecutable(true)
+  }
+
+  private fun assetText(ctx: Context, path: String): String? =
+    runCatching { ctx.assets.open(path).bufferedReader().use { it.readText().trim() } }.getOrNull()
 
   /** Puts the exec layer (brexec_preload.c) in every process the app starts; children inherit it. */
   fun execEnv(ctx: Context): Map<String, String> {

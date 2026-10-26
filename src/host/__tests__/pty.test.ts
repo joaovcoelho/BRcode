@@ -62,7 +62,7 @@ const pty = NativeBRCorePty as unknown as {
 const BASH = `${FILES}/bin/bash`;
 
 const ENV = {
-  PATH: `${FILES}/bin:${FILES}/home/.local/bin:/system/bin`,
+  PATH: `${FILES}/bin:${FILES}/home/.local/bin:${FILES}/alpine/usr/bin:${FILES}/alpine/usr/sbin:${FILES}/alpine/bin:${FILES}/alpine/sbin:/system/bin`,
   HOME: `${FILES}/home`,
   TMPDIR: '/data/user/0/com.brcode.app/cache',
   LD_LIBRARY_PATH: '/data/app/x/lib/arm64',
