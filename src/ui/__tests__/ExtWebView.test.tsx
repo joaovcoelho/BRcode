@@ -93,6 +93,9 @@ test('a host message reaches the page as a same-origin MessageEvent, like a VS C
   }
   expect(events).toHaveLength(1);
   expect(events[0].init).toEqual({data: {type: 'init'}, origin: 'https://vscode-webview.vscode-cdn.net', source: page});
+  await ReactTestRenderer.act(() => {
+    root.unmount();
+  });
 });
 
 test('accepts a message from the view origin (bare origin or handle path) and drops others', () => {
