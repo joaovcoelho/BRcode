@@ -18,14 +18,18 @@
  *
  * Supported: a native ELF for this build's architecture.
  *   - PT_INTERP == /system/bin/linker64  -> hand off to the system linker (dynamic bionic program).
+ *   - PT_INTERP .../ld-musl-<arch>.so.1   -> hand off to BRcode's musl loader, the sibling of the
+ *     brexec it was called as (filesDir/bin, linked to nativeLibraryDir/libld-musl.so).
  *   - no PT_INTERP (static ELF, ET_EXEC or static PIE ET_DYN) -> map and start here.
- *   - any other PT_INTERP (glibc, musl) -> refused; those need their own loader.
+ *   - any other PT_INTERP (glibc) -> refused; that needs its own loader.
  * On any error brexec prints "brexec: <what>" to stderr and exits 126.
  */
 
 #include <elf.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
+#include <ucontext.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -81,6 +85,36 @@ static _Noreturn void run_via_linker(const char *path, char **child_argv) {
   die("exec /system/bin/linker64");
 }
 
+/*
+ * The musl loader sits next to brexec in filesDir/bin. Only the directory is resolved: musl finds
+ * filesDir/etc from the loader's own path, so it must not resolve into nativeLibraryDir.
+ */
+static _Noreturn void run_via_musl(const char *interp, const char *path, char **child_argv) {
+  const char *self = (const char *)getauxval(AT_EXECFN);
+  const char *slash = self ? strrchr(self, '/') : NULL;
+  const char *name = strrchr(interp, '/') + 1;
+  char *dir = slash ? strndup(self, (size_t)(slash - self) + 1) : strdup(".");
+  char *real = dir ? realpath(dir, NULL) : NULL;
+  if (!real) die("find the musl loader directory");
+  char *loader = malloc(strlen(real) + strlen(name) + 2);
+  if (!loader) die("out of memory");
+  sprintf(loader, "%s/%s", real, name);
+  /* The app's LD_LIBRARY_PATH lists nativeLibraryDir (bionic libraries); musl would search it first. */
+  unsetenv("LD_LIBRARY_PATH");
+  size_t n = 0;
+  while (child_argv[n]) n++;
+  char **argv = calloc(n + 2, sizeof(char *));
+  if (!argv) die("out of memory");
+  argv[0] = loader;
+  argv[1] = (char *)path;
+  for (size_t i = 1; i < n; i++) argv[i + 1] = child_argv[i];
+  argv[n + 1] = NULL;
+  execv(loader, argv);
+  die("exec the musl loader");
+}
+
+size_t brcode_patch_trapped_syscalls(uint32_t *code, size_t words);
+
 /* Map every PT_LOAD of a static ELF at base+vaddr; return the chosen load bias. */
 static uintptr_t map_segments(int fd, const Elf64_Ehdr *eh, const Elf64_Phdr *ph) {
   uintptr_t bias = 0;
@@ -112,6 +146,12 @@ static uintptr_t map_segments(int fd, const Elf64_Ehdr *eh, const Elf64_Phdr *ph
       if (mem_end > file_end) {
         memset((void *)file_end, 0, PAGE_UP(file_end) - file_end);
       }
+#if defined(__aarch64__)
+      if (prot & PROT_EXEC) {
+        uintptr_t code = (bias + ph[i].p_vaddr + 3) & ~(uintptr_t)3;
+        brcode_patch_trapped_syscalls((uint32_t *)code, (file_end - code) / 4);
+      }
+#endif
       if (!(prot & PROT_WRITE)) {
         if (mprotect((void *)start, PAGE_UP(file_end) - start, prot) != 0) die("protect segment");
       }
@@ -204,6 +244,33 @@ static void *build_stack(const Elf64_Ehdr *eh, uintptr_t bias, uintptr_t phdr_ad
   return out;
 }
 
+/* What execve resets: bionic's handlers and alternate signal stack must not reach the program. */
+static void reset_signals_like_exec(void) {
+  stack_t off = {.ss_flags = SS_DISABLE};
+  sigaltstack(&off, NULL);
+  for (int sig = 1; sig < NSIG; sig++) {
+    struct sigaction old;
+    if (sigaction(sig, NULL, &old) == 0 && old.sa_handler != SIG_IGN && old.sa_handler != SIG_DFL) {
+      struct sigaction dfl = {.sa_handler = SIG_DFL};
+      sigaction(sig, &dfl, NULL);
+    }
+  }
+}
+
+/*
+ * Android's app seccomp filter kills a process on syscalls bionic never makes. As in BRcode's musl
+ * (build-musl.sh), such a call fails with ENOSYS instead. No libc calls: the program owns TLS now.
+ */
+static void enosys_on_seccomp(int sig, siginfo_t *si, void *ctx) {
+  (void)sig;
+  if (si->si_code != SYS_SECCOMP) return;
+#if defined(__aarch64__)
+  ((ucontext_t *)ctx)->uc_mcontext.regs[0] = (uint64_t)-ENOSYS;
+#elif defined(__x86_64__)
+  ((ucontext_t *)ctx)->uc_mcontext.gregs[REG_RAX] = -ENOSYS;
+#endif
+}
+
 static _Noreturn void jump_to(uintptr_t entry, void *sp) {
 #if defined(__aarch64__)
   __asm__ volatile(
@@ -270,6 +337,10 @@ int main(int argc, char **argv, char **envp) {
       close(fd);
       run_via_linker(path, child_argv);
     }
+    if (strstr(interp, "/ld-musl-")) {
+      close(fd);
+      run_via_musl(interp, path, child_argv);
+    }
     errno = 0;
     fprintf(stderr, "brexec: %s programs are not supported\n", interp);
     _exit(126);
@@ -295,5 +366,8 @@ int main(int argc, char **argv, char **envp) {
 
   void *sp = build_stack(&eh, bias, phdr_addr, path, child_argv, envp);
   close(fd);
+  reset_signals_like_exec();
+  struct sigaction sys = {.sa_sigaction = enosys_on_seccomp, .sa_flags = SA_SIGINFO | SA_RESTART};
+  sigaction(SIGSYS, &sys, NULL);
   jump_to(bias + eh.e_entry, sp);
 }

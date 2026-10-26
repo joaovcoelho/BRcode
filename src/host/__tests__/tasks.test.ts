@@ -136,7 +136,7 @@ describe('G-TASK', () => {
       `file://${POSIX}`,
       80,
       24,
-      expect.objectContaining({PATH: '/files/bin:/system/bin'}),
+      expect.objectContaining({PATH: '/files/bin:/files/home/.local/bin:/files/alpine/usr/bin:/files/alpine/usr/sbin:/files/alpine/bin:/files/alpine/sbin:/system/bin'}),
       '/files/bin/bash',
     );
     expect(pty.write).toHaveBeenCalledWith('sess-task', 'echo hi\n');

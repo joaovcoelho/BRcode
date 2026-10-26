@@ -200,14 +200,19 @@ class NativeBRCoreProcModule(reactContext: ReactApplicationContext) :
     val env = builder.environment()
     val libDir = reactApplicationContext.applicationInfo.nativeLibraryDir
     env["LD_LIBRARY_PATH"] = listOfNotNull(libDir, env["LD_LIBRARY_PATH"]).joinToString(":")
-    env["PATH"] = "${File(reactApplicationContext.filesDir, "bin").path}:${env["PATH"] ?: "/system/bin"}"
+    // binDir runs prepareExecDirs, which ships brcode-node-preload.cjs, before nodePreload looks for it.
+    // home/.local/bin: npm -g and pip --user programs. alpine: programs apk installs (full flavor).
+    val files = reactApplicationContext.filesDir.path
+    val userBins = listOf("home/.local/bin", "alpine/usr/bin", "alpine/usr/sbin", "alpine/bin", "alpine/sbin").joinToString(":") { "$files/$it" }
+    env["PATH"] = "${binDir.path}:$userBins:${env["PATH"] ?: "/system/bin"}"
     env["PYTHONHOME"] = File(reactApplicationContext.filesDir, "python").path
     env["SSL_CERT_FILE"] = File(reactApplicationContext.filesDir, CA_BUNDLE).path
     // os.tmpdir() falls back to /tmp, which Android does not have.
     env["TMPDIR"] = reactApplicationContext.cacheDir.path
     env.putAll(gitEnv(reactApplicationContext.filesDir))
     env.putAll(toolEnv(reactApplicationContext.filesDir, BUILD_FLAVOR))
-    env.putAll(nodeEnv(env["NODE_OPTIONS"]))
+    env.putAll(nodeEnv(env["NODE_OPTIONS"], nodePreload(reactApplicationContext.filesDir)))
+    env.putAll(FlavorSupport.execEnv(reactApplicationContext))
     return builder
   }
 

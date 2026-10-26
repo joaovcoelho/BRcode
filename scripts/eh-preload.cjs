@@ -8,6 +8,8 @@
 // Bionic is Linux for every path VS Code takes, but `android` matches none of
 // isLinux/isMacintosh/isWindows. Copied into assets/eh by scripts/build-eh.js.
 // No-op on desktop, so the desktop integration tests run the host natively.
+// The POSIX id calls and the native-program loader routing come from src/host/brcode-node-preload.cjs,
+// which NODE_OPTIONS loads into every Node child of the app, the extension host included.
 'use strict';
 
 if (process.platform === 'android') {
@@ -15,9 +17,8 @@ if (process.platform === 'android') {
   process.env.BRCODE_REAL_PLATFORM = 'android';
   Object.defineProperty(process, 'platform', {value: 'linux', enumerable: true});
   os.platform = () => 'linux';
-  // Node for Android omits the POSIX id calls; extensions compare them with stat uids (Codex's IPC
-  // directory check). Bionic's getpwuid answers os.userInfo() with the app's own uid and gid.
-  // ponytail: supplementary groups and the set* calls stay absent.
+  // Also set by brcode-node-preload.cjs; kept here so the host never lacks them (Codex's IPC check)
+  // when NODE_OPTIONS carries no preload.
   if (typeof process.getuid !== 'function') {
     const user = os.userInfo();
     process.getuid = process.geteuid = () => user.uid;

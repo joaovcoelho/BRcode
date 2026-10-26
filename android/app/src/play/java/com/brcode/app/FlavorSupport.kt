@@ -21,8 +21,11 @@ object FlavorSupport {
   fun prepareLoader(@Suppress("UNUSED_PARAMETER") ctx: Context) {}
 
   /** The play build keeps the bionic Python as `python`: no musl runtime (no downloaded native wheels). */
-  fun preparePython(@Suppress("UNUSED_PARAMETER") ctx: Context) {}
+  fun prepareMusl(@Suppress("UNUSED_PARAMETER") ctx: Context) {}
 
   /** No musl resolver in the play build. */
   fun refreshDns(@Suppress("UNUSED_PARAMETER") ctx: Context) {}
+
+  /** No exec layer in the play build: it never runs a downloaded program. */
+  fun execEnv(@Suppress("UNUSED_PARAMETER") ctx: Context): Map<String, String> = emptyMap()
 }

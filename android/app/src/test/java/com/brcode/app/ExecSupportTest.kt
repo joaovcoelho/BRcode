@@ -127,6 +127,50 @@ class ExecSupportTest {
   }
 
   @Test
+  fun nodeEnvRequiresThePreloadOnce() {
+    val pre = "/f/bin/$NODE_PRELOAD"
+    assertEquals(mapOf("NODE_OPTIONS" to "--require=$pre $NODE_CONNECT_ATTEMPT"), nodeEnv(null, pre))
+    // A child of a child already carries both: nothing is added twice.
+    assertEquals(mapOf("NODE_OPTIONS" to "--require=$pre $NODE_CONNECT_ATTEMPT"), nodeEnv("--require=$pre $NODE_CONNECT_ATTEMPT", pre))
+  }
+
+  @Test
+  fun nodePreloadIsNullUntilTheAssetIsInPlace() {
+    val files = Files.createTempDirectory("files").toFile()
+    try {
+      assertEquals(null, nodePreload(files))
+      File(files, "bin").mkdirs()
+      File(files, "bin/$NODE_PRELOAD").writeText("")
+      assertEquals(File(files, "bin/$NODE_PRELOAD").path, nodePreload(files))
+    } finally {
+      files.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun npmBinsWrapOnlyNodeScripts() {
+    val prefix = Files.createTempDirectory("local").toFile()
+    try {
+      val modules = File(prefix, "lib/node_modules").apply { mkdirs() }
+      File(modules, "cli.js").writeText("#!/usr/bin/env node\n")
+      File(modules, "native").writeText("\u007FELF")
+      val bin = File(prefix, "bin").apply { mkdirs() }
+      Files.createSymbolicLink(File(bin, "js").toPath(), File("../lib/node_modules/cli.js").toPath())
+      Files.createSymbolicLink(File(bin, "native").toPath(), File("../lib/node_modules/native").toPath())
+      File(bin, "http").writeText("#!python\n")
+      val rc = File(prefix, "rc").apply { writeText(BASHRC) }
+      val out = ProcessBuilder("bash", "-c", ". \"$1\"; for n in js native http; do echo \"${'$'}n=${'$'}(type -t ${'$'}n)\"; done", "-", rc.path)
+        .apply { environment()["npm_config_prefix"] = prefix.path }
+        .start().inputStream.bufferedReader().readText()
+      assertEquals("js=function\nnative=\nhttp=\n", out)
+    } finally {
+      prefix.deleteRecursively()
+    }
+    // Play policy: the shared profile never names the loader.
+    assertFalse(BASHRC.contains("brexec") || MKSHRC.contains("brexec"))
+  }
+
+  @Test
   fun buildFlavorFollowsTheVariant() {
     assertEquals(if (BuildConfig.LOADER) "full" else "play", BUILD_FLAVOR)
   }

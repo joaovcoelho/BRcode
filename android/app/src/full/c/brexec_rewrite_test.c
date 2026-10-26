@@ -1,0 +1,161 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file in the project root for details.
+ */
+
+/*
+ * Host check for brcode_exec_rewrite, run by scripts/build-brexec.sh before the Android build.
+ * Models the app: <app>/files is filesDir; files/bin/brexec and files/bin/node are links to files in
+ * another directory, as they link into nativeLibraryDir on the device. Exits non-zero on a wrong answer.
+ */
+
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+int brcode_exec_rewrite(const char *path, char *const argv[], const char **npath, char ***nargv);
+size_t brcode_patch_trapped_syscalls(uint32_t *code, size_t words);
+const char *brcode_map_path(const char *path, char *buf, size_t size);
+
+static int fails;
+
+static void put(const char *dir, const char *name, const char *text) {
+  char path[900];
+  snprintf(path, sizeof(path), "%s/%s", dir, name);
+  FILE *f = fopen(path, "w");
+  if (!f) {
+    perror(path);
+    exit(2);
+  }
+  fputs(text, f);
+  fclose(f);
+  chmod(path, 0755);
+}
+
+/* want is "npath | argv..." or NULL when the exec must be left alone. */
+static void check(const char *dir, const char *name, const char *want) {
+  char script[900];
+  snprintf(script, sizeof(script), "%s/%s", dir, name);
+  char *argv[] = {script, "a1", 0};
+  const char *np;
+  char **na;
+  char got[4096] = "";
+  if (brcode_exec_rewrite(script, argv, &np, &na)) {
+    snprintf(got, sizeof(got), "%s |", np);
+    for (char **a = na; *a; a++) {
+      strncat(got, " ", sizeof(got) - strlen(got) - 1);
+      strncat(got, *a, sizeof(got) - strlen(got) - 1);
+    }
+  }
+  if (strcmp(got, want ? want : "") != 0) {
+    fprintf(stderr, "FAIL %s\n  got:  %s\n  want: %s\n", name, got, want ? want : "(left alone)");
+    fails++;
+  }
+}
+
+int main(void) {
+  char app_t[] = "/tmp/brapp-XXXXXX", lib_t[] = "/tmp/brlib-XXXXXX";
+  char app[512], lib[512], files[600], bin[700], w[4096], link[900], target[900];
+  if (!mkdtemp(app_t) || !mkdtemp(lib_t) || !realpath(app_t, app) || !realpath(lib_t, lib)) return 2;
+  snprintf(files, sizeof(files), "%s/files", app);
+  snprintf(bin, sizeof(bin), "%s/bin", files);
+  mkdir(files, 0700);
+  mkdir(bin, 0700);
+  const char *linked[] = {"brexec", "node", "brtool"};
+  for (int i = 0; i < 3; i++) {
+    put(lib, linked[i], "\177ELF-lib");
+    snprintf(target, sizeof(target), "%s/%s", lib, linked[i]);
+    snprintf(link, sizeof(link), "%s/%s", bin, linked[i]);
+    if (symlink(target, link) != 0) return 2;
+  }
+  put(files, "env-node", "#!/usr/bin/env node\nconsole.log(1)\n");
+  put(files, "env-s", "#!/usr/bin/env -S node --flag\n");
+  put(files, "sh", "#!/bin/sh\necho\n");
+  put(files, "sh-arg", "#!/bin/sh -e\n");
+  put(files, "gone-py", "#!/opt/nowhere/python3\n");
+  put(files, "gone-node", "#!/opt/nowhere/node\n");
+  put(files, "tool", "\177ELF-app");
+  put(files, "venv-py", "\177ELF-venv");
+  put(files, "venv-script", "#!venv-py\n");
+  put(files, "plain", "echo hi\n");
+  put(lib, "outside.sh", "#!/bin/sh\n");
+  setenv("BRCODE_FILES", files, 1);
+  setenv("PATH", bin, 1);
+
+  snprintf(w, sizeof(w), "%s/node | %s/node %s/env-node a1", bin, bin, files);
+  check(files, "env-node", w);
+  snprintf(w, sizeof(w), "%s/node | %s/node --flag %s/env-s a1", bin, bin, files);
+  check(files, "env-s", w);
+  snprintf(w, sizeof(w), "/bin/sh | /bin/sh %s/sh a1", files);
+  check(files, "sh", w);
+  snprintf(w, sizeof(w), "/bin/sh | /bin/sh -e %s/sh-arg a1", files);
+  check(files, "sh-arg", w);
+  check(files, "gone-py", 0); /* no python3 on PATH: the kernel reports the missing interpreter */
+  snprintf(w, sizeof(w), "%s/node | %s/node %s/gone-node a1", bin, bin, files);
+  check(files, "gone-node", w);
+  snprintf(w, sizeof(w), "%s/brexec | %s/brexec %s/tool a1", bin, bin, files);
+  check(files, "tool", w);
+  check(lib, "outside.sh", 0); /* outside app storage, interpreter present: Linux runs it as is */
+  {
+    char *argv[] = {"brtool", "a1", 0};
+    const char *np;
+    char **na;
+    snprintf(w, sizeof(w), "%s/brtool", bin);
+    if (!brcode_exec_rewrite("/usr/local/bin/brtool", argv, &np, &na) || strcmp(np, w) != 0 || na != argv) {
+      fprintf(stderr, "FAIL /usr/local/bin/brtool is not found on PATH\n");
+      fails++;
+    }
+  }
+  if (chdir(files) != 0) return 2;
+  snprintf(w, sizeof(w), "%s/brexec | %s/brexec venv-py %s/venv-script a1", bin, bin, files);
+  check(files, "venv-script", w);
+  snprintf(w, sizeof(w), "/system/bin/sh | /system/bin/sh %s/plain a1", files);
+  check(files, "plain", w);
+  {
+    /* agy's thread start: movz w8,#99 (set_robust_list) .. svc #0 runs with SIGSYS blocked. */
+    uint32_t code[] = {0x52800c68, 0x52800309, 0x91038260, 0x2a0903e1, 0xd4000001, /* patched */
+                       0xd2800ba8, 0xd4000001,                                     /* write(64): kept */
+                       0x52800c68, 0xaa0003e8, 0xd4000001};                        /* x8 overwritten: kept */
+    size_t n = brcode_patch_trapped_syscalls(code, sizeof(code) / sizeof(code[0]));
+    if (n != 1 || code[4] != 0x928004a0 || code[6] != 0xd4000001 || code[9] != 0xd4000001) {
+      fprintf(stderr, "FAIL trapped syscall patch: %zu patched\n", n);
+      fails++;
+    }
+  }
+  {
+    char buf[900], want[900];
+    const char *cases[][2] = {{"/usr/include/stdio.h", "/alpine/usr/include/stdio.h"}, {"/etc", "/alpine/etc"},
+                              {"/bin/sh", 0}, {"/usrx/a", 0}, {"rel/usr", 0}, {"/system/lib", 0}};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+      const char *got = brcode_map_path(cases[i][0], buf, sizeof buf);
+      snprintf(want, sizeof want, "%s%s", files, cases[i][1] ? cases[i][1] : "");
+      if (cases[i][1] ? strcmp(got, want) != 0 : got != cases[i][0]) {
+        fprintf(stderr, "FAIL map %s -> %s\n", cases[i][0], got);
+        fails++;
+      }
+    }
+    char alpine_bin[900];
+    snprintf(alpine_bin, sizeof alpine_bin, "%s/alpine/usr/bin", files);
+    snprintf(w, sizeof w, "%s/alpine", files);
+    mkdir(w, 0700);
+    snprintf(w, sizeof w, "%s/alpine/usr", files);
+    mkdir(w, 0700);
+    mkdir(alpine_bin, 0700);
+    put(alpine_bin, "tool", "\177ELF-alpine");
+    char *argv[] = {"tool", "a1", 0};
+    const char *np;
+    char **na;
+    snprintf(w, sizeof w, "%s/brexec", bin);
+    if (!brcode_exec_rewrite("/usr/bin/tool", argv, &np, &na) || strcmp(np, w) != 0 || !strstr(na[1], "/alpine/usr/bin/tool")) {
+      fprintf(stderr, "FAIL /usr/bin/tool does not run from the Alpine layout\n");
+      fails++;
+    }
+  }
+  if (fails) return 1;
+  printf("brexec rewrite: 14 cases ok\n");
+  return 0;
+}

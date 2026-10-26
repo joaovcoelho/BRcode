@@ -13,6 +13,7 @@ import * as path from 'path';
 
 const ROOT = path.resolve(__dirname, '../../..');
 const PRELOAD = path.join(ROOT, 'scripts/eh-preload.cjs');
+const NODE_PRELOAD = path.join(ROOT, 'src/host/brcode-node-preload.cjs');
 const {assertNoNativeAddons} = require('../../../scripts/build-eh.js');
 
 function probe(preArgs: string[], code: string, esm = false): unknown {
@@ -44,13 +45,56 @@ describe('KTD18 platform preload', () => {
     expect(out).toBe('linux');
   });
 
+  // Run time keeps android (packages ship android-arm64 bindings); installs see Linux musl.
+  test('with the musl loader, install scripts see linux and musl, run time stays android, shells are Android ones', () => {
+    const files = fs.mkdtempSync(path.join(os.tmpdir(), 'brf-'));
+    for (const d of ['home', 'bin', 'node_modules/npm-install-checks']) {
+      fs.mkdirSync(path.join(files, d), {recursive: true});
+    }
+    fs.writeFileSync(path.join(files, 'bin/brexec'), '', {mode: 0o755});
+    fs.writeFileSync(
+      path.join(files, 'node_modules/npm-install-checks/index.js'),
+      `exports.checkPlatform = (t, force, env = {}) => {
+        const os = env.os || process.platform, libc = env.libc || null;
+        if ((t.os && !t.os.includes(os)) || (t.libc && !t.libc.includes(libc))) throw Object.assign(new Error('x'), {code: 'EBADPLATFORM'});
+      };`,
+    );
+    const code = `const r = process.report.getReport();
+      const cp = require('child_process');
+      const s = cp.spawnSync('true', {shell: true});
+      let x = 'ran';
+      try { cp.execSync('true', {stdio: 'ignore'}); } catch (err) { x = err.path ?? err.code; }
+      const checks = require('npm-install-checks');
+      let musl, glibc;
+      try { checks.checkPlatform({os: ['linux'], libc: ['musl']}); musl = 'ok'; } catch { musl = 'rejected'; }
+      try { checks.checkPlatform({os: ['linux'], libc: ['glibc']}); glibc = 'ok'; } catch { glibc = 'rejected'; }
+      console.log(JSON.stringify([process.platform, (r.sharedObjects || []).some(f => f.includes('ld-musl-')),
+        s.error ? s.error.path : 'ran', x, musl, glibc]));`;
+    const run = (lifecycle?: string) =>
+      JSON.parse(
+        execFileSync(process.execPath, ['--require', fake, '--require', NODE_PRELOAD, '-e', code], {
+          encoding: 'utf8',
+          cwd: files,
+          env: {...process.env, HOME: path.join(files, 'home'), npm_lifecycle_event: lifecycle ?? ''},
+        }),
+      );
+    // No musl loader (play, or x86_64): npm keeps Android's rules.
+    expect(run()).toEqual(['android', false, '/system/bin/sh', '/system/bin/sh', 'rejected', 'rejected']);
+    fs.writeFileSync(path.join(files, 'bin/ld-musl-aarch64.so.1'), '', {mode: 0o755});
+    fs.writeFileSync(path.join(files, 'bin/ld-musl-x86_64.so.1'), '', {mode: 0o755});
+    // Run time: still android; npm accepts a Linux musl package (not a glibc one).
+    expect(run()).toEqual(['android', false, '/system/bin/sh', '/system/bin/sh', 'ok', 'rejected']);
+    // An install script: linux + musl, and shell: true stays Android's shell (Node would pick /bin/sh).
+    expect(run('postinstall')).toEqual(['linux', true, '/system/bin/sh', '/system/bin/sh', 'ok', 'rejected']);
+  });
+
   // Node for Android builds without process.getuid & co; extensions compare them to stat uids
   // (Codex: "IPC directory is not owned by the current user").
   test('on android, process.getuid and friends exist and match the user', () => {
     const noIds = fake.replace(/\.cjs$/, '-noids.cjs');
     fs.writeFileSync(noIds, fs.readFileSync(fake, 'utf8') + 'for (const f of ["getuid", "geteuid", "getgid", "getegid"]) delete process[f];\n');
     const out = probe(
-      ['--require', noIds, '--require', PRELOAD],
+      ['--require', noIds, '--require', NODE_PRELOAD],
       "const u = require('os').userInfo(); console.log(JSON.stringify([process.getuid() === u.uid, process.geteuid() === u.uid, process.getgid() === u.gid, process.getegid() === u.gid]))",
     );
     expect(out).toEqual([true, true, true, true]);
