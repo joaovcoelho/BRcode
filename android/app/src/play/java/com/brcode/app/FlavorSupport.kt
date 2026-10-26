@@ -25,4 +25,7 @@ object FlavorSupport {
 
   /** No musl resolver in the play build. */
   fun refreshDns(@Suppress("UNUSED_PARAMETER") ctx: Context) {}
+
+  /** No exec layer in the play build: it never runs a downloaded program. */
+  fun execEnv(@Suppress("UNUSED_PARAMETER") ctx: Context): Map<String, String> = emptyMap()
 }

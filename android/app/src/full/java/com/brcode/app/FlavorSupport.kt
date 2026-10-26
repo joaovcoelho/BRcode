@@ -37,10 +37,6 @@ object FlavorSupport {
     return """
       # full flavor: run a downloaded native program through the BRcode loader (see FlavorSupport.kt).
       brexec() { "$brexec" "${'$'}@"; }
-      # Native npm bins (claude): the main profile's __brcode_npmbins hands them here; re-run it now
-      # that this exists.
-      __brcode_nativebin() { eval "${'$'}1() { \"$brexec\" \"\${'$'}npm_config_prefix/bin/${'$'}1\" \"\${'$'}@\"; }"; }
-      __brcode_npmbins
       """.trimIndent() + "\n"
   }
 
@@ -72,6 +68,8 @@ object FlavorSupport {
       return
     }
     link(loader, File(ctx.filesDir, "bin/$MUSL_LOADER"))
+    // As on Alpine: installers (opencode, detect-libc) run `ldd --version` to pick a musl build.
+    link(loader, File(ctx.filesDir, "bin/ldd"))
     for (name in listOf("python", "python3", "python3.13")) {
       link(python, File(ctx.filesDir, "bin/$name"))
     }
@@ -86,6 +84,12 @@ object FlavorSupport {
       ctx.assets.open(zip).use { unzipTo(it, home) }
       mark.writeText(stamp)
     }
+  }
+
+  /** Puts the exec layer (brexec_preload.c) in every process the app starts; children inherit it. */
+  fun execEnv(ctx: Context): Map<String, String> {
+    val preload = File(ctx.applicationInfo.nativeLibraryDir, "libbrexec-preload.so")
+    return if (preload.exists()) mapOf("LD_PRELOAD" to preload.path, "BRCODE_FILES" to ctx.filesDir.path) else emptyMap()
   }
 
   /**

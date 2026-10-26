@@ -9,9 +9,10 @@
 // - the interpreter -> src/full/jniLibs/arm64-v8a/libpython3.13_musl.so (W^X: exec'd from
 //   nativeLibraryDir). Its PT_INTERP is rewritten to filesDir/bin/ld-musl-aarch64.so.1, the symlink to
 //   the loader from scripts/build-musl.sh; `packaging` reads PT_INTERP to pick musllinux wheels.
-// - stdlib (lib/python3.13, pip included) + zlib -> src/full/assets/python-musl/python-musl-<abi>.zip,
+// - stdlib (lib/python3.13, pip included) -> src/full/assets/python-musl/python-musl-<abi>.zip,
 //   unzipped into filesDir/python, the PYTHONHOME it shares with the bionic 3.14 (stdlib paths are
 //   versioned, so the two never collide).
+// - the musl runtime libraries from build-musl.sh (zlib, libstdc++, libgcc_s) -> the same zip, lib/.
 // Needs patchelf on PATH (`pip install patchelf`) and scripts/build-musl.sh run first.
 const crypto = require('crypto');
 const fs = require('fs');
@@ -24,7 +25,7 @@ const VERSION = '3.13.17';
 const RELEASE = '20261021';
 const PY = 'python3.13';
 // Bump TRIM when the staged layout or the trim list changes: the app re-extracts on a new stamp.
-const TRIM = 1;
+const TRIM = 2;
 const STAMP = `${VERSION}+${RELEASE}-${TRIM}`;
 // ponytail: arm64 only, like the loader (see build-musl.sh).
 const ASSETS = {
@@ -35,6 +36,7 @@ const ASSETS = {
 };
 const INTERP_DIR = '/data/data/com.brcode.app/files/bin';
 const LAUNCHER = 'libpython3.13_musl.so';
+const RUNTIME_LIBS = ['libz.so.1', 'libstdc++.so.6', 'libgcc_s.so.1'];
 // Relative to lib/python3.13. Tests, GUI toolkits without a display, and build-only files.
 const STDLIB_DROP = ['test', 'idlelib', 'tkinter', 'turtledemo', 'turtle.py', 'lib-dynload/_tkinter.cpython-313-aarch64-linux-musl.so'];
 
@@ -106,9 +108,9 @@ async function tarball(abi, spec) {
 }
 
 function stageAbi(abi, spec, prefix) {
-  const zlib = path.join(root, 'build', 'android-musl', 'out', abi, 'libz.so.1');
-  if (!fs.existsSync(zlib) || !fs.existsSync(path.join(jniLibs, abi, 'libld-musl.so'))) {
-    throw new Fatal(`run scripts/build-musl.sh first (no musl loader or zlib for ${abi})`);
+  const muslOut = path.join(root, 'build', 'android-musl', 'out', abi);
+  if (!RUNTIME_LIBS.every(name => fs.existsSync(path.join(muslOut, name))) || !fs.existsSync(path.join(jniLibs, abi, 'libld-musl.so'))) {
+    throw new Fatal(`run scripts/build-musl.sh first (no musl loader or runtime libraries for ${abi})`);
   }
   const destDir = path.join(jniLibs, abi);
   const launcher = path.join(destDir, LAUNCHER);
@@ -121,10 +123,12 @@ function stageAbi(abi, spec, prefix) {
   for (const name of fs.readdirSync(path.join(lib, PY)).filter(n => n.startsWith('config-'))) {
     fs.rmSync(path.join(lib, PY, name), {recursive: true, force: true});
   }
-  fs.copyFileSync(zlib, path.join(lib, 'libz.so.1'));
+  for (const name of RUNTIME_LIBS) {
+    fs.copyFileSync(path.join(muslOut, name), path.join(lib, name));
+  }
   const zip = path.join(assetDir, `python-musl-${abi}.zip`);
   fs.rmSync(zip, {force: true});
-  run('zip', ['-qrX', zip, `lib/${PY}`, 'lib/libz.so.1', '-x', '*/__pycache__/*', '*.pyc'], {cwd: prefix});
+  run('zip', ['-qrX', zip, `lib/${PY}`, ...RUNTIME_LIBS.map(name => `lib/${name}`), '-x', '*/__pycache__/*', '*.pyc'], {cwd: prefix});
 }
 
 function staged() {

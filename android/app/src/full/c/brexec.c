@@ -84,10 +84,8 @@ static _Noreturn void run_via_linker(const char *path, char **child_argv) {
 }
 
 /*
- * Hand a dynamic musl program to the musl loader that sits next to brexec: the directory of the path
- * the kernel exec'd (AT_EXECFN, filesDir/bin/brexec), made absolute, not argv[0], which the caller
- * picks. Only the directory is resolved: musl derives filesDir/etc from the loader's own path, which
- * must stay in filesDir/bin. musl's ld.so run as a command takes [ld.so, program, args...].
+ * The musl loader sits next to brexec in filesDir/bin. Only the directory is resolved: musl finds
+ * filesDir/etc from the loader's own path, so it must not resolve into nativeLibraryDir.
  */
 static _Noreturn void run_via_musl(const char *interp, const char *path, char **child_argv) {
   const char *self = (const char *)getauxval(AT_EXECFN);

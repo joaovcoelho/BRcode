@@ -22,6 +22,7 @@ const DEST = [
   'cpython-3.13-LICENSE.txt',
   'musl-1.2.6-COPYRIGHT.txt',
   'zlib-1.3.2-LICENSE.txt',
+  'GCC-RLE-3.1.txt',
   'Apache-2.0.txt',
 ];
 

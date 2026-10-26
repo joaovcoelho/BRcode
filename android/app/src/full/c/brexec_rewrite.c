@@ -1,0 +1,151 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file in the project root for details.
+ */
+
+/*
+ * Exec rewrite shared by libbrexec-preload.so (bionic) and BRcode's musl execve (build-musl.sh).
+ * Android refuses exec of app-storage files (W^X), so a script runs as "interpreter script" and a
+ * program runs as "BRCODE_FILES/bin/brexec program". Linux interpreter paths Android lacks
+ * (/usr/bin/env, /bin/bash) are found on PATH.
+ */
+
+#include <fcntl.h>
+#include <limits.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#define BRCODE_MAX_HOPS 4
+
+static char *brcode_join(const char *dir, size_t dir_len, const char *name) {
+  size_t name_len = strlen(name);
+  char *out = malloc(dir_len + name_len + 2);
+  if (!out) return 0;
+  memcpy(out, dir, dir_len);
+  out[dir_len] = '/';
+  memcpy(out + dir_len + 1, name, name_len + 1);
+  return out;
+}
+
+char *brcode_which(const char *name) {
+  const char *path = getenv("PATH");
+  if (!path || !*name || strchr(name, '/')) return 0;
+  for (const char *p = path; *p;) {
+    const char *end = strchr(p, ':');
+    size_t len = end ? (size_t)(end - p) : strlen(p);
+    if (len) {
+      char *cand = brcode_join(p, len, name);
+      if (cand && access(cand, X_OK) == 0) return cand;
+      free(cand);
+    }
+    p += len + (end ? 1 : 0);
+  }
+  return 0;
+}
+
+/* Under the app's data dir, the parent of filesDir. */
+static int brcode_in_app(const char *file) {
+  const char *files = getenv("BRCODE_FILES");
+  char root[PATH_MAX], real[PATH_MAX];
+  if (!files || !realpath(files, root) || !realpath(file, real)) return 0;
+  char *slash = strrchr(root, '/');
+  if (!slash || slash == root) return 0;
+  *slash = 0;
+  size_t len = strlen(root);
+  return strncmp(real, root, len) == 0 && real[len] == '/';
+}
+
+static size_t brcode_argc(char *const argv[]) {
+  size_t n = 0;
+  while (argv && argv[n]) n++;
+  return n;
+}
+
+/* [head..., file, argv[1]...] */
+static char **brcode_argv(char **head, size_t heads, const char *file, char *const argv[]) {
+  size_t n = brcode_argc(argv);
+  char **out = calloc(heads + n + 2, sizeof(char *));
+  if (!out) return 0;
+  for (size_t i = 0; i < heads; i++) out[i] = head[i];
+  out[heads] = (char *)file;
+  for (size_t i = 1; i < n; i++) out[heads + i] = argv[i];
+  return out;
+}
+
+static int brcode_step(const char *path, char *const argv[], const char **npath, char ***nargv) {
+  char head[256];
+  int fd = open(path, O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return 0;
+  ssize_t got = read(fd, head, sizeof(head) - 1);
+  close(fd);
+  if (got < 4) return 0;
+  head[got] = 0;
+
+  if (head[0] == '#' && head[1] == '!') {
+    char *line = head + 2, *nl = strchr(line, '\n');
+    if (!nl) return 0;
+    *nl = 0;
+    if (nl > line && nl[-1] == '\r') nl[-1] = 0;
+    while (*line == ' ' || *line == '\t') line++;
+    char *interp = line, *arg = 0;
+    while (*line && *line != ' ' && *line != '\t') line++;
+    if (*line) {
+      *line++ = 0;
+      while (*line == ' ' || *line == '\t') line++;
+      if (*line) arg = line;
+    }
+    const char *base = strrchr(interp, '/') ? strrchr(interp, '/') + 1 : interp;
+    int usable = access(interp, X_OK) == 0 && !brcode_in_app(interp);
+    if (usable && !brcode_in_app(path)) return 0; /* Linux would run it as is */
+    char *heads[8];
+    size_t nheads = 0;
+    if (strcmp(base, "env") == 0 && arg) {
+      if (strncmp(arg, "-S", 2) == 0 && (arg[2] == ' ' || arg[2] == '\t')) arg += 3;
+      while (*arg == ' ' || *arg == '\t') arg++;
+      char *word = strtok(arg, " \t");
+      char *prog = word ? brcode_which(word) : 0;
+      if (!prog) return 0;
+      heads[nheads++] = prog;
+      while (nheads < 7 && (word = strtok(0, " \t"))) heads[nheads++] = strdup(word);
+    } else {
+      char *prog = usable ? strdup(interp) : strcmp(base, "sh") == 0 ? strdup("/system/bin/sh") : brcode_which(base);
+      if (!prog) return 0;
+      heads[nheads++] = prog;
+      if (arg) heads[nheads++] = strdup(arg);
+    }
+    *npath = heads[0];
+    *nargv = brcode_argv(heads, nheads, path, argv);
+    return *nargv != 0;
+  }
+
+  if (memcmp(head, "\177ELF", 4) == 0 && brcode_in_app(path)) {
+    const char *files = getenv("BRCODE_FILES");
+    char *brexec = files ? brcode_join(files, strlen(files), "bin/brexec") : 0;
+    if (!brexec || access(brexec, X_OK) != 0) return 0;
+    char *heads[1] = {brexec};
+    *npath = brexec;
+    *nargv = brcode_argv(heads, 1, path, argv);
+    return *nargv != 0;
+  }
+  return 0;
+}
+
+/* Allocations live until the exec. */
+int brcode_exec_rewrite(const char *path, char *const argv[], const char **npath, char ***nargv) {
+  int changed = 0;
+  for (int hop = 0; hop < BRCODE_MAX_HOPS && path; hop++) {
+    const char *p;
+    char **a;
+    if (!brcode_step(path, argv, &p, &a)) break;
+    path = p;
+    argv = a;
+    changed = 1;
+  }
+  if (changed) {
+    *npath = path;
+    *nargv = (char **)argv;
+  }
+  return changed;
+}

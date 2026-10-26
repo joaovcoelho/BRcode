@@ -19,6 +19,7 @@ const FILES = [
   ['licenses/cpython-3.13-LICENSE.txt', 'cpython-3.13-LICENSE.txt', 'CPython 3.13 and its bundled components (full build)'],
   ['licenses/musl-1.2.6-COPYRIGHT.txt', 'musl-1.2.6-COPYRIGHT.txt', 'musl 1.2.6 (MIT, full build)'],
   ['licenses/zlib-1.3.2-LICENSE.txt', 'zlib-1.3.2-LICENSE.txt', 'zlib 1.3.2 (full build)'],
+  ['licenses/GCC-RLE-3.1.txt', 'GCC-RLE-3.1.txt', 'GCC Runtime Library Exception 3.1 (libstdc++, libgcc_s; full build)'],
   [
     'node_modules/typescript/LICENSE.txt',
     'Apache-2.0.txt',

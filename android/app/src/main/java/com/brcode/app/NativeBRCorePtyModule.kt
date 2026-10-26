@@ -73,7 +73,8 @@ class NativeBRCorePtyModule(reactContext: ReactApplicationContext) :
         val sh = shell.takeIf { it.isNotBlank() && File(it).exists() } ?: DEFAULT_SHELL
         val pid = IntArray(1)
         val envp = mergeEnv(
-          System.getenv() + gitEnv(reactApplicationContext.filesDir) + toolEnv(reactApplicationContext.filesDir, BUILD_FLAVOR) + nodeEnv(System.getenv("NODE_OPTIONS"), nodePreload(reactApplicationContext.filesDir)),
+          System.getenv() + gitEnv(reactApplicationContext.filesDir) + toolEnv(reactApplicationContext.filesDir, BUILD_FLAVOR) + nodeEnv(System.getenv("NODE_OPTIONS"), nodePreload(reactApplicationContext.filesDir)) +
+            FlavorSupport.execEnv(reactApplicationContext),
           env.toHashMap(),
         )
         // bash reads HOME/.bashrc (which sources BRCODE_RC); mksh reads $ENV. No login shell needed.

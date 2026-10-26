@@ -1,0 +1,100 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file in the project root for details.
+ */
+
+/*
+ * Host check for brcode_exec_rewrite, run by scripts/build-brexec.sh before the Android build.
+ * Models the app: <app>/files is filesDir; files/bin/brexec and files/bin/node are links to files in
+ * another directory, as they link into nativeLibraryDir on the device. Exits non-zero on a wrong answer.
+ */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+int brcode_exec_rewrite(const char *path, char *const argv[], const char **npath, char ***nargv);
+
+static int fails;
+
+static void put(const char *dir, const char *name, const char *text) {
+  char path[900];
+  snprintf(path, sizeof(path), "%s/%s", dir, name);
+  FILE *f = fopen(path, "w");
+  if (!f) {
+    perror(path);
+    exit(2);
+  }
+  fputs(text, f);
+  fclose(f);
+  chmod(path, 0755);
+}
+
+/* want is "npath | argv..." or NULL when the exec must be left alone. */
+static void check(const char *dir, const char *name, const char *want) {
+  char script[900];
+  snprintf(script, sizeof(script), "%s/%s", dir, name);
+  char *argv[] = {script, "a1", 0};
+  const char *np;
+  char **na;
+  char got[4096] = "";
+  if (brcode_exec_rewrite(script, argv, &np, &na)) {
+    snprintf(got, sizeof(got), "%s |", np);
+    for (char **a = na; *a; a++) {
+      strncat(got, " ", sizeof(got) - strlen(got) - 1);
+      strncat(got, *a, sizeof(got) - strlen(got) - 1);
+    }
+  }
+  if (strcmp(got, want ? want : "") != 0) {
+    fprintf(stderr, "FAIL %s\n  got:  %s\n  want: %s\n", name, got, want ? want : "(left alone)");
+    fails++;
+  }
+}
+
+int main(void) {
+  char app_t[] = "/tmp/brapp-XXXXXX", lib_t[] = "/tmp/brlib-XXXXXX";
+  char app[512], lib[512], files[600], bin[700], w[4096], link[900], target[900];
+  if (!mkdtemp(app_t) || !mkdtemp(lib_t) || !realpath(app_t, app) || !realpath(lib_t, lib)) return 2;
+  snprintf(files, sizeof(files), "%s/files", app);
+  snprintf(bin, sizeof(bin), "%s/bin", files);
+  mkdir(files, 0700);
+  mkdir(bin, 0700);
+  const char *linked[] = {"brexec", "node"};
+  for (int i = 0; i < 2; i++) {
+    put(lib, linked[i], "\177ELF-lib");
+    snprintf(target, sizeof(target), "%s/%s", lib, linked[i]);
+    snprintf(link, sizeof(link), "%s/%s", bin, linked[i]);
+    if (symlink(target, link) != 0) return 2;
+  }
+  put(files, "env-node", "#!/usr/bin/env node\nconsole.log(1)\n");
+  put(files, "env-s", "#!/usr/bin/env -S node --flag\n");
+  put(files, "sh", "#!/bin/sh\necho\n");
+  put(files, "sh-arg", "#!/bin/sh -e\n");
+  put(files, "gone-py", "#!/opt/nowhere/python3\n");
+  put(files, "gone-node", "#!/opt/nowhere/node\n");
+  put(files, "tool", "\177ELF-app");
+  put(lib, "outside.sh", "#!/bin/sh\n");
+  setenv("BRCODE_FILES", files, 1);
+  setenv("PATH", bin, 1);
+
+  snprintf(w, sizeof(w), "%s/node | %s/node %s/env-node a1", bin, bin, files);
+  check(files, "env-node", w);
+  snprintf(w, sizeof(w), "%s/node | %s/node --flag %s/env-s a1", bin, bin, files);
+  check(files, "env-s", w);
+  snprintf(w, sizeof(w), "/bin/sh | /bin/sh %s/sh a1", files);
+  check(files, "sh", w);
+  snprintf(w, sizeof(w), "/bin/sh | /bin/sh -e %s/sh-arg a1", files);
+  check(files, "sh-arg", w);
+  check(files, "gone-py", 0); /* no python3 on PATH: the kernel reports the missing interpreter */
+  snprintf(w, sizeof(w), "%s/node | %s/node %s/gone-node a1", bin, bin, files);
+  check(files, "gone-node", w);
+  snprintf(w, sizeof(w), "%s/brexec | %s/brexec %s/tool a1", bin, bin, files);
+  check(files, "tool", w);
+  check(lib, "outside.sh", 0); /* outside app storage, interpreter present: Linux runs it as is */
+  if (fails) return 1;
+  printf("brexec rewrite: 8 cases ok\n");
+  return 0;
+}

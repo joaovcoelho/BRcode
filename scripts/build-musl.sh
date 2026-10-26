@@ -4,12 +4,8 @@
 # Android permits exec; filesDir/bin/ld-musl-aarch64.so.1 links to it and is the PT_INTERP of the
 # bundled musl Python (scripts/fetch-android-python-musl.js).
 #
-# One change to upstream musl: Android has no /etc/resolv.conf, so DNS reads the app-owned copy that
-# FlavorSupport.kt writes. musl finds its library path file next to the loader (filesDir/etc), so that
-# needs no change.
-#
-# Also builds zlib against it into build/android-musl/out/<abi>/libz.so.1: musllinux wheels may link
-# the system libz.so.1 (Pillow does), and fetch-android-python-musl.js ships it with the runtime.
+# Also stages the runtime libraries musl programs expect from the system (zlib built here, Alpine's
+# libstdc++ and libgcc_s) in build/android-musl/out/<abi>/; fetch-android-python-musl.js ships them.
 #
 # Needs the Android NDK (clang + lld only; musl brings its own headers). Set ANDROID_NDK_HOME or pass
 # it as $1; otherwise the newest NDK under ANDROID_HOME/ndk is used.
@@ -19,6 +15,9 @@ MUSL=1.2.6
 MUSL_SHA256=d585fd3b613c66151fc3249e8ed44f77020cb5e6c1e635a616d3f9f82460512a
 ZLIB=1.3.2
 ZLIB_SHA256=bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16
+GCC_RUNTIME=15.2.0-r2
+LIBSTDCXX_SHA256=10d72e25f6fcc0f3d9fdd801c9bdaed81d6e836aa2b65b63f25d2d97f860a7d1
+LIBGCC_SHA256=eaaafda78fde1c904e1741680ddea91649f051e29a343152c8a4327605704b0f
 # ponytail: the package path is fixed; a secondary Android user (/data/user/10) gets no DNS until
 # the path is read from the environment.
 RESOLV=/data/data/com.brcode.app/files/etc/resolv.conf
@@ -49,6 +48,9 @@ fetch() {
 
 musl_tar="$(fetch "https://musl.libc.org/releases/musl-$MUSL.tar.gz" "$MUSL_SHA256")"
 zlib_tar="$(fetch "https://github.com/madler/zlib/releases/download/v$ZLIB/zlib-$ZLIB.tar.gz" "$ZLIB_SHA256")"
+alpine=https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64
+libstdcxx_apk="$(fetch "$alpine/libstdc++-$GCC_RUNTIME.apk" "$LIBSTDCXX_SHA256")"
+libgcc_apk="$(fetch "$alpine/libgcc-$GCC_RUNTIME.apk" "$LIBGCC_SHA256")"
 
 build() {
   local arch="$1" abi="$2"
@@ -88,6 +90,29 @@ EOF
   sed -i.orig -e 's#^static void dummy1(void \*p) {}#hidden void __brcode_seccomp_init(void);\n&#' \
     -e 's#^\t__init_ssp((void \*)aux\[AT_RANDOM\]);#&\n\t__brcode_seccomp_init();#' "$src/musl/src/env/__libc_start_main.c"
   [ "$(grep -c __brcode_seccomp_init "$src/musl/src/env/__libc_start_main.c")" = 2 ] || { echo "seccomp patch did not apply"; exit 1; }
+  # The exec layer (brexec_rewrite.c). musl's execvp and posix_spawn go through execve.
+  sed -e 's#^int brcode_exec_rewrite#hidden int brcode_exec_rewrite#' -e 's#^char \*brcode_which#hidden char *brcode_which#' \
+    -e 's#^\#include <fcntl.h>#\#include <features.h>\n&#' \
+    "$repo/android/app/src/full/c/brexec_rewrite.c" > "$src/musl/src/process/brcode_exec_rewrite.c"
+  cat > "$src/musl/src/process/execve.c" <<'EOF'
+#include <unistd.h>
+#include "syscall.h"
+
+hidden int brcode_exec_rewrite(const char *path, char *const argv[], const char **npath, char ***nargv);
+
+int execve(const char *path, char *const argv[], char *const envp[])
+{
+	const char *np;
+	char **na;
+	if (brcode_exec_rewrite(path, argv, &np, &na))
+		return syscall(SYS_execve, np, na, envp);
+	return syscall(SYS_execve, path, argv, envp);
+}
+EOF
+  [ "$(grep -c '^hidden' "$src/musl/src/process/brcode_exec_rewrite.c")" = 2 ] || { echo "exec layer patch did not apply"; exit 1; }
+  # LD_PRELOAD names the bionic exec layer: musl must not load it, but keeps it for bionic children.
+  sed -i.orig 's#^\t\tenv_preload = getenv("LD_PRELOAD");#&\n\t\tif (env_preload \&\& strstr(env_preload, "libbrexec-preload")) env_preload = 0;#' "$src/musl/ldso/dynlink.c"
+  grep -q 'strstr(env_preload, "libbrexec-preload")' "$src/musl/ldso/dynlink.c" || { echo "LD_PRELOAD patch did not apply"; exit 1; }
   local builtins
   builtins="$(ls "$tc"/lib/clang/*/lib/linux/libclang_rt.builtins-$arch-android.a | tail -1)"
   (
@@ -115,9 +140,15 @@ EOF
     -L"$src/musl/lib" -lc "$builtins"
   "$tc/bin/llvm-strip" "$zout/libz.so.1"
   echo "$abi: libz.so.1 $(wc -c < "$zout/libz.so.1") bytes"
+
+  tar -xzf "$libstdcxx_apk" -C "$src" usr/lib/libstdc++.so.6.0.34 2>/dev/null
+  tar -xzf "$libgcc_apk" -C "$src" usr/lib/libgcc_s.so.1 2>/dev/null
+  cp "$src/usr/lib/libstdc++.so.6.0.34" "$zout/libstdc++.so.6"
+  cp "$src/usr/lib/libgcc_s.so.1" "$zout/libgcc_s.so.1"
+  echo "$abi: libstdc++.so.6 and libgcc_s.so.1 (Alpine gcc $GCC_RUNTIME)"
 }
 
 # ponytail: arm64 only (every phone). The NDK's x86_64 compiler runtime lacks the x87 long double
 # helpers musl links (__mulxc3); x86_64 emulators keep the bionic Python as `python`.
 build aarch64 arm64-v8a
-echo "musl $MUSL loader and zlib $ZLIB built for arm64-v8a"
+echo "musl $MUSL loader and runtime libraries built for arm64-v8a"
