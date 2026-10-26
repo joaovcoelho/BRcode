@@ -37,6 +37,10 @@ object FlavorSupport {
     return """
       # full flavor: run a downloaded native program through the BRcode loader (see FlavorSupport.kt).
       brexec() { "$brexec" "${'$'}@"; }
+      # Native npm bins (claude): the main profile's __brcode_npmbins hands them here; re-run it now
+      # that this exists.
+      __brcode_nativebin() { eval "${'$'}1() { \"$brexec\" \"\${'$'}npm_config_prefix/bin/${'$'}1\" \"\${'$'}@\"; }"; }
+      __brcode_npmbins
       """.trimIndent() + "\n"
   }
 

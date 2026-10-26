@@ -91,10 +91,9 @@ private val TOOLS_RC =
       n=${'$'}{f##*/}
       [ -f "${'$'}f" ] && __brcode_valid "${'$'}n" || continue
       case "${'$'}n" in npm|npx) continue;; esac
-      # A native program (claude) runs through the full-flavor loader; play has none, so it is skipped.
+      # A native program (claude) is wrapped by the full flavor's __brcode_nativebin; play has none.
       if [ "${'$'}(head -c 4 "${'$'}f" 2>/dev/null)" = "${'$'}(printf '\177ELF')" ]; then
-        [ -x "${'$'}BRCODE_BIN/brexec" ] || continue
-        eval "${'$'}n() { \"\${'$'}BRCODE_BIN/brexec\" \"\${'$'}npm_config_prefix/bin/${'$'}n\" \"\${'$'}@\"; }"
+        type __brcode_nativebin >/dev/null 2>&1 && __brcode_nativebin "${'$'}n"
       else
         eval "${'$'}n() { node \"\${'$'}npm_config_prefix/bin/${'$'}n\" \"\${'$'}@\"; }"
       fi

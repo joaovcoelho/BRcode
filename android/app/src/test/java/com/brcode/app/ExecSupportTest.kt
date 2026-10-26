@@ -148,11 +148,19 @@ class ExecSupportTest {
   }
 
   @Test
-  fun npmBinsRunNativeProgramsThroughTheLoader() {
+  fun npmBinsRunNativeProgramsThroughTheLoaderOnlyInFull() {
     for (rc in listOf(BASHRC, MKSHRC)) {
       assertTrue(rc.contains("\\177ELF"))
-      // The eval'd function body, escaped once for eval.
-      assertTrue(rc.contains("\\\"\\\$BRCODE_BIN/brexec\\\" \\\"\\\$npm_config_prefix/bin/"))
+      assertTrue(rc.contains("__brcode_nativebin"))
+      // Play policy: the shared profile never names the loader.
+      assertFalse(rc.contains("brexec"))
+    }
+    val loaderRc = FlavorSupport.loaderRcLines(File("/f"))
+    if (FlavorSupport.HAS_LOADER) {
+      assertTrue(loaderRc.contains("__brcode_nativebin() { eval"))
+      assertTrue(loaderRc.contains("/f/bin/brexec"))
+    } else {
+      assertEquals("", loaderRc)
     }
   }
 
