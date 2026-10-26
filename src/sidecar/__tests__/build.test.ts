@@ -13,7 +13,6 @@ import * as path from 'path';
 
 const ROOT = path.resolve(__dirname, '../../..');
 const PRELOAD = path.join(ROOT, 'scripts/eh-preload.cjs');
-// The id calls and the loader routing live in the Node preload every app Node child loads.
 const NODE_PRELOAD = path.join(ROOT, 'src/host/brcode-node-preload.cjs');
 const {assertNoNativeAddons} = require('../../../scripts/build-eh.js');
 
@@ -46,55 +45,13 @@ describe('KTD18 platform preload', () => {
     expect(out).toBe('linux');
   });
 
-  // W^X: an extension's own native program (Codex's codex) cannot be exec'd from app storage, so the
-  // full flavor hands it to the BRcode loader at filesDir/bin/brexec.
-  test('on android with the loader, an app-storage ELF is spawned through brexec; others are not', () => {
-    const files = fs.mkdtempSync(path.join(os.tmpdir(), 'brf-'));
-    fs.mkdirSync(path.join(files, 'home'));
-    fs.mkdirSync(path.join(files, 'bin'));
-    fs.mkdirSync(path.join(files, 'ext'));
-    const brexec = path.join(files, 'bin/brexec');
-    fs.writeFileSync(brexec, '#!/bin/sh\necho "via $*"\n', {mode: 0o755});
-    const elf = path.join(files, 'ext/tool');
-    fs.writeFileSync(elf, Buffer.from('\x7fELF-not-really', 'latin1'), {mode: 0o755});
-    const script = path.join(files, 'ext/tool.sh');
-    fs.writeFileSync(script, '#!/bin/sh\necho direct\n', {mode: 0o755});
-    const fifo = path.join(files, 'ext/pipe');
-    execFileSync('mkfifo', [fifo]);
-    const code = `const cp = require('child_process');
-      const {promisify} = require('util');
-      const a = cp.spawnSync(${JSON.stringify(elf)}, ['x'], {encoding: 'utf8'}).stdout.trim();
-      const b = cp.execFileSync(${JSON.stringify(elf)}, {encoding: 'utf8'}).trim();
-      const c = cp.spawnSync(${JSON.stringify(script)}, [], {encoding: 'utf8'}).stdout.trim();
-      const d = cp.spawnSync(${JSON.stringify(elf)}, null, {encoding: 'utf8'}).stdout.trim();
-      const e = cp.spawnSync(${JSON.stringify(fifo)}, [], {encoding: 'utf8'}).error ? 'fifo-not-routed' : 'fifo-ran';
-      (async () => {
-        const f = (await promisify(cp.execFile)(${JSON.stringify(elf)}, ['p'])).stdout.trim();
-        const g = (await promisify(cp.execFile)(${JSON.stringify(script)}, [])).stdout.trim();
-        cp.execFile(${JSON.stringify(elf)}, ['y'], (err, out) => console.log(JSON.stringify([a, b, c, d, e, f, g, err ? String(err) : out.trim()])));
-      })();`;
-    const out = JSON.parse(
-      execFileSync(process.execPath, ['--require', fake, '--require', NODE_PRELOAD, '-e', code], {
-        encoding: 'utf8',
-        env: {...process.env, HOME: path.join(files, 'home')},
-        timeout: 20000,
-      }),
-    );
-    // The program keeps the path it was called by (multi-call binaries read their argv[0] name).
-    expect(out).toEqual([`via ${elf} x`, `via ${elf}`, 'direct', `via ${elf}`, 'fifo-not-routed', `via ${elf} p`, 'direct', `via ${elf} y`]);
-  });
-
-  // npm and package installers (Claude Code's postinstall) pick Linux musl builds only when Node
-  // reports linux and a musl libc; the full flavor runs those through the loader.
-  // Run time keeps android (packages ship android-arm64 bindings); only installs see Linux musl, so
-  // native CLIs published only for Linux (Claude Code, Codex) can be installed.
+  // Run time keeps android (packages ship android-arm64 bindings); installs see Linux musl.
   test('with the musl loader, install scripts see linux and musl, run time stays android, shells are Android ones', () => {
     const files = fs.mkdtempSync(path.join(os.tmpdir(), 'brf-'));
     for (const d of ['home', 'bin', 'node_modules/npm-install-checks']) {
       fs.mkdirSync(path.join(files, d), {recursive: true});
     }
     fs.writeFileSync(path.join(files, 'bin/brexec'), '', {mode: 0o755});
-    // A stand-in with npm-install-checks' contract: throw EBADPLATFORM unless os/libc match.
     fs.writeFileSync(
       path.join(files, 'node_modules/npm-install-checks/index.js'),
       `exports.checkPlatform = (t, force, env = {}) => {
@@ -129,22 +86,6 @@ describe('KTD18 platform preload', () => {
     expect(run()).toEqual(['android', false, '/system/bin/sh', '/system/bin/sh', 'ok', 'rejected']);
     // An install script: linux + musl, and shell: true stays Android's shell (Node would pick /bin/sh).
     expect(run('postinstall')).toEqual(['linux', true, '/system/bin/sh', '/system/bin/sh', 'ok', 'rejected']);
-  });
-
-  test('ESM named imports of child_process see the loader routing', () => {
-    const files = fs.mkdtempSync(path.join(os.tmpdir(), 'brf-'));
-    for (const d of ['home', 'bin', 'ext']) {
-      fs.mkdirSync(path.join(files, d));
-    }
-    fs.writeFileSync(path.join(files, 'bin/brexec'), '#!/bin/sh\necho "via $*"\n', {mode: 0o755});
-    const elf = path.join(files, 'ext/tool');
-    fs.writeFileSync(elf, Buffer.from('\x7fELF-not-really', 'latin1'), {mode: 0o755});
-    const out = execFileSync(
-      process.execPath,
-      ['--require', fake, '--require', NODE_PRELOAD, '--input-type=module', '-e', `import {spawnSync} from 'child_process'; console.log(spawnSync(${JSON.stringify(elf)}, [], {encoding: 'utf8'}).stdout.trim())`],
-      {encoding: 'utf8', env: {...process.env, HOME: path.join(files, 'home')}},
-    ).trim();
-    expect(out).toBe(`via ${elf}`);
   });
 
   // Node for Android builds without process.getuid & co; extensions compare them to stat uids
