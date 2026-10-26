@@ -17,6 +17,13 @@ if (process.platform === 'android') {
   process.env.BRCODE_REAL_PLATFORM = 'android';
   Object.defineProperty(process, 'platform', {value: 'linux', enumerable: true});
   os.platform = () => 'linux';
+  // Also set by brcode-node-preload.cjs; kept here so the host never lacks them (Codex's IPC check)
+  // when NODE_OPTIONS carries no preload.
+  if (typeof process.getuid !== 'function') {
+    const user = os.userInfo();
+    process.getuid = process.geteuid = () => user.uid;
+    process.getgid = process.getegid = () => user.gid;
+  }
   // ESM `import {platform} from 'os'` reads a snapshot of the builtin's exports.
   require('module').syncBuiltinESMExports();
 }

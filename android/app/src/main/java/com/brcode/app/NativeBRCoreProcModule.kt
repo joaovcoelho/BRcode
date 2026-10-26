@@ -200,7 +200,8 @@ class NativeBRCoreProcModule(reactContext: ReactApplicationContext) :
     val env = builder.environment()
     val libDir = reactApplicationContext.applicationInfo.nativeLibraryDir
     env["LD_LIBRARY_PATH"] = listOfNotNull(libDir, env["LD_LIBRARY_PATH"]).joinToString(":")
-    env["PATH"] = "${File(reactApplicationContext.filesDir, "bin").path}:${env["PATH"] ?: "/system/bin"}"
+    // binDir runs prepareExecDirs, which ships brcode-node-preload.cjs, before nodePreload looks for it.
+    env["PATH"] = "${binDir.path}:${env["PATH"] ?: "/system/bin"}"
     env["PYTHONHOME"] = File(reactApplicationContext.filesDir, "python").path
     env["SSL_CERT_FILE"] = File(reactApplicationContext.filesDir, CA_BUNDLE).path
     // os.tmpdir() falls back to /tmp, which Android does not have.

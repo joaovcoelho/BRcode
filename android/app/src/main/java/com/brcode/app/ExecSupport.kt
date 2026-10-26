@@ -393,9 +393,10 @@ const val BUILD_FLAVOR = BuildConfig.FLAVOR
  * preload is filesDir/bin/brcode-node-preload.cjs (POSIX id calls, loader routing), when present.
  */
 fun nodeEnv(existing: String?, preload: String? = null): Map<String, String> {
-  val options = existing?.takeIf { it.isNotBlank() }
-  val require = preload?.let { "--require=$it" }?.takeUnless { options?.contains(it) == true }
-  return mapOf("NODE_OPTIONS" to listOfNotNull(options, require, NODE_CONNECT_ATTEMPT).joinToString(" "))
+  val options = existing?.takeIf { it.isNotBlank() }?.split(' ')?.filter { it.isNotEmpty() }.orEmpty()
+  // A child of a child already carries both: no duplicates as the process tree nests.
+  val added = listOfNotNull(preload?.let { "--require=$it" }, NODE_CONNECT_ATTEMPT).filter { it !in options }
+  return mapOf("NODE_OPTIONS" to (options + added).joinToString(" "))
 }
 
 /** The Node preload path for nodeEnv, or null when this install has none. */

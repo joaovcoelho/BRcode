@@ -86,28 +86,49 @@ describe('KTD18 platform preload', () => {
 
   // npm and package installers (Claude Code's postinstall) pick Linux musl builds only when Node
   // reports linux and a musl libc; the full flavor runs those through the loader.
-  test('on android with the musl loader, Node reports linux and musl, and shell: true uses /system/bin/sh', () => {
+  // Run time keeps android (packages ship android-arm64 bindings); only installs see Linux musl, so
+  // native CLIs published only for Linux (Claude Code, Codex) can be installed.
+  test('with the musl loader, install scripts see linux and musl, run time stays android, shells are Android ones', () => {
     const files = fs.mkdtempSync(path.join(os.tmpdir(), 'brf-'));
-    for (const d of ['home', 'bin']) {
-      fs.mkdirSync(path.join(files, d));
+    for (const d of ['home', 'bin', 'node_modules/npm-install-checks']) {
+      fs.mkdirSync(path.join(files, d), {recursive: true});
     }
     fs.writeFileSync(path.join(files, 'bin/brexec'), '', {mode: 0o755});
+    // A stand-in with npm-install-checks' contract: throw EBADPLATFORM unless os/libc match.
+    fs.writeFileSync(
+      path.join(files, 'node_modules/npm-install-checks/index.js'),
+      `exports.checkPlatform = (t, force, env = {}) => {
+        const os = env.os || process.platform, libc = env.libc || null;
+        if ((t.os && !t.os.includes(os)) || (t.libc && !t.libc.includes(libc))) throw Object.assign(new Error('x'), {code: 'EBADPLATFORM'});
+      };`,
+    );
     const code = `const r = process.report.getReport();
-      const s = require('child_process').spawnSync('true', {shell: true});
-      console.log(JSON.stringify([process.platform, require('os').platform(), process.env.BRCODE_REAL_PLATFORM,
-        (r.sharedObjects || []).some(f => f.includes('ld-musl-')), s.error ? s.error.path : 'ran']));`;
-    const run = () =>
+      const cp = require('child_process');
+      const s = cp.spawnSync('true', {shell: true});
+      let x = 'ran';
+      try { cp.execSync('true', {stdio: 'ignore'}); } catch (err) { x = err.path ?? err.code; }
+      const checks = require('npm-install-checks');
+      let musl, glibc;
+      try { checks.checkPlatform({os: ['linux'], libc: ['musl']}); musl = 'ok'; } catch { musl = 'rejected'; }
+      try { checks.checkPlatform({os: ['linux'], libc: ['glibc']}); glibc = 'ok'; } catch { glibc = 'rejected'; }
+      console.log(JSON.stringify([process.platform, (r.sharedObjects || []).some(f => f.includes('ld-musl-')),
+        s.error ? s.error.path : 'ran', x, musl, glibc]));`;
+    const run = (lifecycle?: string) =>
       JSON.parse(
         execFileSync(process.execPath, ['--require', fake, '--require', NODE_PRELOAD, '-e', code], {
           encoding: 'utf8',
-          env: {...process.env, HOME: path.join(files, 'home')},
+          cwd: files,
+          env: {...process.env, HOME: path.join(files, 'home'), npm_lifecycle_event: lifecycle ?? ''},
         }),
       );
-    // No musl loader (play, or x86_64): Node stays android.
-    expect(run().slice(0, 4)).toEqual(['android', 'android', null, false]);
+    // No musl loader (play, or x86_64): npm keeps Android's rules.
+    expect(run()).toEqual(['android', false, '/system/bin/sh', '/system/bin/sh', 'rejected', 'rejected']);
     fs.writeFileSync(path.join(files, 'bin/ld-musl-aarch64.so.1'), '', {mode: 0o755});
     fs.writeFileSync(path.join(files, 'bin/ld-musl-x86_64.so.1'), '', {mode: 0o755});
-    expect(run()).toEqual(['linux', 'linux', 'android', true, '/system/bin/sh']);
+    // Run time: still android; npm accepts a Linux musl package (not a glibc one).
+    expect(run()).toEqual(['android', false, '/system/bin/sh', '/system/bin/sh', 'ok', 'rejected']);
+    // An install script: linux + musl, and shell: true stays Android's shell (Node would pick /bin/sh).
+    expect(run('postinstall')).toEqual(['linux', true, '/system/bin/sh', '/system/bin/sh', 'ok', 'rejected']);
   });
 
   test('ESM named imports of child_process see the loader routing', () => {

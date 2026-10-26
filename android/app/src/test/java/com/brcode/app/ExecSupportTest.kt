@@ -130,8 +130,8 @@ class ExecSupportTest {
   fun nodeEnvRequiresThePreloadOnce() {
     val pre = "/f/bin/$NODE_PRELOAD"
     assertEquals(mapOf("NODE_OPTIONS" to "--require=$pre $NODE_CONNECT_ATTEMPT"), nodeEnv(null, pre))
-    // A child of a child already carries it: no second --require.
-    assertEquals(mapOf("NODE_OPTIONS" to "--require=$pre $NODE_CONNECT_ATTEMPT $NODE_CONNECT_ATTEMPT"), nodeEnv("--require=$pre $NODE_CONNECT_ATTEMPT", pre))
+    // A child of a child already carries both: nothing is added twice.
+    assertEquals(mapOf("NODE_OPTIONS" to "--require=$pre $NODE_CONNECT_ATTEMPT"), nodeEnv("--require=$pre $NODE_CONNECT_ATTEMPT", pre))
   }
 
   @Test

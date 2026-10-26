@@ -84,21 +84,23 @@ static _Noreturn void run_via_linker(const char *path, char **child_argv) {
 }
 
 /*
- * Hand a dynamic musl program to the musl loader that sits next to brexec (self is the path brexec
- * was called as). musl's ld.so run as a command takes [ld.so, program, args...], like linker64.
+ * Hand a dynamic musl program to the musl loader that sits next to brexec: the directory of the path
+ * the kernel exec'd (AT_EXECFN, filesDir/bin/brexec), made absolute, not argv[0], which the caller
+ * picks. Only the directory is resolved: musl derives filesDir/etc from the loader's own path, which
+ * must stay in filesDir/bin. musl's ld.so run as a command takes [ld.so, program, args...].
  */
-static _Noreturn void run_via_musl(const char *self, const char *interp, const char *path, char **child_argv) {
-  const char *slash = strrchr(self, '/');
+static _Noreturn void run_via_musl(const char *interp, const char *path, char **child_argv) {
+  const char *self = (const char *)getauxval(AT_EXECFN);
+  const char *slash = self ? strrchr(self, '/') : NULL;
   const char *name = strrchr(interp, '/') + 1;
-  if (!slash) {
-    errno = 0;
-    die("musl programs need brexec called by its path");
-  }
-  size_t dir = (size_t)(slash - self) + 1;
-  char *loader = malloc(dir + strlen(name) + 1);
+  char *dir = slash ? strndup(self, (size_t)(slash - self) + 1) : strdup(".");
+  char *real = dir ? realpath(dir, NULL) : NULL;
+  if (!real) die("find the musl loader directory");
+  char *loader = malloc(strlen(real) + strlen(name) + 2);
   if (!loader) die("out of memory");
-  memcpy(loader, self, dir);
-  strcpy(loader + dir, name);
+  sprintf(loader, "%s/%s", real, name);
+  /* The app's LD_LIBRARY_PATH lists nativeLibraryDir (bionic libraries); musl would search it first. */
+  unsetenv("LD_LIBRARY_PATH");
   size_t n = 0;
   while (child_argv[n]) n++;
   char **argv = calloc(n + 2, sizeof(char *));
@@ -302,7 +304,7 @@ int main(int argc, char **argv, char **envp) {
     }
     if (strstr(interp, "/ld-musl-")) {
       close(fd);
-      run_via_musl(argv[0], interp, path, child_argv);
+      run_via_musl(interp, path, child_argv);
     }
     errno = 0;
     fprintf(stderr, "brexec: %s programs are not supported\n", interp);

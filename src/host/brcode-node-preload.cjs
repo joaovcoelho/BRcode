@@ -6,32 +6,53 @@
 
 // Android fixes for every Node child of the app: the terminal, npm, the sidecar and the extension
 // host. ExecSupport.nodeEnv adds `--require filesDir/bin/brcode-node-preload.cjs` to NODE_OPTIONS.
-// No-op off Android, so desktop tests run Node natively. The extension host also loads
-// scripts/eh-preload.cjs, which reports the platform as linux (BRCODE_REAL_PLATFORM keeps android).
+// Node keeps reporting `android` at run time: the JS ecosystem ships android-arm64 builds (rollup,
+// esbuild, swc) that bionic Node loads. No-op off Android, so desktop tests run Node natively.
+// A failure here must never stop a Node process, so every step is best effort.
 'use strict';
 
 if ((process.platform === 'android' || process.env.BRCODE_REAL_PLATFORM === 'android') && !process.__brcodeNodePreload) {
   process.__brcodeNodePreload = true;
-  const os = require('os');
-  // Node for Android omits the POSIX id calls; programs compare them with stat uids (Codex's IPC
-  // directory check). Bionic's getpwuid answers os.userInfo() with the app's own uid and gid.
-  // ponytail: supplementary groups and the set* calls stay absent.
-  if (typeof process.getuid !== 'function') {
-    const user = os.userInfo();
-    process.getuid = process.geteuid = () => user.uid;
-    process.getgid = process.getegid = () => user.gid;
+  for (const step of [idCalls, routeNativeSpawns, linuxMuslForInstalls]) {
+    try {
+      step();
+    } catch {
+      // ponytail: a broken step only loses its own fix.
+    }
   }
-  routeNativeSpawns();
   // ESM `import {spawn} from 'child_process'` reads a snapshot of the builtin's exports.
   require('module').syncBuiltinESMExports();
 }
 
+/** Node for Android omits the POSIX id calls; programs compare them with stat uids (Codex's IPC check). */
+function idCalls() {
+  // ponytail: supplementary groups and the set* calls stay absent.
+  if (typeof process.getuid !== 'function') {
+    const user = require('os').userInfo();
+    process.getuid = process.geteuid = () => user.uid;
+    process.getgid = process.getegid = () => user.gid;
+  }
+}
+
+function appFiles() {
+  return process.env.HOME ? require('path').dirname(process.env.HOME) : '';
+}
+
+/** full flavor with the arm64 musl loader in filesDir/bin (scripts/build-musl.sh). */
+function muslLoader() {
+  const files = appFiles();
+  const loader = files && require('path').join(files, 'bin', `ld-musl-${process.arch === 'arm64' ? 'aarch64' : 'x86_64'}.so.1`);
+  return loader && require('fs').existsSync(loader) ? loader : '';
+}
+
 /**
- * full flavor: Android execs only from nativeLibraryDir (W^X), so a native program in app storage
- * (an extension's codex, an npm package's binary) is spawned through the BRcode loader,
- * filesDir/bin/brexec, as the terminal's `brexec` does. HOME is filesDir/home (ExecSupport.gitEnv).
- * The play build has no loader, so nothing changes there. exec() goes through execFile, so a bare
- * program path is routed. ponytail: `shell: true`, execSync and exec() with arguments are not routed.
+ * Two spawn fixes, both decided per call:
+ * - full flavor: Android execs only from nativeLibraryDir (W^X), so a native program in app storage
+ *   (an extension's codex, an npm package's binary) is spawned through the BRcode loader,
+ *   filesDir/bin/brexec, as the terminal's `brexec` does. exec() goes through execFile, so a bare
+ *   program path is routed. ponytail: `shell: true`, execSync and exec() with arguments are not.
+ * - where the platform reads linux (the extension host, install scripts), Node's `shell: true` would
+ *   be /bin/sh; Android's shell is /system/bin/sh.
  */
 function routeNativeSpawns() {
   const fs = require('fs');
@@ -39,22 +60,14 @@ function routeNativeSpawns() {
   const cp = require('child_process');
   const {Buffer} = require('buffer');
   const {promisify} = require('util');
-  const files = process.env.HOME ? path.dirname(process.env.HOME) : '';
+  const files = appFiles();
   const brexec = files && path.join(files, 'bin', 'brexec');
-  if (!brexec || !fs.existsSync(brexec)) {
-    return;
-  }
-  const root = fs.realpathSync(files) + path.sep;
-  presentLinuxMusl(fs, path, files);
-  // Node picks /bin/sh for `shell: true` once process.platform reads linux; Android's is /system/bin/sh.
-  const androidShell = list => {
-    if (process.env.BRCODE_REAL_PLATFORM !== 'android') {
-      return list;
-    }
-    return list.map(a => (a && typeof a === 'object' && !Array.isArray(a) && a.shell === true ? {...a, shell: '/system/bin/sh'} : a));
-  };
+  const root = brexec && fs.existsSync(brexec) ? fs.realpathSync(files) + path.sep : '';
+  const fakedLinux = () => process.env.BRCODE_REAL_PLATFORM === 'android' && process.platform === 'linux';
+  const isOptions = a => a && typeof a === 'object' && !Array.isArray(a);
+  const androidShell = o => (fakedLinux() && isOptions(o) && (o.shell === true || o.shell === undefined) ? {...o, shell: '/system/bin/sh'} : o);
   const isAppElf = file => {
-    if (typeof file !== 'string' || !path.isAbsolute(file)) {
+    if (!root || typeof file !== 'string' || !path.isAbsolute(file)) {
       return false;
     }
     try {
@@ -76,15 +89,17 @@ function routeNativeSpawns() {
     }
   };
   // (file, args?, ...rest) -> (brexec, [file, ...args], ...rest). The program keeps the path it was
-  // called by: multi-call binaries read their argv[0] name. args may be omitted, null or an array.
+  // called by: multi-call binaries read their argv[0] name; an argv0 option cannot pass brexec.
   const route = (file, args, rest) => {
+    const shellFix = list => list.map(a => (isOptions(a) && a.shell === true ? androidShell(a) : a));
     if (!isAppElf(file)) {
-      return androidShell([file, args, ...rest]);
+      return shellFix([file, args, ...rest]);
     }
+    const noArgv0 = list => list.map(a => (isOptions(a) && 'argv0' in a ? (({argv0, ...o}) => o)(a) : a));
     if (Array.isArray(args)) {
-      return androidShell([brexec, [file, ...args], ...rest]);
+      return shellFix(noArgv0([brexec, [file, ...args], ...rest]));
     }
-    return androidShell([brexec, [file], ...(args == null ? rest : [args, ...rest])]);
+    return shellFix(noArgv0([brexec, [file], ...(args == null ? rest : [args, ...rest])]));
   };
   for (const name of ['spawn', 'spawnSync', 'execFile', 'execFileSync']) {
     const orig = cp[name];
@@ -98,28 +113,57 @@ function routeNativeSpawns() {
     }
     cp[name] = wrapped;
   }
+  // execSync calls the internal spawnSync, not cp.spawnSync, and always uses a shell.
+  const execSync = cp.execSync;
+  cp.execSync = function (command, options) {
+    return execSync.call(this, command, fakedLinux() ? androidShell(options ?? {}) : options);
+  };
 }
 
 /**
- * full flavor with the musl loader (arm64): report Linux and a musl libc, so npm and package
- * installers (Claude Code's postinstall, Codex's launcher) pick the Linux musl builds, which brexec
- * hands to that loader. npm reads the libc from process.report (glibcVersionRuntime absent and an
- * ld-musl shared object). BRCODE_REAL_PLATFORM keeps the truth, as in scripts/eh-preload.cjs.
+ * full flavor with the musl loader: native CLIs published only for Linux (Codex, Claude Code) can be
+ * installed and run, through brexec and the musl loader.
+ * - npm: a package that Android does not match but Linux musl does is accepted too. Packages with an
+ *   android build still install it, so run-time Node keeps loading android bindings.
+ * - install scripts (npm_lifecycle_event): Node reports linux and a musl libc, so a postinstall
+ *   (Claude Code's install.cjs) picks the Linux musl binary.
  */
-function presentLinuxMusl(fs, path, files) {
-  const arch = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
-  const loader = path.join(files, 'bin', `ld-musl-${arch}.so.1`);
-  if (!fs.existsSync(loader)) {
+function linuxMuslForInstalls() {
+  if (!muslLoader()) {
     return;
   }
-  const os = require('os');
-  process.env.BRCODE_REAL_PLATFORM = 'android';
-  Object.defineProperty(process, 'platform', {value: 'linux', enumerable: true});
-  os.platform = () => 'linux';
-  const getReport = process.report.getReport.bind(process.report);
-  process.report.getReport = (...args) => {
-    const report = getReport(...args);
-    report.sharedObjects = [...(report.sharedObjects ?? []), `/lib/ld-musl-${arch}.so.1`];
-    return report;
+  const Module = require('module');
+  const load = Module._load;
+  Module._load = function (request, parent, isMain) {
+    const exports = load.apply(this, arguments);
+    if (request === 'npm-install-checks' && exports && !exports.__brcodeLinuxMusl) {
+      const checkPlatform = exports.checkPlatform;
+      exports.checkPlatform = (target, force, environment = {}) => {
+        try {
+          return checkPlatform(target, force, environment);
+        } catch (err) {
+          if (err?.code !== 'EBADPLATFORM') {
+            throw err;
+          }
+          return checkPlatform(target, force, {...environment, os: 'linux', libc: 'musl'});
+        }
+      };
+      exports.__brcodeLinuxMusl = true;
+    }
+    return exports;
   };
+  if (['preinstall', 'install', 'postinstall'].includes(process.env.npm_lifecycle_event)) {
+    const arch = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
+    process.env.BRCODE_REAL_PLATFORM = 'android';
+    Object.defineProperty(process, 'platform', {value: 'linux', enumerable: true});
+    require('os').platform = () => 'linux';
+    if (typeof process.report?.getReport === 'function') {
+      const getReport = process.report.getReport.bind(process.report);
+      process.report.getReport = (...args) => {
+        const report = getReport(...args);
+        report.sharedObjects = [...(report.sharedObjects ?? []), `/lib/ld-musl-${arch}.so.1`];
+        return report;
+      };
+    }
+  }
 }
