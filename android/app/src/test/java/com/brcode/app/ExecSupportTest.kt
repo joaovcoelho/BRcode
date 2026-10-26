@@ -148,13 +148,6 @@ class ExecSupportTest {
   }
 
   @Test
-  fun npmTargetsLinuxMuslOnlyInTheFullFlavor() {
-    assertEquals("linux", toolEnv(File("/f"), "full")["npm_config_os"])
-    assertEquals("musl", toolEnv(File("/f"), "full")["npm_config_libc"])
-    assertFalse(toolEnv(File("/f"), "play").containsKey("npm_config_os"))
-  }
-
-  @Test
   fun npmBinsRunNativeProgramsThroughTheLoader() {
     for (rc in listOf(BASHRC, MKSHRC)) {
       assertTrue(rc.contains("\\177ELF"))

@@ -45,6 +45,14 @@ function routeNativeSpawns() {
     return;
   }
   const root = fs.realpathSync(files) + path.sep;
+  presentLinuxMusl(fs, path, files);
+  // Node picks /bin/sh for `shell: true` once process.platform reads linux; Android's is /system/bin/sh.
+  const androidShell = list => {
+    if (process.env.BRCODE_REAL_PLATFORM !== 'android') {
+      return list;
+    }
+    return list.map(a => (a && typeof a === 'object' && !Array.isArray(a) && a.shell === true ? {...a, shell: '/system/bin/sh'} : a));
+  };
   const isAppElf = file => {
     if (typeof file !== 'string' || !path.isAbsolute(file)) {
       return false;
@@ -71,12 +79,12 @@ function routeNativeSpawns() {
   // called by: multi-call binaries read their argv[0] name. args may be omitted, null or an array.
   const route = (file, args, rest) => {
     if (!isAppElf(file)) {
-      return [file, args, ...rest];
+      return androidShell([file, args, ...rest]);
     }
     if (Array.isArray(args)) {
-      return [brexec, [file, ...args], ...rest];
+      return androidShell([brexec, [file, ...args], ...rest]);
     }
-    return [brexec, [file], ...(args == null ? rest : [args, ...rest])];
+    return androidShell([brexec, [file], ...(args == null ? rest : [args, ...rest])]);
   };
   for (const name of ['spawn', 'spawnSync', 'execFile', 'execFileSync']) {
     const orig = cp[name];
@@ -90,4 +98,28 @@ function routeNativeSpawns() {
     }
     cp[name] = wrapped;
   }
+}
+
+/**
+ * full flavor with the musl loader (arm64): report Linux and a musl libc, so npm and package
+ * installers (Claude Code's postinstall, Codex's launcher) pick the Linux musl builds, which brexec
+ * hands to that loader. npm reads the libc from process.report (glibcVersionRuntime absent and an
+ * ld-musl shared object). BRCODE_REAL_PLATFORM keeps the truth, as in scripts/eh-preload.cjs.
+ */
+function presentLinuxMusl(fs, path, files) {
+  const arch = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
+  const loader = path.join(files, 'bin', `ld-musl-${arch}.so.1`);
+  if (!fs.existsSync(loader)) {
+    return;
+  }
+  const os = require('os');
+  process.env.BRCODE_REAL_PLATFORM = 'android';
+  Object.defineProperty(process, 'platform', {value: 'linux', enumerable: true});
+  os.platform = () => 'linux';
+  const getReport = process.report.getReport.bind(process.report);
+  process.report.getReport = (...args) => {
+    const report = getReport(...args);
+    report.sharedObjects = [...(report.sharedObjects ?? []), `/lib/ld-musl-${arch}.so.1`];
+    return report;
+  };
 }

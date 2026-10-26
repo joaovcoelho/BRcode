@@ -84,6 +84,32 @@ describe('KTD18 platform preload', () => {
     expect(out).toEqual([`via ${elf} x`, `via ${elf}`, 'direct', `via ${elf}`, 'fifo-not-routed', `via ${elf} p`, 'direct', `via ${elf} y`]);
   });
 
+  // npm and package installers (Claude Code's postinstall) pick Linux musl builds only when Node
+  // reports linux and a musl libc; the full flavor runs those through the loader.
+  test('on android with the musl loader, Node reports linux and musl, and shell: true uses /system/bin/sh', () => {
+    const files = fs.mkdtempSync(path.join(os.tmpdir(), 'brf-'));
+    for (const d of ['home', 'bin']) {
+      fs.mkdirSync(path.join(files, d));
+    }
+    fs.writeFileSync(path.join(files, 'bin/brexec'), '', {mode: 0o755});
+    const code = `const r = process.report.getReport();
+      const s = require('child_process').spawnSync('true', {shell: true});
+      console.log(JSON.stringify([process.platform, require('os').platform(), process.env.BRCODE_REAL_PLATFORM,
+        (r.sharedObjects || []).some(f => f.includes('ld-musl-')), s.error ? s.error.path : 'ran']));`;
+    const run = () =>
+      JSON.parse(
+        execFileSync(process.execPath, ['--require', fake, '--require', NODE_PRELOAD, '-e', code], {
+          encoding: 'utf8',
+          env: {...process.env, HOME: path.join(files, 'home')},
+        }),
+      );
+    // No musl loader (play, or x86_64): Node stays android.
+    expect(run().slice(0, 4)).toEqual(['android', 'android', null, false]);
+    fs.writeFileSync(path.join(files, 'bin/ld-musl-aarch64.so.1'), '', {mode: 0o755});
+    fs.writeFileSync(path.join(files, 'bin/ld-musl-x86_64.so.1'), '', {mode: 0o755});
+    expect(run()).toEqual(['linux', 'linux', 'android', true, '/system/bin/sh']);
+  });
+
   test('ESM named imports of child_process see the loader routing', () => {
     const files = fs.mkdtempSync(path.join(os.tmpdir(), 'brf-'));
     for (const d of ['home', 'bin', 'ext']) {

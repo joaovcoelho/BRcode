@@ -367,9 +367,7 @@ const val GIT_TEMPLATES = "etc/git-templates"
  */
 fun toolEnv(filesDir: File, flavor: String): Map<String, String> {
   val local = File(filesDir, "home/.local").path
-  // full flavor: npm picks the Linux arm64 musl builds of native packages (Codex, Claude Code CLI),
-  // which the loader runs; with `android`, npm skips every `os: linux` package. Play installs none.
-  val npmTarget = if (flavor == "full") mapOf("npm_config_os" to "linux", "npm_config_libc" to "musl") else emptyMap()
+  // npm's target platform comes from brcode-node-preload.cjs (linux + musl in the full flavor).
   return mapOf(
     "PYTHONUSERBASE" to local,
     "PIP_USER" to "1",
@@ -381,7 +379,7 @@ fun toolEnv(filesDir: File, flavor: String): Map<String, String> {
     "npm_config_update_notifier" to "false",
     "npm_config_fund" to "false",
     "npm_config_audit" to "false",
-  ) + npmTarget
+  )
 }
 
 /** "play" or "full": the native-code block in the shell functions keys on it. */
