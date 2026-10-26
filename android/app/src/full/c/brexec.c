@@ -113,6 +113,8 @@ static _Noreturn void run_via_musl(const char *interp, const char *path, char **
   die("exec the musl loader");
 }
 
+size_t brcode_patch_trapped_syscalls(uint32_t *code, size_t words);
+
 /* Map every PT_LOAD of a static ELF at base+vaddr; return the chosen load bias. */
 static uintptr_t map_segments(int fd, const Elf64_Ehdr *eh, const Elf64_Phdr *ph) {
   uintptr_t bias = 0;
@@ -144,6 +146,12 @@ static uintptr_t map_segments(int fd, const Elf64_Ehdr *eh, const Elf64_Phdr *ph
       if (mem_end > file_end) {
         memset((void *)file_end, 0, PAGE_UP(file_end) - file_end);
       }
+#if defined(__aarch64__)
+      if (prot & PROT_EXEC) {
+        uintptr_t code = (bias + ph[i].p_vaddr + 3) & ~(uintptr_t)3;
+        brcode_patch_trapped_syscalls((uint32_t *)code, (file_end - code) / 4);
+      }
+#endif
       if (!(prot & PROT_WRITE)) {
         if (mprotect((void *)start, PAGE_UP(file_end) - start, prot) != 0) die("protect segment");
       }

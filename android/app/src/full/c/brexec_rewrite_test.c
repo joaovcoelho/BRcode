@@ -10,6 +10,7 @@
  * another directory, as they link into nativeLibraryDir on the device. Exits non-zero on a wrong answer.
  */
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,6 +18,7 @@
 #include <unistd.h>
 
 int brcode_exec_rewrite(const char *path, char *const argv[], const char **npath, char ***nargv);
+size_t brcode_patch_trapped_syscalls(uint32_t *code, size_t words);
 
 static int fails;
 
@@ -112,7 +114,18 @@ int main(void) {
   check(files, "venv-script", w);
   snprintf(w, sizeof(w), "/system/bin/sh | /system/bin/sh %s/plain a1", files);
   check(files, "plain", w);
+  {
+    /* agy's thread start: movz w8,#99 (set_robust_list) .. svc #0 runs with SIGSYS blocked. */
+    uint32_t code[] = {0x52800c68, 0x52800309, 0x91038260, 0x2a0903e1, 0xd4000001, /* patched */
+                       0xd2800ba8, 0xd4000001,                                     /* write(64): kept */
+                       0x52800c68, 0xaa0003e8, 0xd4000001};                        /* x8 overwritten: kept */
+    size_t n = brcode_patch_trapped_syscalls(code, sizeof(code) / sizeof(code[0]));
+    if (n != 1 || code[4] != 0x928004a0 || code[6] != 0xd4000001 || code[9] != 0xd4000001) {
+      fprintf(stderr, "FAIL trapped syscall patch: %zu patched\n", n);
+      fails++;
+    }
+  }
   if (fails) return 1;
-  printf("brexec rewrite: 11 cases ok\n");
+  printf("brexec rewrite: 12 cases ok\n");
   return 0;
 }

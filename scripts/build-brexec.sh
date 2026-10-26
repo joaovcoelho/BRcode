@@ -23,7 +23,7 @@ c="$repo/android/app/src/full/c"
 if command -v cc >/dev/null 2>&1; then
   check="$(mktemp -d)"
   cc -std=c11 -D_DEFAULT_SOURCE -D_GNU_SOURCE -Wall -Wextra -Werror -o "$check/rewrite-test" \
-    "$c/brexec_rewrite.c" "$c/brexec_rewrite_test.c"
+    "$c/brexec_rewrite.c" "$c/brexec_syscalls.c" "$c/brexec_rewrite_test.c"
   "$check/rewrite-test"
   rm -rf "$check"
 fi
@@ -34,7 +34,7 @@ build() {
   mkdir -p "$out"
   "$tc/clang" --target="$triple$api" -std=c11 -O2 -fPIE -pie \
     -Wall -Wextra -Werror -fno-stack-protector \
-    -o "$out/libbrexec.so" "$c/brexec.c"
+    -o "$out/libbrexec.so" "$c/brexec.c" "$c/brexec_syscalls.c"
   "$tc/clang" --target="$triple$api" -std=c11 -O2 -fPIC -shared \
     -Wall -Wextra -Werror -fvisibility=hidden \
     -o "$out/libbrexec-preload.so" "$c/brexec_preload.c" "$c/brexec_rewrite.c" -ldl
