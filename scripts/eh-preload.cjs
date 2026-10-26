@@ -32,7 +32,8 @@ if (process.platform === 'android') {
  * full flavor: Android execs only from nativeLibraryDir (W^X), so a native program an extension
  * ships in app storage (Codex's codex) is spawned through the BRcode loader, filesDir/bin/brexec,
  * as the terminal's `brexec` does. HOME is filesDir/home (ExecSupport.gitEnv). The play build has
- * no loader, so nothing changes there. ponytail: `shell: true` and exec() strings are not routed.
+ * no loader, so nothing changes there. exec() goes through execFile, so a bare program path is
+ * routed. ponytail: `shell: true`, execSync and exec() with arguments are not routed.
  */
 function routeNativeSpawns() {
   const fs = require('fs');
@@ -45,14 +46,15 @@ function routeNativeSpawns() {
     return;
   }
   const root = fs.realpathSync(files) + path.sep;
-  const appElf = file => {
+  const isAppElf = file => {
     if (typeof file !== 'string' || !path.isAbsolute(file)) {
-      return undefined;
+      return false;
     }
     try {
       const real = fs.realpathSync(file);
-      if (!real.startsWith(root)) {
-        return undefined;
+      // A FIFO or device would block the read below.
+      if (!real.startsWith(root) || !fs.statSync(real).isFile()) {
+        return false;
       }
       const head = Buffer.alloc(4);
       const fd = fs.openSync(real, 'r');
@@ -61,21 +63,32 @@ function routeNativeSpawns() {
       } finally {
         fs.closeSync(fd);
       }
-      return head.toString('latin1') === '\x7fELF' ? real : undefined;
+      return head.toString('latin1') === '\x7fELF';
     } catch {
-      return undefined;
+      return false;
     }
+  };
+  // (file, args?, ...rest) -> (brexec, [file, ...args], ...rest). The program keeps the path it was
+  // called by: multi-call binaries read their argv[0] name. args may be omitted, null or an array.
+  const route = (file, args, rest) => {
+    if (!isAppElf(file)) {
+      return [file, args, ...rest];
+    }
+    if (Array.isArray(args)) {
+      return [brexec, [file, ...args], ...rest];
+    }
+    return [brexec, [file], ...(args == null ? rest : [args, ...rest])];
   };
   for (const name of ['spawn', 'spawnSync', 'execFile', 'execFileSync']) {
     const orig = cp[name];
-    cp[name] = function (file, args, ...rest) {
-      const real = appElf(file);
-      if (!real) {
-        return orig.call(this, file, args, ...rest);
-      }
-      return Array.isArray(args)
-        ? orig.call(this, brexec, [real, ...args], ...rest)
-        : orig.call(this, brexec, [real], ...(args === undefined ? rest : [args, ...rest]));
+    const wrapped = function (file, args, ...rest) {
+      return orig.apply(this, route(file, args, rest));
     };
+    // util.promisify(execFile) resolves {stdout, stderr} through this hook, not the callback.
+    const custom = orig[require('util').promisify.custom];
+    if (custom) {
+      wrapped[require('util').promisify.custom] = (file, args, ...rest) => custom(...route(file, args, rest));
+    }
+    cp[name] = wrapped;
   }
 }

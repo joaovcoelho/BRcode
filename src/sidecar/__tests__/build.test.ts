@@ -57,19 +57,45 @@ describe('KTD18 platform preload', () => {
     fs.writeFileSync(elf, Buffer.from('\x7fELF-not-really', 'latin1'), {mode: 0o755});
     const script = path.join(files, 'ext/tool.sh');
     fs.writeFileSync(script, '#!/bin/sh\necho direct\n', {mode: 0o755});
+    const fifo = path.join(files, 'ext/pipe');
+    execFileSync('mkfifo', [fifo]);
     const code = `const cp = require('child_process');
+      const {promisify} = require('util');
       const a = cp.spawnSync(${JSON.stringify(elf)}, ['x'], {encoding: 'utf8'}).stdout.trim();
       const b = cp.execFileSync(${JSON.stringify(elf)}, {encoding: 'utf8'}).trim();
       const c = cp.spawnSync(${JSON.stringify(script)}, [], {encoding: 'utf8'}).stdout.trim();
-      cp.execFile(${JSON.stringify(elf)}, ['y'], (err, out) => console.log(JSON.stringify([a, b, c, err ? String(err) : out.trim()])));`;
+      const d = cp.spawnSync(${JSON.stringify(elf)}, null, {encoding: 'utf8'}).stdout.trim();
+      const e = cp.spawnSync(${JSON.stringify(fifo)}, [], {encoding: 'utf8'}).error ? 'fifo-not-routed' : 'fifo-ran';
+      (async () => {
+        const f = (await promisify(cp.execFile)(${JSON.stringify(elf)}, ['p'])).stdout.trim();
+        const g = (await promisify(cp.execFile)(${JSON.stringify(script)}, [])).stdout.trim();
+        cp.execFile(${JSON.stringify(elf)}, ['y'], (err, out) => console.log(JSON.stringify([a, b, c, d, e, f, g, err ? String(err) : out.trim()])));
+      })();`;
     const out = JSON.parse(
       execFileSync(process.execPath, ['--require', fake, '--require', PRELOAD, '-e', code], {
         encoding: 'utf8',
         env: {...process.env, HOME: path.join(files, 'home')},
+        timeout: 20000,
       }),
     );
-    const real = fs.realpathSync(elf);
-    expect(out).toEqual([`via ${real} x`, `via ${real}`, 'direct', `via ${real} y`]);
+    // The program keeps the path it was called by (multi-call binaries read their argv[0] name).
+    expect(out).toEqual([`via ${elf} x`, `via ${elf}`, 'direct', `via ${elf}`, 'fifo-not-routed', `via ${elf} p`, 'direct', `via ${elf} y`]);
+  });
+
+  test('ESM named imports of child_process see the loader routing', () => {
+    const files = fs.mkdtempSync(path.join(os.tmpdir(), 'brf-'));
+    for (const d of ['home', 'bin', 'ext']) {
+      fs.mkdirSync(path.join(files, d));
+    }
+    fs.writeFileSync(path.join(files, 'bin/brexec'), '#!/bin/sh\necho "via $*"\n', {mode: 0o755});
+    const elf = path.join(files, 'ext/tool');
+    fs.writeFileSync(elf, Buffer.from('\x7fELF-not-really', 'latin1'), {mode: 0o755});
+    const out = execFileSync(
+      process.execPath,
+      ['--require', fake, '--require', PRELOAD, '--input-type=module', '-e', `import {spawnSync} from 'child_process'; console.log(spawnSync(${JSON.stringify(elf)}, [], {encoding: 'utf8'}).stdout.trim())`],
+      {encoding: 'utf8', env: {...process.env, HOME: path.join(files, 'home')}},
+    ).trim();
+    expect(out).toBe(`via ${elf}`);
   });
 
   // Node for Android builds without process.getuid & co; extensions compare them to stat uids
