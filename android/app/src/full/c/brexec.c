@@ -18,8 +18,10 @@
  *
  * Supported: a native ELF for this build's architecture.
  *   - PT_INTERP == /system/bin/linker64  -> hand off to the system linker (dynamic bionic program).
+ *   - PT_INTERP .../ld-musl-<arch>.so.1   -> hand off to BRcode's musl loader, the sibling of the
+ *     brexec it was called as (filesDir/bin, linked to nativeLibraryDir/libld-musl.so).
  *   - no PT_INTERP (static ELF, ET_EXEC or static PIE ET_DYN) -> map and start here.
- *   - any other PT_INTERP (glibc, musl) -> refused; those need their own loader.
+ *   - any other PT_INTERP (glibc) -> refused; that needs its own loader.
  * On any error brexec prints "brexec: <what>" to stderr and exits 126.
  */
 
@@ -79,6 +81,34 @@ static _Noreturn void run_via_linker(const char *path, char **child_argv) {
   argv[n + 1] = NULL;
   execv(BIONIC_LINKER, argv);
   die("exec /system/bin/linker64");
+}
+
+/*
+ * Hand a dynamic musl program to the musl loader that sits next to brexec (self is the path brexec
+ * was called as). musl's ld.so run as a command takes [ld.so, program, args...], like linker64.
+ */
+static _Noreturn void run_via_musl(const char *self, const char *interp, const char *path, char **child_argv) {
+  const char *slash = strrchr(self, '/');
+  const char *name = strrchr(interp, '/') + 1;
+  if (!slash) {
+    errno = 0;
+    die("musl programs need brexec called by its path");
+  }
+  size_t dir = (size_t)(slash - self) + 1;
+  char *loader = malloc(dir + strlen(name) + 1);
+  if (!loader) die("out of memory");
+  memcpy(loader, self, dir);
+  strcpy(loader + dir, name);
+  size_t n = 0;
+  while (child_argv[n]) n++;
+  char **argv = calloc(n + 2, sizeof(char *));
+  if (!argv) die("out of memory");
+  argv[0] = loader;
+  argv[1] = (char *)path;
+  for (size_t i = 1; i < n; i++) argv[i + 1] = child_argv[i];
+  argv[n + 1] = NULL;
+  execv(loader, argv);
+  die("exec the musl loader");
 }
 
 /* Map every PT_LOAD of a static ELF at base+vaddr; return the chosen load bias. */
@@ -269,6 +299,10 @@ int main(int argc, char **argv, char **envp) {
     if (strcmp(interp, BIONIC_LINKER) == 0) {
       close(fd);
       run_via_linker(path, child_argv);
+    }
+    if (strstr(interp, "/ld-musl-")) {
+      close(fd);
+      run_via_musl(argv[0], interp, path, child_argv);
     }
     errno = 0;
     fprintf(stderr, "brexec: %s programs are not supported\n", interp);
