@@ -7,11 +7,12 @@
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 
+const injected: string[] = [];
 jest.mock('react-native-webview', () => {
   const ReactMock = require('react');
   return {
     WebView: ReactMock.forwardRef((_props: unknown, ref: React.Ref<unknown>) => {
-      ReactMock.useImperativeHandle(ref, () => ({injectJavaScript: () => {}}));
+      ReactMock.useImperativeHandle(ref, () => ({injectJavaScript: (js: string) => injected.push(js)}));
       return null;
     }),
   };
@@ -60,6 +61,40 @@ test('loads from the fixed https origin and blocks other navigation', async () =
     root.unmount();
   });
   expect(app.unregisterWebview).toHaveBeenCalledWith('h1');
+});
+
+test('a host message reaches the page as a same-origin MessageEvent, like a VS Code webview', async () => {
+  injected.length = 0;
+  let root!: ReactTestRenderer.ReactTestRenderer;
+  await ReactTestRenderer.act(() => {
+    root = ReactTestRenderer.create(<ExtHostWebView handle="h1" />);
+  });
+  const web = root.root.findAll(n => n.props.testID === 'ext-webview-h1')[0];
+  await ReactTestRenderer.act(() => {
+    web.props.onLoadEnd();
+    handleWebviewEvent({type: 'webviewMessage', handle: 'h1', message: '{"type":"init"}'});
+  });
+  const events: {type: string; init: {data: unknown; origin?: string; source?: unknown}}[] = [];
+  const page = {
+    dispatchEvent: (e: (typeof events)[number]) => events.push(e),
+    parent: undefined as unknown,
+  };
+  page.parent = page;
+  class FakeMessageEvent {
+    constructor(
+      public type: string,
+      public init: {data: unknown; origin?: string; source?: unknown},
+    ) {}
+  }
+  const location = {origin: 'https://vscode-webview.vscode-cdn.net'};
+  for (const js of injected) {
+    require('vm').runInNewContext(js, {window: page, location, MessageEvent: FakeMessageEvent, JSON});
+  }
+  expect(events).toHaveLength(1);
+  expect(events[0].init).toEqual({data: {type: 'init'}, origin: 'https://vscode-webview.vscode-cdn.net', source: page});
+  await ReactTestRenderer.act(() => {
+    root.unmount();
+  });
 });
 
 test('accepts a message from the view origin (bare origin or handle path) and drops others', () => {
