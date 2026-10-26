@@ -25,3 +25,5 @@ function copyAsset(name) {
 copyAsset('vsix-unpack.js');
 copyAsset('brcode-cli.js');
 copyAsset('brcode-pip.py');
+
+copyAsset('brcode-node-preload.cjs');

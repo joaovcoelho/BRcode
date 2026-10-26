@@ -13,6 +13,8 @@ import * as path from 'path';
 
 const ROOT = path.resolve(__dirname, '../../..');
 const PRELOAD = path.join(ROOT, 'scripts/eh-preload.cjs');
+// The id calls and the loader routing live in the Node preload every app Node child loads.
+const NODE_PRELOAD = path.join(ROOT, 'src/host/brcode-node-preload.cjs');
 const {assertNoNativeAddons} = require('../../../scripts/build-eh.js');
 
 function probe(preArgs: string[], code: string, esm = false): unknown {
@@ -72,7 +74,7 @@ describe('KTD18 platform preload', () => {
         cp.execFile(${JSON.stringify(elf)}, ['y'], (err, out) => console.log(JSON.stringify([a, b, c, d, e, f, g, err ? String(err) : out.trim()])));
       })();`;
     const out = JSON.parse(
-      execFileSync(process.execPath, ['--require', fake, '--require', PRELOAD, '-e', code], {
+      execFileSync(process.execPath, ['--require', fake, '--require', NODE_PRELOAD, '-e', code], {
         encoding: 'utf8',
         env: {...process.env, HOME: path.join(files, 'home')},
         timeout: 20000,
@@ -92,7 +94,7 @@ describe('KTD18 platform preload', () => {
     fs.writeFileSync(elf, Buffer.from('\x7fELF-not-really', 'latin1'), {mode: 0o755});
     const out = execFileSync(
       process.execPath,
-      ['--require', fake, '--require', PRELOAD, '--input-type=module', '-e', `import {spawnSync} from 'child_process'; console.log(spawnSync(${JSON.stringify(elf)}, [], {encoding: 'utf8'}).stdout.trim())`],
+      ['--require', fake, '--require', NODE_PRELOAD, '--input-type=module', '-e', `import {spawnSync} from 'child_process'; console.log(spawnSync(${JSON.stringify(elf)}, [], {encoding: 'utf8'}).stdout.trim())`],
       {encoding: 'utf8', env: {...process.env, HOME: path.join(files, 'home')}},
     ).trim();
     expect(out).toBe(`via ${elf}`);
@@ -104,7 +106,7 @@ describe('KTD18 platform preload', () => {
     const noIds = fake.replace(/\.cjs$/, '-noids.cjs');
     fs.writeFileSync(noIds, fs.readFileSync(fake, 'utf8') + 'for (const f of ["getuid", "geteuid", "getgid", "getegid"]) delete process[f];\n');
     const out = probe(
-      ['--require', noIds, '--require', PRELOAD],
+      ['--require', noIds, '--require', NODE_PRELOAD],
       "const u = require('os').userInfo(); console.log(JSON.stringify([process.getuid() === u.uid, process.geteuid() === u.uid, process.getgid() === u.gid, process.getegid() === u.gid]))",
     );
     expect(out).toEqual([true, true, true, true]);

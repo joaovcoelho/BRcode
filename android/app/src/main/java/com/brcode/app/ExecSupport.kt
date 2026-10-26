@@ -68,7 +68,7 @@ private val EXECUTABLES =
     "rg" to "rg",
     "jq" to "jq",
   )
-private val SCRIPTS = listOf("vsix-unpack.js", "brcode-cli.js", "brcode-pip.py")
+private val SCRIPTS = listOf("vsix-unpack.js", "brcode-cli.js", "brcode-pip.py", NODE_PRELOAD)
 private const val PREFS = "brcode.exec"
 private const val STAMP_KEY = "binStamp"
 private val execLock = Any()
@@ -91,7 +91,13 @@ private val TOOLS_RC =
       n=${'$'}{f##*/}
       [ -f "${'$'}f" ] && __brcode_valid "${'$'}n" || continue
       case "${'$'}n" in npm|npx) continue;; esac
-      eval "${'$'}n() { node \"\${'$'}npm_config_prefix/bin/${'$'}n\" \"\${'$'}@\"; }"
+      # A native program (claude) runs through the full-flavor loader; play has none, so it is skipped.
+      if [ "${'$'}(head -c 4 "${'$'}f" 2>/dev/null)" = "${'$'}(printf '\177ELF')" ]; then
+        [ -x "${'$'}BRCODE_BIN/brexec" ] || continue
+        eval "${'$'}n() { \"\${'$'}BRCODE_BIN/brexec\" \"\${'$'}npm_config_prefix/bin/${'$'}n\" \"\${'$'}@\"; }"
+      else
+        eval "${'$'}n() { node \"\${'$'}npm_config_prefix/bin/${'$'}n\" \"\${'$'}@\"; }"
+      fi
     done
   }
   # Play build: no native code. Removes *.node files and fails the command that brought them.
@@ -361,6 +367,9 @@ const val GIT_TEMPLATES = "etc/git-templates"
  */
 fun toolEnv(filesDir: File, flavor: String): Map<String, String> {
   val local = File(filesDir, "home/.local").path
+  // full flavor: npm picks the Linux arm64 musl builds of native packages (Codex, Claude Code CLI),
+  // which the loader runs; with `android`, npm skips every `os: linux` package. Play installs none.
+  val npmTarget = if (flavor == "full") mapOf("npm_config_os" to "linux", "npm_config_libc" to "musl") else emptyMap()
   return mapOf(
     "PYTHONUSERBASE" to local,
     "PIP_USER" to "1",
@@ -372,7 +381,7 @@ fun toolEnv(filesDir: File, flavor: String): Map<String, String> {
     "npm_config_update_notifier" to "false",
     "npm_config_fund" to "false",
     "npm_config_audit" to "false",
-  )
+  ) + npmTarget
 }
 
 /** "play" or "full": the native-code block in the shell functions keys on it. */
@@ -383,9 +392,18 @@ const val BUILD_FLAVOR = BuildConfig.FLAVOR
  * eyeballs gives each connect attempt 250 ms. The AVD has no IPv6 and its IPv4 connect is slower
  * than that, so dual-stack hosts (the Open VSX CDN) timed out; mobile data does the same.
  * ponytail: one fixed 2500 ms for every child; a setting if a network needs another value.
+ * preload is filesDir/bin/brcode-node-preload.cjs (POSIX id calls, loader routing), when present.
  */
-fun nodeEnv(existing: String?): Map<String, String> =
-  mapOf("NODE_OPTIONS" to listOfNotNull(existing?.takeIf { it.isNotBlank() }, NODE_CONNECT_ATTEMPT).joinToString(" "))
+fun nodeEnv(existing: String?, preload: String? = null): Map<String, String> {
+  val options = existing?.takeIf { it.isNotBlank() }
+  val require = preload?.let { "--require=$it" }?.takeUnless { options?.contains(it) == true }
+  return mapOf("NODE_OPTIONS" to listOfNotNull(options, require, NODE_CONNECT_ATTEMPT).joinToString(" "))
+}
+
+/** The Node preload path for nodeEnv, or null when this install has none. */
+fun nodePreload(filesDir: File): String? = File(filesDir, "bin/$NODE_PRELOAD").takeIf { it.exists() }?.path
+
+const val NODE_PRELOAD = "brcode-node-preload.cjs"
 
 const val NODE_CONNECT_ATTEMPT = "--network-family-autoselection-attempt-timeout=2500"
 

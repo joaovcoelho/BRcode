@@ -207,7 +207,7 @@ class NativeBRCoreProcModule(reactContext: ReactApplicationContext) :
     env["TMPDIR"] = reactApplicationContext.cacheDir.path
     env.putAll(gitEnv(reactApplicationContext.filesDir))
     env.putAll(toolEnv(reactApplicationContext.filesDir, BUILD_FLAVOR))
-    env.putAll(nodeEnv(env["NODE_OPTIONS"]))
+    env.putAll(nodeEnv(env["NODE_OPTIONS"], nodePreload(reactApplicationContext.filesDir)))
     return builder
   }
 

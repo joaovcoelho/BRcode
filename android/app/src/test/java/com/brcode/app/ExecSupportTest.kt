@@ -127,6 +127,43 @@ class ExecSupportTest {
   }
 
   @Test
+  fun nodeEnvRequiresThePreloadOnce() {
+    val pre = "/f/bin/$NODE_PRELOAD"
+    assertEquals(mapOf("NODE_OPTIONS" to "--require=$pre $NODE_CONNECT_ATTEMPT"), nodeEnv(null, pre))
+    // A child of a child already carries it: no second --require.
+    assertEquals(mapOf("NODE_OPTIONS" to "--require=$pre $NODE_CONNECT_ATTEMPT $NODE_CONNECT_ATTEMPT"), nodeEnv("--require=$pre $NODE_CONNECT_ATTEMPT", pre))
+  }
+
+  @Test
+  fun nodePreloadIsNullUntilTheAssetIsInPlace() {
+    val files = Files.createTempDirectory("files").toFile()
+    try {
+      assertEquals(null, nodePreload(files))
+      File(files, "bin").mkdirs()
+      File(files, "bin/$NODE_PRELOAD").writeText("")
+      assertEquals(File(files, "bin/$NODE_PRELOAD").path, nodePreload(files))
+    } finally {
+      files.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun npmTargetsLinuxMuslOnlyInTheFullFlavor() {
+    assertEquals("linux", toolEnv(File("/f"), "full")["npm_config_os"])
+    assertEquals("musl", toolEnv(File("/f"), "full")["npm_config_libc"])
+    assertFalse(toolEnv(File("/f"), "play").containsKey("npm_config_os"))
+  }
+
+  @Test
+  fun npmBinsRunNativeProgramsThroughTheLoader() {
+    for (rc in listOf(BASHRC, MKSHRC)) {
+      assertTrue(rc.contains("\\177ELF"))
+      // The eval'd function body, escaped once for eval.
+      assertTrue(rc.contains("\\\"\\\$BRCODE_BIN/brexec\\\" \\\"\\\$npm_config_prefix/bin/"))
+    }
+  }
+
+  @Test
   fun buildFlavorFollowsTheVariant() {
     assertEquals(if (BuildConfig.LOADER) "full" else "play", BUILD_FLAVOR)
   }
