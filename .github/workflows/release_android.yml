@@ -60,6 +60,8 @@ jobs:
       # full flavor: the program loader, the musl loader + zlib, then the musl Python 3.13 (patchelf
       # rewrites its interpreter path).
       - name: Build full-flavor loaders and musl Python
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           bash scripts/build-brexec.sh
           bash scripts/build-musl.sh
@@ -86,7 +88,7 @@ jobs:
         run: |
           apk=android/app/build/outputs/apk/full/release/app-full-release-unsigned.apk
           list=$(unzip -l "$apk")
-          for lib in libnode.so libpython3_exec.so libgit.so libgit-remote-http.so libbash.so librg.so libjq.so libbrexec.so libld-musl.so libpython3.13_musl.so; do
+          for lib in libnode.so libpython3_exec.so libgit.so libgit-remote-http.so libbash.so librg.so libjq.so libcurl_exec.so libbrexec.so libld-musl.so libpython3.13_musl.so; do
             echo "$list" | grep -q "lib/arm64-v8a/$lib" || { echo "missing lib/arm64-v8a/$lib"; exit 1; }
           done
           for entry in lib/x86_64/libnode.so assets/eh/dist.zip assets/eh/stamp assets/python-musl/stamp; do

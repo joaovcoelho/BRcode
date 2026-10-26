@@ -5,9 +5,9 @@
 #
 # Cross-compiles static OpenSSL 3.5 LTS (Apache-2.0) and static libcurl (curl license)
 # for Android (arm64-v8a only) with the NDK, so git can use HTTPS remotes
-# (scripts/build-android-git.sh with CURL_PREFIX). Output: build/android-curl/
-# prefix-arm64-v8a/{include,lib}. Sources are the unmodified upstream tarballs; each is
-# checked against a pinned sha256 and a pinned release-signing fingerprint (gpgv).
+# (scripts/build-android-git.sh with CURL_PREFIX), and the curl command. Output: build/android-curl/
+# prefix-arm64-v8a/{include,lib} and out/arm64-v8a/libcurl_exec.so. Sources are the unmodified
+# upstream tarballs; each is checked against a pinned sha256 and a pinned release-signing fingerprint (gpgv).
 # zlib comes from the NDK sysroot (-lz); nothing else is linked.
 #
 # Runs inside Linux (the NDK toolchain used here is linux-x86_64); on macOS use
@@ -118,3 +118,9 @@ make -C "$WORK/src-curl" install
 
 echo "installed in $PREFIX/lib:"
 ls -l "$PREFIX/lib"/*.a
+
+# The curl command, as a jniLib so Android lets it exec (W^X); "_exec" keeps it from shadowing a
+# real libcurl.so on LD_LIBRARY_PATH.
+mkdir -p "$WORK/out/arm64-v8a"
+"$TC/llvm-strip" -o "$WORK/out/arm64-v8a/libcurl_exec.so" "$PREFIX/bin/curl"
+ls -l "$WORK/out/arm64-v8a/libcurl_exec.so"

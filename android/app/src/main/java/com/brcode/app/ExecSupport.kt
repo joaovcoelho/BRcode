@@ -67,6 +67,7 @@ private val EXECUTABLES =
     "python3.14" to "python3_exec",
     "rg" to "rg",
     "jq" to "jq",
+    "curl" to "curl_exec",
   )
 private val SCRIPTS = listOf("vsix-unpack.js", "brcode-cli.js", "brcode-pip.py", NODE_PRELOAD)
 private const val PREFS = "brcode.exec"

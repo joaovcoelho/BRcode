@@ -4,7 +4,7 @@
  * See LICENSE file for details.
  */
 
-// Places libgit.so (git built by scripts/build-android-git.sh) and libbash.so into jniLibs.
+// Places libgit.so (git built by scripts/build-android-git.sh), libbash.so and the curl command into jniLibs.
 // Uses a local build when present, else the pinned GitHub release asset.
 const crypto = require('crypto');
 const fs = require('fs');
@@ -29,6 +29,8 @@ const ARTIFACTS = [
    sha256: {'arm64-v8a': '9f79f9defde8a40d215d4fe1237d570dad9a2655108d992627cc477eede639ce'}},
   {lib: 'bash', tag: 'android-bash-5.3.020-2', local: path.join(root, 'build', 'android-bash', 'out'),
    sha256: {'arm64-v8a': '9e4e42089a6da8b29e57b75d86eea609782f54aa1f2617104dc95eeda8c53188'}},
+  {lib: 'curl_exec', tag: 'android-curl-8.23.0', local: path.join(root, 'build', 'android-curl', 'out'),
+   sha256: {'arm64-v8a': 'e654423f5e42c4344a0cdb801cc98940b2e8cc2d8dcc5ae6f92ace3788d1dd2c'}},
 ];
 
 const REPO = 'joaovcoelho/BRcode';

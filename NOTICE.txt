@@ -59,12 +59,12 @@ git 2.56.0 (android/app/src/main/jniLibs/arm64-v8a/libgit.so and libgit-remote-h
   tarballs) is attached to the release that ships the binaries, and the build scripts are in
   this repository: https://github.com/joaovcoelho/BRcode/releases/tag/android-git-2.56.0-2
 
-OpenSSL 3.5.9 (statically linked into libgit-remote-http.so)
+OpenSSL 3.5.9 (statically linked into libgit-remote-http.so and libcurl_exec.so)
   Built from the unmodified upstream release by scripts/build-android-curl.sh.
   Copyright (c) The OpenSSL Project Authors. Licensed under the Apache License, Version 2.0
   (assets/licenses/Apache-2.0.txt). https://openssl-library.org/
 
-curl 8.23.0 (libcurl, statically linked into libgit-remote-http.so)
+curl 8.23.0 (libcurl, statically linked into libgit-remote-http.so; and the curl command, libcurl_exec.so)
   Built from the unmodified upstream release by scripts/build-android-curl.sh.
   Copyright (c) Daniel Stenberg, <daniel@haxx.se>, and many contributors.
   Licensed under the curl license (MIT/X derivate): permission to use, copy, modify and
@@ -175,5 +175,6 @@ lib/libgcc_s.so.1)
   Copyright (C) Free Software Foundation, Inc.
   Licensed under the GNU General Public License, version 3 or later (assets/licenses/GPL-3.0.txt),
   with the GCC Runtime Library Exception 3.1 (assets/licenses/GCC-RLE-3.1.txt).
-  Source: https://gcc.gnu.org/pub/gcc/releases/gcc-15.2.0/gcc-15.2.0.tar.xz and Alpine's build
-  recipe and patches, https://gitlab.alpinelinux.org/alpine/aports/-/tree/3.23-stable/main/gcc
+  Source offer: the complete corresponding source (gcc-15.2.0.tar.xz with its signature, and
+  Alpine's build recipe and patches for 15.2.0-r2) is attached to the release that ships the
+  binaries: https://github.com/joaovcoelho/BRcode/releases/tag/musl-gcc-runtime-15.2.0-r2
