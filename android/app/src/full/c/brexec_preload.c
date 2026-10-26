@@ -96,8 +96,10 @@ __attribute__((visibility("default"))) int posix_spawnp(pid_t *pid, const char *
                                                         const posix_spawn_file_actions_t *actions,
                                                         const posix_spawnattr_t *attr, char *const argv[],
                                                         char *const envp[]) {
-  char *found = strchr(file, '/') ? 0 : brcode_which(file);
-  int r = posix_spawn(pid, found ? found : file, actions, attr, argv, envp);
+  if (strchr(file, '/')) return posix_spawn(pid, file, actions, attr, argv, envp);
+  char *found = brcode_which(file);
+  if (!found) return ((spawn_fn)dlsym(RTLD_NEXT, "posix_spawnp"))(pid, file, actions, attr, argv, envp);
+  int r = posix_spawn(pid, found, actions, attr, argv, envp);
   free(found);
   return r;
 }

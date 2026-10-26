@@ -13,12 +13,13 @@ import * as path from 'path';
 
 const PIP = path.resolve(__dirname, '../brcode-pip.py');
 
-test('pip wraps only the console scripts it installed, not npm programs in the same bin', () => {
+test('pip wraps only the Python console scripts it installed, not native ones or npm programs', () => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'brpy-'));
   const distInfo = path.join(base, 'lib/python3.13/site-packages/httpie-3.2.4.dist-info');
   fs.mkdirSync(distInfo, {recursive: true});
   fs.mkdirSync(path.join(base, 'bin'));
-  fs.writeFileSync(path.join(distInfo, 'RECORD'), '../../../bin/http,sha256=x,1\n');
+  fs.writeFileSync(path.join(distInfo, 'RECORD'), '../../../bin/http,sha256=x,1\n../../../bin/ruff,sha256=x,1\n');
+  fs.writeFileSync(path.join(base, 'bin/ruff'), '\x7fELF');
   fs.writeFileSync(path.join(base, 'bin/http'), '#!python\n');
   fs.writeFileSync(path.join(base, 'bin/claude'), '\x7fELF');
 

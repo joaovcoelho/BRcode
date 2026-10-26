@@ -76,6 +76,9 @@ int main(void) {
   put(files, "gone-py", "#!/opt/nowhere/python3\n");
   put(files, "gone-node", "#!/opt/nowhere/node\n");
   put(files, "tool", "\177ELF-app");
+  put(files, "venv-py", "\177ELF-venv");
+  put(files, "venv-script", "#!venv-py\n");
+  put(files, "plain", "echo hi\n");
   put(lib, "outside.sh", "#!/bin/sh\n");
   setenv("BRCODE_FILES", files, 1);
   setenv("PATH", bin, 1);
@@ -94,7 +97,12 @@ int main(void) {
   snprintf(w, sizeof(w), "%s/brexec | %s/brexec %s/tool a1", bin, bin, files);
   check(files, "tool", w);
   check(lib, "outside.sh", 0); /* outside app storage, interpreter present: Linux runs it as is */
+  if (chdir(files) != 0) return 2;
+  snprintf(w, sizeof(w), "%s/brexec | %s/brexec venv-py %s/venv-script a1", bin, bin, files);
+  check(files, "venv-script", w);
+  snprintf(w, sizeof(w), "/system/bin/sh | /system/bin/sh %s/plain a1", files);
+  check(files, "plain", w);
   if (fails) return 1;
-  printf("brexec rewrite: 8 cases ok\n");
+  printf("brexec rewrite: 10 cases ok\n");
   return 0;
 }

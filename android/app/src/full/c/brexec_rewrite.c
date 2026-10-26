@@ -80,10 +80,10 @@ static int brcode_step(const char *path, char *const argv[], const char **npath,
   if (fd < 0) return 0;
   ssize_t got = read(fd, head, sizeof(head) - 1);
   close(fd);
-  if (got < 4) return 0;
+  if (got <= 0) return 0;
   head[got] = 0;
 
-  if (head[0] == '#' && head[1] == '!') {
+  if (got >= 2 && head[0] == '#' && head[1] == '!') {
     char *line = head + 2, *nl = strchr(line, '\n');
     if (!nl) return 0;
     *nl = 0;
@@ -97,20 +97,21 @@ static int brcode_step(const char *path, char *const argv[], const char **npath,
       if (*line) arg = line;
     }
     const char *base = strrchr(interp, '/') ? strrchr(interp, '/') + 1 : interp;
-    int usable = access(interp, X_OK) == 0 && !brcode_in_app(interp);
-    if (usable && !brcode_in_app(path)) return 0; /* Linux would run it as is */
+    int exists = access(interp, X_OK) == 0;
+    if (exists && !brcode_in_app(interp) && !brcode_in_app(path)) return 0; /* Linux would run it as is */
     char *heads[8];
     size_t nheads = 0;
     if (strcmp(base, "env") == 0 && arg) {
       if (strncmp(arg, "-S", 2) == 0 && (arg[2] == ' ' || arg[2] == '\t')) arg += 3;
       while (*arg == ' ' || *arg == '\t') arg++;
-      char *word = strtok(arg, " \t");
+      char *rest;
+      char *word = strtok_r(arg, " \t", &rest);
       char *prog = word ? brcode_which(word) : 0;
       if (!prog) return 0;
       heads[nheads++] = prog;
-      while (nheads < 7 && (word = strtok(0, " \t"))) heads[nheads++] = strdup(word);
+      while (nheads < 7 && (word = strtok_r(0, " \t", &rest))) heads[nheads++] = strdup(word);
     } else {
-      char *prog = usable ? strdup(interp) : strcmp(base, "sh") == 0 ? strdup("/system/bin/sh") : brcode_which(base);
+      char *prog = exists ? strdup(interp) : strcmp(base, "sh") == 0 ? strdup("/system/bin/sh") : brcode_which(base);
       if (!prog) return 0;
       heads[nheads++] = prog;
       if (arg) heads[nheads++] = strdup(arg);
@@ -120,16 +121,19 @@ static int brcode_step(const char *path, char *const argv[], const char **npath,
     return *nargv != 0;
   }
 
-  if (memcmp(head, "\177ELF", 4) == 0 && brcode_in_app(path)) {
+  if (!brcode_in_app(path)) return 0;
+  char *runner;
+  if (got >= 4 && memcmp(head, "\177ELF", 4) == 0) {
     const char *files = getenv("BRCODE_FILES");
-    char *brexec = files ? brcode_join(files, strlen(files), "bin/brexec") : 0;
-    if (!brexec || access(brexec, X_OK) != 0) return 0;
-    char *heads[1] = {brexec};
-    *npath = brexec;
-    *nargv = brcode_argv(heads, 1, path, argv);
-    return *nargv != 0;
+    runner = files ? brcode_join(files, strlen(files), "bin/brexec") : 0;
+    if (!runner || access(runner, X_OK) != 0) return 0;
+  } else {
+    /* No #!: shells run it with sh, as execvp does on ENOEXEC. */
+    runner = strdup("/system/bin/sh");
   }
-  return 0;
+  *npath = runner;
+  *nargv = brcode_argv(&runner, 1, path, argv);
+  return *nargv != 0;
 }
 
 /* Allocations live until the exec. */

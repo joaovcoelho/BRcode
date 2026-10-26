@@ -68,13 +68,22 @@ def script_owners(base):
     return owners
 
 
+def is_script(path):
+    # Native console scripts (ruff, uv) run from PATH.
+    try:
+        with open(path, 'rb') as f:
+            return f.read(4) != b'\x7fELF'
+    except OSError:
+        return False
+
+
 def write_pybin():
     base = os.environ.get('PYTHONUSERBASE')
     if not base:
         return
     lines = []  # pip and pip3 stay the shell functions that wrap this script
     for name, python in sorted(script_owners(base).items()):
-        if VALID_NAME.match(name) and name not in ('pip', 'pip3') and os.path.isfile(os.path.join(base, 'bin', name)):
+        if VALID_NAME.match(name) and name not in ('pip', 'pip3') and is_script(os.path.join(base, 'bin', name)):
             lines.append(f'{name}() {{ {python} "$PYTHONUSERBASE/bin/{name}" "$@"; }}\n')
     os.makedirs(base, exist_ok=True)
     with open(os.path.join(base, 'brcode-pybin.sh'), 'w') as f:

@@ -110,6 +110,9 @@ int execve(const char *path, char *const argv[], char *const envp[])
 }
 EOF
   [ "$(grep -c '^hidden' "$src/musl/src/process/brcode_exec_rewrite.c")" = 2 ] || { echo "exec layer patch did not apply"; exit 1; }
+  # The rewrite (realpath) needs ~17 KB of the child's stack, which posix_spawn sizes for execve alone.
+  sed -i.orig 's#^\tchar stack\[1024+PATH_MAX\];#\tchar stack[32768+PATH_MAX];#' "$src/musl/src/process/posix_spawn.c"
+  grep -q 'stack\[32768+PATH_MAX\]' "$src/musl/src/process/posix_spawn.c" || { echo "posix_spawn stack patch did not apply"; exit 1; }
   # LD_PRELOAD names the bionic exec layer: musl must not load it, but keeps it for bionic children.
   sed -i.orig 's#^\t\tenv_preload = getenv("LD_PRELOAD");#&\n\t\tif (env_preload \&\& strstr(env_preload, "libbrexec-preload")) env_preload = 0;#' "$src/musl/ldso/dynlink.c"
   grep -q 'strstr(env_preload, "libbrexec-preload")' "$src/musl/ldso/dynlink.c" || { echo "LD_PRELOAD patch did not apply"; exit 1; }
