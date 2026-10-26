@@ -9,6 +9,10 @@
  * Android refuses exec of app-storage files (W^X), so a script runs as "interpreter script" and a
  * program runs as "BRCODE_FILES/bin/brexec program". Linux paths Android lacks (/usr/bin/env,
  * /bin/bash), as a program or as an interpreter, are found on PATH by name.
+ *
+ * brcode_map_path is BRcode's Linux file layout: the top-level directories Android does not have
+ * (/usr, /lib, /etc, ...) live under BRCODE_FILES/alpine, where apk installs Alpine packages. BRcode's
+ * musl applies it to every path it passes to the kernel.
  */
 
 #include <fcntl.h>
@@ -72,6 +76,37 @@ static char **brcode_argv(char **head, size_t heads, const char *file, char *con
   out[heads] = (char *)file;
   for (size_t i = 1; i < n; i++) out[heads + i] = argv[i];
   return out;
+}
+
+#ifdef BRCODE_ALPINE_ROOT
+#define brcode_alpine_parts(files) "", BRCODE_ALPINE_ROOT
+#else
+#define brcode_alpine_parts(files) (files), "/alpine"
+#endif
+
+/* No libc beyond string calls: musl's loader maps paths before it is relocated or has TLS. */
+const char *brcode_map_path(const char *path, char *buf, size_t size) {
+  static const char dirs[][5] = {"usr", "lib", "etc", "var", "opt", "tmp", "sbin", "run"};
+  if (!path || path[0] != '/') return path;
+  for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++) {
+    size_t len = strlen(dirs[i]);
+    if (strncmp(path + 1, dirs[i], len) != 0 || (path[len + 1] != '/' && path[len + 1] != 0)) continue;
+#ifndef BRCODE_ALPINE_ROOT
+    const char *files = getenv("BRCODE_FILES");
+    if (!files) return path;
+#endif
+    const char *parts[] = {brcode_alpine_parts(files), path};
+    size_t used = 0;
+    for (size_t p = 0; p < 3; p++) {
+      size_t n = strlen(parts[p]);
+      if (used + n >= size) return path;
+      memcpy(buf + used, parts[p], n);
+      used += n;
+    }
+    buf[used] = 0;
+    return buf;
+  }
+  return path;
 }
 
 static char *brcode_missing_linux_program(const char *path) {
@@ -157,6 +192,12 @@ int brcode_exec_rewrite(const char *path, char *const argv[], const char **npath
   for (int hop = 0; hop < BRCODE_MAX_HOPS && path; hop++) {
     const char *p;
     char **a;
+    char buf[PATH_MAX];
+    const char *real = brcode_map_path(path, buf, sizeof buf);
+    if (real != path && access(real, F_OK) == 0) {
+      path = strdup(real);
+      changed = 1;
+    }
     if (!brcode_step(path, argv, &p, &a)) break;
     path = p;
     argv = a;

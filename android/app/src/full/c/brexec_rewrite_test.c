@@ -19,6 +19,7 @@
 
 int brcode_exec_rewrite(const char *path, char *const argv[], const char **npath, char ***nargv);
 size_t brcode_patch_trapped_syscalls(uint32_t *code, size_t words);
+const char *brcode_map_path(const char *path, char *buf, size_t size);
 
 static int fails;
 
@@ -125,7 +126,36 @@ int main(void) {
       fails++;
     }
   }
+  {
+    char buf[900], want[900];
+    const char *cases[][2] = {{"/usr/include/stdio.h", "/alpine/usr/include/stdio.h"}, {"/etc", "/alpine/etc"},
+                              {"/bin/sh", 0}, {"/usrx/a", 0}, {"rel/usr", 0}, {"/system/lib", 0}};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+      const char *got = brcode_map_path(cases[i][0], buf, sizeof buf);
+      snprintf(want, sizeof want, "%s%s", files, cases[i][1] ? cases[i][1] : "");
+      if (cases[i][1] ? strcmp(got, want) != 0 : got != cases[i][0]) {
+        fprintf(stderr, "FAIL map %s -> %s\n", cases[i][0], got);
+        fails++;
+      }
+    }
+    char alpine_bin[900];
+    snprintf(alpine_bin, sizeof alpine_bin, "%s/alpine/usr/bin", files);
+    snprintf(w, sizeof w, "%s/alpine", files);
+    mkdir(w, 0700);
+    snprintf(w, sizeof w, "%s/alpine/usr", files);
+    mkdir(w, 0700);
+    mkdir(alpine_bin, 0700);
+    put(alpine_bin, "tool", "\177ELF-alpine");
+    char *argv[] = {"tool", "a1", 0};
+    const char *np;
+    char **na;
+    snprintf(w, sizeof w, "%s/brexec", bin);
+    if (!brcode_exec_rewrite("/usr/bin/tool", argv, &np, &na) || strcmp(np, w) != 0 || !strstr(na[1], "/alpine/usr/bin/tool")) {
+      fprintf(stderr, "FAIL /usr/bin/tool does not run from the Alpine layout\n");
+      fails++;
+    }
+  }
   if (fails) return 1;
-  printf("brexec rewrite: 12 cases ok\n");
+  printf("brexec rewrite: 14 cases ok\n");
   return 0;
 }
