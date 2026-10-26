@@ -64,7 +64,6 @@ test('loads from the fixed https origin and blocks other navigation', async () =
 });
 
 test('a host message reaches the page as a same-origin MessageEvent, like a VS Code webview', async () => {
-  // Codex drops any message whose origin is not location.origin; a bare MessageEvent has origin ''.
   injected.length = 0;
   let root!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(() => {
