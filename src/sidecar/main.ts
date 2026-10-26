@@ -19,6 +19,7 @@
 //   -> {type:'log', text} / {type:'activated', id}
 //   -> {type:'hostRequest', id, name, args} <- {type:'hostResult'|'hostError', id, ...}   see hostRequest.ts
 //   <- rpc fallbackInventory -> every unbuilt MainThread method an extension called (mainThread.ts)
+// Extension globalState/workspaceState: vendor MainThreadStorage over JSON files in stateDir (state.ts).
 // Vendor side: PersistentProtocol + RPCProtocol over a unix socket under stateDir/run, to a
 // forked extensionHostProcess that inherits our execArgv (the KTD18 platform preload).
 //
@@ -41,6 +42,7 @@ import {activationEventsOf, configurationDefaults, contributedCommands, scanExte
 import {featureHandlers, isFeatureRequest, learnLanguages, openLanguages, provide, syncDocument} from './features.js';
 import {createHostRequests} from './hostRequest.js';
 import {createActors, type FallbackHit} from './mainThread.js';
+import {createStorage, type ExtensionStorage} from './state.js';
 import {isWebviewRequest, webviewHandlers, webviewRequest} from './webviews.js';
 
 export type StartDTO = {
@@ -67,6 +69,7 @@ const inventory = new Map<string, FallbackHit>();
 let rpc: RPCProtocol | undefined;
 let host: cp.ChildProcess | undefined;
 let current: StartDTO | undefined;
+let storage: ExtensionStorage | undefined;
 let running: Json[] = [];
 let versionId = 1;
 
@@ -140,12 +143,14 @@ const configData = (runnable: Json[]) => ({
   configurationScopes: [],
 });
 
-function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: string, name: string): RPCProtocol {
+function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: string, name: string, state: ExtensionStorage): RPCProtocol {
   const r = new RPCProtocol(protocol);
   const actor = createActors({log, commands, inventory, onActivated: id => emit({type: 'activated', id}), extra: {...featureHandlers(emit), ...webviewHandlers(emit)}});
   for (const id of Object.values(MainContext)) {
     r.set(id, actor(id.sid) as never);
   }
+  // The vendor class only calls getProxy on its IExtHostContext; the RPCProtocol has it.
+  r.set(MainContext.MainThreadStorage, state.createMainThread(r as never));
   r.getProxy(ExtHostContext.ExtHostConfiguration).$initializeConfiguration(configData(running) as never);
   // ponytail: the host only sees the open workspace, but nothing stops extension code from reading
   // other workspaces under filesDir; real isolation needs an Android isolatedProcess (deferred).
@@ -180,7 +185,7 @@ function start(dto: StartDTO): void {
         protocol.send(VSBuffer.fromString(JSON.stringify(initData(dto, runnable, workspaceId, name))));
       } else if (isMessageOfType(msg, MessageType.Initialized)) {
         sub.dispose();
-        rpc = startRpc(protocol, dto, workspaceId, name);
+        rpc = startRpc(protocol, dto, workspaceId, name, storage!);
         emit({
           type: 'initialized',
           pid: host?.pid,
@@ -193,7 +198,8 @@ function start(dto: StartDTO): void {
     });
     server.close(); // one host per sidecar
   });
-  server.listen(socketPath, () => {
+  // State is loaded before the host is forked, so it is there when the first extension activates.
+  const listen = () => server.listen(socketPath, () => {
     host = cp.fork(path.join(DIST, 'out', 'bootstrap-fork.js'), ['--type=extensionHost', '--skipWorkspaceStorageLock'], {
       cwd: dto.posixRoot,
       env: {
@@ -212,9 +218,20 @@ function start(dto: StartDTO): void {
       log(`extension host exited (${code ?? signal})`);
       logInventory();
       hostRequests.rejectAll('extension host exited');
-      process.exit(1);
+      exitAfterFlush(1);
     });
   });
+  createStorage(dto.stateDir, dto.posixRoot, log).then(s => {
+    storage = s;
+    listen();
+  }, err => {
+    log(`extension state failed to load: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  });
+}
+
+function exitAfterFlush(code: number): void {
+  (storage?.storage.close() ?? Promise.resolve()).finally(() => process.exit(code));
 }
 
 const idOf = (e: Json) => (e.identifier as {value: string}).value;
@@ -304,7 +321,7 @@ function onLine(line: string): void {
   } catch {
     return;
   }
-  if (msg.type === 'start' && !host) {
+  if (msg.type === 'start' && !current) {
     start(msg as StartDTO);
   } else if (msg.type === 'document' && rpc) {
     const d = msg as {uri?: unknown; text?: unknown; versionId?: unknown};
@@ -330,7 +347,8 @@ process.stdin.on('data', (chunk: string) => {
 // Hermes went away (kill or app death): take the host down with us.
 process.stdin.on('end', () => {
   hostRequests.rejectAll('stdin closed');
+  host?.removeAllListeners('exit'); // exit 0 here, not 1 from the host exit handler
   host?.kill();
-  process.exit(0);
+  exitAfterFlush(0);
 });
 emit({type: 'VSCODE_EXTHOST_IPC_READY', pid: process.pid});
