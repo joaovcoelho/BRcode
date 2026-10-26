@@ -221,7 +221,7 @@ function start(dto: StartDTO): void {
       exitAfterFlush(1);
     });
   });
-  createStorage(dto.stateDir, workspaceId).then(s => {
+  createStorage(dto.stateDir, dto.posixRoot, log).then(s => {
     storage = s;
     listen();
   }, err => {
@@ -322,7 +322,7 @@ function onLine(line: string): void {
   } catch {
     return;
   }
-  if (msg.type === 'start' && !host) {
+  if (msg.type === 'start' && !current) {
     start(msg as StartDTO);
   } else if (msg.type === 'document' && rpc) {
     const d = msg as {uri?: unknown; text?: unknown; versionId?: unknown};
