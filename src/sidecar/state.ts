@@ -127,7 +127,6 @@ class FileStorageService extends AbstractStorageService {
     return false;
   }
 
-  /** Writes what is pending and closes both files; call before the process exits. */
   async close(): Promise<void> {
     this.stopFlushWhenIdle();
     this.emitWillSaveState(WillSaveStateReason.SHUTDOWN);

@@ -102,7 +102,6 @@ res.push(await a2.main.$initializeExtensionStorage(false, 'pub.ext'));
 await a2.s.storage.close();
 console.log(JSON.stringify(res));`);
     expect(out.map(parse)).toEqual([{g: 1}, null, {w: 'A'}]);
-    // one flat dir per root, keyed by a hash of the full path, never by the folder name
     expect(workspaceDirs(dir)).toEqual([expect.stringMatching(/^[0-9a-f]{16}$/), expect.stringMatching(/^[0-9a-f]{16}$/)]);
   });
 
@@ -192,7 +191,6 @@ await s.storage.close();
 console.log(JSON.stringify({value, logs}));`);
     expect(JSON.parse(out.value)).toEqual({g: 2});
     expect(out.logs).toEqual([expect.stringContaining('EACCES')]);
-    // close() wrote the kept value once the directory was writable again
     expect(JSON.parse(fs.readFileSync(path.join(global, 'state.json'), 'utf8'))['pub.ext']).toBe('{"g":2}');
     expect(fs.readdirSync(global)).toEqual(['state.json']);
   });

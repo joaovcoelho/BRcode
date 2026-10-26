@@ -230,7 +230,6 @@ function start(dto: StartDTO): void {
   });
 }
 
-/** Writes pending extension state, then exits. */
 function exitAfterFlush(code: number): void {
   (storage?.storage.close() ?? Promise.resolve()).finally(() => process.exit(code));
 }
