@@ -36,7 +36,8 @@ export function shellEnv(): {[k: string]: string} {
   const dirs = NativeBRCoreApp.appDirs();
   const files = dirs.appRoot;
   return {
-    PATH: `${files}/bin:/system/bin`,
+    // home/.local/bin: npm -g and pip --user programs.
+    PATH: `${files}/bin:${files}/home/.local/bin:/system/bin`,
     HOME: `${files}/home`,
     TMPDIR: dirs.tmpDir,
     LD_LIBRARY_PATH: dirs.nativeLibDir,

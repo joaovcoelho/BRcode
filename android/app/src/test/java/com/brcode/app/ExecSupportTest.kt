@@ -148,20 +148,26 @@ class ExecSupportTest {
   }
 
   @Test
-  fun npmBinsRunNativeProgramsThroughTheLoaderOnlyInFull() {
-    for (rc in listOf(BASHRC, MKSHRC)) {
-      assertTrue(rc.contains("\\177ELF"))
-      assertTrue(rc.contains("__brcode_nativebin"))
-      // Play policy: the shared profile never names the loader.
-      assertFalse(rc.contains("brexec"))
+  fun npmBinsWrapOnlyNodeScripts() {
+    val prefix = Files.createTempDirectory("local").toFile()
+    try {
+      val modules = File(prefix, "lib/node_modules").apply { mkdirs() }
+      File(modules, "cli.js").writeText("#!/usr/bin/env node\n")
+      File(modules, "native").writeText("\u007FELF")
+      val bin = File(prefix, "bin").apply { mkdirs() }
+      Files.createSymbolicLink(File(bin, "js").toPath(), File("../lib/node_modules/cli.js").toPath())
+      Files.createSymbolicLink(File(bin, "native").toPath(), File("../lib/node_modules/native").toPath())
+      File(bin, "http").writeText("#!python\n")
+      val rc = File(prefix, "rc").apply { writeText(BASHRC) }
+      val out = ProcessBuilder("bash", "-c", ". \"$1\"; for n in js native http; do echo \"${'$'}n=${'$'}(type -t ${'$'}n)\"; done", "-", rc.path)
+        .apply { environment()["npm_config_prefix"] = prefix.path }
+        .start().inputStream.bufferedReader().readText()
+      assertEquals("js=function\nnative=\nhttp=\n", out)
+    } finally {
+      prefix.deleteRecursively()
     }
-    val loaderRc = FlavorSupport.loaderRcLines(File("/f"))
-    if (FlavorSupport.HAS_LOADER) {
-      assertTrue(loaderRc.contains("__brcode_nativebin() { eval"))
-      assertTrue(loaderRc.contains("/f/bin/brexec"))
-    } else {
-      assertEquals("", loaderRc)
-    }
+    // Play policy: the shared profile never names the loader.
+    assertFalse(BASHRC.contains("brexec") || MKSHRC.contains("brexec"))
   }
 
   @Test

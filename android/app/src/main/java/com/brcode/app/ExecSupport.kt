@@ -91,12 +91,11 @@ private val TOOLS_RC =
       n=${'$'}{f##*/}
       [ -f "${'$'}f" ] && __brcode_valid "${'$'}n" || continue
       case "${'$'}n" in npm|npx) continue;; esac
-      # A native program (claude) is wrapped by the full flavor's __brcode_nativebin; play has none.
-      if [ "${'$'}(head -c 4 "${'$'}f" 2>/dev/null)" = "${'$'}(printf '\177ELF')" ]; then
-        type __brcode_nativebin >/dev/null 2>&1 && __brcode_nativebin "${'$'}n"
-      else
-        eval "${'$'}n() { node \"\${'$'}npm_config_prefix/bin/${'$'}n\" \"\${'$'}@\"; }"
-      fi
+      # pip installs into the same bin.
+      case "${'$'}(readlink "${'$'}f")" in *node_modules/*) ;; *) continue;; esac
+      # Native programs run from PATH (full flavor exec layer).
+      [ "${'$'}(head -c 4 "${'$'}f" 2>/dev/null)" = "${'$'}(printf '\177ELF')" ] && continue
+      eval "${'$'}n() { node \"\${'$'}npm_config_prefix/bin/${'$'}n\" \"\${'$'}@\"; }"
     done
   }
   # Play build: no native code. Removes *.node files and fails the command that brought them.
@@ -378,8 +377,12 @@ fun toolEnv(filesDir: File, flavor: String): Map<String, String> {
     "npm_config_update_notifier" to "false",
     "npm_config_fund" to "false",
     "npm_config_audit" to "false",
+    // Node packages (clipboardy, in gemini-cli) refuse to load on Android outside Termux.
+    "TERMUX_VERSION" to TERMUX_COMPAT_VERSION,
   )
 }
+
+const val TERMUX_COMPAT_VERSION = "0.118.3"
 
 /** "play" or "full": the native-code block in the shell functions keys on it. */
 const val BUILD_FLAVOR = BuildConfig.FLAVOR
@@ -389,7 +392,7 @@ const val BUILD_FLAVOR = BuildConfig.FLAVOR
  * eyeballs gives each connect attempt 250 ms. The AVD has no IPv6 and its IPv4 connect is slower
  * than that, so dual-stack hosts (the Open VSX CDN) timed out; mobile data does the same.
  * ponytail: one fixed 2500 ms for every child; a setting if a network needs another value.
- * preload is filesDir/bin/brcode-node-preload.cjs (POSIX id calls, loader routing), when present.
+ * preload is filesDir/bin/brcode-node-preload.cjs (POSIX id calls, npm Linux musl), when present.
  */
 fun nodeEnv(existing: String?, preload: String? = null): Map<String, String> {
   val options = existing?.takeIf { it.isNotBlank() }?.split(' ')?.filter { it.isNotEmpty() }.orEmpty()
