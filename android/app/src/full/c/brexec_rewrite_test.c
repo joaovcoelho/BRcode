@@ -62,8 +62,8 @@ int main(void) {
   snprintf(bin, sizeof(bin), "%s/bin", files);
   mkdir(files, 0700);
   mkdir(bin, 0700);
-  const char *linked[] = {"brexec", "node"};
-  for (int i = 0; i < 2; i++) {
+  const char *linked[] = {"brexec", "node", "brtool"};
+  for (int i = 0; i < 3; i++) {
     put(lib, linked[i], "\177ELF-lib");
     snprintf(target, sizeof(target), "%s/%s", lib, linked[i]);
     snprintf(link, sizeof(link), "%s/%s", bin, linked[i]);
@@ -97,12 +97,22 @@ int main(void) {
   snprintf(w, sizeof(w), "%s/brexec | %s/brexec %s/tool a1", bin, bin, files);
   check(files, "tool", w);
   check(lib, "outside.sh", 0); /* outside app storage, interpreter present: Linux runs it as is */
+  {
+    char *argv[] = {"brtool", "a1", 0};
+    const char *np;
+    char **na;
+    snprintf(w, sizeof(w), "%s/brtool", bin);
+    if (!brcode_exec_rewrite("/usr/local/bin/brtool", argv, &np, &na) || strcmp(np, w) != 0 || na != argv) {
+      fprintf(stderr, "FAIL /usr/local/bin/brtool is not found on PATH\n");
+      fails++;
+    }
+  }
   if (chdir(files) != 0) return 2;
   snprintf(w, sizeof(w), "%s/brexec | %s/brexec venv-py %s/venv-script a1", bin, bin, files);
   check(files, "venv-script", w);
   snprintf(w, sizeof(w), "/system/bin/sh | /system/bin/sh %s/plain a1", files);
   check(files, "plain", w);
   if (fails) return 1;
-  printf("brexec rewrite: 10 cases ok\n");
+  printf("brexec rewrite: 11 cases ok\n");
   return 0;
 }

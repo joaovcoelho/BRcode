@@ -28,6 +28,8 @@
 #include <elf.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
+#include <ucontext.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -234,6 +236,33 @@ static void *build_stack(const Elf64_Ehdr *eh, uintptr_t bias, uintptr_t phdr_ad
   return out;
 }
 
+/* What execve resets: bionic's handlers and alternate signal stack must not reach the program. */
+static void reset_signals_like_exec(void) {
+  stack_t off = {.ss_flags = SS_DISABLE};
+  sigaltstack(&off, NULL);
+  for (int sig = 1; sig < NSIG; sig++) {
+    struct sigaction old;
+    if (sigaction(sig, NULL, &old) == 0 && old.sa_handler != SIG_IGN && old.sa_handler != SIG_DFL) {
+      struct sigaction dfl = {.sa_handler = SIG_DFL};
+      sigaction(sig, &dfl, NULL);
+    }
+  }
+}
+
+/*
+ * Android's app seccomp filter kills a process on syscalls bionic never makes. As in BRcode's musl
+ * (build-musl.sh), such a call fails with ENOSYS instead. No libc calls: the program owns TLS now.
+ */
+static void enosys_on_seccomp(int sig, siginfo_t *si, void *ctx) {
+  (void)sig;
+  if (si->si_code != SYS_SECCOMP) return;
+#if defined(__aarch64__)
+  ((ucontext_t *)ctx)->uc_mcontext.regs[0] = (uint64_t)-ENOSYS;
+#elif defined(__x86_64__)
+  ((ucontext_t *)ctx)->uc_mcontext.gregs[REG_RAX] = -ENOSYS;
+#endif
+}
+
 static _Noreturn void jump_to(uintptr_t entry, void *sp) {
 #if defined(__aarch64__)
   __asm__ volatile(
@@ -329,5 +358,8 @@ int main(int argc, char **argv, char **envp) {
 
   void *sp = build_stack(&eh, bias, phdr_addr, path, child_argv, envp);
   close(fd);
+  reset_signals_like_exec();
+  struct sigaction sys = {.sa_sigaction = enosys_on_seccomp, .sa_flags = SA_SIGINFO | SA_RESTART};
+  sigaction(SIGSYS, &sys, NULL);
   jump_to(bias + eh.e_entry, sp);
 }

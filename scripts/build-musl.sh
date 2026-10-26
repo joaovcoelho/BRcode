@@ -6,6 +6,8 @@
 #
 # Also stages the runtime libraries musl programs expect from the system (zlib built here, Alpine's
 # libstdc++ and libgcc_s) in build/android-musl/out/<abi>/; fetch-android-python-musl.js ships them.
+# The Alpine packages come from the BRcode release GCC_RUNTIME_TAG (Alpine keeps only the newest
+# revision), which also holds their GPL corresponding source; downloading it needs gh and GH_TOKEN.
 #
 # Needs the Android NDK (clang + lld only; musl brings its own headers). Set ANDROID_NDK_HOME or pass
 # it as $1; otherwise the newest NDK under ANDROID_HOME/ndk is used.
@@ -16,6 +18,7 @@ MUSL_SHA256=d585fd3b613c66151fc3249e8ed44f77020cb5e6c1e635a616d3f9f82460512a
 ZLIB=1.3.2
 ZLIB_SHA256=bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16
 GCC_RUNTIME=15.2.0-r2
+GCC_RUNTIME_TAG=musl-gcc-runtime-$GCC_RUNTIME
 LIBSTDCXX_SHA256=10d72e25f6fcc0f3d9fdd801c9bdaed81d6e836aa2b65b63f25d2d97f860a7d1
 LIBGCC_SHA256=eaaafda78fde1c904e1741680ddea91649f051e29a343152c8a4327605704b0f
 # ponytail: the package path is fixed; a secondary Android user (/data/user/10) gets no DNS until
@@ -34,11 +37,14 @@ tc="$ndk/toolchains/llvm/prebuilt/$host"
 cache="$repo/build/android-musl"
 mkdir -p "$cache"
 
-# fetch <url> <sha256>: downloads into the cache once, then checks the pinned digest.
+# fetch <url | release:asset> <sha256>: downloads into the cache once, then checks the pinned digest.
 fetch() {
-  local file="$cache/${1##*/}"
+  local file="$cache/${1##*[/:]}"
   if [ ! -f "$file" ] || [ "$(shasum -a 256 "$file" | cut -d' ' -f1)" != "$2" ]; then
-    curl -fsSL -o "$file" "$1"
+    case "$1" in
+      release:*) gh release download "$GCC_RUNTIME_TAG" -R joaovcoelho/BRcode -p "${1#release:}" -D "$cache" --clobber ;;
+      *) curl -fsSL -o "$file" "$1" ;;
+    esac
   fi
   local got
   got="$(shasum -a 256 "$file" | cut -d' ' -f1)"
@@ -48,9 +54,8 @@ fetch() {
 
 musl_tar="$(fetch "https://musl.libc.org/releases/musl-$MUSL.tar.gz" "$MUSL_SHA256")"
 zlib_tar="$(fetch "https://github.com/madler/zlib/releases/download/v$ZLIB/zlib-$ZLIB.tar.gz" "$ZLIB_SHA256")"
-alpine=https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64
-libstdcxx_apk="$(fetch "$alpine/libstdc++-$GCC_RUNTIME.apk" "$LIBSTDCXX_SHA256")"
-libgcc_apk="$(fetch "$alpine/libgcc-$GCC_RUNTIME.apk" "$LIBGCC_SHA256")"
+libstdcxx_apk="$(fetch "release:libstdc++-$GCC_RUNTIME.apk" "$LIBSTDCXX_SHA256")"
+libgcc_apk="$(fetch "release:libgcc-$GCC_RUNTIME.apk" "$LIBGCC_SHA256")"
 
 build() {
   local arch="$1" abi="$2"
@@ -94,21 +99,46 @@ EOF
   sed -e 's#^int brcode_exec_rewrite#hidden int brcode_exec_rewrite#' -e 's#^char \*brcode_which#hidden char *brcode_which#' \
     -e 's#^\#include <fcntl.h>#\#include <features.h>\n&#' \
     "$repo/android/app/src/full/c/brexec_rewrite.c" > "$src/musl/src/process/brcode_exec_rewrite.c"
+  # A program started as "ld.so program" sees the loader as /proc/self/exe, so a self re-exec
+  # (opencode's server) would run the loader with the program's arguments: run the program instead.
   cat > "$src/musl/src/process/execve.c" <<'EOF'
+#include <limits.h>
+#include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 #include "syscall.h"
 
 hidden int brcode_exec_rewrite(const char *path, char *const argv[], const char **npath, char ***nargv);
 
+static char loaded_program[PATH_MAX];
+
+hidden void __brcode_set_loaded_program(const char *path)
+{
+	if (!realpath(path, loaded_program)) loaded_program[0] = 0;
+}
+
+static const char *self_reexec_target(const char *path)
+{
+	char self[PATH_MAX];
+	ssize_t n;
+	if (!loaded_program[0] || (n = readlink("/proc/self/exe", self, sizeof self - 1)) < 0) return path;
+	self[n] = 0;
+	return strcmp(path, self) ? path : loaded_program;
+}
+
 int execve(const char *path, char *const argv[], char *const envp[])
 {
 	const char *np;
 	char **na;
+	path = self_reexec_target(path);
 	if (brcode_exec_rewrite(path, argv, &np, &na))
 		return syscall(SYS_execve, np, na, envp);
 	return syscall(SYS_execve, path, argv, envp);
 }
 EOF
+  sed -i.orig -e 's#^\#include <fcntl.h>$#&\nhidden void __brcode_set_loaded_program(const char *);#' \
+    -e 's#^\t\tapp.name = argv\[0\];$#&\n\t\t__brcode_set_loaded_program(argv[0]);#' "$src/musl/ldso/dynlink.c"
+  [ "$(grep -c __brcode_set_loaded_program "$src/musl/ldso/dynlink.c")" = 2 ] || { echo "loaded program patch did not apply"; exit 1; }
   [ "$(grep -c '^hidden' "$src/musl/src/process/brcode_exec_rewrite.c")" = 2 ] || { echo "exec layer patch did not apply"; exit 1; }
   # The rewrite (realpath) needs ~17 KB of the child's stack, which posix_spawn sizes for execve alone.
   sed -i.orig 's#^\tchar stack\[1024+PATH_MAX\];#\tchar stack[32768+PATH_MAX];#' "$src/musl/src/process/posix_spawn.c"

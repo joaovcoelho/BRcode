@@ -7,8 +7,8 @@
 /*
  * Exec rewrite shared by libbrexec-preload.so (bionic) and BRcode's musl execve (build-musl.sh).
  * Android refuses exec of app-storage files (W^X), so a script runs as "interpreter script" and a
- * program runs as "BRCODE_FILES/bin/brexec program". Linux interpreter paths Android lacks
- * (/usr/bin/env, /bin/bash) are found on PATH.
+ * program runs as "BRCODE_FILES/bin/brexec program". Linux paths Android lacks (/usr/bin/env,
+ * /bin/bash), as a program or as an interpreter, are found on PATH by name.
  */
 
 #include <fcntl.h>
@@ -74,10 +74,25 @@ static char **brcode_argv(char **head, size_t heads, const char *file, char *con
   return out;
 }
 
+static char *brcode_missing_linux_program(const char *path) {
+  static const char *const dirs[] = {"/bin/", "/sbin/", "/usr/bin/", "/usr/sbin/", "/usr/local/bin/"};
+  for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++) {
+    size_t len = strlen(dirs[i]);
+    if (strncmp(path, dirs[i], len) == 0 && !strchr(path + len, '/')) return brcode_which(path + len);
+  }
+  return 0;
+}
+
 static int brcode_step(const char *path, char *const argv[], const char **npath, char ***nargv) {
   char head[256];
   int fd = open(path, O_RDONLY | O_CLOEXEC);
-  if (fd < 0) return 0;
+  if (fd < 0) {
+    char *found = brcode_missing_linux_program(path);
+    if (!found) return 0;
+    *npath = found;
+    *nargv = (char **)argv;
+    return 1;
+  }
   ssize_t got = read(fd, head, sizeof(head) - 1);
   close(fd);
   if (got <= 0) return 0;

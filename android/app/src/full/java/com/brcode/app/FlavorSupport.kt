@@ -47,6 +47,7 @@ object FlavorSupport {
       return
     }
     link(lib, File(ctx.filesDir, "bin/brexec"))
+    File(ctx.filesDir, "bin/uname").apply { writeText(UNAME) }.setExecutable(true)
   }
 
   /**
@@ -139,6 +140,9 @@ object FlavorSupport {
     Os.symlink(target.path, link.path)
   }
 
+  // Installers (antigravity) pick their Android build when `uname -o` says Android, as on Termux;
+  // toybox says Toybox. Runs through the exec layer.
+  private const val UNAME = "#!/system/bin/sh\n/system/bin/uname \"\$@\" | /system/bin/sed 's/Toybox\$/Android/'\n"
   private const val MUSL_FILES = "/data/data/com.brcode.app/files"
   private const val MUSL_LOADER = "ld-musl-aarch64.so.1"
   private const val TAG = "BRDns"
