@@ -4,14 +4,13 @@
  * See LICENSE file for details.
  */
 
-// MainThreadQuickOpen and MainThreadProgress: the vendor extension host asks, Hermes shows the UI.
+// MainThreadQuickOpen: the vendor extension host asks, Hermes shows the UI.
 
 import {untagTitle} from './callerTag.js';
 
 type Ask = (name: string, args: unknown, timeoutMs: number) => Promise<unknown>;
 
 const WAIT = 10 * 60_000;
-const PROGRESS = 10_000;
 
 const pending = new Map<number, {options: any; resolve: (value: unknown) => void}>();
 
@@ -33,10 +32,6 @@ export function quickInputHandlers(ask: Ask, log: (text: string) => void, nameOf
     // eslint-disable-next-line no-control-regex
     const plain = tagged?.replace(/\u0001/g, '');
     return {title: plain, extensionId: extensionName ? extensionId : undefined, extensionName};
-  };
-  // shortcut: cancel is not offered; wire $acceptProgressCanceled when an extension needs it.
-  const progress = (args: unknown) => {
-    ask('progress', args, PROGRESS).catch(() => {});
   };
   return {
     // The host calls $show first and $setItems later, so $show waits for the items.
@@ -95,9 +90,5 @@ export function quickInputHandlers(ask: Ask, log: (text: string) => void, nameOf
         return undefined;
       }
     },
-    'MainThreadProgress.$startProgress': (handle: number, options: any, extensionId?: string) =>
-      progress({handle, title: options?.title, extensionName: extensionId ? nameOf(extensionId) : undefined}),
-    'MainThreadProgress.$progressReport': (handle: number, step: any) => progress({handle, message: step?.message}),
-    'MainThreadProgress.$progressEnd': (handle: number) => progress({handle, done: true}),
   };
 }

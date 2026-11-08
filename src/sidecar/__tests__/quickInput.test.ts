@@ -69,18 +69,6 @@ test('a host error on $input resolves undefined', async () => {
   await expect(h['MainThreadQuickOpen.$input']({})).resolves.toBeUndefined();
 });
 
-test('progress start, report and end send progress requests', () => {
-  const {ask, h} = setup();
-  h['MainThreadProgress.$startProgress'](7, {title: 'Work'});
-  h['MainThreadProgress.$progressReport'](7, {message: 'half'});
-  h['MainThreadProgress.$progressEnd'](7);
-  expect(ask.mock.calls.map(c => [c[0], c[1]])).toEqual([
-    ['progress', {handle: 7, title: 'Work'}],
-    ['progress', {handle: 7, message: 'half'}],
-    ['progress', {handle: 7, done: true}],
-  ]);
-});
-
 test('a tagged title reaches the host as extension id, name and plain title', async () => {
   const {ask, h} = setup(() => Promise.resolve('x'));
   const tagged = '\u0001ext:pub.name\u0001Pick';
