@@ -77,6 +77,7 @@ const RPC_METHODS = new Set([
   'postMessageToWebview',
   'disposeWebviewPanel',
   'fallbackInventory',
+  'terminalEnv',
 ]);
 
 const RPC_TIMEOUT_MS = 2000;

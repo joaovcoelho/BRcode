@@ -5,14 +5,21 @@
  */
 
 // MainThreadTerminalService.$setEnvironmentVariableCollection: what extensions ask to set in terminals.
-// Stored as vendor collections; merge them with the vendor MergedEnvironmentVariableCollection.
+// Stored as vendor collections; merged with the vendor MergedEnvironmentVariableCollection.
 
 import type {IEnvironmentVariableCollection, ISerializableEnvironmentDescriptionMap, ISerializableEnvironmentVariableCollection} from '../../vendor/vscode/src/vs/platform/terminal/common/environmentVariable.js';
+import {MergedEnvironmentVariableCollection} from '../../vendor/vscode/src/vs/platform/terminal/common/environmentVariableCollection.js';
+import type {EnvironmentVariableScope} from '../../vendor/vscode/src/vs/platform/terminal/common/environmentVariable.js';
 import {deserializeEnvironmentDescriptionMap, deserializeEnvironmentVariableCollection} from '../../vendor/vscode/src/vs/platform/terminal/common/environmentVariableShared.js';
 
-// shortcut: not applied to new terminals yet; build a MergedEnvironmentVariableCollection from this
-// map and call applyToProcessEnvironment in the PTY spawn when terminal env lands.
 export const terminalEnvCollections = new Map<string, IEnvironmentVariableCollection>();
+
+/** Same call as the vendor terminalProcessManager makes for a local terminal. Returns a new object. */
+export async function applyTerminalEnv(base: {[k: string]: string}, scope: EnvironmentVariableScope | undefined): Promise<{[k: string]: string}> {
+  const env = {...base};
+  await new MergedEnvironmentVariableCollection(terminalEnvCollections).applyToProcessEnvironment(env, scope);
+  return env;
+}
 
 export function clearTerminalEnv(extensionId: string): void {
   terminalEnvCollections.delete(extensionId);
