@@ -20,5 +20,9 @@ if (!HAVE_ESBUILD && process.env.BRCODE_REQUIRE_EH === '1') {
   const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'brmd-')), 'renderer.js');
   build(out);
   expect(fs.readFileSync(out, 'utf8')).toContain('brcodeRender');
-  expect(fs.readFileSync(path.join(path.dirname(out), 'renderer.css'), 'utf8')).toContain('.hljs-emphasis');
+  const css = fs.readFileSync(path.join(path.dirname(out), 'renderer.css'), 'utf8');
+  expect(css).toContain('.hljs-emphasis');
+  // VS Code's webview default styles come first, so markdown.css can rely on them.
+  expect(css.indexOf('@layer vscode-default')).toBeLessThan(css.indexOf('.hljs-emphasis'));
+  expect(css).toContain('color: var(--vscode-editor-foreground)');
 });

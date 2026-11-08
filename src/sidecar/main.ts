@@ -33,9 +33,12 @@ import * as path from 'path';
 import {fileURLToPath} from 'url';
 import {DisposableStore} from '../../vendor/vscode/src/vs/base/common/lifecycle.js';
 import {VSBuffer} from '../../vendor/vscode/src/vs/base/common/buffer.js';
+import {MarshalledId} from '../../vendor/vscode/src/vs/base/common/marshallingIds.js';
+import {cloneAndChange} from '../../vendor/vscode/src/vs/base/common/objects.js';
 import {URI} from '../../vendor/vscode/src/vs/base/common/uri.js';
 import {PersistentProtocol} from '../../vendor/vscode/src/vs/base/parts/ipc/common/ipc.net.js';
 import {NodeSocket} from '../../vendor/vscode/src/vs/base/parts/ipc/node/ipc.net.js';
+import {CommandsRegistry} from '../../vendor/vscode/src/vs/platform/commands/common/commands.js';
 import {IConfigurationService} from '../../vendor/vscode/src/vs/platform/configuration/common/configuration.js';
 import {MainThreadConfiguration} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadConfiguration.js';
 import {MainThreadSecretState} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadSecretState.js';
@@ -45,18 +48,20 @@ import {isMessageOfType, MessageType} from '../../vendor/vscode/src/vs/workbench
 import {RPCProtocol} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/rpcProtocol.js';
 import {authHandlers} from './auth.js';
 import {type SettingsConfigurationService, updateExtensionSettings} from './configuration.js';
+import {watchWorkspaceFolder} from './fileWatcher.js';
 import {activationEventsOf, contributedCommands, scanExtensions} from './extensions.js';
-import {featureHandlers, isFeatureRequest, learnLanguages, openLanguages, provide, syncDocument} from './features.js';
+import {featureHandlers, isFeatureRequest, languageCommands, learnLanguages, openLanguages, provide, syncDocument} from './features.js';
 import {createHostRequests} from './hostRequest.js';
 import {MainThreadCommands} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadCommands.js';
 import {MainThreadFileSystemEventService} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadFileSystemEventService.js';
 import {MainThreadMessageService} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadMessageService.js';
 import {MainThreadProgress} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadProgress.js';
 import {createActors, type FallbackHit} from './mainThread.js';
-import {clearPendingQuickPicks, quickInputHandlers} from './quickInput.js';
+import {MainThreadQuickOpen} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadQuickOpen.js';
 import {HostSchemeGuardFileSystem} from './fileSystem.js';
 import {createStorage, type ExtensionStorage} from './state.js';
 import {handleInboundUri, urlHandlers} from './uris.js';
+import {workbenchCommands} from './workbenchCommands.js';
 import {applyTerminalEnv, clearTerminalEnv, terminalEnvHandlers} from './terminalEnv.js';
 import {isWebviewRequest, webviewHandlers, webviewRequest} from './webviews.js';
 
@@ -103,6 +108,16 @@ const hostRequests = createHostRequests(emit);
 export function hostRequest(name: string, args: unknown, timeoutMs: number): Promise<unknown> {
   return hostRequests.request(name, args, timeoutMs);
 }
+
+/** Same conversion as vendor contextKeyService.ts stringifyURIs. */
+const stringifyUris = (value: unknown) =>
+  cloneAndChange(value, obj => {
+    if (typeof obj === 'object' && (obj as {$mid?: number}).$mid === MarshalledId.Uri) {
+      return URI.revive(obj).toString();
+    }
+    return obj instanceof URI ? obj.toString() : undefined;
+  });
+const workbench = workbenchCommands(CommandsRegistry, hostRequest, stringifyUris, languageCommands(() => rpc));
 
 function logInventory(): void {
   for (const hit of inventory.values()) {
@@ -155,10 +170,6 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
     ...terminalEnvHandlers(),
     ...urlHandlers(),
     ...authHandlers(hostRequest, () => r.getProxy(ExtHostContext.ExtHostAuthentication) as never, event => r.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(event, 1 /* ActivationKind.Immediate */), path.join(dto.stateDir, 'auth-allowed.json'), log),
-    ...quickInputHandlers(hostRequest, log, id => {
-      const e = running.find(x => idOf(x).toLowerCase() === id.toLowerCase());
-      return (e?.displayName || e?.name) as string | undefined;
-    }),
   }});
   for (const id of Object.values(MainContext)) {
     r.set(id, actor(id.sid) as never);
@@ -171,8 +182,11 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
   adopt(MainContext.MainThreadCommands, state.instantiation.createInstance(MainThreadCommands, r as never));
   adopt(MainContext.MainThreadMessageService, state.instantiation.createInstance(MainThreadMessageService, r as never));
   adopt(MainContext.MainThreadProgress, state.instantiation.createInstance(MainThreadProgress, r as never));
+  adopt(MainContext.MainThreadQuickOpen, state.instantiation.createInstance(MainThreadQuickOpen, r as never));
   // The vendor class sends $initializeConfiguration itself and $acceptConfigurationChanged on every change.
   adopt(MainContext.MainThreadFileSystemEventService, state.instantiation.createInstance(MainThreadFileSystemEventService, r as never));
+  // The vendor workbench watches the open folder recursively; the extension host drops uncorrelated watches inside it and relies on that.
+  adoptedStore.add(watchWorkspaceFolder(state.instantiation, URI.file(dto.posixRoot), log));
   adopt(MainContext.MainThreadConfiguration, state.instantiation.createInstance(MainThreadConfiguration, r as never));
   adopt(MainContext.MainThreadFileSystem, state.instantiation.createInstance(HostSchemeGuardFileSystem, r as never));
   // ponytail: the host only sees the open workspace, but nothing stops extension code from reading
@@ -192,6 +206,7 @@ function start(dto: StartDTO): void {
   running = runnable;
   learnLanguages(runnable);
   emit({type: 'commands', items: contributedCommands(runnable)});
+  runnable.forEach(e => workbench.add(idOf(e), e));
   if (restricted.length) {
     log(`restricted mode: not activating ${restricted.join(', ')} until the folder is trusted`);
   }
@@ -243,13 +258,17 @@ function start(dto: StartDTO): void {
       logInventory();
       adoptedStore.dispose();
       hostRequests.rejectAll('extension host exited');
-      clearPendingQuickPicks();
+      storage?.quickInput.closeAll();
       exitAfterFlush(1);
     });
   });
   updateExtensionSettings({add: runnable, remove: []}, log);
   createStorage(dto.stateDir, dto.posixRoot, log, {
     ask: hostRequest,
+    extensionName: id => {
+      const e = running.find(x => idOf(x).toLowerCase() === id.toLowerCase());
+      return (e?.displayName || e?.name) as string | undefined;
+    },
     extensionIds: () => running.map(idOf),
     activateByEvent: event => rpc?.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(event, 1 /* ActivationKind.Immediate */) ?? Promise.resolve(),
   }).then(async s => {
@@ -292,7 +311,11 @@ async function applyDelta(msg: {disabledExtensionIds?: unknown}): Promise<void> 
   learnLanguages(toAdd);
   updateExtensionSettings({add: toAdd, remove: toRemove}, log);
   const removeIds = toRemove.map(e => e.identifier);
-  toRemove.forEach(e => clearTerminalEnv(idOf(e)));
+  toRemove.forEach(e => {
+    clearTerminalEnv(idOf(e));
+    workbench.remove(idOf(e));
+  });
+  toAdd.forEach(e => workbench.add(idOf(e), e));
   await rpc.getProxy(ExtHostContext.ExtHostExtensionService).$deltaExtensions({
     versionId: ++versionId,
     toAdd: toAdd as never,
@@ -326,6 +349,12 @@ async function handleRpc(msg: {id: number; name: string; args?: unknown}): Promi
     }
     if (isFeatureRequest(msg.name)) {
       emit({type: 'rpcResult', id: msg.id, result: (await provide(rpc, msg.name, msg.args as never)) ?? null});
+      return;
+    }
+    if (msg.name === 'quickInputEvent') {
+      const {id, ...event} = msg.args as {id: number; event: string};
+      storage?.quickInput.dispatch(id, event);
+      emit({type: 'rpcResult', id: msg.id, result: null});
       return;
     }
     if (msg.name === 'terminalEnv') {
@@ -397,7 +426,7 @@ process.stdin.on('data', (chunk: string) => {
 // Hermes went away (kill or app death): take the host down with us.
 process.stdin.on('end', () => {
   hostRequests.rejectAll('stdin closed');
-  clearPendingQuickPicks();
+  storage?.quickInput.closeAll();
   adoptedStore.dispose();
   host?.removeAllListeners('exit'); // exit 0 here, not 1 from the host exit handler
   host?.kill();

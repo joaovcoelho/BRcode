@@ -137,8 +137,17 @@ object FlavorSupport {
   /** Puts the exec layer (brexec_preload.c) in every process the app starts; children inherit it. */
   fun execEnv(ctx: Context): Map<String, String> {
     val preload = File(ctx.applicationInfo.nativeLibraryDir, "libbrexec-preload.so")
-    return if (preload.exists()) mapOf("LD_PRELOAD" to preload.path, "BRCODE_FILES" to ctx.filesDir.path) else emptyMap()
+    if (!preload.exists()) {
+      if (!missingPreloadLogged) {
+        missingPreloadLogged = true
+        Log.w("BRExec", "libbrexec-preload.so missing: installed programs cannot run (stage the loader before building)")
+      }
+      return emptyMap()
+    }
+    return mapOf("LD_PRELOAD" to preload.path, "BRCODE_FILES" to ctx.filesDir.path)
   }
+
+  private var missingPreloadLogged = false
 
   /**
    * Writes filesDir/etc/resolv.conf, the file our musl build reads in place of /etc/resolv.conf

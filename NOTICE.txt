@@ -100,12 +100,12 @@ ripgrep 15.2.0 (android/app/src/main/jniLibs/<abi>/librg.so)
   Licensed under the MIT License or the Unlicense, at your option.
   https://github.com/BurntSushi/ripgrep
 
-jq 1.8.2 (android/app/src/main/jniLibs/<abi>/libjq.so)
-  The upstream static Linux release binary, fetched by scripts/fetch-android-tools.js
-  and run as a separate program. Modified: its set_robust_list and rseq system calls are
-  patched to return ENOSYS, because Android's app seccomp filter kills the process on them.
-  Copyright (c) Stephen Dolan and the jq contributors.
-  Licensed under the MIT License.
+jq 1.8.2 (android/app/src/main/jniLibs/arm64-v8a/libjq.so)
+  Built from the unmodified upstream source tarball by scripts/build-android-jq.sh, statically
+  linked against musl 1.2.6 (MIT) and the bundled Oniguruma (BSD-2-Clause), and run as a separate
+  program. Copyright (c) Stephen Dolan and the jq contributors.
+  Licensed under the MIT License; the bundled decNumber (ICU License) and NetBSD strptime
+  (BSD-2-Clause) terms are in the same text.
   https://github.com/jqlang/jq
 
 npm 11.19.0 (android/app/src/main/assets/npm/npm.zip)

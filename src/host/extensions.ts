@@ -229,6 +229,35 @@ function readText(path: string): Promise<string | null> {
   }
 }
 
+// VS Code matches /^readme(\.txt|\.md|)$/i (extensionManagementService.ts); with no directory listing
+// here, the usual spellings are tried in order.
+const README_NAMES = ['README.md', 'readme.md', 'Readme.md', 'README', 'readme', 'README.txt', 'readme.txt'];
+
+async function firstOf(reads: Promise<string | null>[]): Promise<string | null> {
+  for (const text of await Promise.all(reads)) {
+    if (text !== null) {
+      return text;
+    }
+  }
+  return null;
+}
+
+/** Description (package.json) and README of an installed extension; empty when missing. */
+export async function readInstalledInfo(ext: ExtensionDTO): Promise<{description: string; readme: string}> {
+  const dir = toAbs(ext.location);
+  const read = (name: string) => readText(`${dir}/${name}`).catch(() => null);
+  const [pkg, readme] = await Promise.all([read('package.json'), firstOf(README_NAMES.map(read))]);
+  let description = '';
+  try {
+    const d = JSON.parse(pkg ?? '').description;
+    // A %key% placeholder is localized in package.nls.json: not shown.
+    description = typeof d === 'string' && !d.startsWith('%') ? d : '';
+  } catch {
+    // no readable manifest: no description
+  }
+  return {description, readme: readme ?? ''};
+}
+
 export async function discardDownload(path: string): Promise<void> {
   await runVsix(['remove', extensionsDirAbs(), path.slice(path.lastIndexOf('/') + 1)]);
 }

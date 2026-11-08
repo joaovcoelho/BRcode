@@ -5,7 +5,7 @@
  */
 
 // Bundles VS Code's own markdownRenderer (marked + DOMPurify) for the markdown WebView.
-// Also writes renderer.css next to it: VS Code's markdown.css + highlight.css.
+// Also writes renderer.css next to it: VS Code's webview default styles + markdown.css + highlight.css.
 // usage: node scripts/build-markdown.js [--out <file>]
 // esbuild comes from vendor build/ (installed by vendor npm ci), as in build-eh.js.
 
@@ -14,6 +14,16 @@ const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
 const DEFAULT_OUT = path.join(ROOT, 'android/app/src/main/assets/markdown/renderer.js');
+
+// The base styles VS Code's webview host puts in every webview (colour, font, links, code); markdown.css relies on them.
+function webviewDefaultStyles() {
+  const html = fs.readFileSync(path.join(ROOT, 'vendor/vscode/src/vs/workbench/contrib/webview/browser/pre/index.html'), 'utf8');
+  const m = /defaultStyles\.textContent = `([\s\S]*?)`;/.exec(html);
+  if (!m) {
+    throw new Error('[build-markdown] webview default styles not found in vendor pre/index.html');
+  }
+  return m[1];
+}
 
 function build(outfile = DEFAULT_OUT) {
   const esbuild = require(path.join(ROOT, 'vendor', 'vscode', 'build', 'node_modules', 'esbuild'));
@@ -30,7 +40,7 @@ function build(outfile = DEFAULT_OUT) {
   });
   const media = path.join(ROOT, 'vendor', 'vscode', 'extensions', 'markdown-language-features', 'media');
   const css = ['markdown.css', 'highlight.css'].map(f => fs.readFileSync(path.join(media, f), 'utf8')).join('\n');
-  fs.writeFileSync(path.join(path.dirname(outfile), 'renderer.css'), css);
+  fs.writeFileSync(path.join(path.dirname(outfile), 'renderer.css'), `${webviewDefaultStyles()}\n${css}`);
   console.log(`[build-markdown] ${outfile}: ${(fs.statSync(outfile).size / 1024).toFixed(0)} KB`);
 }
 
@@ -39,4 +49,4 @@ if (require.main === module) {
   build(i === -1 ? undefined : path.resolve(process.argv[i + 1]));
 }
 
-module.exports = {build};
+module.exports = {build, webviewDefaultStyles};

@@ -28,7 +28,7 @@ fi
 
 adb="${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools/adb"
 "$adb" reverse "tcp:$port" "tcp:$port"
-echo "http://127.0.0.1:$port/releases.json" | "$adb" shell run-as com.brcode.app sh -c 'cat > /data/data/com.brcode.app/files/update-feed-url'
+echo "http://127.0.0.1:$port/releases.json" | "$adb" shell "run-as com.brcode.app sh -c 'cat > files/update-feed-url'"
 
 echo "Serving $tmp on 127.0.0.1:$port. Press Ctrl+C to stop."
 echo "Next: restart the debug app (automatic card), or Settings > Check for updates (manual)."

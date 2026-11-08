@@ -1,5 +1,8 @@
 # Vendor patches
 
 Apply with `git apply patches/<name>.patch` after checking out the `vendor/vscode` tag.
+`scripts/vendor-patches.js` applies them in memory while esbuild bundles the sidecar (build-eh and the sidecar tests), so the submodule stays untouched. The build fails when a patch no longer applies.
 
-This directory stays empty until injection cannot win (sealed constructor). Do not edit files inside the submodule working tree.
+Do not edit files inside the submodule working tree.
+
+- `files-nodejs-recursive-watch.patch`: the vendor Node.js file watcher also serves recursive requests (no @parcel/watcher on Android).

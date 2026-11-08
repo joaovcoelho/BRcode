@@ -22,8 +22,9 @@ import {handleWebviewEvent, resetExtWebviews} from './extWebviews';
 import {setMarkers} from './markers';
 import {appendOutput} from './output';
 import {secretDelete, secretGet, secretKeys, secretSet} from './secrets';
-import {clearProgress, inputBox, progress, quickPick} from './quickInput';
+import {clearProgress, clearPrompts, inputBox, progress, quickPick, type QuickInputEvent} from './quickInput';
 import {showMessage} from './messages';
+import {setContextRequest, workbenchCommand} from './workbench';
 
 export type {
   ExtHostSpawnAdapter,
@@ -86,8 +87,14 @@ export async function restartExtHost(): Promise<ExtHostStatusDTO> {
   await stopExtHost();
   resetExtWebviews();
   clearProgress();
+  clearPrompts();
   return startExtHost();
 }
+
+/** The card's answers go to the sidecar's QuickInputAdapter; a failed send leaves the card to the user's dismiss. */
+const sendQuickInputEvent = (id: number, event: QuickInputEvent) => {
+  invokeMainThread('quickInputEvent', {id, ...event}).catch(() => {});
+};
 
 export function describeExtHostStatus(status: ExtHostStatusDTO): string {
   const posixRoot = getPublishedIdentity()?.posixRoot;
@@ -146,10 +153,12 @@ export function wireExtHostSidecar(): void {
   service.setHostRequestHandler('secretSet', args => secretSet(args));
   service.setHostRequestHandler('secretDelete', args => secretDelete(args));
   service.setHostRequestHandler('secretKeys', args => secretKeys(args));
-  service.setHostRequestHandler('quickPick', args => quickPick(args));
-  service.setHostRequestHandler('inputBox', args => inputBox(args));
+  service.setHostRequestHandler('quickPick', args => void quickPick(args, sendQuickInputEvent));
+  service.setHostRequestHandler('inputBox', args => void inputBox(args, sendQuickInputEvent));
   service.setHostRequestHandler('progress', args => progress(args));
   service.setHostRequestHandler('showMessage', args => showMessage(args));
+  service.setHostRequestHandler('workbenchCommand', args => workbenchCommand(args));
+  service.setHostRequestHandler('setContext', args => setContextRequest(args));
 }
 
 /** KTD27: rescan in the running host through $deltaExtensions; false when it is not ready. */

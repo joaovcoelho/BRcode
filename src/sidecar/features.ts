@@ -19,13 +19,14 @@ import * as fs from 'fs';
 import * as path from 'path';
 import {StringDecoder} from 'string_decoder';
 import {CancellationToken} from '../../vendor/vscode/src/vs/base/common/cancellation.js';
+import type {IPosition} from '../../vendor/vscode/src/vs/editor/common/core/position.js';
 import {URI, type UriComponents} from '../../vendor/vscode/src/vs/base/common/uri.js';
 import {score} from '../../vendor/vscode/src/vs/editor/common/languageSelector.js';
 import {ExtHostContext} from '../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol.js';
 import type {RPCProtocol} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/rpcProtocol.js';
 
 type Json = Record<string, unknown>;
-type Kind = 'completion' | 'hover' | 'definition';
+type Kind = 'completion' | 'hover' | 'definition' | 'references';
 type Provider = {kind: Kind; selector: any};
 type Doc = {text: string; versionId: number; languageId: string};
 
@@ -42,6 +43,7 @@ const languageByExt = new Map<string, string>([
   ['.py', 'python'],
 ]);
 const providers = new Map<number, Provider>();
+const symbolProviders = new Set<number>();
 const docs = new Map<string, Doc>();
 const outputs = new Map<string, {name: string; file: string; offset: number; decoder: StringDecoder}>();
 
@@ -101,8 +103,13 @@ export function featureHandlers(emit: (msg: Json) => void): Record<string, (...a
     'MainThreadLanguageFeatures.$registerCompletionsProvider': register('completion'),
     'MainThreadLanguageFeatures.$registerHoverProvider': register('hover'),
     'MainThreadLanguageFeatures.$registerDefinitionSupport': register('definition'),
+    'MainThreadLanguageFeatures.$registerReferenceSupport': register('references'),
+    'MainThreadLanguageFeatures.$registerNavigateTypeSupport': (handle: number) => {
+      symbolProviders.add(handle);
+    },
     'MainThreadLanguageFeatures.$unregister': (handle: number) => {
       providers.delete(handle);
+      symbolProviders.delete(handle);
     },
     // ponytail: owners are not tracked; the last owner to report a uri wins its markers.
     'MainThreadDiagnostics.$changeMany': (_owner: string, entries: [UriComponents, any[] | undefined][]) => {
@@ -205,6 +212,23 @@ function ranked(kind: Kind, uri: URI, languageId: string): number[] {
     .map(([handle]) => handle);
 }
 
+function openDocument(rpc: RPCProtocol, raw: string, text?: string, versionId?: number): {uri: URI; doc: Doc} | undefined {
+  if (typeof text === 'string') {
+    syncDocument(rpc, raw, text, versionId);
+  }
+  const uri = URI.parse(raw);
+  if (!docs.has(uri.toString()) && uri.scheme === 'file') {
+    try {
+      // A clean buffer never streams: the POSIX mirror holds its saved text.
+      syncDocument(rpc, raw, fs.readFileSync(uri.fsPath, 'utf8'));
+    } catch {
+      return undefined;
+    }
+  }
+  const doc = docs.get(uri.toString());
+  return doc && {uri, doc};
+}
+
 const FEATURES = new Set(['provideCompletionItems', 'provideHover', 'provideDefinition']);
 
 export function isFeatureRequest(name: string): boolean {
@@ -218,22 +242,11 @@ export async function provide(rpc: RPCProtocol, name: string, args: Request): Pr
   if (typeof args?.uri !== 'string') {
     return null;
   }
-  if (typeof args.text === 'string') {
-    syncDocument(rpc, args.uri, args.text, args.versionId);
-  }
-  const uri = URI.parse(args.uri);
-  if (!docs.has(uri.toString()) && uri.scheme === 'file') {
-    try {
-      // A clean buffer never streams: the POSIX mirror holds its saved text.
-      syncDocument(rpc, args.uri, fs.readFileSync(uri.fsPath, 'utf8'));
-    } catch {
-      return null;
-    }
-  }
-  const doc = docs.get(uri.toString());
-  if (!doc) {
+  const open = openDocument(rpc, args.uri, args.text, args.versionId);
+  if (!open) {
     return null;
   }
+  const {uri, doc} = open;
   const lf = rpc.getProxy(ExtHostContext.ExtHostLanguageFeatures);
   const pos = {lineNumber: args.line, column: args.column};
   const none = CancellationToken.None;
@@ -269,3 +282,56 @@ export async function provide(rpc: RPCProtocol, name: string, args: Request): Pr
   }
   return null;
 }
+
+type Handler = (...args: any[]) => Promise<unknown>;
+
+/**
+ * Answers the main-side `_execute*Provider` commands that `vscode.execute*Provider` calls, with
+ * the vendor result shapes (extHostApiCommands.ts). Never throws; no provider means no result.
+ * Not mapped (they keep rejecting): completion, document symbols, formatting and the rest.
+ */
+export function languageCommands(getRpc: () => RPCProtocol | undefined): Record<string, Handler> {
+  const none = CancellationToken.None;
+  const atPosition = (kind: Kind, ask: (lf: ReturnType<typeof proxy>, handle: number, uri: URI, pos: IPosition) => Promise<any>): Handler =>
+    async (uri: URI, pos: IPosition) => {
+      const rpc = getRpc();
+      const open = rpc && openDocument(rpc, uri.toString());
+      if (!open) {
+        return [];
+      }
+      const lf = proxy(rpc);
+      const results = await Promise.all(ranked(kind, open.uri, open.doc.languageId).map(h => withTimeout(ask(lf, h, open.uri, pos))));
+      return results.flatMap(r => r ?? []);
+    };
+  const revived = (items: any[]) => items.map(item => ({...item, uri: URI.revive(item.uri)}));
+  return {
+    _executeReferenceProvider: atPosition('references', async (lf, h, uri, pos) =>
+      revived((await lf.$provideReferences(h, uri, pos, {includeDeclaration: true}, none)) ?? [])),
+    _executeDefinitionProvider: atPosition('definition', async (lf, h, uri, pos) =>
+      revived((await lf.$provideDefinition(h, uri, pos, none)) ?? [])),
+    _executeHoverProvider: atPosition('hover', async (lf, h, uri, pos) => {
+      const hover = await lf.$provideHover(h, uri, pos, undefined, none);
+      return hover ? [hover] : [];
+    }),
+    _executeWorkspaceSymbolProvider: async (query: string) => {
+      const rpc = getRpc();
+      if (!rpc || !query) {
+        return [];
+      }
+      const lf = proxy(rpc);
+      const results = await Promise.all([...symbolProviders].map(async h => {
+        const found = await withTimeout(lf.$provideWorkspaceSymbols(h, query, none));
+        if (found?.cacheId !== undefined) {
+          lf.$releaseWorkspaceSymbols(h, found.cacheId);
+        }
+        return (found?.symbols ?? []).map(({cacheId: _cacheId, ...symbol}) => ({
+          ...symbol,
+          location: {...symbol.location, uri: URI.revive(symbol.location.uri)},
+        }));
+      }));
+      return results.flat();
+    },
+  };
+}
+
+const proxy = (rpc: RPCProtocol) => rpc.getProxy(ExtHostContext.ExtHostLanguageFeatures);

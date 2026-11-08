@@ -72,3 +72,27 @@ test('install tags titles even when the vendor sets Module._load later', () => {
     Object.defineProperty(Module, '_load', saved);
   }
 });
+
+test('a createInputBox title set by the extension untags to that extension, and the extension reads its own title', () => {
+  const {dir, file} = layout();
+  const saved = Object.getOwnPropertyDescriptor(Module, '_load')!;
+  try {
+    install(dir);
+    const sent: unknown[] = [];
+    class Box {
+      set title(value: string | undefined) {
+        sent.push(value);
+      }
+    }
+    const api = {window: {createInputBox: () => new Box(), createQuickPick: () => new Box()}};
+    Module._load = (request: string) => (request === 'vscode' ? api : undefined);
+    const box = Module._load('vscode', {filename: file}, false).window.createInputBox();
+    expect(untagTitle(sent[0] as string)).toEqual({extensionId: 'pub.name', title: undefined});
+    box.title = 'Create branch';
+    expect(untagTitle(sent[1] as string)).toEqual({extensionId: 'pub.name', title: 'Create branch'});
+    expect(box.title).toBe('Create branch');
+    expect(Module._load('vscode', {filename: file}, false).window.createQuickPick()).toBeInstanceOf(Box);
+  } finally {
+    Object.defineProperty(Module, '_load', saved);
+  }
+});

@@ -15,12 +15,17 @@ const ASSET = `${BASE_URL}markdown/renderer.js`;
 const MIN_HEIGHT = 24;
 const EXTERNAL = /^(https?|mailto):/i;
 const STYLE_ASSET = `${BASE_URL}markdown/renderer.css`;
-// The variables VS Code's markdown.css reads (dark theme); the rest of the style is VS Code's own.
+// The variables VS Code's webview default styles and markdown.css read (Dark Modern values).
 const THEME =
   ':root{--vscode-editor-foreground:#cccccc;--vscode-editor-background:transparent;' +
-  '--vscode-textCodeBlock-background:#2b2b2b;--vscode-editor-font-family:monospace;' +
-  '--vscode-widget-border:#454545;--vscode-editorWidget-border:#454545;--vscode-textLink-foreground:#4daafc}' +
-  'img{max-width:100%}a{color:var(--vscode-textLink-foreground)}';
+  '--vscode-font-family:system-ui,sans-serif;--vscode-font-size:14px;--vscode-font-weight:normal;' +
+  '--vscode-textCodeBlock-background:#2b2b2b;--vscode-editor-font-family:monospace;--monaco-monospace-font:monospace;' +
+  '--vscode-textPreformat-foreground:#d0d0d0;--vscode-textPreformat-background:#3c3c3c;' +
+  '--vscode-textBlockQuote-background:#2b2b2b;--vscode-textBlockQuote-border:#616161;' +
+  '--vscode-widget-border:#454545;--vscode-editorWidget-border:#454545;' +
+  '--vscode-textLink-foreground:#4daafc;--vscode-textLink-activeForeground:#4daafc}' +
+  // Phone width: VS Code's 26px + 20px side padding leaves too little room for text.
+  'html,body{padding-left:8px;padding-right:8px}';
 const RAW_NOTICE = 'Markdown renderer unavailable; showing the raw text.';
 
 // `<` is escaped so the markdown cannot close the inline script element.
@@ -43,8 +48,8 @@ export function markdownPage(text: string, allowImages: boolean): string {
     `var n=document.createElement("p");n.textContent=${literal(RAW_NOTICE)};document.body.appendChild(n);` +
     `var r=document.createElement("pre");r.textContent=${raw};document.body.appendChild(r)}` +
     (allowImages ? 'document.querySelectorAll("img").forEach(function(i){i.addEventListener("load",report)});' : '') +
-    `function report(){window.ReactNativeWebView.postMessage(String(document.body.scrollHeight))}` +
-    `new ResizeObserver(report).observe(document.body);report();</script></body></html>`
+    `function report(){window.ReactNativeWebView.postMessage(String(document.documentElement.scrollHeight))}` +
+    `new ResizeObserver(report).observe(document.body);window.addEventListener("load",report);report();</script></body></html>`
   );
 }
 
