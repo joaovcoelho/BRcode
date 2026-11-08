@@ -405,6 +405,7 @@ export function ExtensionsView(): React.JSX.Element {
               </View>
               <TextInput
                 testID="marketplace-search"
+                accessibilityLabel="Search Open VSX"
                 style={styles.input}
                 value={query}
                 onChangeText={setQuery}

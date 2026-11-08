@@ -163,7 +163,20 @@ val MKSHRC =
 val BASHRC =
   """
   # BRcode bash profile. Rewritten on every app update; put your own settings in ~/.bashrc.
-  PS1='\[\r\e]633;D\a\]\W \$ '
+  # Prompt: the workspace name (pty.ts BRCODE_PROMPT_NAME) in green and the path inside it in blue; elsewhere the path.
+  # /data/user/0 is a symlink to /data/data, so match the physical paths too (resolved once).
+  [ -n "${'$'}BRCODE_WORKSPACE" ] && __bw=${'$'}(cd "${'$'}BRCODE_WORKSPACE" 2>/dev/null && pwd -P)
+  __bh=${'$'}(cd "${'$'}HOME" 2>/dev/null && pwd -P)
+  __brcode_ps1() {
+    local w
+    for w in "${'$'}BRCODE_WORKSPACE" "${'$'}__bw"; do
+      if [ -n "${'$'}w" ] && [[ ${'$'}PWD/ == "${'$'}w"/* ]]; then __pn=${'$'}BRCODE_PROMPT_NAME __pd=${'$'}{PWD#"${'$'}w"}; return; fi
+    done
+    __pn= __pd=${'$'}{PWD/#"${'$'}HOME"/\~}; __pd=${'$'}{__pd/#"${'$'}__bh"/\~}
+  }
+  [[ ${'$'}PROMPT_COMMAND == *__brcode_ps1* ]] || PROMPT_COMMAND="__brcode_ps1${'$'}{PROMPT_COMMAND:+;${'$'}PROMPT_COMMAND}"
+  PS1='\[\r\e]633;D\a\e[1;32m\]${'$'}{__pn}\[\e[1;34m\]${'$'}{__pd}\[\e[0m\] \${'$'} '
+  alias ls='ls --color=auto' grep='grep --color=auto'
   brcode() { node "${'$'}{BRCODE_RC%/etc/bashrc}/bin/brcode-cli.js" "${'$'}@"; }
   BRCODE_BIN="${'$'}{BRCODE_RC%/etc/bashrc}/bin"
   """.trimIndent() + "\n" + TOOLS_RC

@@ -111,12 +111,11 @@ export function ExtHostWebView({handle}: {handle: string}) {
 
   const loaded = useRef(false);
   const outbox = useRef<string[]>([]);
-  // Same origin and source as a VS Code webview's host frame: webviews (Codex) drop a message whose
-  // origin is not their own, and a bare MessageEvent has origin ''.
+  // A real postMessage, as VS Code's host frame does: the event is trusted and carries the page's own
+  // origin. Webviews drop anything else (Codex checks the origin; Kilo Code also requires isTrusted,
+  // which a synthetic MessageEvent never has). The page is the top frame, so source === window.parent.
   const inject = (json: string) =>
-    ref.current?.injectJavaScript(
-      `window.dispatchEvent(new MessageEvent('message', {data: JSON.parse(${JSON.stringify(json)}), origin: location.origin, source: window.parent}));true;`,
-    );
+    ref.current?.injectJavaScript(`window.postMessage(JSON.parse(${JSON.stringify(json)}), location.origin);true;`);
 
   const [registered, setRegistered] = useState(false);
   // Bumped when the html changes after the first load: remounts the WebView so it fetches the new html.

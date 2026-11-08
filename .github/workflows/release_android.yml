@@ -25,6 +25,13 @@ jobs:
     timeout-minutes: 75
 
     steps:
+      # The vendor npm ci needs more disk than the runner has free; drop toolchains we never use.
+      - name: Free runner disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/local/lib/node_modules/@angular
+          sudo docker image prune --all --force > /dev/null
+          df -h /
+
       - name: Source Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,10 +45,11 @@ jobs:
           java-version: '17'
           cache: 'gradle'
 
+      # Node 24 matches the app's bundled Node, which runs the vendor extension host (as extension-host.yml).
       - name: Initialize Node.js Environment
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22'
+          node-version: '24'
           cache: 'npm'
 
       - name: Install Dependencies
@@ -75,6 +83,10 @@ jobs:
           node scripts/copy-monaco.js
           node scripts/copy-eh-bootstrap.js
           node scripts/copy-licenses.js
+
+      # Vendor npm ci builds native modules (kerberos, native-keymap, ...) the bundle never ships; they need these headers.
+      - name: Install vendor build headers
+        run: sudo apt-get update && sudo apt-get install -y libkrb5-dev libxkbfile-dev libsecret-1-dev libx11-dev
 
       # Without --skip-install this installs the vendor deps; --android writes assets/eh/{dist.zip,stamp}.
       - name: Bundle extension host
