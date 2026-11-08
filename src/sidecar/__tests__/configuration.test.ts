@@ -95,4 +95,10 @@ console.log(JSON.stringify(message));`);
     expect(message).toContain('can be written only into User settings');
     expect(JSON.parse(fs.readFileSync(path.join(workspace, '.vscode', 'settings.json'), 'utf8'))).not.toHaveProperty('ext.app');
   });
+
+  test('an unregistered key is rejected by the vendor ConfigurationEditing', () => {
+    const message = run(`const message = await main.$updateConfigurationOption(2, 'ext.nope', 'v', undefined, undefined).then(() => 'accepted', e => e.message);
+console.log(JSON.stringify(message));`);
+    expect(message).toContain('is not a registered configuration');
+  });
 });

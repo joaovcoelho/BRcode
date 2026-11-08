@@ -6,14 +6,11 @@
 
 // IConfigurationService for the vendor MainThreadConfiguration: defaults from the extension
 // manifests (through the vendor registry), user settings in <stateDir>/User/settings.json and
-// workspace settings in <root>/.vscode/settings.json. The write rules mirror the vendor
-// workbench ConfigurationEditing, which cannot load here (it needs editor services).
+// workspace settings in <root>/.vscode/settings.json. Writes run the vendor ConfigurationEditing
+// (see services.ts for its adapters).
 
 import {Queue} from '../../vendor/vscode/src/vs/base/common/async.js';
-import {VSBuffer} from '../../vendor/vscode/src/vs/base/common/buffer.js';
 import {Emitter} from '../../vendor/vscode/src/vs/base/common/event.js';
-import {ParseError, parse} from '../../vendor/vscode/src/vs/base/common/json.js';
-import {applyEdits, setProperty} from '../../vendor/vscode/src/vs/base/common/jsonEdit.js';
 import {Disposable} from '../../vendor/vscode/src/vs/base/common/lifecycle.js';
 import {ResourceMap} from '../../vendor/vscode/src/vs/base/common/map.js';
 import {extUriBiasedIgnorePathCase} from '../../vendor/vscode/src/vs/base/common/resources.js';
@@ -33,12 +30,11 @@ import {
   IConfigurationNode,
   IConfigurationPropertySchema,
   IConfigurationRegistry,
-  keyFromOverrideIdentifiers,
-  OVERRIDE_PROPERTY_REGEX,
 } from '../../vendor/vscode/src/vs/platform/configuration/common/configurationRegistry.js';
 import {DefaultConfiguration} from '../../vendor/vscode/src/vs/platform/configuration/common/configurations.js';
-import {FileOperationError, FileOperationResult, IFileService} from '../../vendor/vscode/src/vs/platform/files/common/files.js';
+import {IFileService} from '../../vendor/vscode/src/vs/platform/files/common/files.js';
 import {ILogService} from '../../vendor/vscode/src/vs/platform/log/common/log.js';
+import {ConfigurationEditing, EditableConfigurationTarget} from '../../vendor/vscode/src/vs/workbench/services/configuration/common/configurationEditing.js';
 import {Registry} from '../../vendor/vscode/src/vs/platform/registry/common/platform.js';
 
 type Json = Record<string, any>;
@@ -89,11 +85,12 @@ export class SettingsConfigurationService extends Disposable implements IConfigu
   private readonly changes = this._register(new Emitter<IConfigurationChangeEvent>());
   readonly onDidChangeConfiguration = this.changes.event;
   private readonly writes = new Queue<void>();
+  private editing!: ConfigurationEditing;
 
   constructor(
     private readonly userResource: URI,
     private readonly workspaceResource: URI,
-    private readonly files: IFileService,
+    files: IFileService,
     private readonly log: ILogService,
   ) {
     super();
@@ -148,46 +145,33 @@ export class SettingsConfigurationService extends Disposable implements IConfigu
     this.changes.fire(event);
   }
 
+  setEditing(editing: ConfigurationEditing): void {
+    this.editing = editing;
+  }
+
+  isSettingAppliedForAllProfiles(): boolean {
+    return false;
+  }
+
   updateValue(key: string, value: unknown, arg3?: IConfigurationOverrides | ConfigurationTarget, arg4?: ConfigurationTarget): Promise<void> {
     const overrides = typeof arg3 === 'object' ? arg3 : {};
     const target = (typeof arg3 === 'number' ? arg3 : arg4) ?? ConfigurationTarget.USER_LOCAL;
-    return this.writes.queue(() => this.write(key, value, overrides, target));
+    return this.writes.queue(async () => {
+      await this.editing.writeConfiguration(toEditableTarget(target), {key, value}, {scopes: overrides, donotNotifyError: true});
+      await this.reloadConfiguration();
+    });
   }
+}
 
-  private async write(key: string, value: unknown, overrides: IConfigurationOverrides, target: ConfigurationTarget): Promise<void> {
-    const toWorkspace = target === ConfigurationTarget.WORKSPACE;
-    if (!toWorkspace && target !== ConfigurationTarget.USER && target !== ConfigurationTarget.USER_LOCAL) {
-      throw new Error(`Unable to write ${key} to target ${target}.`);
-    }
-    const isOverrideKey = OVERRIDE_PROPERTY_REGEX.test(key);
-    const properties = registry().getConfigurationProperties();
-    if (value !== undefined && !isOverrideKey && !properties[key]) {
-      throw new Error(`Unable to write to settings because ${key} is not a registered configuration.`);
-    }
-    const scope = properties[key]?.scope;
-    if (toWorkspace && !isOverrideKey && (scope === ConfigurationScope.APPLICATION || scope === ConfigurationScope.APPLICATION_MACHINE || scope === ConfigurationScope.MACHINE)) {
-      throw new Error(`Unable to write ${key} to Workspace Settings. This setting can be written only into User settings.`);
-    }
-    const path = overrides.overrideIdentifier ? [keyFromOverrideIdentifiers([overrides.overrideIdentifier]), key] : [key];
-    await this.writeFile(toWorkspace ? this.workspaceResource : this.userResource, path, value);
-    await this.reloadConfiguration();
-  }
-
-  private async writeFile(resource: URI, path: string[], value: unknown): Promise<void> {
-    let content = '{}';
-    try {
-      content = (await this.files.readFile(resource)).value.toString();
-    } catch (error) {
-      if ((error as FileOperationError).fileOperationResult !== FileOperationResult.FILE_NOT_FOUND) {
-        throw error;
-      }
-    }
-    const errors: ParseError[] = [];
-    parse(content, errors, {allowTrailingComma: true, allowEmptyContent: true});
-    if (errors.length) {
-      throw new Error('Unable to write into the settings file. Please open the file to correct errors/warnings in the file and try again.');
-    }
-    const edits = setProperty(content, path, value, {tabSize: 4, insertSpaces: true, eol: '\n'});
-    await this.files.writeFile(resource, VSBuffer.fromString(applyEdits(content, edits)));
+function toEditableTarget(target: ConfigurationTarget): EditableConfigurationTarget {
+  switch (target) {
+    case ConfigurationTarget.APPLICATION:
+    case ConfigurationTarget.USER:
+    case ConfigurationTarget.USER_LOCAL:
+      return EditableConfigurationTarget.USER_LOCAL;
+    case ConfigurationTarget.WORKSPACE:
+      return EditableConfigurationTarget.WORKSPACE;
+    default:
+      throw new Error(`Unable to write to target ${target}.`);
   }
 }

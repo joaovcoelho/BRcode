@@ -31,7 +31,24 @@ import {NullTelemetryService} from '../../vendor/vscode/src/vs/platform/telemetr
 import {IUriIdentityService} from '../../vendor/vscode/src/vs/platform/uriIdentity/common/uriIdentity.js';
 import {UriIdentityService} from '../../vendor/vscode/src/vs/platform/uriIdentity/common/uriIdentityService.js';
 import {IExtensionService} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/extensions.js';
+import {IDialogService} from '../../vendor/vscode/src/vs/platform/dialogs/common/dialogs.js';
+import {INotificationService, NoOpNotification} from '../../vendor/vscode/src/vs/platform/notification/common/notification.js';
+import {IUndoRedoService} from '../../vendor/vscode/src/vs/platform/undoRedo/common/undoRedo.js';
+import {UndoRedoService} from '../../vendor/vscode/src/vs/platform/undoRedo/common/undoRedoService.js';
+import {IUserDataProfilesService} from '../../vendor/vscode/src/vs/platform/userDataProfile/common/userDataProfile.js';
+import {ILanguageService} from '../../vendor/vscode/src/vs/editor/common/languages/language.js';
+import {ILanguageConfigurationService, LanguageConfigurationService} from '../../vendor/vscode/src/vs/editor/common/languages/languageConfigurationRegistry.js';
+import {LanguageService} from '../../vendor/vscode/src/vs/editor/common/services/languageService.js';
+import {ITreeSitterLibraryService} from '../../vendor/vscode/src/vs/editor/common/services/treeSitter/treeSitterLibraryService.js';
+import {ITextModelService} from '../../vendor/vscode/src/vs/editor/common/services/resolverService.js';
+import {ConfigurationEditing} from '../../vendor/vscode/src/vs/workbench/services/configuration/common/configurationEditing.js';
+import {IFilesConfigurationService} from '../../vendor/vscode/src/vs/workbench/services/filesConfiguration/common/filesConfigurationService.js';
+import {ITextFileService} from '../../vendor/vscode/src/vs/workbench/services/textfile/common/textfiles.js';
+import {IUserDataProfileService} from '../../vendor/vscode/src/vs/workbench/services/userDataProfile/common/userDataProfile.js';
+import {IEditorService} from '../../vendor/vscode/src/vs/workbench/services/editor/common/editorService.js';
+import {IPreferencesService} from '../../vendor/vscode/src/vs/workbench/services/preferences/common/preferences.js';
 import {SettingsConfigurationService} from './configuration.js';
+import {SettingsTextFiles, createSettingsModel, singleFolderWorkspace} from './hostServices.js';
 import {FileStorageService} from './state.js';
 
 export type HostAsk = (name: string, args: unknown, timeoutMs: number) => Promise<unknown>;
@@ -72,9 +89,11 @@ export function createServices({stateDir, posixRoot, log, activateByEvent = () =
   const logService = new NullLogService();
   const files = new FileService(logService);
   files.registerProvider(Schemas.file, new DiskFileSystemProvider(logService));
+  const userSettings = URI.file(path.join(stateDir, 'User', 'settings.json'));
+  const workspace = singleFolderWorkspace(URI.file(posixRoot));
   const configuration = new SettingsConfigurationService(
-    URI.file(path.join(stateDir, 'User', 'settings.json')),
-    URI.file(path.posix.join(posixRoot, '.vscode', 'settings.json')),
+    userSettings,
+    workspace.folders[0].toResource('.vscode/settings.json'),
     files,
     logService,
   );
@@ -89,9 +108,26 @@ export function createServices({stateDir, posixRoot, log, activateByEvent = () =
     [ICommandService, new SyncDescriptor(CommandService)],
     [IExtensionStorageService, new SyncDescriptor(ExtensionStorageService)],
     [IConfigurationService, configuration],
-    // Only what MainThreadConfiguration reads: one open folder, a built (non-development) app.
-    [IWorkspaceContextService, {getWorkbenchState: () => WorkbenchState.FOLDER}],
+    // One open folder and a built (non-development) app.
+    [IWorkspaceContextService, {getWorkbenchState: () => WorkbenchState.FOLDER, getWorkspace: () => workspace, getWorkspaceFolder: () => workspace.folders[0]}],
     [IEnvironmentService, {isBuilt: true, isExtensionDevelopment: false}],
+    // ConfigurationEditing: one default profile, no policies, no editor UI. The TextModel needs the undo, language and tree-sitter services (plain text: no tree-sitter).
+    [IUserDataProfileService, {currentProfile: {isDefault: true, settingsResource: userSettings}}],
+    [IUserDataProfilesService, {defaultProfile: {settingsResource: userSettings}}],
+    [IFilesConfigurationService, {enableAutoSaveAfterShortDelay: () => ({dispose: () => {}})}],
+    [INotificationService, new NoOpNotification() as never],
+    [IPreferencesService, {}],
+    [IEditorService, {}],
+    [IDialogService, {}],
+    [IUndoRedoService, new SyncDescriptor(UndoRedoService)],
+    [ITreeSitterLibraryService, {supportsLanguage: () => false}],
+    [ILanguageService, new SyncDescriptor(LanguageService)],
+    [ILanguageConfigurationService, new SyncDescriptor(LanguageConfigurationService)],
   );
-  return {instantiation: new InstantiationService(services), storage, configuration};
+  const instantiation = new InstantiationService(services);
+  const textFiles = new SettingsTextFiles(files, createSettingsModel((ctor, ...args) => instantiation.createInstance(ctor as never, ...(args as never[])) as never));
+  services.set(ITextModelService, textFiles as never);
+  services.set(ITextFileService, textFiles as never);
+  configuration.setEditing(instantiation.createInstance(ConfigurationEditing, null));
+  return {instantiation, storage, configuration};
 }
