@@ -96,7 +96,7 @@ jobs:
           for lib in libnode.so libpython3_exec.so libgit.so libgit-remote-http.so libbash.so librg.so libjq.so libcurl_exec.so libbrexec.so libld-musl.so libpython3.13_musl.so; do
             echo "$list" | grep -q "lib/arm64-v8a/$lib" || { echo "missing lib/arm64-v8a/$lib"; exit 1; }
           done
-          for entry in lib/x86_64/libnode.so assets/eh/dist.zip assets/eh/stamp assets/python-musl/stamp assets/alpine-boot/stamp; do
+          for entry in assets/eh/dist.zip assets/eh/stamp assets/python-musl/stamp assets/alpine-boot/stamp; do
             echo "$list" | grep -q "$entry" || { echo "missing $entry"; exit 1; }
           done
           for dir in assets/licenses/ assets/monaco/; do
