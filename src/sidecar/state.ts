@@ -138,7 +138,7 @@ export async function createStorage(
   stateDir: string,
   posixRoot: string,
   log: (text: string) => void,
-  extra: Pick<ServiceOptions, 'ask' | 'activateByEvent'> = {ask: () => Promise.reject(new Error('no host'))},
+  extra: Pick<ServiceOptions, 'ask' | 'activateByEvent' | 'extensionIds'> = {ask: () => Promise.reject(new Error('no host'))},
 ) {
   const {instantiation, storage} = createServices({stateDir, posixRoot, log, ...extra});
   await storage.initialize();
