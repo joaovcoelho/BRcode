@@ -33,7 +33,11 @@ import {UriIdentityService} from '../../vendor/vscode/src/vs/platform/uriIdentit
 import {IBrowserWorkbenchEnvironmentService} from '../../vendor/vscode/src/vs/workbench/services/environment/browser/environmentService.js';
 import {IHostService} from '../../vendor/vscode/src/vs/workbench/services/host/browser/host.js';
 import {IUserActivityService} from '../../vendor/vscode/src/vs/workbench/services/userActivity/common/userActivityService.js';
+import {IDialogService} from '../../vendor/vscode/src/vs/platform/dialogs/common/dialogs.js';
+import {INotificationService} from '../../vendor/vscode/src/vs/platform/notification/common/notification.js';
+import {IProgressService} from '../../vendor/vscode/src/vs/platform/progress/common/progress.js';
 import {IExtensionService} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/extensions.js';
+import {DialogAdapter, NotificationAdapter, ProgressAdapter} from './hostServices.js';
 import {FileStorageService} from './state.js';
 import {remember} from './uris.js';
 
@@ -42,7 +46,7 @@ export type HostAsk = (name: string, args: unknown, timeoutMs: number) => Promis
 export interface ServiceOptions {
   stateDir: string;
   posixRoot: string;
-  /** Adapters reach the app through it (secrets, openExternal). */
+  /** Adapters reach the app through it (secrets, openExternal, messages, progress). */
   ask: HostAsk;
   log: (text: string) => void;
   /** Sends an activation event to the extension host; read when the first command runs. */
@@ -53,14 +57,22 @@ export interface ServiceOptions {
 
 const ASK_TIMEOUT_MS = 10_000;
 
-/** Only what CommandService calls. The sidecar has no extension scan of its own: the host already runs. */
+/** Only what CommandService, MainThreadCommands and MainThreadMessageService call. The sidecar has no extension scan of its own: the host already runs. */
 class ExtensionServiceAdapter {
   declare readonly _serviceBrand: undefined;
 
+  readonly onDidChangeExtensions = Event.None;
+  private readonly done = new Set<string>();
+
   constructor(private readonly activate: (event: string) => Promise<void>) {}
 
-  activateByEvent(event: string): Promise<void> {
-    return this.activate(event);
+  async activateByEvent(event: string): Promise<void> {
+    await this.activate(event);
+    this.done.add(event);
+  }
+
+  activationEventIsDone(event: string): boolean {
+    return this.done.has(event);
   }
 
   whenInstalledExtensionsRegistered(): Promise<boolean> {
@@ -169,6 +181,9 @@ export function createServices({stateDir, posixRoot, ask, log, activateByEvent =
     [IUriIdentityService, new SyncDescriptor(UriIdentityService)],
     [IExtensionService, new ExtensionServiceAdapter(activateByEvent)],
     [ICommandService, new SyncDescriptor(CommandService)],
+    [INotificationService, new NotificationAdapter(ask)],
+    [IDialogService, new DialogAdapter(ask)],
+    [IProgressService, new ProgressAdapter(ask)],
     [IExtensionStorageService, new SyncDescriptor(ExtensionStorageService)],
     [IBrowserWorkbenchEnvironmentService, {_serviceBrand: undefined}], // MainThreadSecretState injects it and never reads it
     [ISecretStorageService, new SecretStorageAdapter(ask, extensionIds)],
