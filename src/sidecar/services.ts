@@ -9,6 +9,7 @@
 
 import * as crypto from 'crypto';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import {type IStorage, type IStorageDatabase, type IUpdateRequest, Storage, StorageHint} from '../../vendor/vscode/src/vs/base/parts/storage/common/storage.js';
 import {Emitter, Event} from '../../vendor/vscode/src/vs/base/common/event.js';
@@ -59,9 +60,20 @@ import {ITextFileService} from '../../vendor/vscode/src/vs/workbench/services/te
 import {IUserDataProfileService} from '../../vendor/vscode/src/vs/workbench/services/userDataProfile/common/userDataProfile.js';
 import {IEditorService} from '../../vendor/vscode/src/vs/workbench/services/editor/common/editorService.js';
 import {IPreferencesService} from '../../vendor/vscode/src/vs/workbench/services/preferences/common/preferences.js';
+import {ILabelService} from '../../vendor/vscode/src/vs/platform/label/common/label.js';
+import {IQuickInputService} from '../../vendor/vscode/src/vs/platform/quickinput/common/quickInput.js';
+import {IModelService} from '../../vendor/vscode/src/vs/editor/common/services/model.js';
+import {ModelService} from '../../vendor/vscode/src/vs/editor/common/services/modelService.js';
+import {ITextResourcePropertiesService} from '../../vendor/vscode/src/vs/editor/common/services/textResourceConfiguration.js';
+import {ICustomEditorLabelService, CustomEditorLabelService} from '../../vendor/vscode/src/vs/workbench/services/editor/common/customEditorLabelService.js';
+import {LabelService} from '../../vendor/vscode/src/vs/workbench/services/label/common/labelService.js';
+import {ILifecycleService} from '../../vendor/vscode/src/vs/workbench/services/lifecycle/common/lifecycle.js';
+import {IPathService} from '../../vendor/vscode/src/vs/workbench/services/path/common/pathService.js';
+import {IRemoteAgentService} from '../../vendor/vscode/src/vs/workbench/services/remote/common/remoteAgentService.js';
+import {callerOf} from './quickInput.js';
 import {SettingsConfigurationService} from './configuration.js';
 import {SettingsTextFiles, createSettingsModel, singleFolderWorkspace} from './hostServices.js';
-import {DialogAdapter, NotificationAdapter, ProgressAdapter} from './hostServices.js';
+import {DialogAdapter, NotificationAdapter, ProgressAdapter, QuickInputAdapter} from './hostServices.js';
 import {remember} from './uris.js';
 
 /**
@@ -184,6 +196,8 @@ export interface ServiceOptions {
   activateByEvent?: (event: string) => Promise<void>;
   /** Extensions that may hold secrets: the app lists keys per extension, the vendor class wants them all. */
   extensionIds?: () => string[];
+  /** Display name of an extension id, for the quick input card. */
+  extensionName?: (id: string) => string | undefined;
 }
 
 const ASK_TIMEOUT_MS = 10_000;
@@ -301,7 +315,7 @@ class OpenerAdapter {
 }
 
 /** The workspace key is a hash of the full root, so two folders with the same name keep separate state. */
-export function createServices({stateDir, posixRoot, ask, log, activateByEvent = () => Promise.resolve(), extensionIds = () => []}: ServiceOptions) {
+export function createServices({stateDir, posixRoot, ask, log, activateByEvent = () => Promise.resolve(), extensionIds = () => [], extensionName}: ServiceOptions) {
   const workspaceKey = crypto.createHash('sha256').update(posixRoot).digest('hex').slice(0, 16);
   const storage = new FileStorageService(
     path.join(stateDir, 'globalStorage', 'state.json'),
@@ -319,6 +333,7 @@ export function createServices({stateDir, posixRoot, ask, log, activateByEvent =
     files,
     logService,
   );
+  const quickInput = new QuickInputAdapter(ask, callerOf(extensionName), log);
   const services = new ServiceCollection(
     [IStorageService, storage],
     [ILogService, logService],
@@ -355,11 +370,20 @@ export function createServices({stateDir, posixRoot, ask, log, activateByEvent =
     [IWorkingCopyService, new SyncDescriptor(WorkingCopyService)],
     [IWorkingCopyFileService, new SyncDescriptor(WorkingCopyFileService)],
     [IBulkEditService, {}],
+    // MainThreadQuickOpen: the card is in the app; labels and icon classes come from the vendor services.
+    [IQuickInputService, quickInput],
+    [ICustomEditorLabelService, new SyncDescriptor(CustomEditorLabelService)],
+    [ILabelService, new SyncDescriptor(LabelService)],
+    [IModelService, new SyncDescriptor(ModelService)],
+    [ITextResourcePropertiesService, {getEOL: () => '\n'}],
+    [IPathService, {defaultUriScheme: Schemas.file, userHome: () => URI.file(os.homedir())}],
+    [IRemoteAgentService, {getEnvironment: () => Promise.resolve(null)}],
+    [ILifecycleService, {}],
   );
   const instantiation = new InstantiationService(services);
   const textFiles = new SettingsTextFiles(files, createSettingsModel((ctor, ...args) => instantiation.createInstance(ctor as never, ...(args as never[])) as never));
   services.set(ITextModelService, textFiles as never);
   services.set(ITextFileService, textFiles as never);
   configuration.setEditing(instantiation.createInstance(ConfigurationEditing, null));
-  return {instantiation, storage, configuration};
+  return {instantiation, storage, configuration, quickInput};
 }

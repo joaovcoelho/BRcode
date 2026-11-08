@@ -70,6 +70,7 @@ const RPC_METHODS = new Set([
   ...LANG_METHODS,
   'debugLaunch',
   'executeContributedCommand',
+  'quickInputEvent',
   'listContributedTasks',
   'listTests',
   'runTest',

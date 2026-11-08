@@ -53,7 +53,7 @@ import {MainThreadFileSystemEventService} from '../../vendor/vscode/src/vs/workb
 import {MainThreadMessageService} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadMessageService.js';
 import {MainThreadProgress} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadProgress.js';
 import {createActors, type FallbackHit} from './mainThread.js';
-import {clearPendingQuickPicks, quickInputHandlers} from './quickInput.js';
+import {MainThreadQuickOpen} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadQuickOpen.js';
 import {HostSchemeGuardFileSystem} from './fileSystem.js';
 import {createStorage, type ExtensionStorage} from './state.js';
 import {handleInboundUri, urlHandlers} from './uris.js';
@@ -155,10 +155,6 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
     ...terminalEnvHandlers(),
     ...urlHandlers(),
     ...authHandlers(hostRequest, () => r.getProxy(ExtHostContext.ExtHostAuthentication) as never, event => r.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(event, 1 /* ActivationKind.Immediate */), path.join(dto.stateDir, 'auth-allowed.json'), log),
-    ...quickInputHandlers(hostRequest, log, id => {
-      const e = running.find(x => idOf(x).toLowerCase() === id.toLowerCase());
-      return (e?.displayName || e?.name) as string | undefined;
-    }),
   }});
   for (const id of Object.values(MainContext)) {
     r.set(id, actor(id.sid) as never);
@@ -171,6 +167,7 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
   adopt(MainContext.MainThreadCommands, state.instantiation.createInstance(MainThreadCommands, r as never));
   adopt(MainContext.MainThreadMessageService, state.instantiation.createInstance(MainThreadMessageService, r as never));
   adopt(MainContext.MainThreadProgress, state.instantiation.createInstance(MainThreadProgress, r as never));
+  adopt(MainContext.MainThreadQuickOpen, state.instantiation.createInstance(MainThreadQuickOpen, r as never));
   // The vendor class sends $initializeConfiguration itself and $acceptConfigurationChanged on every change.
   adopt(MainContext.MainThreadFileSystemEventService, state.instantiation.createInstance(MainThreadFileSystemEventService, r as never));
   adopt(MainContext.MainThreadConfiguration, state.instantiation.createInstance(MainThreadConfiguration, r as never));
@@ -243,13 +240,17 @@ function start(dto: StartDTO): void {
       logInventory();
       adoptedStore.dispose();
       hostRequests.rejectAll('extension host exited');
-      clearPendingQuickPicks();
+      storage?.quickInput.closeAll();
       exitAfterFlush(1);
     });
   });
   updateExtensionSettings({add: runnable, remove: []}, log);
   createStorage(dto.stateDir, dto.posixRoot, log, {
     ask: hostRequest,
+    extensionName: id => {
+      const e = running.find(x => idOf(x).toLowerCase() === id.toLowerCase());
+      return (e?.displayName || e?.name) as string | undefined;
+    },
     extensionIds: () => running.map(idOf),
     activateByEvent: event => rpc?.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(event, 1 /* ActivationKind.Immediate */) ?? Promise.resolve(),
   }).then(async s => {
@@ -328,6 +329,12 @@ async function handleRpc(msg: {id: number; name: string; args?: unknown}): Promi
       emit({type: 'rpcResult', id: msg.id, result: (await provide(rpc, msg.name, msg.args as never)) ?? null});
       return;
     }
+    if (msg.name === 'quickInputEvent') {
+      const {id, ...event} = msg.args as {id: number; event: string};
+      storage?.quickInput.dispatch(id, event);
+      emit({type: 'rpcResult', id: msg.id, result: null});
+      return;
+    }
     if (msg.name === 'handleExternalUri') {
       const {uri, confirmed} = msg.args as {uri: string; confirmed?: boolean};
       const parsed = URI.parse(uri);
@@ -392,7 +399,7 @@ process.stdin.on('data', (chunk: string) => {
 // Hermes went away (kill or app death): take the host down with us.
 process.stdin.on('end', () => {
   hostRequests.rejectAll('stdin closed');
-  clearPendingQuickPicks();
+  storage?.quickInput.closeAll();
   adoptedStore.dispose();
   host?.removeAllListeners('exit'); // exit 0 here, not 1 from the host exit handler
   host?.kill();
