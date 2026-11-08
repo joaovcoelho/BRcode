@@ -113,7 +113,7 @@ test('without an extension id the chip opens the prompt, which shows the name an
     await tick();
     chip = ReactTestRenderer.create(<ExtensionRequests />);
   });
-  expect(JSON.stringify(chip.toJSON())).toContain('needs your input');
+  expect(JSON.stringify(chip.toJSON())).toContain('needs your attention');
   await openChip(chip);
   expect(useExtensionPrompts.getState().prompt?.kind).toBe('input');
   expect(chip.toJSON()).toBeNull();
@@ -242,7 +242,7 @@ test('with the keyboard open and little room the chip collapses to a "!" button'
   await ReactTestRenderer.act(async () => {
     listeners.keyboardDidShow({endCoordinates: {height: 1000}});
   });
-  expect(JSON.stringify(keyboardChip.toJSON())).not.toContain('needs your input');
+  expect(JSON.stringify(keyboardChip.toJSON())).not.toContain('needs your attention');
   const button = keyboardChip.root.findByProps({accessibilityLabel: 'Open extension request'});
   expect(StyleSheet.flatten(button.props.style).width).toBe(44);
   jest.restoreAllMocks();

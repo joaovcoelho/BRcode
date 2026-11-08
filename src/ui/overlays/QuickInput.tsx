@@ -11,7 +11,7 @@ import {useExtensionFocus} from '../../services/extensionFocus';
 import {safeName, shortName} from '../../services/extensionName';
 import {hideChip, showRequest, usePanels} from '../../services/panels';
 import {ExtensionName} from '../ExtensionName';
-import {ACTIVITY_BAR_SIZE, orientationOf, STATUS_BAR_HEIGHT, useKeyboardInset} from '../layout';
+import {ACTIVITY_BAR_SIZE, EXTRA_KEYS_HEIGHT, orientationOf, STATUS_BAR_HEIGHT, useKeyboardInset} from '../layout';
 import {SafeModal} from './SafeModal';
 
 type Pick = Extract<Prompt, {kind: 'pick'}>;
@@ -188,10 +188,12 @@ export function ExtensionRequests() {
       : undefined;
   const shortened = shortName(extensionName) !== safeName(extensionName);
   const shownName = expanded ? safeName(extensionName) : shortName(extensionName);
-  const suffix = kind === 'message' ? 'reported a problem' : 'needs your input';
+  const suffix = kind === 'message' ? 'reported a problem' : 'needs your attention';
   const open = () => (extensionId ? useExtensionFocus.getState().focus(extensionId) : showRequest(first.id));
   // The app root already lifts the shell above the keyboard, so only the bars below the chip count.
-  const bottom = CHIP_GAP + STATUS_BAR_HEIGHT + (orientationOf(width, height) === 'portrait' ? ACTIVITY_BAR_SIZE : 0);
+  // The extra-keys row (Esc, Tab, arrows) shows above the keyboard while it is open.
+  const bottom =
+    CHIP_GAP + STATUS_BAR_HEIGHT + (orientationOf(width, height) === 'portrait' ? ACTIVITY_BAR_SIZE : 0) + (keyboard > 0 ? EXTRA_KEYS_HEIGHT : 0);
   const compact = keyboard > 0 && bottom + CHIP_SIZE > (height - keyboard) / 4;
   const background = color ? {backgroundColor: color} : null;
   if (compact) {
@@ -209,7 +211,7 @@ export function ExtensionRequests() {
     <View style={[styles.request, {bottom, maxWidth: width - 2 * CHIP_GAP}, background]}>
       <Pressable style={styles.requestText} onPress={open} accessibilityRole="button" accessibilityLabel="Open extension request">
         {count > 1 ? (
-          <Text style={styles.label}>{count} extensions need your input</Text>
+          <Text style={styles.label}>{count} extensions need your attention</Text>
         ) : (
           <Text style={styles.label} numberOfLines={expanded ? 2 : 1}>
             <ExtensionName onColor numberOfLines={expanded ? 2 : 1}>{shownName}</ExtensionName> {suffix}
