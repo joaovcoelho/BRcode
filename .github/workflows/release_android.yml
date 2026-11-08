@@ -179,9 +179,10 @@ jobs:
         run: |
           BT=$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)
           "$ANDROID_HOME/build-tools/$BT/apksigner" verify --print-certs "BRcode-$TAG-arm64-v8a.apk" > certs.txt
-          digest=$(sed -n 's/^Signer #1 certificate SHA-256 digest: *//p' certs.txt | tr -d '[:space:]' | tr 'A-F' 'a-f')
-          if [ -z "$digest" ]; then
-            echo "no signer certificate digest found"
+          # Newer apksigner labels signers "Signer (minSdkVersion=..)" as well as "Signer #1": accept both, require one certificate.
+          digest=$(sed -n 's/^Signer.* certificate SHA-256 digest: *//p' certs.txt | tr -d ' \t\r' | tr 'A-F' 'a-f' | sort -u)
+          if [ -z "$digest" ] || [ "$(printf '%s\n' "$digest" | wc -l)" -ne 1 ]; then
+            echo "expected exactly one signer certificate digest"; cat certs.txt
             exit 1
           fi
           if [ ! -f .github/release-cert.sha256 ]; then
