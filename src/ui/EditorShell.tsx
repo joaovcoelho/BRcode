@@ -107,7 +107,9 @@ import {
   type TestItemDTO,
 } from '../host/testing';
 import { clipboard, moveTaskToBack } from '../host/app';
-import { DeviceCheck } from './DeviceCheck';
+import { DeviceCheck, deviceCheckWillAutoOpen } from './DeviceCheck';
+import { UpdateDialog } from './UpdateDialog';
+import { checkForUpdates } from '../host/updates';
 import { LicensesView } from './LicensesView';
 import { baseStat, flushHotExit, loadHotExit, scheduleHotExit, staleUris } from '../host/hotExit';
 import {
@@ -353,6 +355,10 @@ export function EditorShell() {
   const [themeId, setThemeId] = useState(themeFromConfig);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [deviceCheckOpen, setDeviceCheckOpen] = useState(false);
+  const [launchCardsDone, setLaunchCardsDone] = useState(() => !deviceCheckWillAutoOpen());
+  useEffect(() => {
+    void checkForUpdates({manual: false});
+  }, []);
   const [licensesOpen, setLicensesOpen] = useState(false);
   const [settingsError, setSettingsError] = useState('');
   const [taskOpen, setTaskOpen] = useState(false);
@@ -2055,7 +2061,14 @@ export function EditorShell() {
         </View>
       </CardModal>
 
-      <DeviceCheck forceOpen={deviceCheckOpen} onClose={() => setDeviceCheckOpen(false)} />
+      <DeviceCheck
+        forceOpen={deviceCheckOpen}
+        onClose={() => {
+          setDeviceCheckOpen(false);
+          setLaunchCardsDone(true);
+        }}
+      />
+      <UpdateDialog autoReady={launchCardsDone} />
       <CardModal visible={settingsOpen} onClose={() => setSettingsOpen(false)} title="Settings">
         {settingsError ? <Text style={styles.err}>{settingsError}</Text> : null}
         <Text style={[styles.menuLabel, styles.settingSection]}>editor.fontSize · {fontSize}px</Text>
@@ -2099,6 +2112,17 @@ export function EditorShell() {
           }}
         >
           <Text style={styles.menuLabel}>Open-source licenses</Text>
+        </Pressable>
+        <Pressable
+          style={styles.settingRow}
+          accessibilityLabel="Check for updates"
+          testID="settings-check-updates"
+          onPress={() => {
+            setSettingsOpen(false);
+            void checkForUpdates({manual: true});
+          }}
+        >
+          <Text style={styles.menuLabel}>Check for updates</Text>
         </Pressable>
       </CardModal>
       <CardModal

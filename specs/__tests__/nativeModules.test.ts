@@ -65,6 +65,7 @@ jest.mock('../NativeBRCoreApp', () => ({
     share: jest.fn(),
     openExternal: jest.fn(),
     appDirs: jest.fn(),
+    installUpdate: jest.fn(),
   },
 }));
 
@@ -110,12 +111,13 @@ describe('C-NATIVE TurboModule inventory (G-JSI)', () => {
     ]);
   });
 
-  test('NativeBRCoreApp exposes clipboard, share, openExternal, appDirs', () => {
+  test('NativeBRCoreApp exposes clipboard, share, openExternal, appDirs, installUpdate', () => {
     expectMethods(NativeBRCoreApp as unknown as Record<string, unknown>, [
       'clipboard',
       'share',
       'openExternal',
       'appDirs',
+      'installUpdate',
     ]);
   });
 

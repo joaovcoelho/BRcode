@@ -1,0 +1,91 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file in the project root for details.
+ */
+
+import {useState} from 'react';
+import {Dimensions, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {openExternal} from '../host/app';
+import {BRCODE_VERSION} from '../host/version';
+import {startUpdate, useUpdateStore, type UpdateInfo} from '../host/updates';
+import {Markdown} from './ExtensionDetail';
+import {CardModal} from './overlays/CardModal';
+
+const PLAY_URL = 'https://play.google.com/store/apps/details?id=com.brcode.app';
+
+const ERRORS: Record<string, string> = {
+  CHECKSUM: 'The download is damaged. Try again.',
+  SIGNATURE: 'The download is not signed by BRcode. It was not installed.',
+  PERMISSION: 'Allow BRcode to install apps, then tap Update again.',
+};
+
+function Available({update}: {update: UpdateInfo}) {
+  const [status, setStatus] = useState('');
+  const install = () => {
+    setStatus('Downloading...');
+    startUpdate(update.asset!).catch((err: {code?: string}) => setStatus(ERRORS[err?.code ?? ''] ?? 'Update failed.'));
+  };
+  return (
+    <>
+      <Text style={styles.line}>{`v${update.version} (you have v${update.current})`}</Text>
+      <Text style={styles.section}>What's new</Text>
+      <ScrollView style={styles.notes} nestedScrollEnabled>
+        <Markdown text={update.body} />
+      </ScrollView>
+      {status ? <Text style={styles.line}>{status}</Text> : null}
+      {update.flavor === 'PLAY' ? (
+        <Pressable style={styles.btn} accessibilityLabel="Open Play Store" onPress={() => void openExternal(PLAY_URL).catch(() => {})}>
+          <Text style={styles.btnText}>Open Play Store</Text>
+        </Pressable>
+      ) : update.asset ? (
+        <Pressable style={styles.btn} accessibilityLabel="Update BRcode" onPress={install}>
+          <Text style={styles.btnText}>Update</Text>
+        </Pressable>
+      ) : (
+        <Text style={styles.line}>{`No download for this device (${update.abi})`}</Text>
+      )}
+    </>
+  );
+}
+
+/** `autoReady` holds back the startup card until no other launch card is open. */
+export function UpdateDialog({autoReady}: {autoReady: boolean}) {
+  const {result, manual} = useUpdateStore();
+  const close = () => useUpdateStore.setState({result: null});
+  const visible = result !== null && (manual || autoReady);
+  return (
+    <CardModal
+      visible={visible}
+      onClose={close}
+      title={result?.kind === 'available' ? 'There is a new version of BRcode' : 'Check for updates'}>
+      {result?.kind === 'available' ? <Available update={result.update} /> : null}
+      {result?.kind === 'current' ? <Text style={styles.line}>{`BRcode is up to date (v${BRCODE_VERSION}).`}</Text> : null}
+      {result?.kind === 'failed' ? <Text style={styles.line}>Could not check for updates. Try again later.</Text> : null}
+      <View style={styles.row}>
+        <Pressable style={styles.later} accessibilityLabel="Later" onPress={close}>
+          <Text style={styles.laterText}>{result?.kind === 'available' ? 'Later' : 'Close'}</Text>
+        </Pressable>
+      </View>
+    </CardModal>
+  );
+}
+
+const styles = StyleSheet.create({
+  line: {color: '#ccc', marginTop: 4},
+  section: {color: '#fff', fontWeight: '600', marginTop: 12},
+  notes: {maxHeight: Dimensions.get('window').height * 0.6, marginTop: 6},
+  row: {flexDirection: 'row', justifyContent: 'flex-end', marginTop: 8},
+  btn: {
+    minHeight: 44,
+    paddingHorizontal: 20,
+    justifyContent: 'center',
+    alignSelf: 'flex-start',
+    backgroundColor: '#0e639c',
+    borderRadius: 22,
+    marginTop: 12,
+  },
+  btnText: {color: '#fff', fontWeight: '600'},
+  later: {minHeight: 44, paddingHorizontal: 14, justifyContent: 'center'},
+  laterText: {color: '#ccc'},
+});

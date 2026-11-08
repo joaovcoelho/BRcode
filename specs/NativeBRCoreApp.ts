@@ -16,7 +16,7 @@ export type AppDirs = {
   nativeLibDir: string;
 };
 
-export type Capabilities = {loader: boolean};
+export type Capabilities = {loader: boolean; abi: string};
 
 /** What this device needs for long-running sessions (minSdk 31 to targetSdk 36). */
 export type DeviceCheck = {
@@ -33,6 +33,8 @@ export interface Spec extends TurboModule {
   appDirs(): AppDirs;
   /** Flavor capabilities: loader is true only in the full flavor (BuildConfig.LOADER). */
   capabilities(): Capabilities;
+  /** Downloads the APK, checks its sha256 and signature, then opens Android's installer. Rejects: CHECKSUM, SIGNATURE, PERMISSION, NETWORK, UNSUPPORTED. */
+  installUpdate(url: string, sha256: string): Promise<void>;
   // Back with nothing left to close: background the task instead of finishing it.
   moveTaskToBack(): void;
   deviceCheck(): DeviceCheck;
