@@ -121,6 +121,16 @@ class ExecSupportTest {
   }
 
   @Test
+  fun toolEnvTargetsLinuxMuslOnlyInTheFullFlavor() {
+    val full = toolEnv(File("/f"), "full")
+    assertEquals("linux", full["npm_config_os"])
+    assertEquals("musl", full["npm_config_libc"])
+    assertEquals(null, toolEnv(File("/f"), "play")["npm_config_libc"])
+    assertEquals("arm64", npmCpu("aarch64"))
+    assertEquals("x64", npmCpu("amd64"))
+  }
+
+  @Test
   fun toolEnvPassesTheFlavorThrough() {
     assertEquals("play", toolEnv(File("/f"), "play")["BRCODE_FLAVOR"])
     assertEquals("full", toolEnv(File("/f"), "full")["BRCODE_FLAVOR"])
