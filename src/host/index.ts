@@ -13,6 +13,7 @@ import {registerMarkers} from '../core/markers';
 import {registerSearch} from '../core/search';
 import {registerWorkingCopy} from '../core/workingCopy';
 import {registerWorkspace} from '../core/workspace';
+import {wireAppLinks} from './appLinks';
 import {registerDebug} from './debug';
 import {registerRun} from './run';
 import {registerExtensions} from './extensions';
@@ -61,6 +62,7 @@ function startHost(configFs?: ConfigFs): HostHandle {
     registerMarkers();
     registerOutput();
     wireExtHostSidecar();
+    wireAppLinks();
     registerExtHostCommands();
     registerScm();
     registerDebug();

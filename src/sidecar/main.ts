@@ -43,7 +43,7 @@ import {featureHandlers, isFeatureRequest, learnLanguages, openLanguages, provid
 import {createHostRequests} from './hostRequest.js';
 import {createActors, type FallbackHit} from './mainThread.js';
 import {createStorage, type ExtensionStorage} from './state.js';
-import {windowHandlers} from './uris.js';
+import {handleInboundUri, windowHandlers} from './uris.js';
 import {isWebviewRequest, webviewHandlers, webviewRequest} from './webviews.js';
 
 export type StartDTO = {
@@ -299,6 +299,18 @@ async function handleRpc(msg: {id: number; name: string; args?: unknown}): Promi
     }
     if (isFeatureRequest(msg.name)) {
       emit({type: 'rpcResult', id: msg.id, result: (await provide(rpc, msg.name, msg.args as never)) ?? null});
+      return;
+    }
+    if (msg.name === 'handleExternalUri') {
+      const {uri, confirmed} = msg.args as {uri: string; confirmed?: boolean};
+      const parsed = URI.parse(uri);
+      const result = await handleInboundUri(
+        parsed,
+        confirmed === true,
+        id => rpc!.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(`onUri:${id}`, 1 /* ActivationKind.Immediate */),
+        handle => rpc!.getProxy(ExtHostContext.ExtHostUrls).$handleExternalUri(handle, parsed),
+      );
+      emit({type: 'rpcResult', id: msg.id, result});
       return;
     }
     if (isWebviewRequest(msg.name)) {
