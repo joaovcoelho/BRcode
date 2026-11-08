@@ -140,3 +140,15 @@ test('prompt text loses bidi marks and is capped', async () => {
   expect(prompt.title).not.toContain('‮');
   expect(prompt.title.length).toBe(300);
 });
+
+test('the sidecar closing a card the user never opened withdraws its chip entry', async () => {
+  const cardId = id();
+  void inputBox({id: cardId, extensionId: 'a.b'}, send);
+  await tick();
+  expect(usePanels.getState().waiting).toHaveLength(1);
+  void inputBox({id: cardId, closed: true}, send);
+  await tick();
+  expect(usePanels.getState().waiting).toHaveLength(0);
+  expect(useExtensionPrompts.getState().prompt).toBeUndefined();
+  expect(send).not.toHaveBeenCalled();
+});

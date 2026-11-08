@@ -4,7 +4,7 @@
  * See LICENSE file for details.
  */
 
-// Extension host side: tag the title of every quick pick and input box with the calling extension id,
+// Extension host side: tag the title of every quick pick and input box (showX and createX) with the calling extension id,
 // because MainThreadQuickOpen carries no caller. The sidecar strips the tag (src/sidecar/quickInput.ts).
 'use strict';
 
@@ -71,7 +71,35 @@ function tagApi(api, id) {
       return original.apply(api.window, args);
     };
   }
+  for (const name of ['createQuickPick', 'createInputBox']) {
+    const original = api.window[name];
+    api.window[name] = (...args) => tagTitleOf(original.apply(api.window, args), id);
+  }
   return api;
+}
+
+/** The stateful box: its `title` setter tags the value, its getter hides the tag from the extension. */
+function tagTitleOf(box, id) {
+  let proto = Object.getPrototypeOf(box);
+  while (proto && !Object.getOwnPropertyDescriptor(proto, 'title')) {
+    proto = Object.getPrototypeOf(proto);
+  }
+  const inherited = proto && Object.getOwnPropertyDescriptor(proto, 'title');
+  if (!inherited?.set) {
+    return box;
+  }
+  let raw;
+  Object.defineProperty(box, 'title', {
+    configurable: true,
+    enumerable: true,
+    get: () => untagTitle(raw).title,
+    set: value => {
+      raw = tagTitle(id, value);
+      inherited.set.call(box, raw);
+    },
+  });
+  box.title = undefined; // the first $createOrUpdate already carries the tag
+  return box;
 }
 
 function install(extensionsDir) {

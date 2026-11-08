@@ -96,6 +96,7 @@ test('step, Back and a validation message show, and Back sends the back button',
   expect(JSON.stringify(tree.toJSON())).toContain('Step 2/3');
   const line = tree.root.findByProps({accessibilityLabel: 'Validation message'});
   expect(StyleSheet.flatten(line.props.style).color).toBe('#f85149');
+  expect(JSON.stringify(tree.root.findByProps({accessibilityLabel: 'Back'}).findByType('Text' as never).props.style)).toContain('#4daafc');
   press(tree, 'Back');
   expect(send).toHaveBeenCalledWith(shown().id, {event: 'button', handle: -1});
 });
@@ -124,6 +125,7 @@ test('typing in the filter sends the value, and the filter hides rows', async ()
 test('a password input hides the text and OK accepts', async () => {
   const tree = await open(() => inputBox({password: true}));
   expect(tree.root.findByType(TextInput).props.secureTextEntry).toBe(true);
+  expect(StyleSheet.flatten(tree.root.findByProps({accessibilityLabel: 'OK'}).props.style)).toMatchObject({backgroundColor: '#0e639c', minHeight: 44});
   press(tree, 'OK');
   expect(send).toHaveBeenCalledWith(shown().id, {event: 'accept'});
 });

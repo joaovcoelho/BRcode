@@ -50,7 +50,7 @@ function Header({prompt}: {prompt: Quick}) {
     <View style={styles.header}>
       {prompt.back ? (
         <Pressable style={styles.back} onPress={() => prompt.send({event: 'button', handle: -1})} accessibilityRole="button" accessibilityLabel="Back">
-          <Text style={styles.label}>Back</Text>
+          <Text style={styles.backLabel}>{'\u2190 Back'}</Text>
         </Pressable>
       ) : null}
       {prompt.step !== undefined ? (
@@ -70,6 +70,14 @@ function Status({prompt}: {prompt: Quick}) {
       ) : null}
       {prompt.busy ? <View style={styles.busy} accessibilityLabel="Busy" /> : null}
     </>
+  );
+}
+
+function OkButton({onPress}: {onPress: () => void}) {
+  return (
+    <Pressable style={styles.ok} onPress={onPress} accessibilityRole="button" accessibilityLabel="OK">
+      <Text style={styles.okLabel}>OK</Text>
+    </Pressable>
   );
 }
 
@@ -121,10 +129,10 @@ function visibleRows(items: (PickItem | Separator)[], filter: string): (PickItem
 
 /** Text the user types: it follows the sidecar value only when the extension changed it. */
 function useTyped(prompt: Quick) {
-  const [text, setText] = useState(prompt.value);
-  const sent = useRef(prompt.value);
+  const [text, setText] = useState(prompt.value ?? '');
+  const sent = useRef(prompt.value ?? '');
   useEffect(() => {
-    if (prompt.value !== sent.current) {
+    if (prompt.value !== undefined && prompt.value !== sent.current) {
       sent.current = prompt.value;
       setText(prompt.value);
     }
@@ -184,7 +192,7 @@ function PickCard({prompt}: {prompt: Pick}) {
           ),
         )}
       </ScrollView>
-      {prompt.canPickMany ? <Row label="OK" onPress={() => prompt.send({event: 'accept'})} /> : null}
+      {prompt.canPickMany ? <OkButton onPress={() => prompt.send({event: 'accept'})} /> : null}
     </Card>
   );
 }
@@ -211,7 +219,7 @@ function InputCard({prompt}: {prompt: Input}) {
           : {})}
       />
       <Status prompt={prompt} />
-      <Row label="OK" onPress={submit} />
+      <OkButton onPress={submit} />
     </Card>
   );
 }
@@ -330,6 +338,9 @@ const styles = StyleSheet.create({
   list: {flexGrow: 0},
   header: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'},
   back: {minHeight: 44, minWidth: 44, justifyContent: 'center'},
+  backLabel: {color: '#4daafc', fontSize: 16},
+  ok: {minHeight: 44, justifyContent: 'center', alignItems: 'center', backgroundColor: '#0e639c', marginTop: 8},
+  okLabel: {color: '#fff', fontWeight: '700', fontSize: 16},
   validation: {fontSize: 13, marginBottom: 8},
   busy: {height: 2, backgroundColor: '#0e639c', marginBottom: 8},
   separator: {color: '#aaa', fontSize: 11, letterSpacing: 1, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4},

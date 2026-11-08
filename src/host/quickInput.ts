@@ -6,7 +6,7 @@
 
 import {create} from 'zustand';
 import {safeName, safeText} from '../services/extensionName';
-import {whenScreenFree, whenUserAsks, type ExtensionRequest} from '../services/panels';
+import {cancelRequests, whenScreenFree, whenUserAsks, type ExtensionRequest} from '../services/panels';
 
 export type PickItem = {handle: number; label: string; description?: string; detail?: string; alwaysShow?: boolean};
 export type Separator = {separator: true; label: string};
@@ -25,7 +25,8 @@ type QuickInputView = {
   busy: boolean;
   validation?: {message: string; severity: number};
   placeHolder?: string;
-  value: string;
+  /** Set only when the extension changed it; the card owns what the user types. */
+  value?: string;
   send: SendEvent;
 };
 
@@ -112,7 +113,7 @@ function view(a: Record<string, unknown>, send: SendEvent): Omit<QuickInputView,
     busy: a.busy === true,
     validation: message ? {message, severity: SEVERITIES.includes(a.severity as number) ? (a.severity as number) : 3} : undefined,
     placeHolder: text(a.placeHolder),
-    value: typeof a.value === 'string' ? a.value : '',
+    value: typeof a.value === 'string' ? a.value : undefined,
     send,
   };
 }
@@ -155,7 +156,7 @@ function inputPrompt(a: Record<string, unknown>, send: SendEvent): Card {
     reason: text(a.prompt) || text(a.title) || text(a.placeHolder) || (password ? 'Enter a password' : 'Enter text'),
     prompt: text(a.prompt),
     password,
-    value: password ? '' : base.value,
+    value: password ? undefined : base.value,
   };
 }
 
@@ -163,6 +164,7 @@ function inputPrompt(a: Record<string, unknown>, send: SendEvent): Card {
 function drop(id: number): void {
   sessions.delete(id);
   closed.add(id);
+  cancelRequests(r => r.cardId === id);
   useExtensionPrompts.setState(s => ((s.prompt as {id?: number} | undefined)?.id === id ? {prompt: undefined} : s));
 }
 
@@ -197,8 +199,7 @@ async function card(args: unknown, sender: Sender, build: (a: Record<string, unk
   }
   const first = build(a, send);
   const password = first.kind === 'input' && first.password;
-  const request: ExtensionRequest = {...who(a), kind: first.kind === 'pick' ? 'pick' : password ? 'password' : 'text', reason: first.reason};
-  // shortcut: a card closed while it waits for the user's tap keeps its chip until tapped, then does not open.
+  const request: ExtensionRequest = {...who(a), cardId: id, kind: first.kind === 'pick' ? 'pick' : password ? 'password' : 'text', reason: first.reason};
   const opened = await open<boolean>(request, resolve => {
     const prompt = sessions.has(id) ? build(sessions.get(id)!, send) : undefined;
     resolve(prompt ? true : undefined);

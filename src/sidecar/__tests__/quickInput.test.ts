@@ -122,7 +122,8 @@ await main.$createOrUpdate({id: 3, validationMessage: 'Bad name', severity: 3});
 await tick();
 console.log(JSON.stringify({value: calls.filter(c => c[0] === '$onDidChangeValue'), state: last()}));`);
     expect(out.value).toEqual([['$onDidChangeValue', 3, 'abc']]);
-    expect(out.state).toMatchObject({validationMessage: 'Bad name', severity: 3, value: 'abc'});
+    expect(out.state).toMatchObject({validationMessage: 'Bad name', severity: 3});
+    expect(out.state.value).toBeUndefined(); // no echo of what the user typed
   });
 
   test('$input validates while typing and blocks accept on an error', () => {

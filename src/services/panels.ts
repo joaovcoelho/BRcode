@@ -12,6 +12,8 @@ export type ExtensionRequest = {
   kind: 'pick' | 'text' | 'password' | 'signin' | 'message';
   reason: string;
   severity?: 'warning' | 'error';
+  /** The sidecar quick input this request opens, so the sidecar closing it can withdraw the request. */
+  cardId?: number;
 };
 
 export type Waiting = {id: number; at: number; request: ExtensionRequest; show: (fresh: boolean) => void};
@@ -77,6 +79,16 @@ export function whenUserAsks(request: ExtensionRequest): Promise<boolean> {
     });
     dropped.forEach(w => w.show(false));
   });
+}
+
+/** Withdraws waiting requests that match; their prompts are told they will not be shown. */
+export function cancelRequests(match: (request: ExtensionRequest) => boolean): void {
+  const {waiting} = usePanels.getState();
+  const gone = waiting.filter(w => match(w.request));
+  if (gone.length) {
+    usePanels.setState({waiting: waiting.filter(w => !gone.includes(w))});
+    gone.forEach(w => w.show(false));
+  }
 }
 
 export function hideChip(): void {

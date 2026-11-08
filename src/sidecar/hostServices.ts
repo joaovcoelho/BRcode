@@ -196,6 +196,8 @@ class RemoteQuickInput {
   };
   private visible = false;
   private queued = false;
+  // The value goes to the app only after the extension set it; the app owns what the user types (an echo would overwrite newer keystrokes).
+  private valueChanged = false;
 
   constructor(
     private readonly kind: 'quickPick' | 'inputBox',
@@ -206,7 +208,7 @@ class RemoteQuickInput {
   ) {
     Object.entries(this.emitters).forEach(([name, emitter]) => (this[name] = emitter.event));
     for (const key of SYNCED) {
-      Object.defineProperty(this, key, {enumerable: true, get: () => this.values[key], set: v => { this.values[key] = v; this.schedule(); }});
+      Object.defineProperty(this, key, {enumerable: true, get: () => this.values[key], set: v => { this.values[key] = v; this.valueChanged ||= key === 'value'; this.schedule(); }});
     }
   }
 
@@ -280,7 +282,7 @@ class RemoteQuickInput {
       items: v.items.map(wireItem),
       selected: v.selectedItems.map((i: any) => i.handle),
       canPickMany: v.canSelectMany === true,
-      value: v.password === true ? undefined : v.value, // a typed password does not travel back
+      value: this.takeValue(v.password === true),
       placeHolder: v.placeholder,
       prompt: v.prompt,
       password: v.password === true,
@@ -289,6 +291,13 @@ class RemoteQuickInput {
       busy: v.busy === true,
       enabled: v.enabled !== false,
     };
+  }
+
+  /** A typed password never travels back. */
+  private takeValue(password: boolean): unknown {
+    const send = this.valueChanged && !password;
+    this.valueChanged = false;
+    return send ? this.values.value : undefined;
   }
 
   private send(args: object): void {
