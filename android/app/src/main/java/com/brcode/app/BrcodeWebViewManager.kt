@@ -5,6 +5,7 @@
  */
 package com.brcode.app
 
+import android.util.Log
 import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -16,6 +17,7 @@ import java.util.WeakHashMap
 /** The library's new-arch manager (getName() stays "RNCWebView") with BrcodeWebViewClient on each WebView. */
 class BrcodeWebViewManager : RNCWebViewManager() {
   private val startScripts = WeakHashMap<RNCWebViewWrapper, ScriptHandler>()
+  private var fallbackLogged = false
 
   // The super call only sets a plain RNCWebViewClient, so it is skipped.
   override fun addEventEmitters(reactContext: ThemedReactContext, view: RNCWebViewWrapper) {
@@ -27,6 +29,10 @@ class BrcodeWebViewManager : RNCWebViewManager() {
   // runs first, whatever the page's CSP.
   override fun setInjectedJavaScriptBeforeContentLoaded(view: RNCWebViewWrapper, value: String?) {
     if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+      if (!fallbackLogged) {
+        fallbackLogged = true
+        Log.w("BRWebView", "document-start scripts unsupported; acquireVsCodeApi may race the page")
+      }
       super.setInjectedJavaScriptBeforeContentLoaded(view, value)
       return
     }
