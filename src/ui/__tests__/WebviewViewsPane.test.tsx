@@ -28,7 +28,7 @@ jest.mock('../../host/extHost', () => ({
 }));
 jest.mock('../../host/extensions', () => ({
   contributedViews: jest.fn(() => []),
-  listExtensions: jest.fn(() => []),
+  listExtensions: jest.fn(() => [{id: 'pub.man', name: 'Man Ext'}]),
   subscribeExtensions: jest.fn(() => () => {}),
 }));
 jest.mock('../../core/workspace', () => ({getPublishedIdentity: jest.fn(() => null)}));
@@ -200,4 +200,19 @@ test('an open view whose webview is gone after a restart goes back to the list',
   });
   expect(find('ext-webview-view-1')).toHaveLength(0);
   expect(find('webview-empty').length).toBeGreaterThan(0);
+});
+
+test('the open view shows the extension name and the view name above the webview', async () => {
+  contributedViews.mockReturnValue([{id: 'm.view', name: 'Manifest View', type: 'webview', extensionId: 'pub.man'}]);
+  await render();
+  await ReactTestRenderer.act(async () => {
+    find('webview-provider-m.view')[0].props.onPress();
+  });
+  const text = find('webview-owner')[0]
+    .findAll(n => typeof n.props.children === 'string')
+    .map(n => n.props.children)
+    .join('|');
+  expect(text).toContain('Man Ext');
+  expect(text).toContain('Manifest View');
+  expect(find('webview-back')[0].props.accessibilityLabel).toBe('Back to extension views');
 });

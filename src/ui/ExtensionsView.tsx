@@ -45,12 +45,16 @@ import {
 import { openExternal } from '../host/app';
 import {
   COMPAT_NOTICE,
+  AttentionCard,
   ExtensionDetail,
+  hasRequests,
   UNVERIFIED_LINE,
   VerifiedBadge,
   formatCount,
 } from './ExtensionDetail';
 import { Icon } from './Icon';
+import { useExtensionFocus } from '../services/extensionFocus';
+import { usePanels } from '../services/panels';
 
 /** Open VSX's own description (its README), trimmed. */
 export const OPEN_VSX_ABOUT =
@@ -209,6 +213,16 @@ export function ExtensionsView(): React.JSX.Element {
       setDetail(await getMarketplaceDetail(id));
       return '';
     });
+
+  // A request chip asked for this extension: its Installed row shows what it needs.
+  const focusId = useExtensionFocus((s) => s.extensionId);
+  const waiting = usePanels((s) => s.waiting);
+  useEffect(() => {
+    if (focusId) {
+      useExtensionFocus.getState().focus(undefined);
+      setTab('installed');
+    }
+  }, [focusId]);
 
   const installMarket = async (id: string) => {
     if (inFlight.current.has(id)) {
@@ -435,6 +449,7 @@ export function ExtensionsView(): React.JSX.Element {
           )
         ) : (
           <View>
+            <AttentionCard />
             <Pressable
               testID="install-vsix"
               style={styles.row}
@@ -463,6 +478,9 @@ export function ExtensionsView(): React.JSX.Element {
                   <Text style={styles.muted}>
                     {ext.id} · {ext.enablement}
                   </Text>
+                  {hasRequests(ext.id, waiting) ? (
+                    <Text style={styles.notice}>Needs attention</Text>
+                  ) : null}
                   <View style={styles.actions}>
                     {updates[ext.id] ? (
                       <Pressable

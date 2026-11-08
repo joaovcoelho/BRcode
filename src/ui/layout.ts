@@ -49,8 +49,9 @@ export const EDITOR_MIN_HEIGHT = 120;
 export const EXTRA_KEYS_HEIGHT = 44;
 /** Portrait activity-bar height / landscape rail width: 48 dp targets around 24 dp glyphs (U6). */
 export const ACTIVITY_BAR_SIZE = 48;
+export const STATUS_BAR_HEIGHT = 24;
 /** Title bar, editor tabs, status bar and portrait activity bar. */
-export const WORKBENCH_CHROME_HEIGHT = 48 + 40 + 24 + ACTIVITY_BAR_SIZE;
+export const WORKBENCH_CHROME_HEIGHT = 48 + 40 + STATUS_BAR_HEIGHT + ACTIVITY_BAR_SIZE;
 export const TITLE_FILE_MAX = 32;
 export const SIDEBAR_LANDSCAPE_MAX_FRACTION = 0.36;
 export const SIDEBAR_PORTRAIT_FRACTION = 0.78;

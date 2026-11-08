@@ -20,7 +20,6 @@ export type FallbackHit = {sid: string; method: string; extensionId?: string; co
 export type ActorContext = {
   log: (text: string) => void;
   onActivated: (id: string) => void;
-  commands: Set<string>;
   /** Filled with every fallback answer, keyed `Sid.$method|extensionId`. */
   inventory: Map<string, FallbackHit>;
   /** Extra real handlers keyed `Sid.$method` (features.ts). */
@@ -63,24 +62,14 @@ function emptyValue(kind: string, args: unknown[]): unknown {
 
 function realHandlers(ctx: ActorContext): Record<string, Handler> {
   return {
-    'MainThreadWindow.$getInitialState': () => ({isFocused: true, isActive: true}),
     'MainThreadChatSkills.$getTools': () => [],
     'MainThreadConsole.$logExtensionHostMessage': (m: {severity: string; arguments: string}) =>
       ctx.log(`console.${m.severity}: ${consoleText(m.arguments)}`),
-    'MainThreadCommands.$registerCommand': (id: string) => {
-      ctx.commands.add(id);
-    },
-    'MainThreadCommands.$unregisterCommand': (id: string) => {
-      ctx.commands.delete(id);
-    },
-    'MainThreadCommands.$getCommands': () => [...ctx.commands],
     'MainThreadExtensionService.$onDidActivateExtension': (id: unknown) => ctx.onActivated(idOf(id)),
     'MainThreadExtensionService.$onExtensionActivationError': (id: unknown, err: unknown) =>
       ctx.log(`activation failed: ${idOf(id)}: ${errorText(err)}`),
     'MainThreadExtensionService.$onExtensionRuntimeError': (id: unknown, err: unknown) =>
       ctx.log(`runtime error: ${idOf(id)}: ${errorText(err)}`),
-    // ponytail: messages are logged, never shown; the first button is never picked. U7 adds UI.
-    'MainThreadMessageService.$showMessage': (_severity: number, message: string) => ctx.log(`message: ${message}`),
   };
 }
 

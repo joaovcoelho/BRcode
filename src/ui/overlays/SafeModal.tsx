@@ -4,15 +4,17 @@
  * See LICENSE file in the project root for details.
  */
 
-import type {ReactNode} from 'react';
+import {useEffect, type ReactNode} from 'react';
 import {Modal, StyleSheet, View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {panelShown} from '../../services/panels';
 import {useKeyboardInset} from '../layout';
 
 /** Transparent fade Modal whose content stays inside the safe area and above the keyboard (R10). */
 export function SafeModal(props: {visible: boolean; onRequestClose: () => void; children: ReactNode}) {
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardInset();
+  useEffect(() => (props.visible ? panelShown() : undefined), [props.visible]);
   return (
     <Modal visible={props.visible} animationType="fade" transparent onRequestClose={props.onRequestClose}>
       <View

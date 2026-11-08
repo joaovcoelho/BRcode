@@ -10,6 +10,7 @@ import {asFileUri, toAbs} from './files';
 import type {MarkerDTO} from './markers';
 import type {Spec as ProcSpec} from '../../specs/NativeBRCoreProc';
 import {getPublishedIdentity} from './workspace';
+import {userActed} from '../services/panels';
 
 export type ExtHostStartDTO = {
   posixRoot: string;
@@ -419,11 +420,17 @@ class ExtHostSupervisor implements IExtHostService {
           removeCommand(id);
         }
       }
-      for (const cmd of msg.items as Array<{id?: unknown; title?: unknown}>) {
+      for (const cmd of msg.items as Array<{id?: unknown; title?: unknown; extensionId?: unknown}>) {
         if (typeof cmd.id === 'string' && typeof cmd.title === 'string' && (this.contributed.has(cmd.id) || !hasCommand(cmd.id))) {
           const id = cmd.id;
+          const extensionId = typeof cmd.extensionId === 'string' ? cmd.extensionId : undefined;
           this.contributed.add(id);
-          contributeCommand({id, title: cmd.title}, async () => this.invokeMainThread('executeContributedCommand', id));
+          contributeCommand({id, title: cmd.title}, async () => {
+            if (extensionId) {
+              userActed(extensionId);
+            }
+            return this.invokeMainThread('executeContributedCommand', id);
+          });
         }
       }
       return;

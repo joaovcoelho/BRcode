@@ -9,6 +9,7 @@
 //   vs/workbench/api/node/extensionHostProcess.js}, <out>/node_modules (JS only),
 //   <out>/sidecar.js (src/sidecar bundled against vendor src, KTD19),
 //   <out>/eh-preload.cjs (KTD18 platform preload)
+//   <out>/eh-caller.cjs (tags quick input titles with the calling extension id)
 //
 // usage: node scripts/build-eh.js [--out <dir>] [--skip-install] [--minify] [--android]
 //   default --out is build/eh
@@ -171,6 +172,7 @@ function bundleSidecar(out, minify) {
     tsconfigRaw: {compilerOptions: {experimentalDecorators: true, useDefineForClassFields: false}},
   });
   fs.copyFileSync(path.join(__dirname, 'eh-preload.cjs'), path.join(out, 'eh-preload.cjs'));
+  fs.copyFileSync(path.join(__dirname, 'eh-caller.cjs'), path.join(out, 'eh-caller.cjs'));
 }
 
 function contentStamp(dir) {

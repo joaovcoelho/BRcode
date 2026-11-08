@@ -7,6 +7,7 @@
 // U11: state of extension webviews (views and panels) fed by the sidecar webview* events (src/sidecar/webviews.ts).
 // The UI reads it; src/host/webview.ts stays the fake until U19.
 
+import {userActed} from '../services/panels';
 import {toAbs} from '../core/files';
 import {getPublishedIdentity} from '../core/workspace';
 import {invokeMainThread} from './extHost';
@@ -174,6 +175,11 @@ export async function resolveWebviewView(viewType: string): Promise<string> {
 }
 
 export function postToExtWebview(handle: string, message: unknown): Promise<unknown> {
+  const row = webviews.get(handle);
+  const extensionId = row?.extensionId ?? (row && providers.get(row.viewType)?.extensionId);
+  if (extensionId) {
+    userActed(extensionId);
+  }
   return invokeMainThread('postMessageToWebview', {handle, message});
 }
 
