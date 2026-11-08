@@ -244,7 +244,10 @@ function start(dto: StartDTO): void {
       exitAfterFlush(1);
     });
   });
-  createStorage(dto.stateDir, dto.posixRoot, log).then(s => {
+  createStorage(dto.stateDir, dto.posixRoot, log, {
+    ask: hostRequest,
+    activateByEvent: event => rpc!.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(event, 1 /* ActivationKind.Immediate */),
+  }).then(s => {
     storage = s;
     listen();
   }, err => {

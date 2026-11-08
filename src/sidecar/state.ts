@@ -11,19 +11,13 @@
 //   workspace             -> <stateDir>/workspaceStorage/<sha256(posixRoot), 16 hex>/state.json
 // Each change is on disk before the call returns: the app stops the sidecar with SIGKILL.
 
-import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import {Event} from '../../vendor/vscode/src/vs/base/common/event.js';
 import {type IStorage, type IStorageDatabase, type IUpdateRequest, Storage, StorageHint} from '../../vendor/vscode/src/vs/base/parts/storage/common/storage.js';
-import {ExtensionStorageService, IExtensionStorageService} from '../../vendor/vscode/src/vs/platform/extensionManagement/common/extensionStorage.js';
-import {SyncDescriptor} from '../../vendor/vscode/src/vs/platform/instantiation/common/descriptors.js';
-import {InstantiationService} from '../../vendor/vscode/src/vs/platform/instantiation/common/instantiationService.js';
-import {ServiceCollection} from '../../vendor/vscode/src/vs/platform/instantiation/common/serviceCollection.js';
-import {ILogService, NullLogService} from '../../vendor/vscode/src/vs/platform/log/common/log.js';
-import {IProductService} from '../../vendor/vscode/src/vs/platform/product/common/productService.js';
-import {AbstractStorageService, IStorageService, StorageScope, WillSaveStateReason} from '../../vendor/vscode/src/vs/platform/storage/common/storage.js';
+import {AbstractStorageService, StorageScope, WillSaveStateReason} from '../../vendor/vscode/src/vs/platform/storage/common/storage.js';
 import {MainThreadStorage} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadStorage.js';
+import {createServices, type ServiceOptions} from './services.js';
 import type {IExtHostContext} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/extHostCustomers.js';
 
 /**
@@ -93,7 +87,7 @@ class JsonFileDatabase implements IStorageDatabase {
 }
 
 /** One host, one workspace, the default profile: no profile or workspace switch. */
-class FileStorageService extends AbstractStorageService {
+export class FileStorageService extends AbstractStorageService {
   private readonly global: Storage;
   private readonly workspace: Storage;
 
@@ -138,26 +132,19 @@ export type ExtensionStorage = Awaited<ReturnType<typeof createStorage>>;
 
 /**
  * Loads both state files (rejects when one cannot be read); createMainThread is the
- * MainContext.MainThreadStorage actor. The workspace key is a hash of the full root, so two
- * folders with the same name keep separate state.
+ * MainContext.MainThreadStorage actor. `instantiation` is the shared one from createServices.
  */
-export async function createStorage(stateDir: string, posixRoot: string, log: (text: string) => void) {
-  const workspaceKey = crypto.createHash('sha256').update(posixRoot).digest('hex').slice(0, 16);
-  const storage = new FileStorageService(
-    path.join(stateDir, 'globalStorage', 'state.json'),
-    path.join(stateDir, 'workspaceStorage', workspaceKey, 'state.json'),
-    log,
-  );
+export async function createStorage(
+  stateDir: string,
+  posixRoot: string,
+  log: (text: string) => void,
+  extra: Pick<ServiceOptions, 'ask' | 'activateByEvent'> = {ask: () => Promise.reject(new Error('no host'))},
+) {
+  const {instantiation, storage} = createServices({stateDir, posixRoot, log, ...extra});
   await storage.initialize();
-  const services = new ServiceCollection(
-    [IStorageService, storage],
-    [ILogService, new NullLogService()],
-    [IProductService, {_serviceBrand: undefined}],
-    [IExtensionStorageService, new SyncDescriptor(ExtensionStorageService)],
-  );
-  const instantiation = new InstantiationService(services);
   return {
     storage,
+    instantiation,
     createMainThread: (context: IExtHostContext) => instantiation.createInstance(MainThreadStorage, context),
   };
 }
