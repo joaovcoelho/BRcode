@@ -33,7 +33,8 @@ function run(body: string): any {
   const code = `import * as V from ${JSON.stringify(pathToFileURL(bundle).href)};
 const set = V.terminalEnvHandlers()['MainThreadTerminalService.$setEnvironmentVariableCollection'];
 const mutator = (variable, value, type) => [variable, {variable, value, type}];
-const merged = async base => { const env = {...base}; await new V.MergedEnvironmentVariableCollection(V.terminalEnvCollections).applyToProcessEnvironment(env, undefined); return env; };
+const merged = base => V.applyTerminalEnv(base, undefined);
+const direct = async base => { const env = {...base}; await new V.MergedEnvironmentVariableCollection(V.terminalEnvCollections).applyToProcessEnvironment(env, undefined); return env; };
 ${body}`;
   return JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', code], {encoding: 'utf8', timeout: 20000}));
 }
@@ -69,5 +70,16 @@ set('b.two', false, undefined, []);
 console.log(JSON.stringify({both, none: await merged({PATH: '/bin'})}));`);
     expect(out.both).toEqual({PATH: 'b:/bin:a', X: '1'});
     expect(out.none).toEqual({PATH: '/bin'});
+  });
+
+  test('Replace, Append and Prepend on PATH and FOO match the vendor class; the base env is not mutated', () => {
+    const out = run(`set('a.one', false, [mutator('PATH', ':a', 2), mutator('FOO', 'a', 3)], []);
+set('b.two', false, [mutator('PATH', 'b:', 3), mutator('FOO', 'x', 1)], []);
+const base = {PATH: '/bin', FOO: 'f'};
+const got = await merged(base);
+console.log(JSON.stringify({got, same: await direct(base), base}));`);
+    expect(out.got).toEqual(out.same);
+    expect(out.got).toEqual({PATH: 'b:/bin:a', FOO: 'ax'});
+    expect(out.base).toEqual({PATH: '/bin', FOO: 'f'});
   });
 });

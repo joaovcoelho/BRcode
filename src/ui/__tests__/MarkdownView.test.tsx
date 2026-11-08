@@ -28,12 +28,14 @@ test('page carries the CSP, the asset and the escaped markdown', () => {
   const p = props(render(<MarkdownView text={'a </script><b> "q"'} />));
   const nonce = /<script nonce="(\w+)">/.exec(p.source.html)![1];
   expect(p.source.html).toContain(
-    `default-src 'none'; script-src file:///android_asset/markdown/renderer.js 'nonce-${nonce}'; ` +
-      `style-src file:///android_asset/markdown/renderer.css 'nonce-${nonce}'; img-src data:;`,
+    `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; img-src data:;`,
   );
+  // A file:///path CSP source is invalid in Chromium; the asset tags carry the nonce instead.
+  expect(p.source.html).not.toMatch(/-src [^;]*file:/);
+  expect(p.source.html).toContain(`<script nonce="${nonce}" src="file:///android_asset/markdown/renderer.js">`);
+  expect(p.source.html).toContain(`<link rel="stylesheet" nonce="${nonce}" href="file:///android_asset/markdown/renderer.css">`);
   expect(p.source.html).not.toContain('unsafe-inline');
   expect(p.source.html).toContain('typeof brcodeRender==="function"');
-  expect(p.source.html).toContain('src="file:///android_asset/markdown/renderer.js"');
   expect(p.source.html).toContain('brcodeRender("a \\u003c/script>\\u003cb> \\"q\\"")');
   expect(p.source.html).not.toContain('</script><b>');
 });
