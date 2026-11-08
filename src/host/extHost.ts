@@ -23,6 +23,7 @@ import {setMarkers} from './markers';
 import {appendOutput} from './output';
 import {secretDelete, secretGet, secretKeys, secretSet} from './secrets';
 import {inputBox, progress, quickPick} from './quickInput';
+import {showMessage} from './messages';
 
 export type {
   ExtHostSpawnAdapter,
@@ -147,6 +148,7 @@ export function wireExtHostSidecar(): void {
   service.setHostRequestHandler('quickPick', args => quickPick(args));
   service.setHostRequestHandler('inputBox', args => inputBox(args));
   service.setHostRequestHandler('progress', args => progress(args));
+  service.setHostRequestHandler('showMessage', args => showMessage(args));
 }
 
 /** KTD27: rescan in the running host through $deltaExtensions; false when it is not ready. */

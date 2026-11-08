@@ -449,6 +449,7 @@ export function ExtensionsView(): React.JSX.Element {
           )
         ) : (
           <View>
+            <AttentionCard />
             <Pressable
               testID="install-vsix"
               style={styles.row}
@@ -480,7 +481,6 @@ export function ExtensionsView(): React.JSX.Element {
                   {hasRequests(ext.id, waiting) ? (
                     <Text style={styles.notice}>Needs attention</Text>
                   ) : null}
-                  <AttentionCard extensionId={ext.id} />
                   <View style={styles.actions}>
                     {updates[ext.id] ? (
                       <Pressable

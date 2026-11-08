@@ -9,8 +9,9 @@ import {create} from 'zustand';
 export type ExtensionRequest = {
   extensionId?: string;
   extensionName: string;
-  kind: 'pick' | 'text' | 'password' | 'signin';
+  kind: 'pick' | 'text' | 'password' | 'signin' | 'message';
   reason: string;
+  severity?: 'warning' | 'error';
 };
 
 export type Waiting = {id: number; at: number; request: ExtensionRequest; show: (fresh: boolean) => void};

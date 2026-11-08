@@ -126,19 +126,24 @@ export function VerifiedBadge({verified}: {verified: boolean}): React.JSX.Elemen
   ) : null;
 }
 
-const KIND_LABEL: Record<ExtensionRequest['kind'], string> = {
+const KIND_LABEL: Record<Exclude<ExtensionRequest['kind'], 'message'>, string> = {
   pick: 'Choose an option',
   text: 'Enter text',
   password: 'Enter a password',
   signin: 'Sign in',
 };
 
+function kindLabel(r: ExtensionRequest): string {
+  return r.kind === 'message' ? (r.severity === 'error' ? 'Error' : 'Warning') : KIND_LABEL[r.kind];
+}
+
 export function hasRequests(extensionId: string, waiting: {request: ExtensionRequest}[]): boolean {
   return waiting.some(w => w.request.extensionId?.toLowerCase() === extensionId.toLowerCase());
 }
 
-export function AttentionCard({extensionId}: {extensionId: string}): React.JSX.Element | null {
-  const waiting = usePanels(s => s.waiting).filter(w => hasRequests(extensionId, [w]));
+/** Waiting requests of one extension, or of all when `extensionId` is omitted. */
+export function AttentionCard({extensionId}: {extensionId?: string}): React.JSX.Element | null {
+  const waiting = usePanels(s => s.waiting).filter(w => !extensionId || hasRequests(extensionId, [w]));
   if (waiting.length === 0) {
     return null;
   }
@@ -148,7 +153,9 @@ export function AttentionCard({extensionId}: {extensionId: string}): React.JSX.E
       {waiting.map(w => (
         <View key={w.id} style={styles.attentionRow}>
           <Text style={styles.attentionText}>
-            {KIND_LABEL[w.request.kind]}: {w.request.reason}
+            <Text style={styles.title}>{w.request.extensionName}</Text>
+            {'\n'}
+            {kindLabel(w.request)}: {w.request.reason}
           </Text>
           <Pressable
             style={styles.respond}

@@ -11,6 +11,7 @@ export type PickItem = {handle: number; label: string; description?: string; det
 
 export type Prompt =
   | {kind: 'pick'; extensionName: string; reason: string; title?: string; placeHolder?: string; canPickMany: boolean; items: PickItem[]; resolve: (v: number | number[] | undefined) => void}
+  | {kind: 'message'; extensionName: string; reason: string; detail?: string; items: {title: string; handle: number}[]; resolve: (v: number | undefined) => void}
   | {kind: 'input'; extensionName: string; reason: string; title?: string; prompt?: string; placeHolder?: string; value?: string; password: boolean; resolve: (v: string | undefined) => void};
 
 export type ExtensionPromptState = {
@@ -22,17 +23,17 @@ export const useExtensionPrompts = create<ExtensionPromptState>(() => ({progress
 
 const ICON = /\$\([\w-]+\)\s*/g;
 
-function text(value: unknown): string | undefined {
+export function text(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
 export const UNKNOWN_EXTENSION = 'An extension';
 
-function who(a: Record<string, unknown>): Pick<ExtensionRequest, 'extensionId' | 'extensionName'> {
+export function who(a: Record<string, unknown>): Pick<ExtensionRequest, 'extensionId' | 'extensionName'> {
   return {extensionId: text(a.extensionId), extensionName: text(a.extensionName) ?? UNKNOWN_EXTENSION};
 }
 
-async function open<T>(
+export async function open<T>(
   request: ExtensionRequest,
   make: (resolve: (v: T | undefined) => void) => Prompt,
 ): Promise<T | undefined> {

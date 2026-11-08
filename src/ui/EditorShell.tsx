@@ -261,6 +261,9 @@ export function EditorShell() {
       setSidebarOpen(true);
     }
   }, [focusedExtension]);
+  useEffect(() => {
+    useExtensionFocus.setState({ extensionsOpen: sidebarOpen && activeActivity === 'extensions' });
+  }, [sidebarOpen, activeActivity]);
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardInset();

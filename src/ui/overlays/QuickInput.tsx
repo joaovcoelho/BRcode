@@ -13,6 +13,7 @@ import {SafeModal} from './SafeModal';
 
 type Pick = Extract<Prompt, {kind: 'pick'}>;
 type Input = Extract<Prompt, {kind: 'input'}>;
+type Message = Extract<Prompt, {kind: 'message'}>;
 
 function answer<T>(resolve: (v: T | undefined) => void, value: T | undefined): void {
   useExtensionPrompts.setState({prompt: undefined});
@@ -39,6 +40,19 @@ function Row(props: {label: string; onPress: () => void; detail?: string}) {
       <Text style={styles.label}>{props.label}</Text>
       {props.detail ? <Text style={styles.detail}>{props.detail}</Text> : null}
     </Pressable>
+  );
+}
+
+function MessageCard({prompt}: {prompt: Message}) {
+  const dismiss = () => answer(prompt.resolve, undefined);
+  return (
+    <Card extensionName={prompt.extensionName} reason={prompt.reason} onDismiss={dismiss}>
+      {prompt.detail ? <Text style={styles.detail}>{prompt.detail}</Text> : null}
+      {prompt.items.map(item => (
+        <Row key={item.handle} label={item.title} onPress={() => answer(prompt.resolve, item.handle)} />
+      ))}
+      <Row label="Close" onPress={dismiss} />
+    </Card>
   );
 }
 
@@ -121,7 +135,13 @@ export function QuickInput() {
   if (!prompt) {
     return null;
   }
-  return prompt.kind === 'pick' ? <PickCard prompt={prompt} /> : <InputCard prompt={prompt} />;
+  return prompt.kind === 'pick' ? (
+    <PickCard prompt={prompt} />
+  ) : prompt.kind === 'message' ? (
+    <MessageCard prompt={prompt} />
+  ) : (
+    <InputCard prompt={prompt} />
+  );
 }
 
 /** One line for the newest withProgress entry. */
@@ -139,19 +159,32 @@ export function ExtensionProgress() {
   );
 }
 
+const ERROR_COLOR = '#c72e2e';
+const WARNING_COLOR = '#b98900';
+
 export function ExtensionRequests() {
   const first = usePanels(s => s.waiting[0]);
   const count = usePanels(s => s.waiting.length);
   const hidden = usePanels(s => s.chipHidden);
-  if (!first || hidden) {
+  const waiting = usePanels(s => s.waiting);
+  const extensionsOpen = useExtensionFocus(s => s.extensionsOpen);
+  if (!first || hidden || extensionsOpen) {
     return null;
   }
-  const {extensionId, extensionName} = first.request;
+  const {extensionId, extensionName, kind} = first.request;
+  const newest = waiting[waiting.length - 1].request;
+  const color = waiting.some(w => w.request.severity === 'error')
+    ? ERROR_COLOR
+    : newest.severity === 'warning'
+      ? WARNING_COLOR
+      : undefined;
+  const label =
+    count > 1 ? `${count} extensions need your input` : kind === 'message' ? `${extensionName} reported a problem` : `${extensionName} needs your input`;
   const open = () => (extensionId ? useExtensionFocus.getState().focus(extensionId) : showRequest(first.id));
   return (
-    <View style={styles.request}>
+    <View style={[styles.request, color ? {backgroundColor: color} : null]}>
       <Pressable style={styles.requestText} onPress={open} accessibilityRole="button" accessibilityLabel="Open extension request">
-        <Text style={styles.label}>{count === 1 ? `${extensionName} needs your input` : `${count} extensions need your input`}</Text>
+        <Text style={styles.label}>{label}</Text>
       </Pressable>
       <Pressable style={styles.dismiss} onPress={hideChip} accessibilityRole="button" accessibilityLabel="Dismiss">
         <Text style={styles.label}>X</Text>

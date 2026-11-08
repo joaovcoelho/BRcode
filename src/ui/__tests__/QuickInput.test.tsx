@@ -10,6 +10,7 @@ import ReactTestRenderer from 'react-test-renderer';
 import {useExtensionFocus} from '../../services/extensionFocus';
 import {showNextRequest, usePanels} from '../../services/panels';
 import {ExtensionDetail} from '../ExtensionDetail';
+import {showMessage} from '../../host/messages';
 import {inputBox, quickPick, useExtensionPrompts} from '../../host/quickInput';
 import {ExtensionRequests, QuickInput} from '../overlays/QuickInput';
 
@@ -163,4 +164,20 @@ test('the extension page lists a waiting request and Respond opens the prompt', 
     await tick();
   });
   expect(useExtensionPrompts.getState().prompt?.kind).toBe('input');
+});
+
+test('the chip is red for an error message and hidden while the Extensions drawer is open', async () => {
+  usePanels.setState({open: 0, waiting: [], chipHidden: false});
+  useExtensionFocus.setState({extensionsOpen: false});
+  let chip!: ReactTestRenderer.ReactTestRenderer;
+  await ReactTestRenderer.act(async () => {
+    void showMessage({severity: 3, message: 'Broke', extensionName: 'Ext'}, jest.fn());
+    await tick();
+    chip = ReactTestRenderer.create(<ExtensionRequests />);
+  });
+  expect(JSON.stringify(chip.toJSON())).toContain('Ext reported a problem');
+  expect(JSON.stringify(chip.toJSON())).toContain('#c72e2e');
+  ReactTestRenderer.act(() => useExtensionFocus.setState({extensionsOpen: true}));
+  expect(chip.toJSON()).toBeNull();
+  ReactTestRenderer.act(() => useExtensionFocus.setState({extensionsOpen: false}));
 });

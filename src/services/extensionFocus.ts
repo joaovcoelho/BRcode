@@ -6,7 +6,8 @@
 
 import {create} from 'zustand';
 
-/** A request chip tap asks the Extensions page to open this extension. */
-export const useExtensionFocus = create<{extensionId?: string; focus: (id?: string) => void}>(set => ({
+/** A request chip tap asks the Extensions page to open this extension. `extensionsOpen`: its drawer is on screen. */
+export const useExtensionFocus = create<{extensionId?: string; extensionsOpen: boolean; focus: (id?: string) => void}>(set => ({
+  extensionsOpen: false,
   focus: extensionId => set({extensionId}),
 }));
