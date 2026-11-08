@@ -31,8 +31,16 @@ function extensionIdOf(file, extensionsDir) {
   if (typeof file !== 'string') {
     return undefined;
   }
-  const root = path.resolve(extensionsDir);
-  let dir = path.dirname(path.resolve(file));
+  // Real paths: on Android /data/data is a link to /data/user/0, so the two spellings differ.
+  const real = p => {
+    try {
+      return fs.realpathSync(p);
+    } catch {
+      return path.resolve(p);
+    }
+  };
+  const root = real(extensionsDir);
+  let dir = path.dirname(real(file));
   while (path.dirname(dir) !== root) {
     if (dir === path.dirname(dir) || !dir.startsWith(root + path.sep)) {
       return undefined;
