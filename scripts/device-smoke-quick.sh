@@ -174,9 +174,8 @@ open(d + '/extension.js', 'w').write(js)
 PY
   adb shell "run-as $APP sh -c 'rm -rf $EXT_REL files/eh/User/settings.json && mkdir -p $EXT_REL'"
   local f
-  for f in package.json extension.js README.md; do
-    [ -f "$tmp/$f" ] || continue
-    adb shell "run-as $APP sh -c 'cat > $EXT_REL/$f'" < "$tmp/$f"
+  (cd "$tmp" && find . -type f | sed 's#^\./##') | while read -r f; do
+    adb shell "run-as $APP sh -c 'mkdir -p \"$EXT_REL/$(dirname "$f")\" && cat > \"$EXT_REL/$f\"'" < "$tmp/$f"
   done
 }
 ext_activates() {
