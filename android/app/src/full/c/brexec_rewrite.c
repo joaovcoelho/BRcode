@@ -86,7 +86,11 @@ static char **brcode_argv(char **head, size_t heads, const char *file, char *con
 
 /* No libc beyond string calls: musl's loader maps paths before it is relocated or has TLS. */
 const char *brcode_map_path(const char *path, char *buf, size_t size) {
-  static const char dirs[][5] = {"usr", "lib", "etc", "var", "opt", "tmp", "sbin", "run"};
+  static const char dirs[][5] = {"usr", "lib", "etc", "var", "opt", "tmp", "sbin", "run"
+#ifdef BRCODE_ALPINE_ROOT /* musl only: bionic programs keep finding /bin/<name> on PATH */
+                                       , "bin"
+#endif
+  };
   if (!path || path[0] != '/') return path;
   for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++) {
     size_t len = strlen(dirs[i]);

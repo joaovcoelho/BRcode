@@ -93,10 +93,32 @@ hidden void __brcode_seccomp_init(void)
 	sigaction(SIGSYS, &sa, 0);
 }
 EOF
-  sed -i.orig -e 's#^static void dummy1(void \*p) {}#hidden void __brcode_seccomp_init(void);\n&#' \
-    -e 's#^\t__init_ssp((void \*)aux\[AT_RANDOM\]);#&\n\t__brcode_seccomp_init();#' "$src/musl/src/env/__libc_start_main.c"
-  [ "$(grep -c __brcode_seccomp_init "$src/musl/src/env/__libc_start_main.c")" = 2 ] || { echo "seccomp patch did not apply"; exit 1; }
-  # The exec layer (brexec_rewrite.c). musl's execvp and posix_spawn go through execve.
+  sed -i.orig -e 's#^static void dummy1(void \*p) {}#hidden void __brcode_seccomp_init(void);\nhidden void brcode_exec_env_init(void);\n&#' \
+    -e 's#^\t__init_ssp((void \*)aux\[AT_RANDOM\]);#&\n\t__brcode_seccomp_init();\n\tbrcode_exec_env_init();#' "$src/musl/src/env/__libc_start_main.c"
+  [ "$(grep -c 'brcode_exec_env_init\|__brcode_seccomp_init' "$src/musl/src/env/__libc_start_main.c")" = 4 ] || { echo "seccomp patch did not apply"; exit 1; }
+  # The same filter traps setuid/setgid and kin, and __synccall blocks every signal around them, so
+  # the handler above cannot run: busybox's setgid(getgid()) kills it. An app's ids never change:
+  # asking for the current ones succeeds, anything else is EPERM, without entering the kernel.
+  cat > "$src/musl/src/unistd/setxid.c" <<'EOF'
+#include <errno.h>
+#include <unistd.h>
+#include "syscall.h"
+#include "libc.h"
+
+int __setxid(int nr, int id, int eid, int sid)
+{
+	unsigned cur[3];
+	int want[3] = {id, eid, sid};
+	if (nr == SYS_setuid || nr == SYS_setgid) want[1] = want[2] = id;
+	if (nr == SYS_setreuid || nr == SYS_setregid) want[2] = -1;
+	__syscall(nr == SYS_setuid || nr == SYS_setreuid || nr == SYS_setresuid ? SYS_getresuid : SYS_getresgid, cur, cur + 1, cur + 2);
+	for (int i = 0; i < 3; i++)
+		if (want[i] != -1 && (unsigned)want[i] != cur[i]) return __syscall_ret(-EPERM);
+	return 0;
+}
+EOF
+  # The exec layer (brexec_rewrite.c). musl's execvp and posix_spawn go through execve. Its environment
+  # capture runs at startup: `env -i` clears the environment before the first execve.
   sed -e 's#^int brcode_exec_rewrite#hidden int brcode_exec_rewrite#' -e 's#^char \*brcode_which#hidden char *brcode_which#' \
     -e 's#^const char \*brcode_map_path#hidden const char *brcode_map_path#' \
     -e 's#^void brcode_exec_env_init#hidden void brcode_exec_env_init#' -e 's#^char \*const \*brcode_exec_env#hidden char *const *brcode_exec_env#' \
