@@ -18,13 +18,21 @@ const ERRORS: Record<string, string> = {
   CHECKSUM: 'The download is damaged. Try again.',
   SIGNATURE: 'The download is not signed by BRcode. It was not installed.',
   PERMISSION: 'Allow BRcode to install apps, then tap Update again.',
+  BUSY: 'An update is already running.',
+  ABORTED: 'The update was cancelled.',
+  INSTALL_FAILED: 'Android could not install the update.',
 };
 
 function Available({update}: {update: UpdateInfo}) {
   const [status, setStatus] = useState('');
+  const [running, setRunning] = useState(false);
   const install = () => {
+    setRunning(true);
     setStatus('Downloading...');
-    startUpdate(update.asset!).catch((err: {code?: string}) => setStatus(ERRORS[err?.code ?? ''] ?? 'Update failed.'));
+    startUpdate(update.asset!)
+      .then(() => setStatus(''))
+      .catch((err: {code?: string}) => setStatus(ERRORS[err?.code ?? ''] ?? 'Update failed.'))
+      .finally(() => setRunning(false));
   };
   const action =
     update.flavor === 'PLAY' ? (
@@ -32,7 +40,11 @@ function Available({update}: {update: UpdateInfo}) {
         <Text style={styles.btnText}>Open Play Store</Text>
       </Pressable>
     ) : update.asset ? (
-      <Pressable style={styles.btn} accessibilityLabel="Update BRcode" onPress={install}>
+      <Pressable
+        style={[styles.btn, running && styles.btnOff]}
+        accessibilityLabel="Update BRcode"
+        disabled={running}
+        onPress={install}>
         <Text style={styles.btnText}>Update</Text>
       </Pressable>
     ) : null;
@@ -96,6 +108,7 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     marginLeft: 12,
   },
+  btnOff: {opacity: 0.5},
   btnText: {color: '#fff', fontWeight: '600'},
   later: {minHeight: 44, paddingHorizontal: 14, justifyContent: 'center'},
   laterText: {color: '#ccc'},

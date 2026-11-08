@@ -49,3 +49,28 @@ test('play flavor shows Open Play Store and no Update', () => {
   expect(texts).toContain('Open Play Store');
   expect(texts).not.toContain('Update');
 });
+
+test('Update is disabled while the install runs, then the failure text shows', async () => {
+  const {installUpdate} = require('../../host/app') as {installUpdate: jest.Mock};
+  let fail!: (err: {code: string}) => void;
+  installUpdate.mockReturnValue(new Promise((_, reject) => (fail = reject)));
+  global.fetch = jest.fn(async () => ({status: 200, text: async () => 'abc  a.apk'})) as never;
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  ReactTestRenderer.act(() => {
+    useUpdateStore.setState({result: {kind: 'available', update: update('FULL')}, manual: true});
+    tree = ReactTestRenderer.create(
+      <SafeAreaProvider initialMetrics={METRICS}>
+        <UpdateDialog autoReady />
+      </SafeAreaProvider>,
+    );
+  });
+  const button = () => tree.root.findByProps({accessibilityLabel: 'Update BRcode'});
+  const texts = () => tree.root.findAllByType(Text).map(t => [t.props.children].flat().join(''));
+  await ReactTestRenderer.act(async () => button().props.onPress());
+  expect(button().props.disabled).toBe(true);
+  expect(texts()).toContain('Downloading...');
+  await ReactTestRenderer.act(async () => fail({code: 'INSTALL_FAILED'}));
+  expect(button().props.disabled).toBe(false);
+  expect(texts()).toContain('Android could not install the update.');
+  expect(texts()).not.toContain('Downloading...');
+});

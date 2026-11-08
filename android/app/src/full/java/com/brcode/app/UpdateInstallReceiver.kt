@@ -11,13 +11,22 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import androidx.core.content.IntentCompat
 
-/** Receives the PackageInstaller status; shows the system confirmation screen when it is needed. */
+/** Receives the PackageInstaller status: shows the confirm screen when needed, and ends the install call on success or failure. */
 class UpdateInstallReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
-    if (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -1) != PackageInstaller.STATUS_PENDING_USER_ACTION) {
-      return
+    when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -1)) {
+      PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+        val confirm = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java) ?: return
+        UpdateInstaller.showConfirm(context, confirm)
+      }
+      PackageInstaller.STATUS_SUCCESS -> UpdateInstaller.finish(context, null, null)
+      PackageInstaller.STATUS_FAILURE_ABORTED -> UpdateInstaller.finish(context, "ABORTED", "update was cancelled")
+      else ->
+        UpdateInstaller.finish(
+          context,
+          "INSTALL_FAILED",
+          intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "install failed ($status)",
+        )
     }
-    val confirm = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java) ?: return
-    context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
   }
 }

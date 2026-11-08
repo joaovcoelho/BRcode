@@ -81,13 +81,18 @@ class SessionService : Service() {
       }
     }
 
-    private fun notification(ctx: Context, n: Int): Notification {
-      val nm = ctx.getSystemService(NotificationManager::class.java)
+    /** The notification channel id; creates the channel (a no-op when it exists). */
+    fun channel(ctx: Context): String {
       if (Build.VERSION.SDK_INT >= 26) {
-        nm.createNotificationChannel(
+        ctx.getSystemService(NotificationManager::class.java).createNotificationChannel(
           NotificationChannel(CHANNEL, "Running sessions", NotificationManager.IMPORTANCE_LOW),
         )
       }
+      return CHANNEL
+    }
+
+    private fun notification(ctx: Context, n: Int): Notification {
+      channel(ctx)
       val open =
         PendingIntent.getActivity(
           ctx,

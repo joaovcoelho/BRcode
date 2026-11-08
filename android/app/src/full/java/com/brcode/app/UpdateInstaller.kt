@@ -5,6 +5,9 @@
  */
 package com.brcode.app
 
+import android.app.ActivityManager
+import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
@@ -19,19 +22,71 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * full flavor: downloads a BRcode update APK, checks its sha256 and signing certificate, then installs
- * it with PackageInstaller. Must run off the UI thread. Rejects with CHECKSUM, SIGNATURE, PERMISSION
- * or NETWORK; messages never carry file content.
+ * it with PackageInstaller. Must run off the UI thread. The promise settles when the install session
+ * ends (UpdateInstallReceiver calls finish). Rejects with BUSY, CHECKSUM, SIGNATURE, PERMISSION, NETWORK,
+ * ABORTED or INSTALL_FAILED; messages never carry file content.
  */
 object UpdateInstaller {
   private const val MAX_REDIRECTS = 5
+  private const val NOTIFICATION_ID = 2
+  private val busy = AtomicBoolean(false)
+  private val pending = AtomicReference<Promise?>()
 
   fun install(ctx: Context, url: String, sha256: String, promise: Promise) {
+    if (!busy.compareAndSet(false, true)) {
+      promise.reject("BUSY", "an update is already running")
+      return
+    }
+    if (!start(ctx, url, sha256, promise)) {
+      busy.set(false)
+    }
+  }
+
+  /** Called by UpdateInstallReceiver when the session ends: success when code is null. */
+  fun finish(ctx: Context, code: String?, message: String?) {
+    ctx.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
+    val promise = pending.getAndSet(null) ?: return
+    busy.set(false)
+    if (code == null) promise.resolve(null) else promise.reject(code, message)
+  }
+
+  /** The system confirm screen cannot open from the background, so a notification opens it instead. */
+  fun showConfirm(ctx: Context, confirm: Intent) {
+    val info = ActivityManager.RunningAppProcessInfo().also { ActivityManager.getMyMemoryState(it) }
+    if (info.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND) {
+      ctx.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+      return
+    }
+    val open = PendingIntent.getActivity(ctx, 0, confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
+    val note =
+      Notification.Builder(ctx, SessionService.channel(ctx))
+        .setSmallIcon(R.mipmap.ic_launcher)
+        .setContentTitle("BRcode update")
+        .setContentText("Tap to finish the update")
+        .setContentIntent(open)
+        .setAutoCancel(true)
+        .build()
+    ctx.getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, note)
+  }
+
+  /** Returns true when the install session is committed and the promise waits for the receiver. */
+  private fun start(ctx: Context, url: String, sha256: String, promise: Promise): Boolean {
     if (!allowedUrl(url)) {
       promise.reject("NETWORK", "update url must use https")
-      return
+      return false
+    }
+    if (!ctx.packageManager.canRequestPackageInstalls()) {
+      val settings =
+        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))
+          .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      ctx.startActivity(settings)
+      promise.reject("PERMISSION", "allow installs from this app, then update again")
+      return false
     }
     val apk = File(ctx.cacheDir, "update/BRcode-update.apk")
     val digest =
@@ -40,32 +95,27 @@ object UpdateInstaller {
       } catch (err: Exception) {
         apk.delete()
         promise.reject("NETWORK", "download failed", err)
-        return
+        return false
       }
     if (!digest.equals(sha256.trim(), ignoreCase = true)) {
       apk.delete()
       promise.reject("CHECKSUM", "sha256 does not match")
-      return
+      return false
     }
     if (!sameSigner(ctx, apk)) {
       apk.delete()
       promise.reject("SIGNATURE", "update is not signed by this app's certificate")
-      return
+      return false
     }
-    if (!ctx.packageManager.canRequestPackageInstalls()) {
-      val settings =
-        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))
-          .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-      ctx.startActivity(settings)
-      promise.reject("PERMISSION", "allow installs from this app, then update again")
-      return
-    }
+    pending.set(promise)
     try {
       commit(ctx, apk)
-      promise.resolve(null)
     } catch (err: Exception) {
+      pending.set(null)
       promise.reject("NETWORK", "install session failed", err)
+      return false
     }
+    return true
   }
 
   private fun allowedUrl(url: String) =
