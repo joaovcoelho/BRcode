@@ -74,7 +74,15 @@ function consoleText(raw: string): string {
 }
 
 function errorText(err: unknown): string {
-  return typeof err === 'object' && err !== null && 'message' in err ? String((err as {message: unknown}).message) : String(err);
+  if (typeof err !== 'object' || err === null) {
+    return String(err);
+  }
+  if ('message' in err) {
+    return String((err as {message: unknown}).message);
+  }
+  // A Node error crosses the RPC without its non-enumerable message; its code, syscall and path survive.
+  const {code, syscall, path} = err as {code?: unknown; syscall?: unknown; path?: unknown};
+  return [code, syscall, path].filter(v => v !== undefined).join(' ') || JSON.stringify(err);
 }
 
 // ponytail: only an ExtensionIdentifier ({value, _lower}) or a description carrying one counts;

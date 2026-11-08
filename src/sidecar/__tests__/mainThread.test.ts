@@ -86,3 +86,10 @@ test('an unexpected extension error is logged with its message', () => {
   errors.$onUnexpectedError({message: 'boom'});
   expect(log).toHaveBeenCalledWith('extension error: boom');
 });
+
+test('a Node error without its message is logged by code, syscall and path', () => {
+  const log = jest.fn();
+  const errors = createActors({log, onActivated: () => {}, commands: new Set<string>(), inventory: new Map()})('MainThreadErrors');
+  errors.$onUnexpectedError({code: 'EACCES', errno: -13, syscall: 'spawn', path: '/x/codex'});
+  expect(log).toHaveBeenCalledWith('extension error: EACCES spawn /x/codex');
+});
