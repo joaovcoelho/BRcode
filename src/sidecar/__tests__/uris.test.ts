@@ -11,12 +11,13 @@ export {};
 const {windowHandlers} = require('../uris') as {
   windowHandlers: (
     ask: (name: string, args: unknown, timeoutMs: number) => Promise<unknown>,
-    uriText: (uri: {scheme: string}) => string,
+    externalText: (uri: {scheme: string}, uriString?: string) => string,
     log: (text: string) => void,
   ) => Record<string, (...args: any[]) => Promise<unknown>>;
 };
 
-const text = (uri: {scheme: string; authority?: string; path?: string}) => `${uri.scheme}://${uri.authority ?? ''}${uri.path ?? ''}`;
+const text = (uri: {scheme: string; authority?: string; path?: string}, uriString?: string) =>
+  uriString ?? `${uri.scheme}://${uri.authority ?? ''}${uri.path ?? ''}`;
 
 function setup(answer: Promise<unknown> = Promise.resolve(null)) {
   const ask = jest.fn(() => answer);

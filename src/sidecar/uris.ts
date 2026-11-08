@@ -25,11 +25,12 @@ const remember = (uri: UriComponents) => {
   }
 };
 
-export function windowHandlers(ask: Ask, uriText: (uri: UriComponents) => string, log: (text: string) => void) {
+// externalText: the text VS Code hands the browser for this uri (src/sidecar/main.ts).
+export function windowHandlers(ask: Ask, externalText: (uri: UriComponents, uriString: string | undefined) => string, log: (text: string) => void) {
   return {
     'MainThreadWindow.$openUri': async (uri: UriComponents, uriString: string | undefined) => {
       try {
-        await ask('openExternal', uriString ?? uriText(uri), OPEN_TIMEOUT_MS);
+        await ask('openExternal', externalText(uri, uriString), OPEN_TIMEOUT_MS);
         return true;
       } catch (err) {
         log(`openExternal failed: ${err instanceof Error ? err.message : String(err)}`);
