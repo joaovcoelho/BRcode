@@ -5,6 +5,7 @@
  */
 
 // Bundles VS Code's own markdownRenderer (marked + DOMPurify) for the markdown WebView.
+// Also writes renderer.css next to it: VS Code's markdown.css + highlight.css.
 // usage: node scripts/build-markdown.js [--out <file>]
 // esbuild comes from vendor build/ (installed by vendor npm ci), as in build-eh.js.
 
@@ -27,6 +28,9 @@ function build(outfile = DEFAULT_OUT) {
     logLevel: 'warning',
     tsconfigRaw: {compilerOptions: {experimentalDecorators: true, useDefineForClassFields: false}},
   });
+  const media = path.join(ROOT, 'vendor', 'vscode', 'extensions', 'markdown-language-features', 'media');
+  const css = ['markdown.css', 'highlight.css'].map(f => fs.readFileSync(path.join(media, f), 'utf8')).join('\n');
+  fs.writeFileSync(path.join(path.dirname(outfile), 'renderer.css'), css);
   console.log(`[build-markdown] ${outfile}: ${(fs.statSync(outfile).size / 1024).toFixed(0)} KB`);
 }
 

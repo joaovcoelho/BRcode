@@ -26,7 +26,13 @@ beforeEach(() => open.mockClear());
 
 test('page carries the CSP, the asset and the escaped markdown', () => {
   const p = props(render(<MarkdownView text={'a </script><b> "q"'} />));
-  expect(p.source.html).toContain("default-src 'none'; script-src file: 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:;");
+  const nonce = /<script nonce="(\w+)">/.exec(p.source.html)![1];
+  expect(p.source.html).toContain(
+    `default-src 'none'; script-src file:///android_asset/markdown/renderer.js 'nonce-${nonce}'; ` +
+      `style-src file:///android_asset/markdown/renderer.css 'nonce-${nonce}'; img-src data:;`,
+  );
+  expect(p.source.html).not.toContain('unsafe-inline');
+  expect(p.source.html).toContain('typeof brcodeRender==="function"');
   expect(p.source.html).toContain('src="file:///android_asset/markdown/renderer.js"');
   expect(p.source.html).toContain('brcodeRender("a \\u003c/script>\\u003cb> \\"q\\"")');
   expect(p.source.html).not.toContain('</script><b>');
@@ -39,6 +45,7 @@ test('allowImages opens img-src to https', () => {
 test('only http, https and mailto links open; every navigation is blocked', () => {
   const should = props(render(<MarkdownView text="x" />)).onShouldStartLoadWithRequest;
   expect(should({url: 'file:///android_asset/'})).toBe(true);
+  expect(should({url: 'file:///android_asset/#section'})).toBe(true);
   expect(should({url: 'https://x'})).toBe(false);
   expect(should({url: 'mailto:a@b.c'})).toBe(false);
   expect(open.mock.calls).toEqual([['https://x'], ['mailto:a@b.c']]);

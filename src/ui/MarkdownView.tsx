@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-import React, {useState} from 'react';
+import React, {useMemo, useState} from 'react';
 import {WebView} from 'react-native-webview';
 import {openExternal} from '../host/app';
 
@@ -12,23 +12,35 @@ const AnyWebView = WebView as unknown as React.ComponentType<Record<string, unkn
 
 const BASE_URL = 'file:///android_asset/';
 const ASSET = `${BASE_URL}markdown/renderer.js`;
+const MIN_HEIGHT = 24;
 const EXTERNAL = /^(https?|mailto):/i;
-const STYLE =
-  'body{margin:0;background:transparent;color:#cccccc;font:14px system-ui,sans-serif;overflow-wrap:anywhere}' +
-  'a{color:#4daafc}img{max-width:100%}pre,code{background:#2b2b2b;font-family:monospace}pre{padding:8px;overflow-x:auto}' +
-  'blockquote{margin:0;padding-left:8px;border-left:3px solid #616161}table{border-collapse:collapse}' +
-  'td,th{border:1px solid #3c3c3c;padding:4px}';
+const STYLE_ASSET = `${BASE_URL}markdown/renderer.css`;
+// The variables VS Code's markdown.css reads (dark theme); the rest of the style is VS Code's own.
+const THEME =
+  ':root{--vscode-editor-foreground:#cccccc;--vscode-editor-background:transparent;' +
+  '--vscode-textCodeBlock-background:#2b2b2b;--vscode-editor-font-family:monospace;' +
+  '--vscode-widget-border:#454545;--vscode-editorWidget-border:#454545;--vscode-textLink-foreground:#4daafc}' +
+  'img{max-width:100%}a{color:var(--vscode-textLink-foreground)}';
+const RAW_NOTICE = 'Markdown renderer unavailable; showing the raw text.';
 
 // `<` is escaped so the markdown cannot close the inline script element.
 const literal = (text: string) => JSON.stringify(text).replace(/</g, '\\u003c');
 
 export function markdownPage(text: string, allowImages: boolean): string {
-  const csp = `default-src 'none'; script-src file: 'unsafe-inline'; style-src 'unsafe-inline'; img-src ${allowImages ? 'https: data:' : 'data:'};`;
+  // A nonce only has to be unguessable by the markdown; the text is also sanitized by the renderer.
+  const nonce = Math.random().toString(36).slice(2);
+  const csp =
+    `default-src 'none'; script-src ${ASSET} 'nonce-${nonce}'; style-src ${STYLE_ASSET} 'nonce-${nonce}'; ` +
+    `img-src ${allowImages ? 'https: data:' : 'data:'};`;
+  const raw = literal(text);
   return (
     `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
-    `<meta http-equiv="Content-Security-Policy" content="${csp}"><style>${STYLE}</style></head><body>` +
+    `<meta http-equiv="Content-Security-Policy" content="${csp}"><link rel="stylesheet" href="${STYLE_ASSET}">` +
+    `<style nonce="${nonce}">${THEME}</style></head><body>` +
     `<script src="${ASSET}"></script>` +
-    `<script>brcodeRender(${literal(text)});` +
+    `<script nonce="${nonce}">if(typeof brcodeRender==="function"){brcodeRender(${raw})}else{` +
+    `var n=document.createElement("p");n.textContent=${literal(RAW_NOTICE)};document.body.appendChild(n);` +
+    `var r=document.createElement("pre");r.textContent=${raw};document.body.appendChild(r)}` +
     (allowImages ? 'document.querySelectorAll("img").forEach(function(i){i.addEventListener("load",report)});' : '') +
     `function report(){window.ReactNativeWebView.postMessage(String(document.body.scrollHeight))}` +
     `new ResizeObserver(report).observe(document.body);report();</script></body></html>`
@@ -39,17 +51,19 @@ type Props = {text: string; allowImages?: boolean; height?: number};
 
 export function MarkdownView({text, allowImages = false, height}: Props): React.JSX.Element {
   const [measured, setMeasured] = useState(0);
+  // Memoized: a new nonce would change the source and reload the WebView on every measure.
+  const html = useMemo(() => markdownPage(text, allowImages), [text, allowImages]);
   return (
     <AnyWebView
       testID="markdown-view"
-      style={{height: height ?? measured, backgroundColor: 'transparent'}}
+      style={{height: height ?? measured, minHeight: MIN_HEIGHT, backgroundColor: 'transparent'}}
       originWhitelist={['file://*']}
       mixedContentMode="never"
       javaScriptEnabled
       scrollEnabled={height !== undefined}
-      source={{html: markdownPage(text, allowImages), baseUrl: BASE_URL}}
+      source={{html, baseUrl: BASE_URL}}
       onShouldStartLoadWithRequest={(req: {url: string}) => {
-        if (req.url === BASE_URL || req.url === 'about:blank') {
+        if (req.url === BASE_URL || req.url.startsWith(`${BASE_URL}#`) || req.url === 'about:blank') {
           return true;
         }
         if (EXTERNAL.test(req.url)) {
