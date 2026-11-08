@@ -366,8 +366,9 @@ const val GIT_TEMPLATES = "etc/git-templates"
  */
 fun toolEnv(filesDir: File, flavor: String): Map<String, String> {
   val local = File(filesDir, "home/.local").path
-  // npm's target platform comes from brcode-node-preload.cjs (linux + musl in the full flavor).
-  return mapOf(
+  // The full flavor runs musl programs only: npm installs the Linux musl builds of platform packages.
+  val npmTarget = if (flavor == "full") mapOf("npm_config_os" to "linux", "npm_config_cpu" to npmCpu(System.getProperty("os.arch")), "npm_config_libc" to "musl") else emptyMap()
+  return npmTarget + mapOf(
     "PYTHONUSERBASE" to local,
     "PIP_USER" to "1",
     "PIP_DISABLE_PIP_VERSION_CHECK" to "1",
@@ -382,6 +383,9 @@ fun toolEnv(filesDir: File, flavor: String): Map<String, String> {
     "TERMUX_VERSION" to TERMUX_COMPAT_VERSION,
   )
 }
+
+/** npm's cpu name for a JVM os.arch value. */
+fun npmCpu(osArch: String?): String = if (osArch == "aarch64" || osArch == "arm64") "arm64" else "x64"
 
 const val TERMUX_COMPAT_VERSION = "0.118.3"
 

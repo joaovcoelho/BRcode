@@ -16,6 +16,8 @@
 
 int brcode_exec_rewrite(const char *path, char *const argv[], const char **npath, char ***nargv);
 char *brcode_which(const char *name);
+void brcode_exec_env_init(void);
+char *const *brcode_exec_env(char *const envp[]);
 
 extern char **environ;
 
@@ -29,11 +31,15 @@ static execve_fn real_execve(void) {
   return fn;
 }
 
+__attribute__((constructor)) static void brcode_keep_env(void) {
+  brcode_exec_env_init();
+}
+
 __attribute__((visibility("default"))) int execve(const char *path, char *const argv[], char *const envp[]) {
   const char *np;
   char **na;
-  if (brcode_exec_rewrite(path, argv, &np, &na)) return real_execve()(np, na, envp);
-  return real_execve()(path, argv, envp);
+  if (brcode_exec_rewrite(path, argv, &np, &na)) return real_execve()(np, na, brcode_exec_env(envp));
+  return real_execve()(path, argv, brcode_exec_env(envp));
 }
 
 /* execvp's PATH search, through the execve hook. */
@@ -88,8 +94,8 @@ __attribute__((visibility("default"))) int posix_spawn(pid_t *pid, const char *p
                                                        char *const envp[]) {
   const char *np;
   char **na;
-  if (brcode_exec_rewrite(path, argv, &np, &na)) return real_spawn()(pid, np, actions, attr, na, envp);
-  return real_spawn()(pid, path, actions, attr, argv, envp);
+  if (brcode_exec_rewrite(path, argv, &np, &na)) return real_spawn()(pid, np, actions, attr, na, brcode_exec_env(envp));
+  return real_spawn()(pid, path, actions, attr, argv, brcode_exec_env(envp));
 }
 
 __attribute__((visibility("default"))) int posix_spawnp(pid_t *pid, const char *file,

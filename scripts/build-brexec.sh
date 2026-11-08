@@ -34,7 +34,7 @@ build() {
   mkdir -p "$out"
   "$tc/clang" --target="$triple$api" -std=c11 -O2 -fPIE -pie \
     -Wall -Wextra -Werror -fno-stack-protector \
-    -o "$out/libbrexec.so" "$c/brexec.c" "$c/brexec_syscalls.c"
+    -o "$out/libbrexec.so" "$c/brexec.c" "$c/brexec_syscalls.c" "$c/brexec_trampoline.c"
   "$tc/clang" --target="$triple$api" -std=c11 -O2 -fPIC -shared \
     -Wall -Wextra -Werror -fvisibility=hidden \
     -o "$out/libbrexec-preload.so" "$c/brexec_preload.c" "$c/brexec_rewrite.c" -ldl

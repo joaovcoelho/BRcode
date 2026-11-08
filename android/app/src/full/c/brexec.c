@@ -113,7 +113,10 @@ static _Noreturn void run_via_musl(const char *interp, const char *path, char **
   die("exec the musl loader");
 }
 
-size_t brcode_patch_trapped_syscalls(uint32_t *code, size_t words);
+size_t brcode_patch_segment(uint32_t *code, size_t words, uintptr_t image_lo, uintptr_t image_hi,
+                            const char *files, size_t *openat_sites);
+
+static size_t patched_openat, found_openat;
 
 /* Map every PT_LOAD of a static ELF at base+vaddr; return the chosen load bias. */
 static uintptr_t map_segments(int fd, const Elf64_Ehdr *eh, const Elf64_Phdr *ph) {
@@ -130,6 +133,12 @@ static uintptr_t map_segments(int fd, const Elf64_Ehdr *eh, const Elf64_Phdr *ph
     void *region = mmap(NULL, span, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (region == MAP_FAILED) die("reserve address space");
     bias = (uintptr_t)region - PAGE_DOWN(lo);
+  }
+  uintptr_t image_lo = UINTPTR_MAX, image_hi = 0;
+  for (int i = 0; i < eh->e_phnum; i++) {
+    if (ph[i].p_type != PT_LOAD) continue;
+    if (PAGE_DOWN(bias + ph[i].p_vaddr) < image_lo) image_lo = PAGE_DOWN(bias + ph[i].p_vaddr);
+    if (PAGE_UP(bias + ph[i].p_vaddr + ph[i].p_memsz) > image_hi) image_hi = PAGE_UP(bias + ph[i].p_vaddr + ph[i].p_memsz);
   }
   for (int i = 0; i < eh->e_phnum; i++) {
     if (ph[i].p_type != PT_LOAD) continue;
@@ -149,7 +158,8 @@ static uintptr_t map_segments(int fd, const Elf64_Ehdr *eh, const Elf64_Phdr *ph
 #if defined(__aarch64__)
       if (prot & PROT_EXEC) {
         uintptr_t code = (bias + ph[i].p_vaddr + 3) & ~(uintptr_t)3;
-        brcode_patch_trapped_syscalls((uint32_t *)code, (file_end - code) / 4);
+        patched_openat += brcode_patch_segment((uint32_t *)code, (file_end - code) / 4, image_lo, image_hi,
+                                               getenv("BRCODE_FILES"), &found_openat);
       }
 #endif
       if (!(prot & PROT_WRITE)) {
@@ -364,6 +374,9 @@ int main(int argc, char **argv, char **envp) {
     }
   }
 
+  if (getenv("BREXEC_DEBUG")) {
+    fprintf(stderr, "brexec: patched %zu of %zu openat sites\n", patched_openat, found_openat);
+  }
   void *sp = build_stack(&eh, bias, phdr_addr, path, child_argv, envp);
   close(fd);
   reset_signals_like_exec();

@@ -93,12 +93,35 @@ hidden void __brcode_seccomp_init(void)
 	sigaction(SIGSYS, &sa, 0);
 }
 EOF
-  sed -i.orig -e 's#^static void dummy1(void \*p) {}#hidden void __brcode_seccomp_init(void);\n&#' \
-    -e 's#^\t__init_ssp((void \*)aux\[AT_RANDOM\]);#&\n\t__brcode_seccomp_init();#' "$src/musl/src/env/__libc_start_main.c"
-  [ "$(grep -c __brcode_seccomp_init "$src/musl/src/env/__libc_start_main.c")" = 2 ] || { echo "seccomp patch did not apply"; exit 1; }
-  # The exec layer (brexec_rewrite.c). musl's execvp and posix_spawn go through execve.
+  sed -i.orig -e 's#^static void dummy1(void \*p) {}#hidden void __brcode_seccomp_init(void);\nhidden void brcode_exec_env_init(void);\n&#' \
+    -e 's#^\t__init_ssp((void \*)aux\[AT_RANDOM\]);#&\n\t__brcode_seccomp_init();\n\tbrcode_exec_env_init();#' "$src/musl/src/env/__libc_start_main.c"
+  [ "$(grep -c 'brcode_exec_env_init\|__brcode_seccomp_init' "$src/musl/src/env/__libc_start_main.c")" = 4 ] || { echo "seccomp patch did not apply"; exit 1; }
+  # The same filter traps setuid/setgid and kin, and __synccall blocks every signal around them, so
+  # the handler above cannot run: busybox's setgid(getgid()) kills it. An app's ids never change:
+  # asking for the current ones succeeds, anything else is EPERM, without entering the kernel.
+  cat > "$src/musl/src/unistd/setxid.c" <<'EOF'
+#include <errno.h>
+#include <unistd.h>
+#include "syscall.h"
+#include "libc.h"
+
+int __setxid(int nr, int id, int eid, int sid)
+{
+	unsigned cur[3];
+	int want[3] = {id, eid, sid};
+	if (nr == SYS_setuid || nr == SYS_setgid) want[1] = want[2] = id;
+	if (nr == SYS_setreuid || nr == SYS_setregid) want[2] = -1;
+	__syscall(nr == SYS_setuid || nr == SYS_setreuid || nr == SYS_setresuid ? SYS_getresuid : SYS_getresgid, cur, cur + 1, cur + 2);
+	for (int i = 0; i < 3; i++)
+		if (want[i] != -1 && (unsigned)want[i] != cur[i]) return __syscall_ret(-EPERM);
+	return 0;
+}
+EOF
+  # The exec layer (brexec_rewrite.c). musl's execvp and posix_spawn go through execve. Its environment
+  # capture runs at startup: `env -i` clears the environment before the first execve.
   sed -e 's#^int brcode_exec_rewrite#hidden int brcode_exec_rewrite#' -e 's#^char \*brcode_which#hidden char *brcode_which#' \
     -e 's#^const char \*brcode_map_path#hidden const char *brcode_map_path#' \
+    -e 's#^void brcode_exec_env_init#hidden void brcode_exec_env_init#' -e 's#^char \*const \*brcode_exec_env#hidden char *const *brcode_exec_env#' \
     -e "s#^\\#include <fcntl.h>#\\#include <features.h>\\n\\#define BRCODE_ALPINE_ROOT \"$ALPINE\"\\n&#" \
     "$repo/android/app/src/full/c/brexec_rewrite.c" > "$src/musl/src/process/brcode_exec_rewrite.c"
   # A program started as "ld.so program" sees the loader as /proc/self/exe, so a self re-exec
@@ -111,6 +134,7 @@ EOF
 #include "syscall.h"
 
 hidden int brcode_exec_rewrite(const char *path, char *const argv[], const char **npath, char ***nargv);
+hidden char *const *brcode_exec_env(char *const envp[]);
 
 static char loaded_program[PATH_MAX];
 
@@ -134,14 +158,14 @@ int execve(const char *path, char *const argv[], char *const envp[])
 	char **na;
 	path = self_reexec_target(path);
 	if (brcode_exec_rewrite(path, argv, &np, &na))
-		return syscall(SYS_execve, np, na, envp);
-	return syscall(SYS_execve, path, argv, envp);
+		return syscall(SYS_execve, np, na, brcode_exec_env(envp));
+	return syscall(SYS_execve, path, argv, brcode_exec_env(envp));
 }
 EOF
   sed -i.orig -e 's#^\#include <fcntl.h>$#&\nhidden void __brcode_set_loaded_program(const char *);#' \
     -e 's#^\t\tapp.name = argv\[0\];$#&\n\t\t__brcode_set_loaded_program(argv[0]);#' "$src/musl/ldso/dynlink.c"
   [ "$(grep -c __brcode_set_loaded_program "$src/musl/ldso/dynlink.c")" = 2 ] || { echo "loaded program patch did not apply"; exit 1; }
-  [ "$(grep -c '^hidden' "$src/musl/src/process/brcode_exec_rewrite.c")" = 3 ] || { echo "exec layer patch did not apply"; exit 1; }
+  [ "$(grep -c '^hidden' "$src/musl/src/process/brcode_exec_rewrite.c")" = 5 ] || { echo "exec layer patch did not apply"; exit 1; }
   # BRcode's Linux file layout (brcode_map_path): every path musl passes to the kernel, its loader's
   # included, goes through the map, so Alpine packages find /usr, /lib and /etc under $ALPINE.
   cat > "$src/musl/src/internal/brcode_path.h" <<'EOF'
@@ -270,6 +294,9 @@ EOF
   # LD_PRELOAD names the bionic exec layer: musl must not load it, but keeps it for bionic children.
   sed -i.orig 's#^\t\tenv_preload = getenv("LD_PRELOAD");#&\n\t\tif (env_preload \&\& strstr(env_preload, "libbrexec-preload")) env_preload = 0;#' "$src/musl/ldso/dynlink.c"
   grep -q 'strstr(env_preload, "libbrexec-preload")' "$src/musl/ldso/dynlink.c" || { echo "LD_PRELOAD patch did not apply"; exit 1; }
+  # ld.so mode leaves sp = 8 mod 16 (argv[-1] is written 8 bytes above the aligned block). C _start realigns, Go does not: shift the argc/argv/envp/auxv block down one word.
+  sed -i.orig2 's#^\tCRTJMP((void \*)aux\[AT_ENTRY\], argv-1);#\t{ size_t *nsp = (size_t *)(argv-1);\n\t\tif ((uintptr_t)nsp \& 15) { size_t *e = auxv; while (*e) e += 2; e += 2; memmove(nsp-1, nsp, (e-nsp)*sizeof *nsp); nsp--; __environ--; libc.auxv--; }\n\t\tCRTJMP((void *)aux[AT_ENTRY], nsp); }#' "$src/musl/ldso/dynlink.c"
+  grep -q 'size_t \*nsp = (size_t \*)(argv-1)' "$src/musl/ldso/dynlink.c" || { echo "stack alignment patch did not apply"; exit 1; }
   local builtins
   builtins="$(ls "$tc"/lib/clang/*/lib/linux/libclang_rt.builtins-$arch-android.a | tail -1)"
   (

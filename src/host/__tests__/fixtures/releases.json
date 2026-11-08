@@ -14,25 +14,25 @@
     "assets": []
   },
   {
-    "tag_name": "v0.81-PLAY",
+    "tag_name": "v0.91-PLAY",
     "draft": false,
     "prerelease": false,
     "body": "Play notes",
     "assets": []
   },
   {
-    "tag_name": "v0.81-FULL",
+    "tag_name": "v0.91-FULL",
     "draft": false,
     "prerelease": false,
     "body": "## Highlights\n\n- Faster startup\n- Update check in Settings\n\n```\nbrcode --version\n```\n",
     "assets": [
       {
-        "name": "BRcode-v0.81-FULL-arm64-v8a.apk",
-        "browser_download_url": "https://github.com/joaovcoelho/BRcode/releases/download/v0.81-FULL/BRcode-v0.81-FULL-arm64-v8a.apk"
+        "name": "BRcode-v0.91-FULL-arm64-v8a.apk",
+        "browser_download_url": "https://github.com/joaovcoelho/BRcode/releases/download/v0.91-FULL/BRcode-v0.91-FULL-arm64-v8a.apk"
       },
       {
-        "name": "BRcode-v0.81-FULL-arm64-v8a.apk.sha256",
-        "browser_download_url": "https://github.com/joaovcoelho/BRcode/releases/download/v0.81-FULL/BRcode-v0.81-FULL-arm64-v8a.apk.sha256"
+        "name": "BRcode-v0.91-FULL-arm64-v8a.apk.sha256",
+        "browser_download_url": "https://github.com/joaovcoelho/BRcode/releases/download/v0.91-FULL/BRcode-v0.91-FULL-arm64-v8a.apk.sha256"
       }
     ]
   }

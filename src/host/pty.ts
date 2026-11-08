@@ -32,6 +32,11 @@ export type TerminalSessionDTO = {
 /** Exit codes reported by native waitFor, consumed by read() once output is drained. */
 const exits = new Map<string, number>();
 
+// bash's bundled termcap finds no /etc/termcap on Android; without an entry readline treats the
+// terminal as dumb and redraws long input lines by scrolling them sideways (`infocmp -Cr xterm-256color`).
+const XTERM_TERMCAP =
+  "xterm-256color|xterm with 256 colors:am:bs:km:mi:ms:xn:co#80:it#8:li#24:AL=\\E[%dL:DC=\\E[%dP:DL=\\E[%dM:DO=\\E[%dB:IC=\\E[%d@:K2=\\EOE:LE=\\E[%dD:RI=\\E[%dC:SF=\\E[%dS:SR=\\E[%dT:UP=\\E[%dA:ae=\\E(B:al=\\E[L:as=\\E(0:bl=^G:bt=\\E[Z:cd=\\E[J:ce=\\E[K:cl=\\E[H\\E[2J:cm=\\E[%i%d;%dH:cr=^M:cs=\\E[%i%d;%dr:ct=\\E[3g:dc=\\E[P:dl=\\E[M:do=^J:ec=\\E[%dX:ei=\\E[4l:ho=\\E[H:im=\\E[4h:is=\\E[!p\\E[?3;4l\\E[4l\\E>:k1=\\EOP:k2=\\EOQ:k3=\\EOR:k4=\\EOS:k5=\\E[15~:k6=\\E[17~:k7=\\E[18~:k8=\\E[19~:k9=\\E[20~:kD=\\E[3~:kI=\\E[2~:kN=\\E[6~:kP=\\E[5~:kb=^H:kd=\\EOB:ke=\\E[?1l\\E>:kh=\\EOH:kl=\\EOD:kr=\\EOC:ks=\\E[?1h\\E=:ku=\\EOA:le=^H:mb=\\E[5m:md=\\E[1m:me=\\E[0m:mh=\\E[2m:mm=\\E[?1034h:mo=\\E[?1034l:mr=\\E[7m:nd=\\E[C:rc=\\E8:sc=\\E7:se=\\E[27m:sf=^J:so=\\E[7m:sr=\\EM:st=\\EH:ta=^I:te=\\E[?1049l:ti=\\E[?1049h:ue=\\E[24m:up=\\E[A:us=\\E[4m:vb=\\E[?5h\\E[?5l:ve=\\E[?12l\\E[?25h:vi=\\E[?25l:vs=\\E[?12;25h:";
+
 /** KTD5 shell env: bundled bin first, app-private HOME/TMPDIR, mkshrc (mksh) and bashrc (bash, via BRCODE_RC) carry the OSC 633;D prompt. */
 export function shellEnv(): {[k: string]: string} {
   const dirs = NativeBRCoreApp.appDirs();
@@ -45,6 +50,7 @@ export function shellEnv(): {[k: string]: string} {
     ENV: `${files}/etc/mkshrc`,
     BRCODE_RC: `${files}/etc/bashrc`,
     TERM: 'xterm-256color',
+    TERMCAP: XTERM_TERMCAP,
     // Written by ExecSupport.kt prepareExecDirs.
     PYTHONHOME: `${files}/python`,
     SSL_CERT_FILE: `${files}/etc/cacert.pem`,
