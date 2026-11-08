@@ -6,6 +6,7 @@
 package com.brcode.app
 
 import android.content.Context
+import com.facebook.react.bridge.Promise
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
@@ -129,6 +130,9 @@ object FlavorSupport {
 
   private fun assetText(ctx: Context, path: String): String? =
     runCatching { ctx.assets.open(path).bufferedReader().use { it.readText().trim() } }.getOrNull()
+
+  /** Downloads, verifies and installs a BRcode update APK; see UpdateInstaller. */
+  fun installUpdate(ctx: Context, url: String, sha256: String, promise: Promise) = UpdateInstaller.install(ctx, url, sha256, promise)
 
   /** Puts the exec layer (brexec_preload.c) in every process the app starts; children inherit it. */
   fun execEnv(ctx: Context): Map<String, String> {

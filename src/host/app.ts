@@ -108,23 +108,32 @@ export async function openDeviceSetting(kind: string): Promise<void> {
   await app.openDeviceSetting(kind);
 }
 
-export type Capabilities = {loader: boolean};
+export type Capabilities = {loader: boolean; abi: string};
 let caps: Capabilities | undefined;
 
 /** Read once; a missing or failing native method means the play flavor (loader off). */
 export function capabilities(): Capabilities {
   if (!caps) {
-    let raw: {loader?: unknown} | undefined;
+    let raw: {loader?: unknown; abi?: unknown} | undefined;
     try {
-      raw = (require('../../specs/NativeBRCoreApp').default as {capabilities?: () => {loader?: unknown}}).capabilities?.();
+      raw = (require('../../specs/NativeBRCoreApp').default as {capabilities?: () => {loader?: unknown; abi?: unknown}}).capabilities?.();
     } catch {
       raw = undefined;
     }
-    caps = {loader: raw?.loader === true};
+    // arm64-v8a until the native side reports its ABI.
+    caps = {loader: raw?.loader === true, abi: typeof raw?.abi === 'string' ? raw.abi : 'arm64-v8a'};
   }
   return caps;
 }
 
 export function resetCapabilities(): void {
   caps = undefined;
+}
+
+/** Rejects with the native code: CHECKSUM, SIGNATURE, PERMISSION, NETWORK or UNSUPPORTED. */
+export async function installUpdate(url: string, sha256: string): Promise<void> {
+  await (require('../../specs/NativeBRCoreApp').default as {installUpdate(u: string, h: string): Promise<void>}).installUpdate(
+    url,
+    sha256,
+  );
 }
