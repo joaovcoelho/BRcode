@@ -5,7 +5,7 @@
  */
 
 import {create} from 'zustand';
-import {safeName} from '../services/extensionName';
+import {safeName, safeText} from '../services/extensionName';
 import {whenScreenFree, whenUserAsks, type ExtensionRequest} from '../services/panels';
 
 export type PickItem = {handle: number; label: string; description?: string; detail?: string; picked?: boolean};
@@ -17,15 +17,22 @@ export type Prompt =
 
 export type ExtensionPromptState = {
   prompt?: Prompt;
-  progress: Record<number, {title?: string; message?: string}>;
+  progress: Record<number, {extensionName?: string; title?: string; message?: string}>;
 };
 
 export const useExtensionPrompts = create<ExtensionPromptState>(() => ({progress: {}}));
 
 const ICON = /\$\([\w-]+\)\s*/g;
+const TEXT_MAX = 300;
+const LABEL_MAX = 120;
 
-export function text(value: unknown): string | undefined {
-  return typeof value === 'string' ? value : undefined;
+/** Text from the extension host, safe to show. */
+export function text(value: unknown, max = TEXT_MAX): string | undefined {
+  return typeof value === 'string' ? safeText(value, max) : undefined;
+}
+
+export function clearProgress(): void {
+  useExtensionPrompts.setState({progress: {}});
 }
 
 export const UNKNOWN_EXTENSION = 'An extension';
@@ -34,6 +41,17 @@ export function who(a: Record<string, unknown>): Pick<ExtensionRequest, 'extensi
   return {extensionId: text(a.extensionId), extensionName: safeName(text(a.extensionName) ?? UNKNOWN_EXTENSION)};
 }
 
+const whenNoPrompt = () =>
+  new Promise<void>(resolve => {
+    const stop = useExtensionPrompts.subscribe(state => {
+      if (!state.prompt) {
+        stop();
+        resolve();
+      }
+    });
+  });
+
+// One card at a time: a prompt waits, in order, until the one on screen is answered.
 export async function open<T>(
   request: ExtensionRequest,
   make: (resolve: (v: T | undefined) => void) => Prompt,
@@ -42,6 +60,10 @@ export async function open<T>(
     return undefined;
   }
   await whenScreenFree();
+  while (useExtensionPrompts.getState().prompt) {
+    await whenNoPrompt();
+    await whenScreenFree();
+  }
   return new Promise(resolve => useExtensionPrompts.setState({prompt: make(resolve as never)}));
 }
 
@@ -49,7 +71,12 @@ export function quickPick(args: unknown): Promise<number | number[] | undefined>
   const a = (args ?? {}) as Record<string, unknown>;
   const items = (Array.isArray(a.items) ? a.items : [])
     .filter((i): i is PickItem => typeof i?.handle === 'number' && typeof i?.label === 'string')
-    .map(i => ({...i, label: i.label.replace(ICON, '')}));
+    .map(i => ({
+      ...i,
+      label: safeText(i.label.replace(ICON, ''), LABEL_MAX),
+      description: text(i.description, LABEL_MAX),
+      detail: text(i.detail, LABEL_MAX),
+    }));
   const {extensionName} = who(a);
   const reason = text(a.title) || text(a.placeHolder) || 'Choose an option';
   return open<number | number[]>({...who(a), kind: 'pick', reason}, resolve => ({
@@ -76,14 +103,14 @@ export function inputBox(args: unknown): Promise<string | undefined> {
     title: text(a.title),
     prompt: text(a.prompt),
     placeHolder: text(a.placeHolder),
-    value: text(a.value),
+    value: typeof a.value === 'string' ? a.value : undefined,
     password,
     resolve,
   }));
 }
 
 export function progress(args: unknown): void {
-  const a = (args ?? {}) as {handle?: unknown; title?: unknown; message?: unknown; done?: unknown};
+  const a = (args ?? {}) as {handle?: unknown; extensionName?: unknown; title?: unknown; message?: unknown; done?: unknown};
   if (typeof a.handle !== 'number') {
     return;
   }
@@ -94,6 +121,7 @@ export function progress(args: unknown): void {
       delete next[handle];
     } else {
       next[handle] = {
+        extensionName: text(a.extensionName, 60) ?? next[handle]?.extensionName,
         title: text(a.title) ?? next[handle]?.title,
         message: text(a.message) ?? next[handle]?.message,
       };

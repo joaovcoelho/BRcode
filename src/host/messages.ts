@@ -26,7 +26,7 @@ export async function showMessage(
   const detail = text(a.detail);
   const items = (Array.isArray(a.items) ? a.items : []).filter(
     (i): i is {title: string; handle: number} => typeof i?.handle === 'number' && typeof i?.title === 'string',
-  );
+  ).map(i => ({...i, title: text(i.title, 120) ?? ''}));
   if (extensionId && useExtensionFocus.getState().extensionsOpen) {
     useExtensionFocus.getState().focus(extensionId);
   }

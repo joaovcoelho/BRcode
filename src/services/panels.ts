@@ -30,6 +30,7 @@ let nextId = 1;
 
 // The sidecar stops waiting for an answer after 10 minutes; an older request has no one to answer.
 const EXPIRES_MS = 10 * 60_000;
+const MAX_WAITING = 3;
 
 export function panelShown(): () => void {
   usePanels.setState(s => ({open: s.open + 1}));
@@ -53,23 +54,29 @@ export function whenScreenFree(): Promise<void> {
 
 /** Resolves true when the user asks to see this request, false when it expired first. */
 // The user is working with an extension (ran a command, opened its request): its next prompts open at
-// once for a short while instead of waiting behind the chip. No extension id: any extension.
+// once for a short while instead of waiting behind the chip.
 const DIRECT_MS = 30_000;
-export function userActed(extensionId?: string, now = Date.now()): void {
+export function userActed(extensionId: string, now = Date.now()): void {
   usePanels.setState({direct: {until: now + DIRECT_MS, extensionId}});
 }
 
 export function whenUserAsks(request: ExtensionRequest): Promise<boolean> {
   const {direct} = usePanels.getState();
-  if (Date.now() < direct.until && (!direct.extensionId || direct.extensionId === request.extensionId)) {
+  if (Date.now() < direct.until && direct.extensionId === request.extensionId) {
     return Promise.resolve(true);
   }
-  return new Promise(show =>
-    usePanels.setState(s => ({
-      waiting: [...s.waiting, {id: nextId++, at: Date.now(), request, show}],
+  return new Promise(show => {
+    const now = Date.now();
+    const {waiting} = usePanels.getState();
+    const live = waiting.filter(w => now - w.at < EXPIRES_MS);
+    const mine = request.extensionId ? live.filter(w => w.request.extensionId === request.extensionId) : [];
+    const dropped = [...waiting.filter(w => !live.includes(w)), ...mine.slice(0, Math.max(0, mine.length - MAX_WAITING + 1))];
+    usePanels.setState({
+      waiting: [...waiting.filter(w => !dropped.includes(w)), {id: nextId++, at: now, request, show}],
       chipHidden: false,
-    })),
-  );
+    });
+    dropped.forEach(w => w.show(false));
+  });
 }
 
 export function hideChip(): void {
@@ -81,7 +88,9 @@ export function showRequest(id: number, now = Date.now()): void {
   const found = waiting.find(w => w.id === id);
   if (found) {
     usePanels.setState({waiting: waiting.filter(w => w !== found)});
-    userActed(found.request.extensionId, now);
+    if (found.request.extensionId) {
+      userActed(found.request.extensionId, now);
+    }
     found.show(now - found.at < EXPIRES_MS);
   }
 }
@@ -93,7 +102,9 @@ export function showNextRequest(now = Date.now()): void {
   usePanels.setState({waiting: next < 0 ? [] : waiting.slice(next + 1)});
   expired.forEach(w => w.show(false));
   if (next >= 0) {
-    userActed(waiting[next].request.extensionId, now);
+    if (waiting[next].request.extensionId) {
+      userActed(waiting[next].request.extensionId, now);
+    }
     waiting[next].show(true);
   }
 }

@@ -22,7 +22,7 @@ import {handleWebviewEvent, resetExtWebviews} from './extWebviews';
 import {setMarkers} from './markers';
 import {appendOutput} from './output';
 import {secretDelete, secretGet, secretKeys, secretSet} from './secrets';
-import {inputBox, progress, quickPick} from './quickInput';
+import {clearProgress, inputBox, progress, quickPick} from './quickInput';
 import {showMessage} from './messages';
 
 export type {
@@ -85,6 +85,7 @@ export function startExtHost(dto?: Partial<ExtHostStartDTO>): Promise<ExtHostSta
 export async function restartExtHost(): Promise<ExtHostStatusDTO> {
   await stopExtHost();
   resetExtWebviews();
+  clearProgress();
   return startExtHost();
 }
 

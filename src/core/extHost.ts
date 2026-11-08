@@ -420,12 +420,15 @@ class ExtHostSupervisor implements IExtHostService {
           removeCommand(id);
         }
       }
-      for (const cmd of msg.items as Array<{id?: unknown; title?: unknown}>) {
+      for (const cmd of msg.items as Array<{id?: unknown; title?: unknown; extensionId?: unknown}>) {
         if (typeof cmd.id === 'string' && typeof cmd.title === 'string' && (this.contributed.has(cmd.id) || !hasCommand(cmd.id))) {
           const id = cmd.id;
+          const extensionId = typeof cmd.extensionId === 'string' ? cmd.extensionId : undefined;
           this.contributed.add(id);
           contributeCommand({id, title: cmd.title}, async () => {
-            userActed();
+            if (extensionId) {
+              userActed(extensionId);
+            }
             return this.invokeMainThread('executeContributedCommand', id);
           });
         }
