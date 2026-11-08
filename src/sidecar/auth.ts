@@ -30,15 +30,27 @@ function loadAllowed(file: string): Set<string> {
   }
 }
 
-function saveAllowed(file: string): void {
-  fs.writeFileSync(`${file}.tmp`, JSON.stringify([...allowed]));
-  fs.renameSync(`${file}.tmp`, file);
-}
-
-export function authHandlers(ask: Ask, ext: () => ExtHostAuth, activate: (event: string) => Promise<void>, allowedFile?: string) {
+export function authHandlers(
+  ask: Ask,
+  ext: () => ExtHostAuth,
+  activate: (event: string) => Promise<void>,
+  allowedFile?: string,
+  log: (text: string) => void = () => {},
+) {
   if (allowedFile) {
     allowed = loadAllowed(allowedFile);
   }
+  const saveAllowed = () => {
+    if (!allowedFile) {
+      return;
+    }
+    try {
+      fs.writeFileSync(`${allowedFile}.tmp`, JSON.stringify([...allowed]));
+      fs.renameSync(`${allowedFile}.tmp`, allowedFile);
+    } catch (err) {
+      log(`auth consent not saved: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
   const ensure = async (id: string) => {
     if (!providers.has(id)) {
       await activate(`onAuthenticationRequest:${id}`);
@@ -90,9 +102,7 @@ export function authHandlers(ask: Ask, ext: () => ExtHostAuth, activate: (event:
           ? sessions[0]
           : await ext().$createSession(providerId, scopes, {activateImmediate: true, account: options.account});
         allowed.add(key);
-        if (allowedFile) {
-          saveAllowed(allowedFile);
-        }
+        saveAllowed();
         return session;
       }
       return undefined;
@@ -104,6 +114,13 @@ export function authHandlers(ask: Ask, ext: () => ExtHostAuth, activate: (event:
     },
     'MainThreadAuthentication.$removeSession': async (providerId: string, sessionId: string) => {
       await ext().$removeSession(providerId, sessionId);
+      // shortcut: the session id does not name an extension, so every consent for the provider ends.
+      for (const key of allowed) {
+        if (key.startsWith(`${providerId}|`)) {
+          allowed.delete(key);
+        }
+      }
+      saveAllowed();
     },
     'MainThreadAuthentication.$showContinueNotification': async (message: string) =>
       (await ask('authContinue', {message}, USER_TIMEOUT_MS)) === true,
