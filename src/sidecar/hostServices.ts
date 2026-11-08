@@ -25,21 +25,35 @@ import type {IProgress, IProgressOptions, IProgressStep} from '../../vendor/vsco
 export class SettingsTextFiles {
   declare readonly _serviceBrand: undefined;
 
-  private readonly models = new ResourceMap<TextModel>();
+  private readonly models = new ResourceMap<{model: TextModel; refs: number}>();
 
   constructor(
     private readonly files: IFileService,
     private readonly createModel: (content: string, resource: URI) => TextModel,
   ) {}
 
+  /** One model per resource: a second reference shares it, the last dispose frees it. */
   async createModelReference(resource: URI) {
-    const model = this.createModel((await this.files.readFile(resource)).value.toString(), resource);
-    this.models.set(resource, model);
+    const content = (await this.files.readFile(resource)).value.toString();
+    let entry = this.models.get(resource);
+    if (!entry) {
+      entry = {model: this.createModel(content, resource), refs: 0};
+      this.models.set(resource, entry);
+    }
+    entry.refs++;
+    const held = entry;
+    let released = false;
     return {
-      object: {textEditorModel: model},
+      object: {textEditorModel: held.model},
       dispose: () => {
-        this.models.delete(resource);
-        model.dispose();
+        if (released) {
+          return;
+        }
+        released = true;
+        if (--held.refs === 0) {
+          this.models.delete(resource);
+          held.model.dispose();
+        }
       },
     };
   }
@@ -49,7 +63,10 @@ export class SettingsTextFiles {
   }
 
   async save(resource: URI): Promise<void> {
-    await this.write(resource, this.models.get(resource)!.getValue());
+    const entry = this.models.get(resource);
+    if (entry) {
+      await this.write(resource, entry.model.getValue());
+    }
   }
 
   isDirty(): boolean {

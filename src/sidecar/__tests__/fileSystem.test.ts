@@ -30,7 +30,8 @@ let tmp = '';
 let bundle = '';
 
 function run(body: string): any {
-  const code = `import * as V from ${JSON.stringify(pathToFileURL(bundle).href)};
+  const code = `import * as fs from 'fs';
+import * as V from ${JSON.stringify(pathToFileURL(bundle).href)};
 const s = V.createServices({stateDir: ${JSON.stringify(tmp)}, posixRoot: '/w/ws', ask: async () => null, log: () => {}});
 const proxy = {$acceptProviderInfos() {}, $stat: async () => ({type: 1, ctime: 0, mtime: 0, size: 2}), $readFile: async () => V.VSBuffer.fromString('hi')};
 const main = s.instantiation.createInstance(V.HostSchemeGuardFileSystem, {getProxy: () => proxy});
@@ -47,6 +48,7 @@ ${body}`;
     const entry = path.join(tmp, 'entry.ts');
     const v = (p: string) => JSON.stringify(path.join(ROOT, 'vendor/vscode/src/vs', p));
     fs.writeFileSync(entry, `export * from ${JSON.stringify(path.join(ROOT, 'src/sidecar/services.ts'))};
+export {MainThreadFileSystemEventService} from ${v('workbench/api/browser/mainThreadFileSystemEventService.js')};
 export {HostSchemeGuardFileSystem} from ${JSON.stringify(path.join(ROOT, 'src/sidecar/fileSystem.ts'))};
 export {IFileService} from ${v('platform/files/common/files.js')};
 export {URI} from ${v('base/common/uri.js')};
@@ -75,11 +77,30 @@ console.log(JSON.stringify({size: stat.size, content}));`);
     expect(out).toEqual({size: 2, content: 'hi'});
   });
 
-  test.each(['file', 'brcode-saf', 'content', 'untitled', 'vscode-remote', 'memfs'])('registering %s is refused when it is host-owned or taken', scheme => {
+  test.each(['file', 'brcode-saf', 'content', 'untitled', 'vscode-remote', 'vscode-userdata', 'vscode-file', 'memfs'])('registering %s is refused when it is host-owned or taken', scheme => {
     const refusedTwice = scheme === 'memfs';
     const out = run(`const reg = () => main.$registerFileSystemProvider(2, ${JSON.stringify(scheme)}, FILE_READ_WRITE).then(() => 'ok', e => e.message);
 ${refusedTwice ? 'await reg();' : ''}
 console.log(JSON.stringify(await reg()));`);
     expect(out).not.toBe('ok');
+  });
+
+  test('a vscode- scheme that is not host-owned can be registered', () => {
+    const out = run(`console.log(JSON.stringify(await main.$registerFileSystemProvider(3, 'vscode-vfs', FILE_READ_WRITE).then(() => 'ok', e => e.message)));`);
+    expect(out).toBe('ok');
+  });
+
+  test('the vendor file event service resolves its services and sends a watched file change to the host', () => {
+    const dir = fs.mkdtempSync(path.join(tmp, 'watch-'));
+    const out = run(`const events = [];
+const events_ = s.instantiation.createInstance(V.MainThreadFileSystemEventService, {getProxy: () => ({$onFileEvent: e => events.push(e), $onDidRunFileOperation() {}})});
+await events_.$watch('pub.ext', 1, V.URI.file(${JSON.stringify(dir)}).toJSON(), {recursive: false, excludes: []}, false);
+await new Promise(r => setTimeout(r, 500));
+fs.writeFileSync(${JSON.stringify(path.join(dir, 'a.txt'))}, 'x');
+for (let i = 0; i < 60 && !events.length; i++) { await new Promise(r => setTimeout(r, 100)); }
+events_.dispose();
+console.log(JSON.stringify(events.length > 0));
+process.exit(0);`);
+    expect(out).toBe(true);
   });
 });
