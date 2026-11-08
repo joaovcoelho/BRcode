@@ -38,12 +38,14 @@ import {NodeSocket} from '../../vendor/vscode/src/vs/base/parts/ipc/node/ipc.net
 import {ExtHostContext, MainContext} from '../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol.js';
 import {isMessageOfType, MessageType} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/extensionHostProtocol.js';
 import {RPCProtocol} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/rpcProtocol.js';
+import {authHandlers} from './auth.js';
 import {activationEventsOf, configurationDefaults, contributedCommands, scanExtensions} from './extensions.js';
 import {featureHandlers, isFeatureRequest, learnLanguages, openLanguages, provide, syncDocument} from './features.js';
 import {createHostRequests} from './hostRequest.js';
 import {createActors, type FallbackHit} from './mainThread.js';
 import {secretHandlers} from './secrets.js';
 import {createStorage, type ExtensionStorage} from './state.js';
+import {handleInboundUri, windowHandlers} from './uris.js';
 import {isWebviewRequest, webviewHandlers, webviewRequest} from './webviews.js';
 
 export type StartDTO = {
@@ -149,6 +151,8 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
   const actor = createActors({log, commands, inventory, onActivated: id => emit({type: 'activated', id}), extra: {
     ...featureHandlers(emit),
     ...webviewHandlers(emit),
+    ...windowHandlers(hostRequest, uri => URI.revive(uri as never).toString(), log),
+    ...authHandlers(hostRequest, () => r.getProxy(ExtHostContext.ExtHostAuthentication) as never, event => r.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(event, 1 /* ActivationKind.Immediate */)),
     ...secretHandlers(hostRequest, () => r.getProxy(ExtHostContext.ExtHostSecretState) as never),
   }});
   for (const id of Object.values(MainContext)) {
@@ -299,6 +303,18 @@ async function handleRpc(msg: {id: number; name: string; args?: unknown}): Promi
     }
     if (isFeatureRequest(msg.name)) {
       emit({type: 'rpcResult', id: msg.id, result: (await provide(rpc, msg.name, msg.args as never)) ?? null});
+      return;
+    }
+    if (msg.name === 'handleExternalUri') {
+      const {uri, confirmed} = msg.args as {uri: string; confirmed?: boolean};
+      const parsed = URI.parse(uri);
+      const result = await handleInboundUri(
+        parsed,
+        confirmed === true,
+        id => rpc!.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(`onUri:${id}`, 1 /* ActivationKind.Immediate */),
+        handle => rpc!.getProxy(ExtHostContext.ExtHostUrls).$handleExternalUri(handle, parsed),
+      );
+      emit({type: 'rpcResult', id: msg.id, result});
       return;
     }
     if (isWebviewRequest(msg.name)) {
