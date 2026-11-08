@@ -159,6 +159,7 @@ android/app/src/main/assets/eh-bootstrap.js
 android/app/src/main/assets/vsix-unpack.js
 android/app/src/main/assets/brcode-cli.js
 android/app/src/main/assets/licenses/
+android/app/src/main/assets/markdown/
 android/app/src/main/assets/brcode-pip.py
 
 # --- VS Code Submodule & Build ---

@@ -79,6 +79,10 @@ jobs:
       - name: Bundle extension host
         run: node scripts/build-eh.js --android
 
+      # Needs vendor esbuild, installed by the step above.
+      - name: Bundle markdown renderer
+        run: node scripts/build-markdown.js
+
       - name: Execute Production Build (Gradle, unsigned)
         working-directory: android
         env:

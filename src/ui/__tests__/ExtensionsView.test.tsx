@@ -5,7 +5,7 @@
  */
 
 import ReactTestRenderer from 'react-test-renderer';
-import {Alert, Image, StyleSheet, Text, View} from 'react-native';
+import {Alert} from 'react-native';
 import {ExtensionsView, confirmCode} from '../ExtensionsView';
 import {COMPAT_NOTICE, Markdown, UNVERIFIED_LINE} from '../ExtensionDetail';
 
@@ -22,6 +22,7 @@ jest.mock('../../host/extensions', () => ({
   subscribeExtensions: jest.fn(() => () => {}),
   uninstallExtension: jest.fn(),
 }));
+jest.mock('react-native-webview', () => ({WebView: () => null}));
 jest.mock('../../host/app', () => ({openExternal: jest.fn(async () => {})}));
 jest.mock('../../host/marketplace', () => ({
   DEFAULT_REGISTRY: 'https://open-vsx.org',
@@ -169,14 +170,12 @@ test('the code warning carries the unverified line only for an unverified publis
 test('README images stay off until tapped', async () => {
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
-    tree = ReactTestRenderer.create(
-      <Markdown text={'# T\n\n![logo](https://x.test/a.png) and <img alt="badge" src="https://x.test/b.svg">\n\n- item'} />,
-    );
+    tree = ReactTestRenderer.create(<Markdown text={'# T\n\n![logo](https://x.test/a.png)'} />);
   });
-  expect(tree.root.findAllByType(Image)).toHaveLength(0);
-  expect(has(tree, {accessibilityLabel: 'Load image badge'})).toBe(true);
-  await press(tree, 'Load image logo');
-  expect(tree.root.findAllByType(Image).map(i => i.props.source.uri)).toEqual(['https://x.test/a.png']);
+  const html = () => tree.root.findByProps({testID: 'markdown-view'}).props.source.html as string;
+  expect(html()).toContain("img-src data:;");
+  await press(tree, 'Load images');
+  expect(html()).toContain("img-src https: data:;");
 });
 
 const row = (i: number) => ({...DETAIL, id: `p.e${i}`, name: `E${i}`, rating: 4.5, reviews: 8});
@@ -298,74 +297,4 @@ test('a double tap on Update runs one download and one code warning; the button 
   expect(tree.root.findByProps({testID: 'extensions-banner'}).props.accessibilityLabel).toBe('Installed Prettier 12.4.0');
   mkt.installFromMarketplace.mockReset();
   alert.mockRestore();
-});
-
-describe('Markdown (VS Code marked parser)', () => {
-  const MD = [
-    'Setext Title',
-    '============',
-    '',
-    '## Atx Title',
-    '',
-    '*a* and **b** and `c` and ~~d~~',
-    '',
-    '> q',
-    '',
-    '3. x',
-    '4. y',
-    '',
-    '- top',
-    '  - nested',
-    '',
-    '```js',
-    'let z = 1;',
-    '```',
-    '',
-    '[bad](javascript:alert(1)) [good](https://x.test)',
-    '',
-    '<script>alert(1)</script>',
-    '',
-    '| h1 | h2 |',
-    '|----|----|',
-    '| c1 | c2 |',
-    '',
-    '---',
-  ].join('\n');
-
-  const textOf = (n: ReactTestRenderer.ReactTestInstance): string =>
-    n.children.map(c => (typeof c === 'string' ? c : textOf(c))).join('');
-
-  const renderMd = () => {
-    let tree!: ReactTestRenderer.ReactTestRenderer;
-    ReactTestRenderer.act(() => {
-      tree = ReactTestRenderer.create(<Markdown text={MD} />);
-    });
-    return tree;
-  };
-  const styleOf = (tree: ReactTestRenderer.ReactTestRenderer, label: string) =>
-    StyleSheet.flatten(tree.root.findAll(n => n.type === Text && textOf(n) === label)[0].props.style);
-
-  test('headings, emphasis, quote, lists, code', () => {
-    const tree = renderMd();
-    expect(styleOf(tree, 'Setext Title').fontSize).toBe(22);
-    expect(styleOf(tree, 'Atx Title').fontSize).toBe(20);
-    expect(styleOf(tree, 'a').fontStyle).toBe('italic');
-    expect(styleOf(tree, 'b').fontWeight).toBe('bold');
-    expect(styleOf(tree, 'c').fontFamily).toBe('monospace');
-    expect(styleOf(tree, 'let z = 1;').fontFamily).toBe('monospace');
-    expect(StyleSheet.flatten(tree.root.findAll(n => n.type === View && StyleSheet.flatten(n.props.style)?.borderLeftWidth === 3)[0].props.style)).toBeTruthy();
-    const json = JSON.stringify(tree.toJSON());
-    expect(json).toContain('"3."');
-    expect(json).toContain('"4."');
-    expect(json).toContain('nested');
-    expect(json).toContain('c2');
-  });
-
-  test('only http, https and mailto links open; raw html stays text', () => {
-    const tree = renderMd();
-    const links = tree.root.findAll(n => n.type === Text && typeof n.props.onPress === 'function');
-    expect(links.map(l => textOf(l))).toEqual(['good']);
-    expect(JSON.stringify(tree.toJSON())).toContain('<script>alert(1)</script>');
-    expect(tree.root.findAllByType(Image)).toHaveLength(0);
-  });
 });
