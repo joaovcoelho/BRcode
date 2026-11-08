@@ -65,7 +65,7 @@ test('loads from the fixed https origin and blocks other navigation', async () =
   expect(app.unregisterWebview).toHaveBeenCalledWith('h1');
 });
 
-test('a host message reaches the page as a same-origin MessageEvent, like a VS Code webview', async () => {
+test('a host message reaches the page through a real postMessage to its own origin (trusted, like a VS Code webview)', async () => {
   injected.length = 0;
   let root!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(() => {
@@ -76,24 +76,15 @@ test('a host message reaches the page as a same-origin MessageEvent, like a VS C
     web.props.onLoadEnd();
     handleWebviewEvent({type: 'webviewMessage', handle: 'h1', message: '{"type":"init"}'});
   });
-  const events: {type: string; init: {data: unknown; origin?: string; source?: unknown}}[] = [];
-  const page = {
-    dispatchEvent: (e: (typeof events)[number]) => events.push(e),
-    parent: undefined as unknown,
-  };
-  page.parent = page;
-  class FakeMessageEvent {
-    constructor(
-      public type: string,
-      public init: {data: unknown; origin?: string; source?: unknown},
-    ) {}
-  }
+  const posted: {data: unknown; targetOrigin: string}[] = [];
+  const page = {postMessage: (data: unknown, targetOrigin: string) => posted.push({data, targetOrigin})};
   const location = {origin: 'https://vscode-webview.vscode-cdn.net'};
   for (const js of injected) {
-    require('vm').runInNewContext(js, {window: page, location, MessageEvent: FakeMessageEvent, JSON});
+    require('vm').runInNewContext(js, {window: page, location, JSON});
   }
-  expect(events).toHaveLength(1);
-  expect(events[0].init).toEqual({data: {type: 'init'}, origin: 'https://vscode-webview.vscode-cdn.net', source: page});
+  // A synthetic MessageEvent is never isTrusted; Kilo Code drops untrusted messages.
+  expect(injected.join('')).not.toContain('new MessageEvent');
+  expect(posted).toEqual([{data: {type: 'init'}, targetOrigin: 'https://vscode-webview.vscode-cdn.net'}]);
   await ReactTestRenderer.act(() => {
     root.unmount();
   });
