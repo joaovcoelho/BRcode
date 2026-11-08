@@ -5,9 +5,10 @@
  */
 
 import ReactTestRenderer from 'react-test-renderer';
-import {Alert} from 'react-native';
+import {Alert, Text} from 'react-native';
 import {ExtensionsView, confirmCode} from '../ExtensionsView';
 import {usePanels} from '../../services/panels';
+import {MarkdownView} from '../MarkdownView';
 import {COMPAT_NOTICE, Markdown, UNVERIFIED_LINE} from '../ExtensionDetail';
 
 jest.mock('../../host/extensions', () => ({
@@ -19,6 +20,7 @@ jest.mock('../../host/extensions', () => ({
     {id: 'brcode.brcode-snippets', version: '0.0.1', name: 'Snippets', enablement: 'enabled', location: ''},
   ]),
   pickVsix: jest.fn(),
+  readInstalledInfo: jest.fn(async () => ({description: '', readme: ''})),
   setEnablement: jest.fn(async () => {}),
   subscribeExtensions: jest.fn(() => () => {}),
   uninstallExtension: jest.fn(),
@@ -316,5 +318,25 @@ test('the Installed tab lists a waiting request at the top, even for an extensio
   expect(has(tree, {testID: 'needs-attention'})).toBe(true);
   await press(tree, 'Respond to Gone');
   expect(show).toHaveBeenCalledWith(true);
+  usePanels.setState({waiting: []});
+});
+
+test('an Installed row opens its detail from the installed manifest: README, no marketplace lines, attention card', async () => {
+  ext.readInstalledInfo.mockResolvedValueOnce({description: 'Local tool', readme: '# Local README'});
+  const show = jest.fn();
+  usePanels.setState({
+    waiting: [{id: 3, at: Date.now(), show, request: {extensionId: 'brcode.brcode-snippets', extensionName: 'Snippets', kind: 'text', reason: 'Token'}}],
+  });
+  const tree = await render();
+  await press(tree, 'Details brcode.brcode-snippets');
+  expect(mkt.getMarketplaceDetail).not.toHaveBeenCalled();
+  expect(has(tree, {testID: 'extension-detail-brcode.brcode-snippets'})).toBe(true);
+  expect(has(tree, {testID: 'needs-attention'})).toBe(true);
+  expect(tree.root.findAllByType(Text).some(t => [t.props.children].flat(2).join('') === 'Snippets 0.0.1')).toBe(true);
+  expect(tree.root.findByType(MarkdownView).props.text).toBe('# Local README');
+  expect(has(tree, {testID: 'unverified-warning'})).toBe(false);
+  expect(has(tree, {accessibilityLabel: 'Uninstall brcode.brcode-snippets'})).toBe(true);
+  await press(tree, 'Back to results');
+  expect(has(tree, {testID: 'extension-brcode.brcode-snippets'})).toBe(true);
   usePanels.setState({waiting: []});
 });

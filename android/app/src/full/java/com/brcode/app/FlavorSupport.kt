@@ -142,7 +142,13 @@ object FlavorSupport {
   /** Puts the exec layer (brexec_preload.c) in every process the app starts; children inherit it. */
   fun execEnv(ctx: Context): Map<String, String> {
     val preload = File(ctx.applicationInfo.nativeLibraryDir, "libbrexec-preload.so")
-    if (!preload.exists()) return emptyMap()
+    if (!preload.exists()) {
+      if (!missingPreloadLogged) {
+        missingPreloadLogged = true
+        Log.w("BRExec", "libbrexec-preload.so missing: installed programs cannot run (stage the loader before building)")
+      }
+      return emptyMap()
+    }
     // Static programs (Codex) have their own libc: they read the CA bundle ExecSupport writes from these.
     val ca = File(ctx.filesDir, CA_BUNDLE).path
     return mapOf(
@@ -152,6 +158,8 @@ object FlavorSupport {
       "CODEX_CA_CERTIFICATE" to ca,
     )
   }
+
+  private var missingPreloadLogged = false
 
   /**
    * Writes filesDir/etc/resolv.conf, the file our musl build reads in place of /etc/resolv.conf

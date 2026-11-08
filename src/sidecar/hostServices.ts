@@ -16,6 +16,7 @@ import {PLAINTEXT_LANGUAGE_ID} from '../../vendor/vscode/src/vs/editor/common/la
 import {IFileService} from '../../vendor/vscode/src/vs/platform/files/common/files.js';
 import {Workspace, toWorkspaceFolder} from '../../vendor/vscode/src/vs/platform/workspace/common/workspace.js';
 import {Emitter} from '../../vendor/vscode/src/vs/base/common/event.js';
+import Severity from '../../vendor/vscode/src/vs/base/common/severity.js';
 import type {IAction} from '../../vendor/vscode/src/vs/base/common/actions.js';
 import type {IPrompt} from '../../vendor/vscode/src/vs/platform/dialogs/common/dialogs.js';
 import type {INotification} from '../../vendor/vscode/src/vs/platform/notification/common/notification.js';
@@ -157,5 +158,289 @@ export class ProgressAdapter {
     } finally {
       send({done: true});
     }
+  }
+}
+
+// IQuickInputService for the vendor MainThreadQuickOpen. Every quick pick and input box (stateful
+// or from showQuickPick / showInputBox) is one RemoteQuickInput: the whole state goes to the app
+// in one hostRequest per change, and the app answers with `quickInputEvent` calls. Typed text,
+// passwords and item labels are never logged.
+
+const BACK_BUTTON = {iconClass: 'codicon-arrow-left', tooltip: 'Back', handle: -1}; // as vendor browser/quickInput.ts, which needs the DOM
+const SHOW_TIMEOUT = 10_000;
+const PICK_WAIT = 10 * 60_000;
+const FAILURE_MAX = 200;
+const SYNCED = ['title', 'step', 'totalSteps', 'buttons', 'items', 'canSelectMany', 'value', 'placeholder', 'password', 'validationMessage', 'severity', 'busy', 'enabled', 'selectedItems', 'prompt', 'description'];
+
+type Caller = (title: unknown) => {title?: string; extensionId?: string; extensionName?: string};
+type Validation = string | {content: string; severity: number} | null | undefined;
+type PickEvent = {event: string; value?: unknown; handles?: unknown; handle?: unknown};
+
+const wireItem = (i: any) =>
+  i.type === 'separator'
+    ? {separator: true, label: i.label}
+    : {handle: i.handle, label: i.label, description: i.description, detail: i.detail, picked: i.picked, alwaysShow: i.alwaysShow};
+
+class RemoteQuickInput {
+  [key: string]: any;
+  // Seeded from the clock: ids stay unique across sidecar restarts, so the app never sees an old id again.
+  private static next = Date.now();
+  id = ++RemoteQuickInput.next;
+  private readonly values: Record<string, unknown> = {items: [], buttons: [], selectedItems: [], value: '', enabled: true};
+  private readonly emitters = {
+    onDidAccept: new Emitter<void>(),
+    onDidChangeValue: new Emitter<string>(),
+    onDidTriggerButton: new Emitter<unknown>(),
+    onDidChangeSelection: new Emitter<unknown[]>(),
+    onDidChangeActive: new Emitter<unknown[]>(),
+    onDidTriggerItemButton: new Emitter<unknown>(),
+    onDidHide: new Emitter<void>(),
+    onDidDispose: new Emitter<void>(), // ours, not vendor: lets pick() and input() settle when closed before they were shown
+  };
+  private visible = false;
+  private queued = false;
+  private disposed = false;
+  private closedOnce = false;
+  // The value goes to the app only after the extension set it; the app owns what the user types (an echo would overwrite newer keystrokes).
+  private valueChanged = false;
+
+  constructor(
+    private readonly kind: 'quickPick' | 'inputBox',
+    private readonly ask: Ask,
+    private readonly caller: Caller,
+    private readonly log: (text: string) => void,
+    private readonly forget: (input: RemoteQuickInput) => void,
+  ) {
+    Object.entries(this.emitters).forEach(([name, emitter]) => (this[name] = emitter.event));
+    for (const key of SYNCED) {
+      Object.defineProperty(this, key, {enumerable: true, get: () => this.values[key], set: v => { this.values[key] = v; this.valueChanged ||= key === 'value'; this.schedule(); }});
+    }
+  }
+
+  show(): void {
+    if (this.disposed) {
+      return;
+    }
+    if (this.closedOnce) {
+      this.id = ++RemoteQuickInput.next; // a card the app closed is gone for good: a new show is a new card
+      this.closedOnce = false;
+    }
+    this.visible = true;
+    this.schedule();
+  }
+
+  hide(): void {
+    this.close(true);
+  }
+
+  dispose(): void {
+    if (this.disposed) {
+      return;
+    }
+    this.close(true);
+    this.disposed = true;
+    this.emitters.onDidDispose.fire();
+    this.forget(this);
+  }
+
+  /** The app answered: set the state it changed without echoing it back, then fire the vendor event. */
+  receive({event, value, handles, handle}: PickEvent): void {
+    if (this.values.enabled === false && event !== 'hide') {
+      return;
+    }
+    if (event === 'value' && typeof value === 'string') {
+      this.values.value = value;
+      this.emitters.onDidChangeValue.fire(value);
+    } else if (event === 'selection' && Array.isArray(handles)) {
+      const items = (this.values.items as any[]).filter(i => i.type !== 'separator' && handles.includes(i.handle));
+      this.values.selectedItems = items;
+      this.emitters.onDidChangeSelection.fire(items);
+      if (this.values.canSelectMany !== true) {
+        this.values.activeItems = items; // extensions read activeItems[0] in onDidAccept
+        this.emitters.onDidChangeActive.fire(items);
+      }
+    } else if (event === 'accept') {
+      this.emitters.onDidAccept.fire();
+    } else if (event === 'button') {
+      const button = (this.values.buttons as any[]).find(b => b.handle === handle);
+      if (button) {
+        this.emitters.onDidTriggerButton.fire(button);
+      }
+    } else if (event === 'hide') {
+      this.close(false);
+    }
+  }
+
+  private close(tellApp: boolean): void {
+    if (!this.visible) {
+      return;
+    }
+    this.visible = false;
+    this.closedOnce = true;
+    this.emitters.onDidHide.fire();
+    if (tellApp) {
+      this.send({id: this.id, closed: true});
+    }
+  }
+
+  private schedule(): void {
+    if (!this.visible || this.queued || this.disposed) {
+      return;
+    }
+    this.queued = true;
+    queueMicrotask(() => {
+      this.queued = false;
+      if (this.visible && !this.disposed) {
+        this.send(this.state());
+      }
+    });
+  }
+
+  private state() {
+    const v = this.values as Record<string, any>;
+    return {
+      id: this.id,
+      ...this.caller(v.title),
+      step: v.step,
+      totalSteps: v.totalSteps,
+      buttons: v.buttons.map((b: any) => ({handle: b.handle, tooltip: b.tooltip})),
+      items: v.items.map(wireItem),
+      selected: v.selectedItems.map((i: any) => i.handle),
+      canPickMany: v.canSelectMany === true,
+      value: this.takeValue(v.password === true),
+      placeHolder: v.placeholder,
+      prompt: v.prompt,
+      password: v.password === true,
+      validationMessage: v.validationMessage,
+      severity: v.severity,
+      busy: v.busy === true,
+      enabled: v.enabled !== false,
+    };
+  }
+
+  /** A typed password never travels back. */
+  private takeValue(password: boolean): unknown {
+    const send = this.valueChanged && !password;
+    this.valueChanged = false;
+    return send ? this.values.value : undefined;
+  }
+
+  private send(args: object): void {
+    this.ask(this.kind, args, SHOW_TIMEOUT).catch(err => {
+      this.log(`quick input failed: ${err instanceof Error ? err.message : String(err)}`);
+      this.close(false);
+    });
+  }
+}
+
+/**
+ * Only what MainThreadQuickOpen calls: backButton, pick, input, createQuickPick, createInputBox.
+ * shortcut: only the Back title button is shown; item buttons and focus events (onDidFocus) are not sent, add them when an extension needs them.
+ */
+export class QuickInputAdapter {
+  declare readonly _serviceBrand: undefined;
+  readonly backButton = BACK_BUTTON;
+  private readonly live = new Set<RemoteQuickInput>();
+
+  constructor(
+    private readonly ask: Ask,
+    private readonly caller: Caller,
+    private readonly log: (text: string) => void,
+  ) {}
+
+  createQuickPick() {
+    return this.make('quickPick');
+  }
+
+  createInputBox() {
+    return this.make('inputBox');
+  }
+
+  /** The app sent an event for card `id`; unknown ids are ignored. */
+  dispatch(id: number, event: PickEvent): void {
+    [...this.live].find(i => i.id === id)?.receive(event);
+  }
+
+  /** Host restart or exit: every prompt closes and its extension call resolves undefined. */
+  closeAll(): void {
+    [...this.live].forEach(i => i.dispose());
+  }
+
+  async pick(contents: Promise<any[]> | any[], options: any = {}, token?: {onCancellationRequested: (f: () => void) => unknown}) {
+    const input = this.createQuickPick();
+    input.title = options.title;
+    input.placeholder = options.placeHolder;
+    input.canSelectMany = options.canPickMany === true;
+    return this.settle(input, token, done => {
+      input.onDidAccept(() => done(input.canSelectMany ? [...input.selectedItems] : input.selectedItems[0]));
+      Promise.resolve(contents).then(items => {
+        input.items = items;
+        input.selectedItems = items.filter(i => i.picked);
+        input.show();
+      }, () => done(undefined));
+    });
+  }
+
+  async input(options: any = {}, token?: {onCancellationRequested: (f: () => void) => unknown}) {
+    const input = this.createInputBox();
+    Object.assign(input, {title: options.title, prompt: options.prompt, placeholder: options.placeHolder, value: options.value ?? '', password: options.password === true});
+    const check = async (): Promise<boolean> => {
+      const typed = input.value;
+      let failure: string | undefined;
+      // A failing validateInput must not take the sidecar down. The check failed, so the input is not proven invalid: accept stays possible.
+      const result: Validation = await Promise.resolve()
+        .then(() => options.validateInput?.(typed))
+        .catch(err => {
+          failure = err instanceof Error ? err.message : 'error';
+        });
+      if (input.value !== typed) {
+        return false; // the user typed on: this answer is stale
+      }
+      if (failure !== undefined) {
+        const message = failure.slice(0, FAILURE_MAX);
+        // A deprecation notice is the extension's problem, not the user's.
+        const shown = /deprecat/i.test(message) ? undefined : `${this.caller(input.title).extensionName ?? 'An extension'}: input check failed: ${typed ? message.split(typed).join('...') : message}`;
+        if (shown) {
+          this.log(shown);
+        }
+        input.validationMessage = shown;
+        input.severity = shown ? Severity.Error : undefined;
+        return true;
+      }
+      input.validationMessage = typeof result === 'string' ? result : result?.content;
+      input.severity = typeof result === 'string' ? Severity.Error : result?.severity;
+      return !input.validationMessage || input.severity !== Severity.Error;
+    };
+    return this.settle(input, token, done => {
+      input.onDidChangeValue(() => void check());
+      input.onDidAccept(async () => {
+        if (await check()) {
+          done(input.value);
+        }
+      });
+      input.show();
+    });
+  }
+
+  private settle<T>(input: RemoteQuickInput, token: {onCancellationRequested: (f: () => void) => unknown} | undefined, wire: (done: (v: T | undefined) => void) => void): Promise<T | undefined> {
+    return new Promise(resolve => {
+      const done = (value: T | undefined) => {
+        clearTimeout(timer);
+        resolve(value);
+        input.dispose();
+      };
+      const timer = setTimeout(() => done(undefined), PICK_WAIT);
+      timer.unref();
+      input.onDidHide(() => done(undefined));
+      input.onDidDispose(() => done(undefined));
+      token?.onCancellationRequested(() => done(undefined));
+      wire(done);
+    });
+  }
+
+  private make(kind: 'quickPick' | 'inputBox') {
+    const input = new RemoteQuickInput(kind, this.ask, this.caller, this.log, i => this.live.delete(i));
+    this.live.add(input);
+    return input;
   }
 }

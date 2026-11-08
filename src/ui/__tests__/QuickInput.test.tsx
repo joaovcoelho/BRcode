@@ -11,7 +11,7 @@ import {useExtensionFocus} from '../../services/extensionFocus';
 import {showNextRequest, usePanels} from '../../services/panels';
 import {ExtensionDetail} from '../ExtensionDetail';
 import {showMessage} from '../../host/messages';
-import {inputBox, quickPick, useExtensionPrompts} from '../../host/quickInput';
+import {inputBox as hostInputBox, quickPick as hostQuickPick, useExtensionPrompts} from '../../host/quickInput';
 import {ExtensionName} from '../ExtensionName';
 import {ACTIVITY_BAR_SIZE, STATUS_BAR_HEIGHT} from '../layout';
 import {ExtensionRequests, QuickInput} from '../overlays/QuickInput';
@@ -21,6 +21,12 @@ jest.mock('react-native-webview', () => ({WebView: () => null}));
 
 // A prompt opens after the free-screen check, one tick later.
 const tick = () => new Promise(resolve => setImmediate(resolve));
+
+let next = 1;
+const send = jest.fn();
+const quickPick = (args: object) => hostQuickPick({id: next++, ...args}, send);
+const inputBox = (args: object) => hostInputBox({id: next++, ...args}, send);
+const shown = () => useExtensionPrompts.getState().prompt as any;
 
 const METRICS = {frame: {x: 0, y: 0, width: 400, height: 800}, insets: {top: 0, left: 0, right: 0, bottom: 0}};
 
@@ -43,62 +49,95 @@ function press(tree: ReactTestRenderer.ReactTestRenderer, label: string) {
 }
 
 afterEach(() => {
+  send.mockReset();
   ReactTestRenderer.act(() => useExtensionPrompts.setState({prompt: undefined, progress: {}}));
 });
 
 const ITEMS = [{handle: 1, label: 'A'}, {handle: 2, label: 'B'}];
 
-test('tapping a row resolves its handle', async () => {
-  let result!: Promise<unknown>;
+async function open(start: () => unknown) {
   await ReactTestRenderer.act(async () => {
-    result = quickPick({items: ITEMS});
+    start();
     await tick();
     showNextRequest();
     await tick();
   });
-  const tree = render();
+  return render();
+}
+
+test('tapping a row selects its handle and accepts', async () => {
+  const tree = await open(() => quickPick({items: ITEMS}));
+  const id = shown().id;
   press(tree, 'B');
-  await expect(result).resolves.toBe(2);
+  expect(send.mock.calls).toEqual([
+    [id, {event: 'selection', handles: [2]}],
+    [id, {event: 'accept'}],
+  ]);
 });
 
-test('canPickMany with OK resolves the toggled handles', async () => {
-  let result!: Promise<unknown>;
-  await ReactTestRenderer.act(async () => {
-    result = quickPick({items: ITEMS, canPickMany: true});
-    await tick();
-    showNextRequest();
-    await tick();
-  });
-  const tree = render();
+test('canPickMany shows a checkbox per row and OK accepts the toggled handles', async () => {
+  const tree = await open(() => quickPick({items: ITEMS, canPickMany: true, selected: [2]}));
+  const id = shown().id;
+  const box = (label: string) => tree.root.findByProps({accessibilityLabel: label}).props.accessibilityState.checked;
+  expect([box('A'), box('B')]).toEqual([false, true]);
   press(tree, 'A');
+  expect(box('A')).toBe(true);
   press(tree, 'OK');
-  await expect(result).resolves.toEqual([1]);
+  expect(send.mock.calls).toEqual([
+    [id, {event: 'selection', handles: [2, 1]}],
+    [id, {event: 'accept'}],
+  ]);
 });
 
-test('a password input hides the text', async () => {
-  await ReactTestRenderer.act(async () => {
-    void inputBox({password: true});
-    await tick();
-    showNextRequest();
-    await tick();
-  });
-  const tree = render();
+test('step, Back and a validation message show, and Back sends the back button', async () => {
+  const tree = await open(() =>
+    quickPick({items: ITEMS, step: 2, totalSteps: 3, buttons: [{handle: -1}], validationMessage: 'Name taken', severity: 3}),
+  );
+  expect(JSON.stringify(tree.toJSON())).toContain('Step 2/3');
+  const line = tree.root.findByProps({accessibilityLabel: 'Validation message'});
+  expect(StyleSheet.flatten(line.props.style).color).toBe('#f85149');
+  expect(JSON.stringify(tree.root.findByProps({accessibilityLabel: 'Back'}).findByType('Text' as never).props.style)).toContain('#4daafc');
+  press(tree, 'Back');
+  expect(send).toHaveBeenCalledWith(shown().id, {event: 'button', handle: -1});
+});
+
+test('warning and info messages use their own colours', async () => {
+  const tree = await open(() => quickPick({items: ITEMS, validationMessage: 'Careful', severity: 2}));
+  expect(StyleSheet.flatten(tree.root.findByProps({accessibilityLabel: 'Validation message'}).props.style).color).toBe('#cca700');
+  ReactTestRenderer.act(() => useExtensionPrompts.setState({prompt: {...shown(), validation: {message: 'FYI', severity: 1}}}));
+  expect(StyleSheet.flatten(tree.root.findByProps({accessibilityLabel: 'Validation message'}).props.style).color).toBe('#aaaaaa');
+});
+
+test('a separator shows its label in capitals and is not tappable', async () => {
+  const tree = await open(() => quickPick({items: [{separator: true, label: 'Recent'}, ...ITEMS]}));
+  const label = tree.root.findByProps({children: 'RECENT'});
+  expect(label.props.onPress).toBeUndefined();
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Recent'})).toHaveLength(0);
+});
+
+test('typing in the filter sends the value, and the filter hides rows', async () => {
+  const tree = await open(() => quickPick({items: ITEMS}));
+  ReactTestRenderer.act(() => tree.root.findByProps({accessibilityLabel: 'Filter'}).props.onChangeText('b'));
+  expect(send).toHaveBeenCalledWith(shown().id, {event: 'value', value: 'b'});
+  expect(tree.root.findAllByProps({accessibilityLabel: 'A'})).toHaveLength(0);
+});
+
+test('a password input hides the text and OK accepts', async () => {
+  const tree = await open(() => inputBox({password: true}));
   expect(tree.root.findByType(TextInput).props.secureTextEntry).toBe(true);
+  expect(StyleSheet.flatten(tree.root.findByProps({accessibilityLabel: 'OK'}).props.style)).toMatchObject({backgroundColor: '#0e639c', minHeight: 44});
+  press(tree, 'OK');
+  expect(send).toHaveBeenCalledWith(shown().id, {event: 'accept'});
 });
 
-test('dismiss resolves undefined', async () => {
-  let result!: Promise<unknown>;
-  await ReactTestRenderer.act(async () => {
-    result = inputBox({});
-    await tick();
-    showNextRequest();
-    await tick();
-  });
-  const tree = render();
+test('dismiss tells the sidecar to hide and closes the card', async () => {
+  const tree = await open(() => inputBox({}));
+  const id = shown().id;
   ReactTestRenderer.act(() => {
     tree.root.findByProps({accessibilityLabel: 'Input'}).props.onKeyPress({nativeEvent: {key: 'Escape'}});
   });
-  await expect(result).resolves.toBeUndefined();
+  expect(send).toHaveBeenCalledWith(id, {event: 'hide'});
+  expect(shown()).toBeUndefined();
 });
 
 function openChip(chip: ReactTestRenderer.ReactTestRenderer) {
@@ -257,4 +296,12 @@ test('ExtensionName onColor renders white', () => {
     tree = ReactTestRenderer.create(<ExtensionName onColor>Ext</ExtensionName>);
   });
   expect(StyleSheet.flatten(tree.root.findByType('Text' as never).props.style).color).toBe('#ffffff');
+});
+
+test('OK is greyed out and does nothing while the extension disables the input', async () => {
+  usePanels.setState({open: 0, waiting: [], chipHidden: false, direct: {until: 0}});
+  const tree = await open(() => inputBox({enabled: false}));
+  const ok = tree.root.findAllByProps({accessibilityLabel: 'OK'})[0];
+  expect(StyleSheet.flatten(ok.props.style).opacity).toBe(0.4);
+  expect(ok.props.onPress).toBeUndefined();
 });
