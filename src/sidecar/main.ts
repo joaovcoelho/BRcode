@@ -42,6 +42,7 @@ import {activationEventsOf, configurationDefaults, contributedCommands, scanExte
 import {featureHandlers, isFeatureRequest, learnLanguages, openLanguages, provide, syncDocument} from './features.js';
 import {createHostRequests} from './hostRequest.js';
 import {createActors, type FallbackHit} from './mainThread.js';
+import {secretHandlers} from './secrets.js';
 import {createStorage, type ExtensionStorage} from './state.js';
 import {isWebviewRequest, webviewHandlers, webviewRequest} from './webviews.js';
 
@@ -145,7 +146,11 @@ const configData = (runnable: Json[]) => ({
 
 function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: string, name: string, state: ExtensionStorage): RPCProtocol {
   const r = new RPCProtocol(protocol);
-  const actor = createActors({log, commands, inventory, onActivated: id => emit({type: 'activated', id}), extra: {...featureHandlers(emit), ...webviewHandlers(emit)}});
+  const actor = createActors({log, commands, inventory, onActivated: id => emit({type: 'activated', id}), extra: {
+    ...featureHandlers(emit),
+    ...webviewHandlers(emit),
+    ...secretHandlers(hostRequest, () => r.getProxy(ExtHostContext.ExtHostSecretState) as never),
+  }});
   for (const id of Object.values(MainContext)) {
     r.set(id, actor(id.sid) as never);
   }

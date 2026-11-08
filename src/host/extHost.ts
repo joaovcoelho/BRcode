@@ -19,6 +19,7 @@ import {storageGet, storageSet} from './configuration';
 import {handleWebviewEvent, resetExtWebviews} from './extWebviews';
 import {setMarkers} from './markers';
 import {appendOutput} from './output';
+import {secretDelete, secretGet, secretKeys, secretSet} from './secrets';
 
 export type {
   ExtHostSpawnAdapter,
@@ -130,7 +131,12 @@ export function wireExtHostSidecar(): void {
     onOutput: (name, text) => appendOutput(name, text),
     onWebview: event => handleWebviewEvent(event),
   };
-  getServices().get(IExtHostService).setHooks(hooks);
+  const service = getServices().get(IExtHostService);
+  service.setHooks(hooks);
+  service.setHostRequestHandler('secretGet', args => secretGet(args));
+  service.setHostRequestHandler('secretSet', args => secretSet(args));
+  service.setHostRequestHandler('secretDelete', args => secretDelete(args));
+  service.setHostRequestHandler('secretKeys', args => secretKeys(args));
 }
 
 /** KTD27: rescan in the running host through $deltaExtensions; false when it is not ready. */

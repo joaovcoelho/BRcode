@@ -65,6 +65,10 @@ jest.mock('../NativeBRCoreApp', () => ({
     share: jest.fn(),
     openExternal: jest.fn(),
     appDirs: jest.fn(),
+    secretGet: jest.fn(),
+    secretSet: jest.fn(),
+    secretDelete: jest.fn(),
+    secretKeys: jest.fn(),
   },
 }));
 
@@ -116,6 +120,10 @@ describe('C-NATIVE TurboModule inventory (G-JSI)', () => {
       'share',
       'openExternal',
       'appDirs',
+      'secretGet',
+      'secretSet',
+      'secretDelete',
+      'secretKeys',
     ]);
   });
 
