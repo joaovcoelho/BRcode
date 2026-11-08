@@ -7,8 +7,9 @@
 import {TextInput} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import ReactTestRenderer from 'react-test-renderer';
+import {showNextRequest, usePanels} from '../../services/panels';
 import {inputBox, quickPick, useExtensionPrompts} from '../../host/quickInput';
-import {QuickInput} from '../overlays/QuickInput';
+import {ExtensionRequests, QuickInput} from '../overlays/QuickInput';
 
 // A prompt opens after the free-screen check, one tick later.
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -44,6 +45,8 @@ test('tapping a row resolves its handle', async () => {
   await ReactTestRenderer.act(async () => {
     result = quickPick({items: ITEMS});
     await tick();
+    showNextRequest();
+    await tick();
   });
   const tree = render();
   press(tree, 'B');
@@ -54,6 +57,8 @@ test('canPickMany with OK resolves the toggled handles', async () => {
   let result!: Promise<unknown>;
   await ReactTestRenderer.act(async () => {
     result = quickPick({items: ITEMS, canPickMany: true});
+    await tick();
+    showNextRequest();
     await tick();
   });
   const tree = render();
@@ -66,6 +71,8 @@ test('a password input hides the text', async () => {
   await ReactTestRenderer.act(async () => {
     void inputBox({password: true});
     await tick();
+    showNextRequest();
+    await tick();
   });
   const tree = render();
   expect(tree.root.findByType(TextInput).props.secureTextEntry).toBe(true);
@@ -76,10 +83,29 @@ test('dismiss resolves undefined', async () => {
   await ReactTestRenderer.act(async () => {
     result = inputBox({});
     await tick();
+    showNextRequest();
+    await tick();
   });
   const tree = render();
   ReactTestRenderer.act(() => {
     tree.root.findByProps({accessibilityLabel: 'Input'}).props.onKeyPress({nativeEvent: {key: 'Escape'}});
   });
   await expect(result).resolves.toBeUndefined();
+});
+
+test('a waiting request shows a tappable item that opens the prompt', async () => {
+  usePanels.setState({open: 0, waiting: []});
+  let chip!: ReactTestRenderer.ReactTestRenderer;
+  await ReactTestRenderer.act(async () => {
+    void inputBox({prompt: 'Token'});
+    await tick();
+    chip = ReactTestRenderer.create(<ExtensionRequests />);
+  });
+  expect(JSON.stringify(chip.toJSON())).toContain('An extension needs input');
+  await ReactTestRenderer.act(async () => {
+    chip.root.findByProps({accessibilityLabel: 'Extension needs input'}).props.onPress();
+    await tick();
+  });
+  expect(useExtensionPrompts.getState().prompt?.kind).toBe('input');
+  expect(chip.toJSON()).toBeNull();
 });

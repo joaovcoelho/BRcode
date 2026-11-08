@@ -4,26 +4,45 @@
  * See LICENSE file for details.
  */
 
+import {showNextRequest, usePanels} from '../../services/panels';
 import {inputBox, progress, quickPick, useExtensionPrompts} from '../quickInput';
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-beforeEach(() => useExtensionPrompts.setState({prompt: undefined, progress: {}}));
+beforeEach(() => {
+  useExtensionPrompts.setState({prompt: undefined, progress: {}});
+  usePanels.setState({open: 0, waiting: []});
+});
+
+async function tap() {
+  await tick();
+  showNextRequest();
+  await tick();
+}
 
 test('quickPick drops invalid items, strips icons and sets the prompt', async () => {
   void quickPick({items: [{handle: 1, label: '$(file) A'}, {handle: 'x', label: 'B'}, {handle: 3}]});
-  await tick();
+  await tap();
   const prompt = useExtensionPrompts.getState().prompt as any;
   expect(prompt.kind).toBe('pick');
   expect(prompt.items).toEqual([{handle: 1, label: 'A'}]);
 });
 
-test('a second prompt resolves the first with undefined', async () => {
-  const first = quickPick({items: []});
+test('a prompt opens only after the user taps the request', async () => {
   void inputBox({});
-  await expect(first).resolves.toBeUndefined();
   await tick();
+  expect(useExtensionPrompts.getState().prompt).toBeUndefined();
+  expect(usePanels.getState().waiting).toHaveLength(1);
+  await tap();
   expect(useExtensionPrompts.getState().prompt?.kind).toBe('input');
+});
+
+test('a request older than the sidecar wait answers undefined without opening', async () => {
+  const answer = inputBox({});
+  await tick();
+  showNextRequest(Date.now() + 11 * 60_000);
+  await expect(answer).resolves.toBeUndefined();
+  expect(useExtensionPrompts.getState().prompt).toBeUndefined();
 });
 
 test('progress done removes the handle', () => {

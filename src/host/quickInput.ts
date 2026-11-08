@@ -5,7 +5,7 @@
  */
 
 import {create} from 'zustand';
-import {whenScreenFree} from '../services/panels';
+import {whenScreenFree, whenUserAsks} from '../services/panels';
 
 export type PickItem = {handle: number; label: string; description?: string; detail?: string; picked?: boolean};
 
@@ -26,12 +26,11 @@ function text(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
-// A new prompt replaces the open one, and waits until no app panel (Device Check, palette) is on screen.
 async function open<T>(make: (resolve: (v: T | undefined) => void) => Prompt): Promise<T | undefined> {
-  useExtensionPrompts.getState().prompt?.resolve(undefined);
-  useExtensionPrompts.setState({prompt: undefined});
+  if (!(await whenUserAsks())) {
+    return undefined;
+  }
   await whenScreenFree();
-  useExtensionPrompts.getState().prompt?.resolve(undefined);
   return new Promise(resolve => useExtensionPrompts.setState({prompt: make(resolve as never)}));
 }
 

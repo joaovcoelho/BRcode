@@ -7,6 +7,7 @@
 import {useState} from 'react';
 import {Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
 import {useExtensionPrompts, type PickItem, type Prompt} from '../../host/quickInput';
+import {showNextRequest, usePanels} from '../../services/panels';
 import {SafeModal} from './SafeModal';
 
 type Pick = Extract<Prompt, {kind: 'pick'}>;
@@ -137,6 +138,18 @@ export function ExtensionProgress() {
   );
 }
 
+export function ExtensionRequests() {
+  const count = usePanels(s => s.waiting.length);
+  if (count === 0) {
+    return null;
+  }
+  return (
+    <Pressable style={styles.request} onPress={() => showNextRequest()} accessibilityRole="button" accessibilityLabel="Extension needs input">
+      <Text style={styles.label}>{count === 1 ? 'An extension needs input' : `${count} extensions need input`}</Text>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
   scrim: {flex: 1, justifyContent: 'flex-start', padding: 16},
   card: {backgroundColor: '#2d2d2d', borderRadius: 6, padding: 16, flexShrink: 1},
@@ -154,4 +167,5 @@ const styles = StyleSheet.create({
   label: {color: '#eee', fontSize: 16},
   detail: {color: '#aaa', fontSize: 13},
   progress: {position: 'absolute', left: 0, right: 0, bottom: 28, backgroundColor: '#2d2d2d', paddingHorizontal: 16, paddingVertical: 8},
+  request: {position: 'absolute', right: 8, bottom: 72, minHeight: 44, justifyContent: 'center', backgroundColor: '#0e639c', borderRadius: 4, paddingHorizontal: 16},
 });

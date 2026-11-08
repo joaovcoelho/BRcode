@@ -160,7 +160,7 @@ import {
 } from './layout';
 import { Drawer } from './overlays/Drawer';
 import { Palette } from './overlays/Palette';
-import { ExtensionProgress, QuickInput } from './overlays/QuickInput';
+import { ExtensionProgress, ExtensionRequests, QuickInput } from './overlays/QuickInput';
 import { CardModal, onEscapeKey } from './overlays/CardModal';
 import { SafeModal } from './overlays/SafeModal';
 import { MonacoEditor, type MonacoHandle } from './MonacoEditor';
@@ -2017,6 +2017,7 @@ export function EditorShell() {
       />
       <QuickInput />
       <ExtensionProgress />
+      <ExtensionRequests />
 
       <CardModal visible={quickOpen} onClose={closeQuickOpen} title="Go to File">
         <TextInput
