@@ -6,6 +6,8 @@
 
 // MainThreadQuickOpen and MainThreadProgress: the vendor extension host asks, Hermes shows the UI.
 
+import {untagTitle} from './callerTag.js';
+
 type Ask = (name: string, args: unknown, timeoutMs: number) => Promise<unknown>;
 
 const WAIT = 10 * 60_000;
@@ -17,7 +19,11 @@ function reason(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-export function quickInputHandlers(ask: Ask, log: (text: string) => void) {
+export function quickInputHandlers(ask: Ask, log: (text: string) => void, nameOf: (id: string) => string | undefined = () => undefined) {
+  const caller = (title: unknown) => {
+    const {extensionId, title: plain} = untagTitle(title);
+    return {title: plain, extensionId, extensionName: extensionId ? nameOf(extensionId) ?? extensionId : undefined};
+  };
   // shortcut: cancel is not offered; wire $acceptProgressCanceled when an extension needs it.
   const progress = (args: unknown) => {
     ask('progress', args, PROGRESS).catch(() => {});
@@ -38,7 +44,7 @@ export function quickInputHandlers(ask: Ask, log: (text: string) => void) {
           await ask(
             'quickPick',
             {
-              title: options?.title,
+              ...caller(options?.title),
               placeHolder: options?.placeHolder,
               canPickMany: options?.canPickMany === true,
               items: items
@@ -62,7 +68,7 @@ export function quickInputHandlers(ask: Ask, log: (text: string) => void) {
       try {
         const text = await ask(
           'inputBox',
-          {title: options?.title, prompt: options?.prompt, placeHolder: options?.placeHolder, value: options?.value, password: options?.password === true},
+          {...caller(options?.title), prompt: options?.prompt, placeHolder: options?.placeHolder, value: options?.value, password: options?.password === true},
           WAIT,
         );
         return typeof text === 'string' ? text : undefined;

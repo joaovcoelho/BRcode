@@ -15,7 +15,7 @@ function setup(answer: () => Promise<unknown> = () => Promise.resolve(undefined)
   const log = jest.fn();
   let h!: Handlers;
   jest.isolateModules(() => {
-    h = (require('../quickInput') as {quickInputHandlers: (a: unknown, l: unknown) => Handlers}).quickInputHandlers(ask, log);
+    h = (require('../quickInput') as {quickInputHandlers: (a: unknown, l: unknown, n?: unknown) => Handlers}).quickInputHandlers(ask, log, (id: string) => (id === 'pub.name' ? 'Pub Name' : undefined));
   });
   return {ask, log, h};
 }
@@ -79,4 +79,22 @@ test('progress start, report and end send progress requests', () => {
     ['progress', {handle: 7, message: 'half'}],
     ['progress', {handle: 7, done: true}],
   ]);
+});
+
+test('a tagged title reaches the host as extension id, name and plain title', async () => {
+  const {ask, h} = setup(() => Promise.resolve('x'));
+  const tagged = '\u0001ext:pub.name\u0001Pick';
+  await h['MainThreadQuickOpen.$input']({title: tagged});
+  const shown = h['MainThreadQuickOpen.$show'](1, {title: tagged});
+  await h['MainThreadQuickOpen.$setItems'](1, []);
+  await shown;
+  for (const call of ask.mock.calls) {
+    expect(call[1]).toMatchObject({title: 'Pick', extensionId: 'pub.name', extensionName: 'Pub Name'});
+  }
+});
+
+test('an untagged title carries no extension id', async () => {
+  const {ask, h} = setup(() => Promise.resolve('x'));
+  await h['MainThreadQuickOpen.$input']({title: 'Plain'});
+  expect(ask.mock.calls[0][1]).toMatchObject({title: 'Plain', extensionId: undefined, extensionName: undefined});
 });

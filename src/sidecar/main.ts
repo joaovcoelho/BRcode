@@ -155,7 +155,10 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
     ...windowHandlers(hostRequest, uri => URI.revive(uri as never).toString(), log),
     ...authHandlers(hostRequest, () => r.getProxy(ExtHostContext.ExtHostAuthentication) as never, event => r.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(event, 1 /* ActivationKind.Immediate */), path.join(dto.stateDir, 'auth-allowed.json')),
     ...secretHandlers(hostRequest, () => r.getProxy(ExtHostContext.ExtHostSecretState) as never),
-    ...quickInputHandlers(hostRequest, log),
+    ...quickInputHandlers(hostRequest, log, id => {
+      const e = running.find(x => idOf(x).toLowerCase() === id.toLowerCase());
+      return (e?.displayName || e?.name) as string | undefined;
+    }),
   }});
   for (const id of Object.values(MainContext)) {
     r.set(id, actor(id.sid) as never);
@@ -218,6 +221,7 @@ function start(dto: StartDTO): void {
         VSCODE_ESM_ENTRYPOINT: 'vs/workbench/api/node/extensionHostProcess',
         VSCODE_EXTHOST_IPC_HOOK: socketPath,
         VSCODE_HANDLES_UNCAUGHT_ERRORS: 'true',
+        BRCODE_EXTENSIONS_DIR: dto.extensionsDir,
       },
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     });

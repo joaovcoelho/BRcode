@@ -41,7 +41,7 @@ test('createIfNone asks the user, creates the session and returns it', async () 
   const {h, ask, ext, register} = setup();
   await register();
   await expect(h[GET]('p', ['read'], 'e', 'E', {createIfNone: true})).resolves.toBe(SESSION);
-  expect(ask).toHaveBeenCalledWith('authConsent', {extensionName: 'E', provider: 'P'}, 600000);
+  expect(ask).toHaveBeenCalledWith('authConsent', {extensionName: 'E', extensionId: 'e', provider: 'P'}, 600000);
   expect(ext.$createSession).toHaveBeenCalledWith('p', ['read'], {activateImmediate: true, account: undefined});
 });
 
