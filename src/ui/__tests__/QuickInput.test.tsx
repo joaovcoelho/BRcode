@@ -7,7 +7,9 @@
 import {TextInput} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import ReactTestRenderer from 'react-test-renderer';
+import {useExtensionFocus} from '../../services/extensionFocus';
 import {showNextRequest, usePanels} from '../../services/panels';
+import {ExtensionDetail} from '../ExtensionDetail';
 import {inputBox, quickPick, useExtensionPrompts} from '../../host/quickInput';
 import {ExtensionRequests, QuickInput} from '../overlays/QuickInput';
 
@@ -93,19 +95,72 @@ test('dismiss resolves undefined', async () => {
   await expect(result).resolves.toBeUndefined();
 });
 
-test('a waiting request shows a tappable item that opens the prompt', async () => {
-  usePanels.setState({open: 0, waiting: []});
+function openChip(chip: ReactTestRenderer.ReactTestRenderer) {
+  return ReactTestRenderer.act(async () => {
+    chip.root.findByProps({accessibilityLabel: 'Open extension request'}).props.onPress();
+    await tick();
+  });
+}
+
+test('without an extension id the chip opens the prompt, which shows the name and the reason', async () => {
+  usePanels.setState({open: 0, waiting: [], chipHidden: false});
   let chip!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
-    void inputBox({prompt: 'Token'});
+    void inputBox({prompt: 'Token', extensionName: 'Ext'});
     await tick();
     chip = ReactTestRenderer.create(<ExtensionRequests />);
   });
-  expect(JSON.stringify(chip.toJSON())).toContain('An extension needs input');
+  expect(JSON.stringify(chip.toJSON())).toContain('Ext needs your input');
+  await openChip(chip);
+  expect(useExtensionPrompts.getState().prompt?.kind).toBe('input');
+  expect(chip.toJSON()).toBeNull();
+  const text = JSON.stringify(render().toJSON());
+  expect(text).toContain('Ext');
+  expect(text).toContain('Token');
+});
+
+test('with an extension id the chip asks for that extension page', async () => {
+  usePanels.setState({open: 0, waiting: [], chipHidden: false});
+  useExtensionFocus.setState({extensionId: undefined});
+  let chip!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
-    chip.root.findByProps({accessibilityLabel: 'Extension needs input'}).props.onPress();
+    void inputBox({extensionId: 'a.b', extensionName: 'Ext'});
+    await tick();
+    chip = ReactTestRenderer.create(<ExtensionRequests />);
+  });
+  await openChip(chip);
+  expect(useExtensionFocus.getState().extensionId).toBe('a.b');
+  expect(usePanels.getState().waiting).toHaveLength(1);
+});
+
+test('Dismiss hides the chip and the request stays', async () => {
+  usePanels.setState({open: 0, waiting: [], chipHidden: false});
+  let chip!: ReactTestRenderer.ReactTestRenderer;
+  await ReactTestRenderer.act(async () => {
+    void inputBox({extensionName: 'Ext'});
+    await tick();
+    chip = ReactTestRenderer.create(<ExtensionRequests />);
+  });
+  press(chip, 'Dismiss');
+  expect(chip.toJSON()).toBeNull();
+  expect(usePanels.getState().waiting).toHaveLength(1);
+});
+
+test('the extension page lists a waiting request and Respond opens the prompt', async () => {
+  usePanels.setState({open: 0, waiting: [], chipHidden: false});
+  const detail = {id: 'a.b', name: 'Ext', publisher: 'P', version: '1', description: '', downloads: 1, verified: true, license: 'MIT', readme: ''};
+  let page!: ReactTestRenderer.ReactTestRenderer;
+  await ReactTestRenderer.act(async () => {
+    void inputBox({extensionId: 'a.b', extensionName: 'Ext', password: true, prompt: 'Token'});
+    await tick();
+    page = ReactTestRenderer.create(<ExtensionDetail detail={detail as any} onBack={jest.fn()} onInstall={jest.fn()} onUninstall={jest.fn()} />);
+  });
+  const text = JSON.stringify(page.toJSON());
+  expect(text).toContain('Needs your attention');
+  expect(text).toContain('Enter a password');
+  await ReactTestRenderer.act(async () => {
+    page.root.findByProps({accessibilityLabel: 'Respond to Ext'}).props.onPress();
     await tick();
   });
   expect(useExtensionPrompts.getState().prompt?.kind).toBe('input');
-  expect(chip.toJSON()).toBeNull();
 });

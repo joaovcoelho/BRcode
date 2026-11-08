@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-import {panelShown, whenScreenFree} from '../panels';
+import {hideChip, panelShown, showRequest, usePanels, whenScreenFree, whenUserAsks, type ExtensionRequest} from '../panels';
 
 test('an extension prompt waits until every app panel is closed', async () => {
   const closeDeviceCheck = panelShown();
@@ -23,4 +23,33 @@ test('an extension prompt waits until every app panel is closed', async () => {
 
 test('with no panel open the prompt shows at once', async () => {
   await expect(whenScreenFree()).resolves.toBeUndefined();
+});
+
+const REQUEST: ExtensionRequest = {extensionId: 'a.b', extensionName: 'Ext', kind: 'text', reason: 'Enter text'};
+
+beforeEach(() => usePanels.setState({open: 0, waiting: [], chipHidden: false}));
+
+test('hiding the chip keeps the request; a new request shows the chip again', () => {
+  void whenUserAsks(REQUEST);
+  hideChip();
+  expect(usePanels.getState().chipHidden).toBe(true);
+  expect(usePanels.getState().waiting).toHaveLength(1);
+  void whenUserAsks(REQUEST);
+  expect(usePanels.getState().chipHidden).toBe(false);
+});
+
+test('showRequest opens that request only', async () => {
+  const first = whenUserAsks(REQUEST);
+  const second = whenUserAsks(REQUEST);
+  showRequest(usePanels.getState().waiting[1].id);
+  await expect(second).resolves.toBe(true);
+  expect(usePanels.getState().waiting).toHaveLength(1);
+  showRequest(usePanels.getState().waiting[0].id);
+  await expect(first).resolves.toBe(true);
+});
+
+test('an expired request resolves false', async () => {
+  const answer = whenUserAsks(REQUEST);
+  showRequest(usePanels.getState().waiting[0].id, Date.now() + 11 * 60_000);
+  await expect(answer).resolves.toBe(false);
 });

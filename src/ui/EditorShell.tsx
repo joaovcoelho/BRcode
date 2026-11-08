@@ -160,6 +160,7 @@ import {
 } from './layout';
 import { Drawer } from './overlays/Drawer';
 import { Palette } from './overlays/Palette';
+import { useExtensionFocus } from '../services/extensionFocus';
 import { ExtensionProgress, ExtensionRequests, QuickInput } from './overlays/QuickInput';
 import { CardModal, onEscapeKey } from './overlays/CardModal';
 import { SafeModal } from './overlays/SafeModal';
@@ -253,6 +254,13 @@ export function EditorShell() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
   const [activeActivity, setActiveActivity] = useState<ActivityId>('explorer');
+  const focusedExtension = useExtensionFocus((s) => s.extensionId);
+  useEffect(() => {
+    if (focusedExtension) {
+      setActiveActivity('extensions');
+      setSidebarOpen(true);
+    }
+  }, [focusedExtension]);
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardInset();
