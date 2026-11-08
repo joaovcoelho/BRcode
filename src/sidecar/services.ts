@@ -9,6 +9,7 @@
 
 import * as crypto from 'crypto';
 import * as path from 'path';
+import {Event} from '../../vendor/vscode/src/vs/base/common/event.js';
 import {Schemas} from '../../vendor/vscode/src/vs/base/common/network.js';
 import {CommandService} from '../../vendor/vscode/src/vs/workbench/services/commands/common/commandService.js';
 import {ICommandService} from '../../vendor/vscode/src/vs/platform/commands/common/commands.js';
@@ -26,7 +27,11 @@ import {ITelemetryService} from '../../vendor/vscode/src/vs/platform/telemetry/c
 import {NullTelemetryService} from '../../vendor/vscode/src/vs/platform/telemetry/common/telemetryUtils.js';
 import {IUriIdentityService} from '../../vendor/vscode/src/vs/platform/uriIdentity/common/uriIdentity.js';
 import {UriIdentityService} from '../../vendor/vscode/src/vs/platform/uriIdentity/common/uriIdentityService.js';
+import {IDialogService} from '../../vendor/vscode/src/vs/platform/dialogs/common/dialogs.js';
+import {INotificationService} from '../../vendor/vscode/src/vs/platform/notification/common/notification.js';
+import {IProgressService} from '../../vendor/vscode/src/vs/platform/progress/common/progress.js';
 import {IExtensionService} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/extensions.js';
+import {DialogAdapter, NotificationAdapter, ProgressAdapter} from './hostServices.js';
 import {FileStorageService} from './state.js';
 
 export type HostAsk = (name: string, args: unknown, timeoutMs: number) => Promise<unknown>;
@@ -34,21 +39,29 @@ export type HostAsk = (name: string, args: unknown, timeoutMs: number) => Promis
 export interface ServiceOptions {
   stateDir: string;
   posixRoot: string;
-  /** Not used yet: later units give their adapters the app through it. */
+  /** The adapters that show UI (messages, progress) talk to the app through it. */
   ask: HostAsk;
   log: (text: string) => void;
   /** Sends an activation event to the extension host; read when the first command runs. */
   activateByEvent?: (event: string) => Promise<void>;
 }
 
-/** Only what CommandService calls. The sidecar has no extension scan of its own: the host already runs. */
+/** Only what CommandService, MainThreadCommands and MainThreadMessageService call. The sidecar has no extension scan of its own: the host already runs. */
 class ExtensionServiceAdapter {
   declare readonly _serviceBrand: undefined;
 
+  readonly onDidChangeExtensions = Event.None;
+  private readonly done = new Set<string>();
+
   constructor(private readonly activate: (event: string) => Promise<void>) {}
 
-  activateByEvent(event: string): Promise<void> {
-    return this.activate(event);
+  async activateByEvent(event: string): Promise<void> {
+    await this.activate(event);
+    this.done.add(event);
+  }
+
+  activationEventIsDone(event: string): boolean {
+    return this.done.has(event);
   }
 
   whenInstalledExtensionsRegistered(): Promise<boolean> {
@@ -57,7 +70,7 @@ class ExtensionServiceAdapter {
 }
 
 /** The workspace key is a hash of the full root, so two folders with the same name keep separate state. */
-export function createServices({stateDir, posixRoot, log, activateByEvent = () => Promise.resolve()}: ServiceOptions) {
+export function createServices({stateDir, posixRoot, ask, log, activateByEvent = () => Promise.resolve()}: ServiceOptions) {
   const workspaceKey = crypto.createHash('sha256').update(posixRoot).digest('hex').slice(0, 16);
   const storage = new FileStorageService(
     path.join(stateDir, 'globalStorage', 'state.json'),
@@ -76,6 +89,9 @@ export function createServices({stateDir, posixRoot, log, activateByEvent = () =
     [IUriIdentityService, new SyncDescriptor(UriIdentityService)],
     [IExtensionService, new ExtensionServiceAdapter(activateByEvent)],
     [ICommandService, new SyncDescriptor(CommandService)],
+    [INotificationService, new NotificationAdapter(ask)],
+    [IDialogService, new DialogAdapter(ask)],
+    [IProgressService, new ProgressAdapter(ask)],
     [IExtensionStorageService, new SyncDescriptor(ExtensionStorageService)],
   );
   return {instantiation: new InstantiationService(services), storage};

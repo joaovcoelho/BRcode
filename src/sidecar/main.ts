@@ -42,6 +42,9 @@ import {authHandlers} from './auth.js';
 import {activationEventsOf, configurationDefaults, contributedCommands, scanExtensions} from './extensions.js';
 import {featureHandlers, isFeatureRequest, learnLanguages, openLanguages, provide, syncDocument} from './features.js';
 import {createHostRequests} from './hostRequest.js';
+import {MainThreadCommands} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadCommands.js';
+import {MainThreadMessageService} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadMessageService.js';
+import {MainThreadProgress} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadProgress.js';
 import {createActors, type FallbackHit} from './mainThread.js';
 import {secretHandlers} from './secrets.js';
 import {quickInputHandlers} from './quickInput.js';
@@ -68,7 +71,6 @@ type Json = Record<string, unknown>;
 
 const DIST = path.dirname(fileURLToPath(import.meta.url));
 const t0 = Date.now();
-const commands = new Set<string>();
 const inventory = new Map<string, FallbackHit>();
 let rpc: RPCProtocol | undefined;
 let host: cp.ChildProcess | undefined;
@@ -157,7 +159,7 @@ const configData = (runnable: Json[]) => ({
 
 function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: string, name: string, state: ExtensionStorage): RPCProtocol {
   const r = new RPCProtocol(protocol);
-  const actor = createActors({log, commands, inventory, ask: hostRequest, onActivated: id => emit({type: 'activated', id}), extra: {
+  const actor = createActors({log, inventory, onActivated: id => emit({type: 'activated', id}), extra: {
     ...featureHandlers(emit),
     ...webviewHandlers(emit),
     ...windowHandlers(hostRequest, externalText, log),
@@ -173,6 +175,9 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
   }
   // The vendor class only calls getProxy on its IExtHostContext; the RPCProtocol has it.
   r.set(MainContext.MainThreadStorage, state.createMainThread(r as never));
+  r.set(MainContext.MainThreadCommands, state.instantiation.createInstance(MainThreadCommands, r as never));
+  r.set(MainContext.MainThreadMessageService, state.instantiation.createInstance(MainThreadMessageService, r as never));
+  r.set(MainContext.MainThreadProgress, state.instantiation.createInstance(MainThreadProgress, r as never));
   r.getProxy(ExtHostContext.ExtHostConfiguration).$initializeConfiguration(configData(running) as never);
   // ponytail: the host only sees the open workspace, but nothing stops extension code from reading
   // other workspaces under filesDir; real isolation needs an Android isolatedProcess (deferred).
