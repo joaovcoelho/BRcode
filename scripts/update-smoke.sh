@@ -13,6 +13,18 @@ if [ -n "${UPDATE_APK:-}" ]; then cp "$UPDATE_APK" "$tmp/$apk"; else head -c 102
 shasum -a 256 "$tmp/$apk" | sed "s#$tmp/##" > "$tmp/$apk.sha256"
 sed "s#https://github.com/joaovcoelho/BRcode/releases/download/v0.81-FULL#http://127.0.0.1:$port#g" \
   "$root/src/host/__tests__/fixtures/releases.json" > "$tmp/releases.json"
+# NOTES_FILE=<markdown file> replaces the v0.81-FULL notes, to test long What's new text.
+if [ -n "${NOTES_FILE:-}" ]; then
+  python3 - "$tmp/releases.json" "$NOTES_FILE" <<'PY'
+import json, sys
+feed, notes = sys.argv[1], open(sys.argv[2], encoding="utf-8").read()
+releases = json.load(open(feed))
+for r in releases:
+    if r.get("tag_name") == "v0.81-FULL":
+        r["body"] = notes
+json.dump(releases, open(feed, "w"))
+PY
+fi
 
 adb="${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools/adb"
 "$adb" reverse "tcp:$port" "tcp:$port"

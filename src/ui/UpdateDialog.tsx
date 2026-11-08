@@ -86,7 +86,7 @@ const styles = StyleSheet.create({
   next: {color: '#4ec9b0', fontWeight: '600', marginTop: 2},
   notesBody: {padding: 12},
   section: {color: '#fff', fontWeight: '600', marginTop: 12},
-  notes: {maxHeight: Dimensions.get('window').height * 0.5, marginTop: 6, backgroundColor: '#181818', borderRadius: 6},
+  notes: {height: Dimensions.get('window').height * 0.62, marginTop: 6, backgroundColor: '#181818', borderRadius: 6},
   row: {flexDirection: 'row', justifyContent: 'flex-end', marginTop: 8},
   btn: {
     minHeight: 44,
