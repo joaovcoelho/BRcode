@@ -242,14 +242,16 @@ function start(dto: StartDTO): void {
       exitAfterFlush(1);
     });
   });
-  updateExtensionSettings({add: runnable, remove: []});
+  updateExtensionSettings({add: runnable, remove: []}, log);
   createStorage(dto.stateDir, dto.posixRoot, log, {
     ask: hostRequest,
     extensionIds: () => running.map(idOf),
     activateByEvent: event => rpc?.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(event, 1 /* ActivationKind.Immediate */) ?? Promise.resolve(),
   }).then(async s => {
     storage = s;
-    await s.instantiation.invokeFunction(a => (a.get(IConfigurationService) as SettingsConfigurationService).initialize());
+    // A settings file that cannot load leaves the extension defaults; it must not stop the host.
+    await s.instantiation.invokeFunction(a => (a.get(IConfigurationService) as SettingsConfigurationService).initialize())
+      .catch(err => log(`settings failed to load, using defaults: ${err instanceof Error ? err.message : String(err)}`));
     listen();
   }).catch(err => {
     log(`extension state failed to load: ${err instanceof Error ? err.message : String(err)}`);
@@ -283,7 +285,7 @@ async function applyDelta(msg: {disabledExtensionIds?: unknown}): Promise<void> 
     return;
   }
   learnLanguages(toAdd);
-  updateExtensionSettings({add: toAdd, remove: toRemove});
+  updateExtensionSettings({add: toAdd, remove: toRemove}, log);
   const removeIds = toRemove.map(e => e.identifier);
   await rpc.getProxy(ExtHostContext.ExtHostExtensionService).$deltaExtensions({
     versionId: ++versionId,
