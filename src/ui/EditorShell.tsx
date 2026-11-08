@@ -78,6 +78,7 @@ import {
   stopExtHost,
   syncExtHostDocument,
 } from '../host/extHost';
+import { OPEN_FILE_COMMAND_ID, SHOW_EXTENSION_VIEWS_COMMAND_ID, SHOW_PALETTE_COMMAND_ID } from '../host/workbench';
 import { completeItems, definitionAt, formatText, hoverAt } from '../host/languageFeatures';
 import {
   listMarkers,
@@ -232,6 +233,7 @@ function themeFromConfig(): string {
 export function EditorShell() {
   const monaco = useRef<MonacoHandle>(null);
   const dispatchRef = useRef<(id: string) => unknown>(() => {});
+  const loadFileRef = useRef<(entry: { uri: string; name: string }, line?: number) => Promise<void>>(async () => {});
   const filesRef = useRef<ReturnType<typeof createFileService> | null>(null);
   const files = () => {
     if (!filesRef.current) {
@@ -1408,6 +1410,7 @@ export function EditorShell() {
     }
   };
   dispatchRef.current = dispatchCommand;
+  loadFileRef.current = loadFile;
 
   useEffect(() => {
     setSaveBridge(async () => {
@@ -1421,6 +1424,19 @@ export function EditorShell() {
         return dispatchRef.current(cmd.id);
       });
     }
+    // Not in the palette: only the extension host calls these (src/host/workbench.ts).
+    bindCommand(OPEN_FILE_COMMAND_ID, async ([uri, line]) => {
+      const name = decodeURIComponent(String(uri).split('/').pop() ?? '');
+      await loadFileRef.current({ uri: String(uri), name }, Number(line) || undefined);
+    });
+    bindCommand(SHOW_EXTENSION_VIEWS_COMMAND_ID, async () => {
+      setActiveActivity('webviews');
+      setSidebarOpen(true);
+    });
+    bindCommand(SHOW_PALETTE_COMMAND_ID, async () => {
+      setPaletteQuery('');
+      setPaletteOpen(true);
+    });
     return () => {
       setSaveBridge(null);
     };

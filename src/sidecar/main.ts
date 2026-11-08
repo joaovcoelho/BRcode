@@ -33,9 +33,12 @@ import * as path from 'path';
 import {fileURLToPath} from 'url';
 import {DisposableStore} from '../../vendor/vscode/src/vs/base/common/lifecycle.js';
 import {VSBuffer} from '../../vendor/vscode/src/vs/base/common/buffer.js';
+import {MarshalledId} from '../../vendor/vscode/src/vs/base/common/marshallingIds.js';
+import {cloneAndChange} from '../../vendor/vscode/src/vs/base/common/objects.js';
 import {URI} from '../../vendor/vscode/src/vs/base/common/uri.js';
 import {PersistentProtocol} from '../../vendor/vscode/src/vs/base/parts/ipc/common/ipc.net.js';
 import {NodeSocket} from '../../vendor/vscode/src/vs/base/parts/ipc/node/ipc.net.js';
+import {CommandsRegistry} from '../../vendor/vscode/src/vs/platform/commands/common/commands.js';
 import {IConfigurationService} from '../../vendor/vscode/src/vs/platform/configuration/common/configuration.js';
 import {MainThreadConfiguration} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadConfiguration.js';
 import {MainThreadSecretState} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadSecretState.js';
@@ -57,6 +60,7 @@ import {MainThreadQuickOpen} from '../../vendor/vscode/src/vs/workbench/api/brow
 import {HostSchemeGuardFileSystem} from './fileSystem.js';
 import {createStorage, type ExtensionStorage} from './state.js';
 import {handleInboundUri, urlHandlers} from './uris.js';
+import {workbenchCommands} from './workbenchCommands.js';
 import {applyTerminalEnv, clearTerminalEnv, terminalEnvHandlers} from './terminalEnv.js';
 import {isWebviewRequest, webviewHandlers, webviewRequest} from './webviews.js';
 
@@ -103,6 +107,16 @@ const hostRequests = createHostRequests(emit);
 export function hostRequest(name: string, args: unknown, timeoutMs: number): Promise<unknown> {
   return hostRequests.request(name, args, timeoutMs);
 }
+
+/** Same conversion as vendor contextKeyService.ts stringifyURIs. */
+const stringifyUris = (value: unknown) =>
+  cloneAndChange(value, obj => {
+    if (typeof obj === 'object' && (obj as {$mid?: number}).$mid === MarshalledId.Uri) {
+      return URI.revive(obj).toString();
+    }
+    return obj instanceof URI ? obj.toString() : undefined;
+  });
+const workbench = workbenchCommands(CommandsRegistry, hostRequest, stringifyUris);
 
 function logInventory(): void {
   for (const hit of inventory.values()) {
@@ -189,6 +203,7 @@ function start(dto: StartDTO): void {
   running = runnable;
   learnLanguages(runnable);
   emit({type: 'commands', items: contributedCommands(runnable)});
+  runnable.forEach(e => workbench.add(idOf(e), e));
   if (restricted.length) {
     log(`restricted mode: not activating ${restricted.join(', ')} until the folder is trusted`);
   }
@@ -293,7 +308,11 @@ async function applyDelta(msg: {disabledExtensionIds?: unknown}): Promise<void> 
   learnLanguages(toAdd);
   updateExtensionSettings({add: toAdd, remove: toRemove}, log);
   const removeIds = toRemove.map(e => e.identifier);
-  toRemove.forEach(e => clearTerminalEnv(idOf(e)));
+  toRemove.forEach(e => {
+    clearTerminalEnv(idOf(e));
+    workbench.remove(idOf(e));
+  });
+  toAdd.forEach(e => workbench.add(idOf(e), e));
   await rpc.getProxy(ExtHostContext.ExtHostExtensionService).$deltaExtensions({
     versionId: ++versionId,
     toAdd: toAdd as never,

@@ -24,6 +24,7 @@ import {appendOutput} from './output';
 import {secretDelete, secretGet, secretKeys, secretSet} from './secrets';
 import {clearProgress, clearPrompts, inputBox, progress, quickPick, type QuickInputEvent} from './quickInput';
 import {showMessage} from './messages';
+import {setContextRequest, workbenchCommand} from './workbench';
 
 export type {
   ExtHostSpawnAdapter,
@@ -156,6 +157,8 @@ export function wireExtHostSidecar(): void {
   service.setHostRequestHandler('inputBox', args => void inputBox(args, sendQuickInputEvent));
   service.setHostRequestHandler('progress', args => progress(args));
   service.setHostRequestHandler('showMessage', args => showMessage(args));
+  service.setHostRequestHandler('workbenchCommand', args => workbenchCommand(args));
+  service.setHostRequestHandler('setContext', args => setContextRequest(args));
 }
 
 /** KTD27: rescan in the running host through $deltaExtensions; false when it is not ready. */
