@@ -1,0 +1,25 @@
+# BRcode patch for vendor/vscode v1.133.0: the Node.js watcher also serves recursive requests.
+# Android has no @parcel/watcher, so recursive watches never start. Node 20+ fs.watch supports
+# { recursive: true } on Linux; coalescing, excludes and errors stay in the vendor library.
+diff --git a/src/vs/platform/files/node/watcher/nodejs/nodejsWatcherLib.ts b/src/vs/platform/files/node/watcher/nodejs/nodejsWatcherLib.ts
+index beedda6..5bedda8 100644
+--- a/src/vs/platform/files/node/watcher/nodejs/nodejsWatcherLib.ts
++++ b/src/vs/platform/files/node/watcher/nodejs/nodejsWatcherLib.ts
+@@ -211,7 +211,7 @@ export class NodeJSFileWatcherLibrary extends Disposable {
+ 			const pathBasename = basename(realPath);
+ 
+ 			// Creating watcher can fail with an exception
+-			const watcher = watch(realPath);
++			const watcher = watch(realPath, this.request.recursive ? { recursive: true } : undefined);
+ 			watcherDisposables.add(toDisposable(() => {
+ 				watcher.removeAllListeners();
+ 				watcher.close();
+@@ -223,7 +223,7 @@ export class NodeJSFileWatcherLibrary extends Disposable {
+ 			const folderChildren = new Set<string>();
+ 			if (isDirectory) {
+ 				try {
+-					for (const child of await Promises.readdir(realPath)) {
++					for (const child of await (this.request.recursive ? promises.readdir(realPath, { recursive: true }) : Promises.readdir(realPath))) {
+ 						folderChildren.add(child);
+ 					}
+ 				} catch (error) {

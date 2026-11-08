@@ -20,6 +20,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const {execFileSync} = require('child_process');
+const {vendorPatchPlugin} = require('./vendor-patches');
 
 const ROOT = path.resolve(__dirname, '..');
 const VENDOR = path.join(ROOT, 'vendor', 'vscode');
@@ -158,9 +159,10 @@ function injectShims(out) {
 
 // KTD19: one esbuild pass over src/sidecar against vendor src, so the RPC proxy ids match the
 // host bundled from the same pin. esbuild comes from vendor build/ (installed by vendor npm ci).
-function bundleSidecar(out, minify) {
+async function bundleSidecar(out, minify) {
   const esbuild = require(path.join(VENDOR, 'build', 'node_modules', 'esbuild'));
-  esbuild.buildSync({
+  await esbuild.build({
+    plugins: [vendorPatchPlugin(VENDOR)],
     entryPoints: [path.join(ROOT, 'src/sidecar/main.ts')],
     outfile: path.join(out, 'sidecar.js'),
     bundle: true,
@@ -209,7 +211,7 @@ function sizeMB(dir) {
   return (bytes / 1048576).toFixed(1) + ' MB';
 }
 
-function main() {
+async function main() {
   const out = path.resolve(arg('--out') ?? path.join(ROOT, 'build/eh'));
   const minify = process.argv.includes('--minify');
   if (!process.argv.includes('--skip-install')) {
@@ -223,7 +225,7 @@ function main() {
   writeManifests(out);
   const count = copyNodeModules(out);
   injectShims(out);
-  bundleSidecar(out, minify);
+  await bundleSidecar(out, minify);
   assertNoNativeAddons(out);
 
   console.log(`[build-eh] ${out}: out/ ${sizeMB(path.join(out, 'out'))}, node_modules ${sizeMB(path.join(out, 'node_modules'))} (${count} packages), total ${sizeMB(out)}`);
@@ -233,7 +235,10 @@ function main() {
 }
 
 if (require.main === module) {
-  main();
+  main().catch(err => {
+    console.error(err.message);
+    process.exit(1);
+  });
 }
 
 module.exports = {assertNoNativeAddons};

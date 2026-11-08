@@ -22,7 +22,6 @@ import {IEnvironmentService} from '../../vendor/vscode/src/vs/platform/environme
 import {ExtensionStorageService, IExtensionStorageService} from '../../vendor/vscode/src/vs/platform/extensionManagement/common/extensionStorage.js';
 import {FileService} from '../../vendor/vscode/src/vs/platform/files/common/fileService.js';
 import {IFileService} from '../../vendor/vscode/src/vs/platform/files/common/files.js';
-import {DiskFileSystemProvider} from '../../vendor/vscode/src/vs/platform/files/node/diskFileSystemProvider.js';
 import {SyncDescriptor} from '../../vendor/vscode/src/vs/platform/instantiation/common/descriptors.js';
 import {InstantiationService} from '../../vendor/vscode/src/vs/platform/instantiation/common/instantiationService.js';
 import {ServiceCollection} from '../../vendor/vscode/src/vs/platform/instantiation/common/serviceCollection.js';
@@ -72,6 +71,7 @@ import {IPathService} from '../../vendor/vscode/src/vs/workbench/services/path/c
 import {IRemoteAgentService} from '../../vendor/vscode/src/vs/workbench/services/remote/common/remoteAgentService.js';
 import {callerOf} from './quickInput.js';
 import {SettingsConfigurationService} from './configuration.js';
+import {NodeJSRecursiveDiskFileSystemProvider} from './fileWatcher.js';
 import {SettingsTextFiles, createSettingsModel, singleFolderWorkspace} from './hostServices.js';
 import {DialogAdapter, NotificationAdapter, ProgressAdapter, QuickInputAdapter} from './hostServices.js';
 import {remember} from './uris.js';
@@ -324,7 +324,7 @@ export function createServices({stateDir, posixRoot, ask, log, activateByEvent =
   );
   const logService = new NullLogService();
   const files = new FileService(logService);
-  files.registerProvider(Schemas.file, new DiskFileSystemProvider(logService));
+  files.registerProvider(Schemas.file, new NodeJSRecursiveDiskFileSystemProvider(logService));
   const userSettings = URI.file(path.join(stateDir, 'User', 'settings.json'));
   const workspace = singleFolderWorkspace(URI.file(posixRoot));
   const configuration = new SettingsConfigurationService(

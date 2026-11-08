@@ -48,6 +48,7 @@ import {isMessageOfType, MessageType} from '../../vendor/vscode/src/vs/workbench
 import {RPCProtocol} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/rpcProtocol.js';
 import {authHandlers} from './auth.js';
 import {type SettingsConfigurationService, updateExtensionSettings} from './configuration.js';
+import {watchWorkspaceFolder} from './fileWatcher.js';
 import {activationEventsOf, contributedCommands, scanExtensions} from './extensions.js';
 import {featureHandlers, isFeatureRequest, learnLanguages, openLanguages, provide, syncDocument} from './features.js';
 import {createHostRequests} from './hostRequest.js';
@@ -184,6 +185,8 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
   adopt(MainContext.MainThreadQuickOpen, state.instantiation.createInstance(MainThreadQuickOpen, r as never));
   // The vendor class sends $initializeConfiguration itself and $acceptConfigurationChanged on every change.
   adopt(MainContext.MainThreadFileSystemEventService, state.instantiation.createInstance(MainThreadFileSystemEventService, r as never));
+  // The vendor workbench watches the open folder recursively; the extension host drops uncorrelated watches inside it and relies on that.
+  adoptedStore.add(watchWorkspaceFolder(state.instantiation, URI.file(dto.posixRoot), log));
   adopt(MainContext.MainThreadConfiguration, state.instantiation.createInstance(MainThreadConfiguration, r as never));
   adopt(MainContext.MainThreadFileSystem, state.instantiation.createInstance(HostSchemeGuardFileSystem, r as never));
   // ponytail: the host only sees the open workspace, but nothing stops extension code from reading
