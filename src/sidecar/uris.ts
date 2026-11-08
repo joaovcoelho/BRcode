@@ -8,18 +8,24 @@
 // The outbound scheme allowlist is in the app (src/host/app.ts openExternal), the one place every
 // caller passes through. Inbound brcode://<extension id>/... links come from the app (src/host/appLinks.ts).
 
-type UriComponents = {scheme: string; authority?: string};
+type UriComponents = {scheme: string; authority?: string; path?: string; query?: string};
 
 export const APP_SCHEME = 'brcode';
 // A callback an extension asked for (asExternalUri, createAppUri) arrives without a confirm prompt.
 const REQUESTED_FOR_MS = 10 * 60_000;
 
 const uriHandlers = new Map<string, {handle: number; name: string}>();
-const requested = new Map<string, number>();
+// Keyed by authority + path; holds the `state` value the extension put in the link, if any.
+const requested = new Map<string, {state: string | null; at: number}>();
 
+const stateOf = (query?: string) => new URLSearchParams(query).get('state');
+const keyOf = (uri: UriComponents) => `${uri.authority?.toLowerCase()}${uri.path ?? ''}`;
+
+// shortcut: the main thread does not learn which extension called, so the authority must at least
+// be an extension that registered its own uri handler; upgrade when the vendor passes the caller.
 export const remember = (uri: UriComponents) => {
-  if (uri?.scheme?.toLowerCase() === APP_SCHEME && uri.authority) {
-    requested.set(uri.authority.toLowerCase(), Date.now());
+  if (uri?.scheme?.toLowerCase() === APP_SCHEME && uri.authority && uriHandlers.has(uri.authority.toLowerCase())) {
+    requested.set(keyOf(uri), {state: stateOf(uri.query), at: Date.now()});
   }
 };
 
@@ -53,11 +59,12 @@ export type InboundResult = {status: 'none'} | {status: 'confirm'; extension: st
 export async function handleInboundUri(
   uri: UriComponents,
   confirmed: boolean,
+  isInstalled: (extensionId: string) => boolean,
   activate: (extensionId: string) => Promise<void>,
   deliver: (handle: number) => Promise<void>,
 ): Promise<InboundResult> {
   const id = uri.authority?.toLowerCase();
-  if (uri.scheme?.toLowerCase() !== APP_SCHEME || !id) {
+  if (uri.scheme?.toLowerCase() !== APP_SCHEME || !id || !isInstalled(id)) {
     return {status: 'none'};
   }
   if (!uriHandlers.has(id)) {
@@ -67,7 +74,11 @@ export async function handleInboundUri(
   if (!target) {
     return {status: 'none'};
   }
-  const asked = Date.now() - (requested.get(id) ?? -Infinity) < REQUESTED_FOR_MS;
+  const want = requested.get(keyOf(uri));
+  const asked = !!want && Date.now() - want.at < REQUESTED_FOR_MS && (want.state === null || want.state === stateOf(uri.query));
+  if (asked) {
+    requested.delete(keyOf(uri));
+  }
   if (!asked && !confirmed) {
     return {status: 'confirm', extension: target.name};
   }

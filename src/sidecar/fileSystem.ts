@@ -10,11 +10,11 @@
 import {FileSystemProviderCapabilities} from '../../vendor/vscode/src/vs/platform/files/common/files.js';
 import {MainThreadFileSystem} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadFileSystem.js';
 
-const HOST_SCHEMES = new Set(['file', 'brcode-saf', 'content', 'untitled']);
+const HOST_SCHEMES = new Set(['file', 'brcode-saf', 'content', 'untitled', 'vscode-remote', 'vscode-userdata', 'vscode-file']);
 
 export class HostSchemeGuardFileSystem extends MainThreadFileSystem {
   override async $registerFileSystemProvider(handle: number, scheme: string, capabilities: FileSystemProviderCapabilities, readonlyMessage?: never): Promise<void> {
-    if (HOST_SCHEMES.has(scheme) || scheme.startsWith('vscode-')) {
+    if (HOST_SCHEMES.has(scheme)) {
       throw new Error(`The scheme ${scheme} belongs to the host`);
     }
     return super.$registerFileSystemProvider(handle, scheme, capabilities, readonlyMessage);
