@@ -241,7 +241,7 @@ function start(dto: StartDTO): void {
   createStorage(dto.stateDir, dto.posixRoot, log, {
     ask: hostRequest,
     extensionIds: () => running.map(idOf),
-    activateByEvent: event => rpc!.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(event, 1 /* ActivationKind.Immediate */),
+    activateByEvent: event => rpc?.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(event, 1 /* ActivationKind.Immediate */) ?? Promise.resolve(),
   }).then(async s => {
     storage = s;
     await s.instantiation.invokeFunction(a => (a.get(IConfigurationService) as SettingsConfigurationService).initialize());
