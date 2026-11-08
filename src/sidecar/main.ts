@@ -31,6 +31,7 @@ import * as fs from 'fs';
 import * as net from 'net';
 import * as path from 'path';
 import {fileURLToPath} from 'url';
+import {DisposableStore} from '../../vendor/vscode/src/vs/base/common/lifecycle.js';
 import {VSBuffer} from '../../vendor/vscode/src/vs/base/common/buffer.js';
 import {URI} from '../../vendor/vscode/src/vs/base/common/uri.js';
 import {PersistentProtocol} from '../../vendor/vscode/src/vs/base/parts/ipc/common/ipc.net.js';
@@ -78,6 +79,8 @@ const DIST = path.dirname(fileURLToPath(import.meta.url));
 const t0 = Date.now();
 const inventory = new Map<string, FallbackHit>();
 let rpc: RPCProtocol | undefined;
+/** The vendor MainThread* instances of the running host; disposed when it exits. */
+const adoptedStore = new DisposableStore();
 let host: cp.ChildProcess | undefined;
 let current: StartDTO | undefined;
 let storage: ExtensionStorage | undefined;
@@ -157,16 +160,17 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
   for (const id of Object.values(MainContext)) {
     r.set(id, actor(id.sid) as never);
   }
-  // The vendor class only calls getProxy on its IExtHostContext; the RPCProtocol has it.
-  r.set(MainContext.MainThreadStorage, state.createMainThread(r as never));
-  r.set(MainContext.MainThreadWindow, state.instantiation.createInstance(MainThreadWindow, r as never));
-  r.set(MainContext.MainThreadSecretState, state.instantiation.createInstance(MainThreadSecretState, r as never));
-  r.set(MainContext.MainThreadCommands, state.instantiation.createInstance(MainThreadCommands, r as never));
-  r.set(MainContext.MainThreadMessageService, state.instantiation.createInstance(MainThreadMessageService, r as never));
-  r.set(MainContext.MainThreadProgress, state.instantiation.createInstance(MainThreadProgress, r as never));
+  // The vendor classes only call getProxy on their IExtHostContext; the RPCProtocol has it.
+  const adopt = (id: {sid: string}, instance: object) => r.set(id as never, adoptedStore.add(instance as never));
+  adopt(MainContext.MainThreadStorage, state.createMainThread(r as never));
+  adopt(MainContext.MainThreadWindow, state.instantiation.createInstance(MainThreadWindow, r as never));
+  adopt(MainContext.MainThreadSecretState, state.instantiation.createInstance(MainThreadSecretState, r as never));
+  adopt(MainContext.MainThreadCommands, state.instantiation.createInstance(MainThreadCommands, r as never));
+  adopt(MainContext.MainThreadMessageService, state.instantiation.createInstance(MainThreadMessageService, r as never));
+  adopt(MainContext.MainThreadProgress, state.instantiation.createInstance(MainThreadProgress, r as never));
   // The vendor class sends $initializeConfiguration itself and $acceptConfigurationChanged on every change.
-  r.set(MainContext.MainThreadConfiguration, state.instantiation.createInstance(MainThreadConfiguration, r as never));
-  r.set(MainContext.MainThreadFileSystem, state.instantiation.createInstance(HostSchemeGuardFileSystem, r as never));
+  adopt(MainContext.MainThreadConfiguration, state.instantiation.createInstance(MainThreadConfiguration, r as never));
+  adopt(MainContext.MainThreadFileSystem, state.instantiation.createInstance(HostSchemeGuardFileSystem, r as never));
   // ponytail: the host only sees the open workspace, but nothing stops extension code from reading
   // other workspaces under filesDir; real isolation needs an Android isolatedProcess (deferred).
   r.getProxy(ExtHostContext.ExtHostWorkspace).$initializeWorkspace(
@@ -233,6 +237,7 @@ function start(dto: StartDTO): void {
     host.on('exit', (code, signal) => {
       log(`extension host exited (${code ?? signal})`);
       logInventory();
+      adoptedStore.dispose();
       hostRequests.rejectAll('extension host exited');
       exitAfterFlush(1);
     });
@@ -378,6 +383,7 @@ process.stdin.on('data', (chunk: string) => {
 // Hermes went away (kill or app death): take the host down with us.
 process.stdin.on('end', () => {
   hostRequests.rejectAll('stdin closed');
+  adoptedStore.dispose();
   host?.removeAllListeners('exit'); // exit 0 here, not 1 from the host exit handler
   host?.kill();
   exitAfterFlush(0);

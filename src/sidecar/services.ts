@@ -234,7 +234,15 @@ class SecretStorageAdapter {
     this.changed.fire(fullKey);
   }
 
-  async keys(): Promise<string[]> {
+  // Concurrent $getKeys calls (one per extension at start-up) share one round of asks.
+  private pendingKeys?: Promise<string[]>;
+
+  keys(): Promise<string[]> {
+    this.pendingKeys ??= this.loadKeys().finally(() => (this.pendingKeys = undefined));
+    return this.pendingKeys;
+  }
+
+  private async loadKeys(): Promise<string[]> {
     const perExtension = await Promise.all(
       this.extensionIds().map(async extensionId => {
         const keys = await this.ask('secretKeys', {extensionId}, ASK_TIMEOUT_MS);

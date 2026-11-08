@@ -167,6 +167,14 @@ console.log(JSON.stringify([await main.$getKeys('pub.ext'), await main.$getKeys(
     expect(out).toEqual([['a', 'b'], []]);
   });
 
+  test('getKeys calls of different extensions at once share one round of asks', () => {
+    const out = run(`${secrets}
+answers.secretKeys = ['a'];
+await Promise.all([main.$getKeys('pub.ext'), main.$getKeys('a.ext'), main.$getKeys('b.ext')]);
+console.log(JSON.stringify(asked.filter(a => a[0] === 'secretKeys').length));`);
+    expect(out).toBe(1);
+  });
+
   test('an app error rejects the call and fires no event', () => {
     const out = run(`${secrets}
 answers.secretSet = new Error('SecretFailed');
