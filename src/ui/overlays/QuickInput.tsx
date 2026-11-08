@@ -1,0 +1,157 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file in the project root for details.
+ */
+
+import {useState} from 'react';
+import {Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
+import {useExtensionPrompts, type PickItem, type Prompt} from '../../host/quickInput';
+import {SafeModal} from './SafeModal';
+
+type Pick = Extract<Prompt, {kind: 'pick'}>;
+type Input = Extract<Prompt, {kind: 'input'}>;
+
+function answer<T>(resolve: (v: T | undefined) => void, value: T | undefined): void {
+  useExtensionPrompts.setState({prompt: undefined});
+  resolve(value);
+}
+
+function Card(props: {title?: string; onDismiss: () => void; children: React.ReactNode}) {
+  return (
+    <SafeModal visible onRequestClose={props.onDismiss}>
+      <Pressable style={styles.scrim} onPress={props.onDismiss}>
+        <Pressable style={styles.card} onPress={() => undefined}>
+          {props.title ? <Text style={styles.title}>{props.title}</Text> : null}
+          {props.children}
+        </Pressable>
+      </Pressable>
+    </SafeModal>
+  );
+}
+
+function Row(props: {label: string; onPress: () => void; detail?: string}) {
+  return (
+    <Pressable style={styles.row} onPress={props.onPress} accessibilityLabel={props.label}>
+      <Text style={styles.label}>{props.label}</Text>
+      {props.detail ? <Text style={styles.detail}>{props.detail}</Text> : null}
+    </Pressable>
+  );
+}
+
+function escapeKey(onDismiss: () => void) {
+  return (e: {nativeEvent: {key: string}}) => {
+    if (e.nativeEvent.key === 'Escape') {
+      onDismiss();
+    }
+  };
+}
+
+function PickCard({prompt}: {prompt: Pick}) {
+  const [filter, setFilter] = useState('');
+  const [chosen, setChosen] = useState<number[]>(() => prompt.items.filter(i => i.picked).map(i => i.handle));
+  const dismiss = () => answer(prompt.resolve, undefined);
+  const needle = filter.toLowerCase();
+  const shown = prompt.items.filter(i => `${i.label} ${i.description ?? ''}`.toLowerCase().includes(needle));
+  const press = (item: PickItem) =>
+    prompt.canPickMany
+      ? setChosen(c => (c.includes(item.handle) ? c.filter(h => h !== item.handle) : [...c, item.handle]))
+      : answer(prompt.resolve, item.handle);
+  return (
+    <Card title={prompt.title} onDismiss={dismiss}>
+      <TextInput
+        value={filter}
+        onChangeText={setFilter}
+        onKeyPress={escapeKey(dismiss)}
+        autoFocus
+        autoCapitalize="none"
+        autoCorrect={false}
+        placeholder={prompt.placeHolder}
+        placeholderTextColor="#777"
+        accessibilityLabel="Filter"
+        style={styles.input}
+      />
+      <ScrollView style={styles.list} keyboardShouldPersistTaps="handled">
+        {shown.map(item => (
+          <Row
+            key={item.handle}
+            label={prompt.canPickMany && chosen.includes(item.handle) ? `${item.label} (selected)` : item.label}
+            detail={item.description ?? item.detail}
+            onPress={() => press(item)}
+          />
+        ))}
+      </ScrollView>
+      {prompt.canPickMany ? <Row label="OK" onPress={() => answer(prompt.resolve, chosen)} /> : null}
+    </Card>
+  );
+}
+
+function InputCard({prompt}: {prompt: Input}) {
+  const [text, setText] = useState(prompt.value ?? '');
+  const dismiss = () => answer(prompt.resolve, undefined);
+  const submit = () => answer(prompt.resolve, text);
+  return (
+    <Card title={prompt.title} onDismiss={dismiss}>
+      {prompt.prompt ? <Text style={styles.detail}>{prompt.prompt}</Text> : null}
+      <TextInput
+        value={text}
+        onChangeText={setText}
+        onSubmitEditing={submit}
+        onKeyPress={escapeKey(dismiss)}
+        autoFocus
+        autoCapitalize="none"
+        placeholder={prompt.placeHolder}
+        placeholderTextColor="#777"
+        accessibilityLabel="Input"
+        style={styles.input}
+        {...(prompt.password
+          ? {secureTextEntry: true, autoCorrect: false, autoComplete: 'off', importantForAutofill: 'no', contextMenuHidden: true}
+          : {})}
+      />
+      <Row label="OK" onPress={submit} />
+    </Card>
+  );
+}
+
+/** Picker or input card for showQuickPick and showInputBox. */
+export function QuickInput() {
+  const prompt = useExtensionPrompts(s => s.prompt);
+  if (!prompt) {
+    return null;
+  }
+  return prompt.kind === 'pick' ? <PickCard prompt={prompt} /> : <InputCard prompt={prompt} />;
+}
+
+/** One line for the newest withProgress entry. */
+export function ExtensionProgress() {
+  const progress = useExtensionPrompts(s => s.progress);
+  const handles = Object.keys(progress);
+  if (handles.length === 0) {
+    return null;
+  }
+  const {title, message} = progress[Number(handles[handles.length - 1])];
+  return (
+    <View style={styles.progress} accessibilityLabel="Extension progress">
+      <Text style={styles.label}>{[title, message].filter(Boolean).join(': ')}</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  scrim: {flex: 1, justifyContent: 'flex-start', padding: 16},
+  card: {backgroundColor: '#2d2d2d', borderRadius: 6, padding: 16, flexShrink: 1},
+  title: {color: '#fff', fontWeight: '600', marginBottom: 12},
+  input: {
+    backgroundColor: '#1e1e1e',
+    color: '#fff',
+    minHeight: 44,
+    paddingHorizontal: 10,
+    borderRadius: 4,
+    marginBottom: 8,
+  },
+  list: {flexGrow: 0},
+  row: {minHeight: 44, justifyContent: 'center', paddingHorizontal: 16},
+  label: {color: '#eee', fontSize: 16},
+  detail: {color: '#aaa', fontSize: 13},
+  progress: {position: 'absolute', left: 0, right: 0, bottom: 28, backgroundColor: '#2d2d2d', paddingHorizontal: 16, paddingVertical: 8},
+});

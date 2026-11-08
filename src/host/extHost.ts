@@ -19,6 +19,7 @@ import {storageGet, storageSet} from './configuration';
 import {handleWebviewEvent, resetExtWebviews} from './extWebviews';
 import {setMarkers} from './markers';
 import {appendOutput} from './output';
+import {inputBox, progress, quickPick} from './quickInput';
 
 export type {
   ExtHostSpawnAdapter,
@@ -130,7 +131,11 @@ export function wireExtHostSidecar(): void {
     onOutput: (name, text) => appendOutput(name, text),
     onWebview: event => handleWebviewEvent(event),
   };
-  getServices().get(IExtHostService).setHooks(hooks);
+  const service = getServices().get(IExtHostService);
+  service.setHooks(hooks);
+  service.setHostRequestHandler('quickPick', args => quickPick(args));
+  service.setHostRequestHandler('inputBox', args => inputBox(args));
+  service.setHostRequestHandler('progress', args => progress(args));
 }
 
 /** KTD27: rescan in the running host through $deltaExtensions; false when it is not ready. */
