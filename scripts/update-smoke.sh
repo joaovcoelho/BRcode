@@ -7,13 +7,16 @@ tmp="$(mktemp -d)"
 port=8099
 apk="BRcode-v0.81-FULL-arm64-v8a.apk"
 
-head -c 1024 /dev/zero > "$tmp/$apk"
+# UPDATE_APK=<path to an APK signed like the installed app> tests the real install; else a placeholder
+# APK tests the SIGNATURE rejection.
+if [ -n "${UPDATE_APK:-}" ]; then cp "$UPDATE_APK" "$tmp/$apk"; else head -c 1024 /dev/zero > "$tmp/$apk"; fi
 shasum -a 256 "$tmp/$apk" | sed "s#$tmp/##" > "$tmp/$apk.sha256"
 sed "s#https://github.com/joaovcoelho/BRcode/releases/download/v0.81-FULL#http://127.0.0.1:$port#g" \
   "$root/src/host/__tests__/fixtures/releases.json" > "$tmp/releases.json"
 
-adb reverse "tcp:$port" "tcp:$port"
-echo "http://127.0.0.1:$port/releases.json" | adb shell run-as com.brcode.app sh -c 'cat > files/update-feed-url'
+adb="${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools/adb"
+"$adb" reverse "tcp:$port" "tcp:$port"
+echo "http://127.0.0.1:$port/releases.json" | "$adb" shell run-as com.brcode.app sh -c 'cat > /data/data/com.brcode.app/files/update-feed-url'
 
 echo "Serving $tmp on 127.0.0.1:$port. Press Ctrl+C to stop."
 echo "Next: restart the debug app (automatic card), or Settings > Check for updates (manual)."
