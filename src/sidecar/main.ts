@@ -38,6 +38,7 @@ import {NodeSocket} from '../../vendor/vscode/src/vs/base/parts/ipc/node/ipc.net
 import {ExtHostContext, MainContext} from '../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol.js';
 import {isMessageOfType, MessageType} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/extensionHostProtocol.js';
 import {RPCProtocol} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/rpcProtocol.js';
+import {authHandlers} from './auth.js';
 import {activationEventsOf, configurationDefaults, contributedCommands, scanExtensions} from './extensions.js';
 import {featureHandlers, isFeatureRequest, learnLanguages, openLanguages, provide, syncDocument} from './features.js';
 import {createHostRequests} from './hostRequest.js';
@@ -150,6 +151,7 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
     ...featureHandlers(emit),
     ...webviewHandlers(emit),
     ...windowHandlers(hostRequest, uri => URI.revive(uri as never).toString(), log),
+    ...authHandlers(hostRequest, () => r.getProxy(ExtHostContext.ExtHostAuthentication) as never, event => r.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(event, 1 /* ActivationKind.Immediate */)),
   }});
   for (const id of Object.values(MainContext)) {
     r.set(id, actor(id.sid) as never);

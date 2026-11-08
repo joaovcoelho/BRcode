@@ -16,6 +16,7 @@ import {
   type SidecarHooks,
 } from '../core/extHost';
 import {openExternal} from './app';
+import {authConsent, authContinue, authDeviceCode} from './auth';
 import {storageGet, storageSet} from './configuration';
 import {handleWebviewEvent, resetExtWebviews} from './extWebviews';
 import {setMarkers} from './markers';
@@ -134,6 +135,9 @@ export function wireExtHostSidecar(): void {
   const service = getServices().get(IExtHostService);
   service.setHooks(hooks);
   service.setHostRequestHandler('openExternal', url => openExternal(String(url)));
+  service.setHostRequestHandler('authConsent', args => authConsent(args));
+  service.setHostRequestHandler('authContinue', args => authContinue(args));
+  service.setHostRequestHandler('authDeviceCode', args => authDeviceCode(args));
 }
 
 /** KTD27: rescan in the running host through $deltaExtensions; false when it is not ready. */
