@@ -153,16 +153,30 @@ console.log(JSON.stringify({result: (await shown) ?? null, closed: asked.some(a 
     expect(out).toEqual({result: null, closed: true});
   });
 
-  test('a throwing or rejecting validateInput does not stop the sidecar, and accept still works', () => {
-    const out = run(`const m2 = s.instantiation.createInstance(V.MainThreadQuickOpen, {getProxy: () => ({...proxy, $validateInput: async () => { throw new Error('boom'); }})});
-const shown = m2.$input({}, true, {onCancellationRequested() {}});
+  const failing = (error: string) => `const log = [];
+const s2 = V.createServices({stateDir: ${JSON.stringify(tmp)}, posixRoot: '/w/ws', ask, log: t => log.push(t), activateByEvent: async () => {}, extensionName: id => (id === 'pub.name' ? 'Pub Name' : undefined)});
+const m2 = s2.instantiation.createInstance(V.MainThreadQuickOpen, {getProxy: () => ({...proxy, $validateInput: async () => { throw new Error(${JSON.stringify(error)}); }})});
+const shown = m2.$input({title: '\\u0001ext:pub.name\\u0001T'}, true, {onCancellationRequested() {}});
 await tick();
 const id = last().id;
-s.quickInput.dispatch(id, {event: 'value', value: 'x'});
+s2.quickInput.dispatch(id, {event: 'value', value: 'hunter2'});
 await tick();
-s.quickInput.dispatch(id, {event: 'accept'});
-console.log(JSON.stringify({result: await shown}));`);
-    expect(out).toEqual({result: 'x'});
+const state = last();
+s2.quickInput.dispatch(id, {event: 'accept'});
+console.log(JSON.stringify({result: await shown, message: state.validationMessage, severity: state.severity, enabled: state.enabled, leaked: JSON.stringify([asked, log]).includes('hunter2'), log}));`;
+
+  test('a validateInput failure shows the extension name and the error, keeps OK enabled, and never the typed value', () => {
+    const out = run(failing('bad hunter2 input'));
+    expect(out.message).toBe('Pub Name: input check failed: bad ... input');
+    expect(out).toMatchObject({severity: 3, enabled: true, result: 'hunter2', leaked: false});
+    expect(new Set(out.log)).toEqual(new Set(['Pub Name: input check failed: bad ... input'])); // logged once per check
+  });
+
+  test('a validateInput failure that mentions a deprecation is dropped silently', () => {
+    const out = run(failing('this API is Deprecated'));
+    expect(out.message).toBeUndefined();
+    expect(out.log).toEqual([]);
+    expect(out.result).toBe('hunter2');
   });
 
   test('showing again after a hide is a new card with a new id, and ids come from the clock', () => {

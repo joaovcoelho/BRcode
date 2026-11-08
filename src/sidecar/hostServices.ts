@@ -169,6 +169,7 @@ export class ProgressAdapter {
 const BACK_BUTTON = {iconClass: 'codicon-arrow-left', tooltip: 'Back', handle: -1}; // as vendor browser/quickInput.ts, which needs the DOM
 const SHOW_TIMEOUT = 10_000;
 const PICK_WAIT = 10 * 60_000;
+const FAILURE_MAX = 200;
 const SYNCED = ['title', 'step', 'totalSteps', 'buttons', 'items', 'canSelectMany', 'value', 'placeholder', 'password', 'validationMessage', 'severity', 'busy', 'enabled', 'selectedItems', 'prompt', 'description'];
 
 type Caller = (title: unknown) => {title?: string; extensionId?: string; extensionName?: string};
@@ -385,14 +386,26 @@ export class QuickInputAdapter {
     Object.assign(input, {title: options.title, prompt: options.prompt, placeholder: options.placeHolder, value: options.value ?? '', password: options.password === true});
     const check = async (): Promise<boolean> => {
       const typed = input.value;
-      // A failing validateInput must not take the sidecar down: no message, and the error text only goes to the log.
+      let failure: string | undefined;
+      // A failing validateInput must not take the sidecar down. The check failed, so the input is not proven invalid: accept stays possible.
       const result: Validation = await Promise.resolve()
         .then(() => options.validateInput?.(typed))
         .catch(err => {
-          this.log(`validateInput failed: ${err instanceof Error ? err.message : 'error'}`);
+          failure = err instanceof Error ? err.message : 'error';
         });
       if (input.value !== typed) {
         return false; // the user typed on: this answer is stale
+      }
+      if (failure !== undefined) {
+        const message = failure.slice(0, FAILURE_MAX);
+        // A deprecation notice is the extension's problem, not the user's.
+        const shown = /deprecat/i.test(message) ? undefined : `${this.caller(input.title).extensionName ?? 'An extension'}: input check failed: ${typed ? message.split(typed).join('...') : message}`;
+        if (shown) {
+          this.log(shown);
+        }
+        input.validationMessage = shown;
+        input.severity = shown ? Severity.Error : undefined;
+        return true;
       }
       input.validationMessage = typeof result === 'string' ? result : result?.content;
       input.severity = typeof result === 'string' ? Severity.Error : result?.severity;
