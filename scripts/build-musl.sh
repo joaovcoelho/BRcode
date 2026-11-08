@@ -294,6 +294,9 @@ EOF
   # LD_PRELOAD names the bionic exec layer: musl must not load it, but keeps it for bionic children.
   sed -i.orig 's#^\t\tenv_preload = getenv("LD_PRELOAD");#&\n\t\tif (env_preload \&\& strstr(env_preload, "libbrexec-preload")) env_preload = 0;#' "$src/musl/ldso/dynlink.c"
   grep -q 'strstr(env_preload, "libbrexec-preload")' "$src/musl/ldso/dynlink.c" || { echo "LD_PRELOAD patch did not apply"; exit 1; }
+  # ld.so mode leaves sp = 8 mod 16 (argv[-1] is written 8 bytes above the aligned block). C _start realigns, Go does not: shift the argc/argv/envp/auxv block down one word.
+  sed -i.orig2 's#^\tCRTJMP((void \*)aux\[AT_ENTRY\], argv-1);#\t{ size_t *nsp = (size_t *)(argv-1);\n\t\tif ((uintptr_t)nsp \& 15) { size_t *e = auxv; while (*e) e += 2; e += 2; memmove(nsp-1, nsp, (e-nsp)*sizeof *nsp); nsp--; __environ--; libc.auxv--; }\n\t\tCRTJMP((void *)aux[AT_ENTRY], nsp); }#' "$src/musl/ldso/dynlink.c"
+  grep -q 'size_t \*nsp = (size_t \*)(argv-1)' "$src/musl/ldso/dynlink.c" || { echo "stack alignment patch did not apply"; exit 1; }
   local builtins
   builtins="$(ls "$tc"/lib/clang/*/lib/linux/libclang_rt.builtins-$arch-android.a | tail -1)"
   (
