@@ -38,11 +38,13 @@ import {NodeSocket} from '../../vendor/vscode/src/vs/base/parts/ipc/node/ipc.net
 import {ExtHostContext, MainContext} from '../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol.js';
 import {isMessageOfType, MessageType} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/extensionHostProtocol.js';
 import {RPCProtocol} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/rpcProtocol.js';
+import {authHandlers} from './auth.js';
 import {activationEventsOf, configurationDefaults, contributedCommands, scanExtensions} from './extensions.js';
 import {featureHandlers, isFeatureRequest, learnLanguages, openLanguages, provide, syncDocument} from './features.js';
 import {createHostRequests} from './hostRequest.js';
 import {createActors, type FallbackHit} from './mainThread.js';
 import {createStorage, type ExtensionStorage} from './state.js';
+import {handleInboundUri, windowHandlers} from './uris.js';
 import {isWebviewRequest, webviewHandlers, webviewRequest} from './webviews.js';
 
 export type StartDTO = {
@@ -82,6 +84,14 @@ function log(text: string): void {
 }
 
 const hostRequests = createHostRequests(emit);
+
+// As VS Code (MainThreadWindow.$openUri, then OpenerService): keep the extension's own string unless the
+// uri changed it; else encodeURI(uri.toString(true)). uri.toString() would percent-encode `=` and `&` in
+// the query and break sign-in links (Codex: missing_required_parameter).
+function externalText(uri: unknown, uriString: string | undefined): string {
+  const parsed = URI.revive(uri as never);
+  return uriString && URI.parse(uriString).toString() === parsed.toString() ? uriString : encodeURI(parsed.toString(true));
+}
 
 /** Asks Hermes (src/core/extHost.ts setHostRequestHandler) and waits for its answer. */
 export function hostRequest(name: string, args: unknown, timeoutMs: number): Promise<unknown> {
@@ -145,7 +155,12 @@ const configData = (runnable: Json[]) => ({
 
 function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: string, name: string, state: ExtensionStorage): RPCProtocol {
   const r = new RPCProtocol(protocol);
-  const actor = createActors({log, commands, inventory, onActivated: id => emit({type: 'activated', id}), extra: {...featureHandlers(emit), ...webviewHandlers(emit)}});
+  const actor = createActors({log, commands, inventory, onActivated: id => emit({type: 'activated', id}), extra: {
+    ...featureHandlers(emit),
+    ...webviewHandlers(emit),
+    ...windowHandlers(hostRequest, externalText, log),
+    ...authHandlers(hostRequest, () => r.getProxy(ExtHostContext.ExtHostAuthentication) as never, event => r.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(event, 1 /* ActivationKind.Immediate */), path.join(dto.stateDir, 'auth-allowed.json'), log),
+  }});
   for (const id of Object.values(MainContext)) {
     r.set(id, actor(id.sid) as never);
   }
@@ -294,6 +309,19 @@ async function handleRpc(msg: {id: number; name: string; args?: unknown}): Promi
     }
     if (isFeatureRequest(msg.name)) {
       emit({type: 'rpcResult', id: msg.id, result: (await provide(rpc, msg.name, msg.args as never)) ?? null});
+      return;
+    }
+    if (msg.name === 'handleExternalUri') {
+      const {uri, confirmed} = msg.args as {uri: string; confirmed?: boolean};
+      const parsed = URI.parse(uri);
+      const result = await handleInboundUri(
+        parsed,
+        confirmed === true,
+        id => running.some(e => idOf(e).toLowerCase() === id),
+        id => rpc!.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(`onUri:${id}`, 1 /* ActivationKind.Immediate */),
+        handle => rpc!.getProxy(ExtHostContext.ExtHostUrls).$handleExternalUri(handle, parsed),
+      );
+      emit({type: 'rpcResult', id: msg.id, result});
       return;
     }
     if (isWebviewRequest(msg.name)) {
