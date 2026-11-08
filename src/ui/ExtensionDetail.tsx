@@ -159,9 +159,9 @@ export function AttentionCard({extensionId}: {extensionId?: string}): React.JSX.
           </Text>
           <Pressable
             style={styles.respond}
-            accessibilityLabel={`Respond to ${w.request.extensionName}`}
+            accessibilityLabel={`${w.request.kind === 'message' ? 'View' : 'Respond to'} ${w.request.extensionName}`}
             onPress={() => showRequest(w.id)}>
-            <Text style={styles.actionText}>Respond</Text>
+            <Text style={styles.actionText}>{w.request.kind === 'message' ? 'View' : 'Respond'}</Text>
           </Pressable>
         </View>
       ))}

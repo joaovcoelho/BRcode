@@ -11,7 +11,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 
 beforeEach(() => {
   useExtensionPrompts.setState({prompt: undefined, progress: {}});
-  usePanels.setState({open: 0, waiting: [], chipHidden: false});
+  usePanels.setState({open: 0, waiting: [], chipHidden: false, direct: {until: 0}});
 });
 
 async function tap() {

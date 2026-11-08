@@ -104,7 +104,7 @@ function openChip(chip: ReactTestRenderer.ReactTestRenderer) {
 }
 
 test('without an extension id the chip opens the prompt, which shows the name and the reason', async () => {
-  usePanels.setState({open: 0, waiting: [], chipHidden: false});
+  usePanels.setState({open: 0, waiting: [], chipHidden: false, direct: {until: 0}});
   let chip!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     void inputBox({prompt: 'Token', extensionName: 'Ext'});
@@ -121,7 +121,7 @@ test('without an extension id the chip opens the prompt, which shows the name an
 });
 
 test('with an extension id the chip asks for that extension page', async () => {
-  usePanels.setState({open: 0, waiting: [], chipHidden: false});
+  usePanels.setState({open: 0, waiting: [], chipHidden: false, direct: {until: 0}});
   useExtensionFocus.setState({extensionId: undefined});
   let chip!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
@@ -135,7 +135,7 @@ test('with an extension id the chip asks for that extension page', async () => {
 });
 
 test('Dismiss hides the chip and the request stays', async () => {
-  usePanels.setState({open: 0, waiting: [], chipHidden: false});
+  usePanels.setState({open: 0, waiting: [], chipHidden: false, direct: {until: 0}});
   let chip!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     void inputBox({extensionName: 'Ext'});
@@ -148,7 +148,7 @@ test('Dismiss hides the chip and the request stays', async () => {
 });
 
 test('the extension page lists a waiting request and Respond opens the prompt', async () => {
-  usePanels.setState({open: 0, waiting: [], chipHidden: false});
+  usePanels.setState({open: 0, waiting: [], chipHidden: false, direct: {until: 0}});
   const detail = {id: 'a.b', name: 'Ext', publisher: 'P', version: '1', description: '', downloads: 1, verified: true, license: 'MIT', readme: ''};
   let page!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
@@ -167,7 +167,7 @@ test('the extension page lists a waiting request and Respond opens the prompt', 
 });
 
 test('the chip is red for an error message and hidden while the Extensions drawer is open', async () => {
-  usePanels.setState({open: 0, waiting: [], chipHidden: false});
+  usePanels.setState({open: 0, waiting: [], chipHidden: false, direct: {until: 0}});
   useExtensionFocus.setState({extensionsOpen: false});
   let chip!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
