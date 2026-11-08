@@ -28,6 +28,39 @@ export type ActorContext = {
 };
 
 
+// Contexts BRcode does not provide by decision (no telemetry, notebooks, debug, AI or MCP hosts):
+// they answer the empty value without a log line or an inventory entry.
+const NOT_PROVIDED = new Set([
+  'MainThreadAgentEditorComments',
+  'MainThreadAiEmbeddingVector',
+  'MainThreadAiRelatedInformation',
+  'MainThreadAiSettingsSearch',
+  'MainThreadBrowserTunnelProxy',
+  'MainThreadBrowsers',
+  'MainThreadCodeMapper',
+  'MainThreadDataChannels',
+  'MainThreadDebugService',
+  'MainThreadEditorInsets',
+  'MainThreadEmbeddings',
+  'MainThreadGitExtension',
+  'MainThreadInteractive',
+  'MainThreadMcpShape',
+  'MainThreadMeteredConnection',
+  'MainThreadNotebook',
+  'MainThreadNotebookDocumentsShape',
+  'MainThreadNotebookEditorsShape',
+  'MainThreadNotebookKernels',
+  'MainThreadNotebookRenderers',
+  'MainThreadPower',
+  'MainThreadProfileContentHandlers',
+  'MainThreadShare',
+  'MainThreadSpeechProvider',
+  'MainThreadTelemetry',
+  'MainThreadTerminalShellIntegration',
+  'MainThreadTesting',
+  'MainThreadTimeline',
+]);
+
 function idOf(raw: unknown): string {
   return typeof raw === 'object' && raw !== null && 'value' in raw ? String((raw as {value: unknown}).value) : String(raw);
 }
@@ -79,6 +112,7 @@ function realHandlers(ctx: ActorContext): Record<string, Handler> {
       ctx.log(`activation failed: ${idOf(id)}: ${errorText(err)}`),
     'MainThreadExtensionService.$onExtensionRuntimeError': (id: unknown, err: unknown) =>
       ctx.log(`runtime error: ${idOf(id)}: ${errorText(err)}`),
+    'MainThreadErrors.$onUnexpectedError': (err: unknown) => ctx.log(`extension error: ${errorText(err)}`),
     // ponytail: messages are logged, never shown; the first button is never picked. U7 adds UI.
     'MainThreadMessageService.$showMessage': (_severity: number, message: string) => ctx.log(`message: ${message}`),
   };
@@ -105,6 +139,10 @@ export function createActors(ctx: ActorContext): (sid: string) => object {
           const promise = declared.startsWith('Promise<');
           const kind = promise ? declared.slice('Promise<'.length, -1) : declared;
           return (...args: unknown[]) => {
+            if (NOT_PROVIDED.has(sid)) {
+              const value = emptyValue(kind, args);
+              return promise ? Promise.resolve(value) : value;
+            }
             if (!warned.has(key)) {
               warned.add(key);
               ctx.log(`${key} not supported in BRcode (fallback: ${kind})`);
