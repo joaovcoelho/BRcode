@@ -59,6 +59,12 @@ process.exit(0); // the file watchers keep the process alive
     const v = (p: string) => JSON.stringify(path.join(ROOT, 'vendor/vscode/src/vs', p));
     fs.writeFileSync(entry, `export * from ${JSON.stringify(path.join(ROOT, 'src/sidecar/services.ts'))};
 export * from ${JSON.stringify(path.join(ROOT, 'src/sidecar/configuration.ts'))};
+export * from ${JSON.stringify(path.join(ROOT, 'src/sidecar/hostServices.ts'))};
+export {Registry} from ${v('platform/registry/common/platform.js')};
+export {Extensions} from ${v('platform/configuration/common/configurationRegistry.js')};
+export {IFileService} from ${v('platform/files/common/files.js')};
+export {VSBuffer} from ${v('base/common/buffer.js')};
+export {URI} from ${v('base/common/uri.js')};
 export {MainThreadConfiguration} from ${v('workbench/api/browser/mainThreadConfiguration.js')};
 `);
     require(ESBUILD).buildSync({
@@ -100,5 +106,31 @@ console.log(JSON.stringify(message));`);
     const message = run(`const message = await main.$updateConfigurationOption(2, 'ext.nope', 'v', undefined, undefined).then(() => 'accepted', e => e.message);
 console.log(JSON.stringify(message));`);
     expect(message).toContain('is not a registered configuration');
+  });
+
+  test('a second reference shares one model, the last dispose frees it, and a save without a model writes nothing', () => {
+    const out = run(`const file = V.URI.file(${JSON.stringify(path.join(tmp, 'refs.json'))});
+const files = s.instantiation.invokeFunction(a => a.get(V.IFileService));
+await files.writeFile(file, V.VSBuffer.fromString('{}'));
+let disposed = 0;
+const store = new V.SettingsTextFiles(files, content => ({getValue: () => content, dispose() { disposed++; }}));
+const a = await store.createModelReference(file);
+const b = await store.createModelReference(file);
+const shared = a.object.textEditorModel === b.object.textEditorModel;
+a.dispose(); a.dispose();
+const afterFirst = disposed;
+b.dispose();
+await store.save(file);
+console.log(JSON.stringify([shared, afterFirst, disposed]));`);
+    expect(out).toEqual([true, 0, 1]);
+  });
+
+  test('a manifest whose configuration is removed leaves the registry', () => {
+    const out = run(`const ext = {identifier: {value: 'gone.ext'}, contributes: {configuration: {properties: {'gone.key': {type: 'string'}}}}};
+V.updateExtensionSettings({remove: [], add: [ext]});
+const added = 'gone.key' in V.Registry.as(V.Extensions.Configuration).getConfigurationProperties();
+V.updateExtensionSettings({remove: [ext], add: []});
+console.log(JSON.stringify([added, 'gone.key' in V.Registry.as(V.Extensions.Configuration).getConfigurationProperties()]));`);
+    expect(out).toEqual([true, false]);
   });
 });

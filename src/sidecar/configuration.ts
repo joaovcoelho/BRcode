@@ -24,55 +24,35 @@ import {
   isConfigurationOverrides,
 } from '../../vendor/vscode/src/vs/platform/configuration/common/configuration.js';
 import {Configuration, ConfigurationChangeEvent, ConfigurationModel, UserSettings} from '../../vendor/vscode/src/vs/platform/configuration/common/configurationModels.js';
-import {
-  ConfigurationScope,
-  Extensions,
-  IConfigurationNode,
-  IConfigurationPropertySchema,
-  IConfigurationRegistry,
-} from '../../vendor/vscode/src/vs/platform/configuration/common/configurationRegistry.js';
+import {ConfigurationScope} from '../../vendor/vscode/src/vs/platform/configuration/common/configurationRegistry.js';
 import {DefaultConfiguration} from '../../vendor/vscode/src/vs/platform/configuration/common/configurations.js';
 import {IFileService} from '../../vendor/vscode/src/vs/platform/files/common/files.js';
 import {ILogService} from '../../vendor/vscode/src/vs/platform/log/common/log.js';
 import {ConfigurationEditing, EditableConfigurationTarget} from '../../vendor/vscode/src/vs/workbench/services/configuration/common/configurationEditing.js';
-import {Registry} from '../../vendor/vscode/src/vs/platform/registry/common/platform.js';
+import {ExtensionIdentifier, type IExtensionDescription} from '../../vendor/vscode/src/vs/platform/extensions/common/extensions.js';
+import '../../vendor/vscode/src/vs/workbench/api/common/configurationExtensionPoint.js'; // registers the `configuration` extension point
+import {ExtensionMessageCollector, ExtensionsRegistry, type IExtensionPointUser} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/extensionsRegistry.js';
 
 type Json = Record<string, any>;
-
-const registry = () => Registry.as<IConfigurationRegistry>(Extensions.Configuration);
-
-const SCOPES: Record<string, ConfigurationScope> = {
-  application: ConfigurationScope.APPLICATION,
-  machine: ConfigurationScope.MACHINE,
-  window: ConfigurationScope.WINDOW,
-  resource: ConfigurationScope.RESOURCE,
-  'language-overridable': ConfigurationScope.LANGUAGE_OVERRIDABLE,
-  'machine-overridable': ConfigurationScope.MACHINE_OVERRIDABLE,
-};
 
 // Workspace settings files hold only these scopes (vendor WORKSPACE_SCOPES).
 const WORKSPACE_FILE_SCOPES = [ConfigurationScope.WINDOW, ConfigurationScope.RESOURCE, ConfigurationScope.LANGUAGE_OVERRIDABLE, ConfigurationScope.MACHINE_OVERRIDABLE];
 
-function nodesOf(runnable: Json[]): IConfigurationNode[] {
-  const nodes: IConfigurationNode[] = [];
-  for (const ext of runnable) {
-    const raw = ext.contributes?.configuration;
-    for (const section of Array.isArray(raw) ? raw : raw ? [raw] : []) {
-      const properties: Record<string, IConfigurationPropertySchema> = {};
-      for (const [key, schema] of Object.entries<Json>(section?.properties ?? {})) {
-        if (schema && typeof schema === 'object') {
-          properties[key] = {...schema, scope: SCOPES[schema.scope]};
-        }
-      }
-      nodes.push({id: ext.identifier.value, title: section?.title, properties});
-    }
-  }
-  return nodes;
-}
+const users = new Map<string, IExtensionPointUser<unknown>>();
 
-/** The vendor registry feeds the defaults layer, so the ExtHost model and the scope checks share it. */
-export function updateExtensionSettings({add, remove}: {add: Json[]; remove: Json[]}): void {
-  registry().updateConfigurations({add: nodesOf(add), remove: nodesOf(remove)});
+/**
+ * The vendor `configuration` extension point validates the manifests and fills the vendor registry,
+ * which feeds the defaults layer, so the ExtHost model and the scope checks share it.
+ */
+export function updateExtensionSettings({add, remove}: {add: Json[]; remove: Json[]}, log: (text: string) => void = () => {}): void {
+  const key = (ext: Json) => ext.identifier.value.toLowerCase();
+  remove.forEach(ext => users.delete(key(ext)));
+  for (const ext of add.filter(e => e.contributes?.configuration)) {
+    const description = {...ext, identifier: new ExtensionIdentifier(ext.identifier.value)} as unknown as IExtensionDescription;
+    const collector = new ExtensionMessageCollector(msg => log(`${description.identifier.value}: ${msg.message}`), description, 'configuration');
+    users.set(key(ext), {description, value: ext.contributes.configuration, collector});
+  }
+  ExtensionsRegistry.getExtensionPoints().find(point => point.name === 'configuration')!.acceptUsers([...users.values()]);
 }
 
 export class SettingsConfigurationService extends Disposable implements IConfigurationService {
@@ -132,7 +112,12 @@ export class SettingsConfigurationService extends Disposable implements IConfigu
     return this.configuration.keys(undefined);
   }
 
-  async reloadConfiguration(): Promise<void> {
+  // Same queue as the writes, so a reload never reads a settings file in the middle of a write.
+  reloadConfiguration(): Promise<void> {
+    return this.writes.queue(() => this.reload());
+  }
+
+  private async reload(): Promise<void> {
     const [user, workspace] = await Promise.all([this.user.loadConfiguration(), this.workspace.loadConfiguration()]);
     this.apply(() => this.configuration.compareAndUpdateLocalUserConfiguration(user), ConfigurationTarget.USER);
     this.apply(() => this.configuration.compareAndUpdateWorkspaceConfiguration(workspace), ConfigurationTarget.WORKSPACE);
@@ -158,7 +143,7 @@ export class SettingsConfigurationService extends Disposable implements IConfigu
     const target = (typeof arg3 === 'number' ? arg3 : arg4) ?? ConfigurationTarget.USER_LOCAL;
     return this.writes.queue(async () => {
       await this.editing.writeConfiguration(toEditableTarget(target), {key, value}, {scopes: overrides, donotNotifyError: true});
-      await this.reloadConfiguration();
+      await this.reload();
     });
   }
 }
