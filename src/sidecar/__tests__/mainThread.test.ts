@@ -27,7 +27,7 @@ const {createActors} = require('../mainThread') as {
 function setup(extra?: Record<string, (...args: any[]) => unknown>) {
   const log = jest.fn();
   const inventory = new Map<string, Record<string, unknown>>();
-  const actor = createActors({log, onActivated: () => {}, commands: new Set<string>(), inventory, extra});
+  const actor = createActors({log, onActivated: () => {}, inventory, extra});
   return {log, inventory, foo: actor('MainThreadFoo')};
 }
 

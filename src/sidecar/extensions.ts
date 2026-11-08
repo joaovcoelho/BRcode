@@ -10,7 +10,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import {URI} from '../../vendor/vscode/src/vs/base/common/uri.js';
-import {addToValueTree} from '../../vendor/vscode/src/vs/platform/configuration/common/configuration.js';
 import {localizeManifest} from '../../vendor/vscode/src/vs/platform/extensionManagement/common/extensionNls.js';
 import {ImplicitActivationEvents} from '../../vendor/vscode/src/vs/platform/extensionManagement/common/implicitActivationEvents.js';
 
@@ -98,15 +97,15 @@ export function scanExtensions(dto: ScanDTO): {runnable: Json[]; restricted: str
   return {runnable, restricted};
 }
 
-export function contributedCommands(runnable: Json[]): Array<{id: string; title: string}> {
-  const out: Array<{id: string; title: string}> = [];
+export function contributedCommands(runnable: Json[]): Array<{id: string; title: string; extensionId: string}> {
+  const out: Array<{id: string; title: string; extensionId: string}> = [];
   for (const ext of runnable) {
     const list = ext.contributes?.commands;
     for (const raw of Array.isArray(list) ? list : []) {
       const title = text(raw?.title);
       if (typeof raw?.command === 'string' && title) {
         const category = text(raw.category);
-        out.push({id: raw.command, title: category ? `${category}: ${title}` : title});
+        out.push({id: raw.command, title: category ? `${category}: ${title}` : title, extensionId: ext.identifier.value});
       }
     }
   }
@@ -120,22 +119,4 @@ function text(raw: unknown): string | undefined {
 
 export function activationEventsOf(runnable: Json[]): Record<string, string[]> {
   return Object.fromEntries(runnable.map(e => [e.identifier.value, e.activationEvents as string[]]));
-}
-
-/** The defaults layer from contributes.configuration (the user and workspace layers stay empty). */
-export function configurationDefaults(runnable: Json[]): {contents: Json; keys: string[]; overrides: []} {
-  const contents: Json = {};
-  const keys: string[] = [];
-  for (const ext of runnable) {
-    const raw = ext.contributes?.configuration;
-    for (const section of Array.isArray(raw) ? raw : raw ? [raw] : []) {
-      for (const [key, schema] of Object.entries(section?.properties ?? {})) {
-        if (schema && typeof schema === 'object' && 'default' in schema) {
-          addToValueTree(contents, key, (schema as Json).default, () => undefined);
-          keys.push(key);
-        }
-      }
-    }
-  }
-  return {contents, keys, overrides: []};
 }

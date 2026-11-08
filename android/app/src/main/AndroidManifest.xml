@@ -25,6 +25,13 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent-filter>
+        <!-- Extension sign-in callbacks (src/host/appLinks.ts); never the generic vscode:// scheme. -->
+        <intent-filter>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.DEFAULT" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="brcode" />
+        </intent-filter>
       </activity>
       <service
         android:name=".SessionService"

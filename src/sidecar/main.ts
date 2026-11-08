@@ -31,18 +31,33 @@ import * as fs from 'fs';
 import * as net from 'net';
 import * as path from 'path';
 import {fileURLToPath} from 'url';
+import {DisposableStore} from '../../vendor/vscode/src/vs/base/common/lifecycle.js';
 import {VSBuffer} from '../../vendor/vscode/src/vs/base/common/buffer.js';
 import {URI} from '../../vendor/vscode/src/vs/base/common/uri.js';
 import {PersistentProtocol} from '../../vendor/vscode/src/vs/base/parts/ipc/common/ipc.net.js';
 import {NodeSocket} from '../../vendor/vscode/src/vs/base/parts/ipc/node/ipc.net.js';
+import {IConfigurationService} from '../../vendor/vscode/src/vs/platform/configuration/common/configuration.js';
+import {MainThreadConfiguration} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadConfiguration.js';
+import {MainThreadSecretState} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadSecretState.js';
+import {MainThreadWindow} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadWindow.js';
 import {ExtHostContext, MainContext} from '../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol.js';
 import {isMessageOfType, MessageType} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/extensionHostProtocol.js';
 import {RPCProtocol} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/rpcProtocol.js';
-import {activationEventsOf, configurationDefaults, contributedCommands, scanExtensions} from './extensions.js';
+import {authHandlers} from './auth.js';
+import {type SettingsConfigurationService, updateExtensionSettings} from './configuration.js';
+import {activationEventsOf, contributedCommands, scanExtensions} from './extensions.js';
 import {featureHandlers, isFeatureRequest, learnLanguages, openLanguages, provide, syncDocument} from './features.js';
 import {createHostRequests} from './hostRequest.js';
+import {MainThreadCommands} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadCommands.js';
+import {MainThreadFileSystemEventService} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadFileSystemEventService.js';
+import {MainThreadMessageService} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadMessageService.js';
+import {MainThreadProgress} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadProgress.js';
 import {createActors, type FallbackHit} from './mainThread.js';
+import {clearPendingQuickPicks, quickInputHandlers} from './quickInput.js';
+import {HostSchemeGuardFileSystem} from './fileSystem.js';
 import {createStorage, type ExtensionStorage} from './state.js';
+import {handleInboundUri, urlHandlers} from './uris.js';
+import {clearTerminalEnv, terminalEnvHandlers} from './terminalEnv.js';
 import {isWebviewRequest, webviewHandlers, webviewRequest} from './webviews.js';
 
 export type StartDTO = {
@@ -64,9 +79,10 @@ type Json = Record<string, unknown>;
 
 const DIST = path.dirname(fileURLToPath(import.meta.url));
 const t0 = Date.now();
-const commands = new Set<string>();
 const inventory = new Map<string, FallbackHit>();
 let rpc: RPCProtocol | undefined;
+/** The vendor MainThread* instances of the running host; disposed when it exits. */
+const adoptedStore = new DisposableStore();
 let host: cp.ChildProcess | undefined;
 let current: StartDTO | undefined;
 let storage: ExtensionStorage | undefined;
@@ -131,27 +147,34 @@ function initData(dto: StartDTO, runnable: Json[], workspaceId: string, name: st
   };
 }
 
-const emptyModel = () => ({contents: {}, keys: [], overrides: []});
-const configData = (runnable: Json[]) => ({
-  defaults: configurationDefaults(runnable),
-  policy: emptyModel(),
-  application: emptyModel(),
-  userLocal: emptyModel(),
-  userRemote: emptyModel(),
-  workspace: emptyModel(),
-  folders: [],
-  configurationScopes: [],
-});
-
 function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: string, name: string, state: ExtensionStorage): RPCProtocol {
   const r = new RPCProtocol(protocol);
-  const actor = createActors({log, commands, inventory, onActivated: id => emit({type: 'activated', id}), extra: {...featureHandlers(emit), ...webviewHandlers(emit)}});
+  const actor = createActors({log, inventory, onActivated: id => emit({type: 'activated', id}), extra: {
+    ...featureHandlers(emit),
+    ...webviewHandlers(emit),
+    ...terminalEnvHandlers(),
+    ...urlHandlers(),
+    ...authHandlers(hostRequest, () => r.getProxy(ExtHostContext.ExtHostAuthentication) as never, event => r.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(event, 1 /* ActivationKind.Immediate */), path.join(dto.stateDir, 'auth-allowed.json'), log),
+    ...quickInputHandlers(hostRequest, log, id => {
+      const e = running.find(x => idOf(x).toLowerCase() === id.toLowerCase());
+      return (e?.displayName || e?.name) as string | undefined;
+    }),
+  }});
   for (const id of Object.values(MainContext)) {
     r.set(id, actor(id.sid) as never);
   }
-  // The vendor class only calls getProxy on its IExtHostContext; the RPCProtocol has it.
-  r.set(MainContext.MainThreadStorage, state.createMainThread(r as never));
-  r.getProxy(ExtHostContext.ExtHostConfiguration).$initializeConfiguration(configData(running) as never);
+  // The vendor classes only call getProxy on their IExtHostContext; the RPCProtocol has it.
+  const adopt = (id: {sid: string}, instance: object) => r.set(id as never, adoptedStore.add(instance as never));
+  adopt(MainContext.MainThreadStorage, state.createMainThread(r as never));
+  adopt(MainContext.MainThreadWindow, state.instantiation.createInstance(MainThreadWindow, r as never));
+  adopt(MainContext.MainThreadSecretState, state.instantiation.createInstance(MainThreadSecretState, r as never));
+  adopt(MainContext.MainThreadCommands, state.instantiation.createInstance(MainThreadCommands, r as never));
+  adopt(MainContext.MainThreadMessageService, state.instantiation.createInstance(MainThreadMessageService, r as never));
+  adopt(MainContext.MainThreadProgress, state.instantiation.createInstance(MainThreadProgress, r as never));
+  // The vendor class sends $initializeConfiguration itself and $acceptConfigurationChanged on every change.
+  adopt(MainContext.MainThreadFileSystemEventService, state.instantiation.createInstance(MainThreadFileSystemEventService, r as never));
+  adopt(MainContext.MainThreadConfiguration, state.instantiation.createInstance(MainThreadConfiguration, r as never));
+  adopt(MainContext.MainThreadFileSystem, state.instantiation.createInstance(HostSchemeGuardFileSystem, r as never));
   // ponytail: the host only sees the open workspace, but nothing stops extension code from reading
   // other workspaces under filesDir; real isolation needs an Android isolatedProcess (deferred).
   r.getProxy(ExtHostContext.ExtHostWorkspace).$initializeWorkspace(
@@ -207,6 +230,7 @@ function start(dto: StartDTO): void {
         VSCODE_ESM_ENTRYPOINT: 'vs/workbench/api/node/extensionHostProcess',
         VSCODE_EXTHOST_IPC_HOOK: socketPath,
         VSCODE_HANDLES_UNCAUGHT_ERRORS: 'true',
+        BRCODE_EXTENSIONS_DIR: dto.extensionsDir,
       },
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     });
@@ -217,14 +241,24 @@ function start(dto: StartDTO): void {
     host.on('exit', (code, signal) => {
       log(`extension host exited (${code ?? signal})`);
       logInventory();
+      adoptedStore.dispose();
       hostRequests.rejectAll('extension host exited');
+      clearPendingQuickPicks();
       exitAfterFlush(1);
     });
   });
-  createStorage(dto.stateDir, dto.posixRoot, log).then(s => {
+  updateExtensionSettings({add: runnable, remove: []}, log);
+  createStorage(dto.stateDir, dto.posixRoot, log, {
+    ask: hostRequest,
+    extensionIds: () => running.map(idOf),
+    activateByEvent: event => rpc?.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(event, 1 /* ActivationKind.Immediate */) ?? Promise.resolve(),
+  }).then(async s => {
     storage = s;
+    // A settings file that cannot load leaves the extension defaults; it must not stop the host.
+    await s.instantiation.invokeFunction(a => (a.get(IConfigurationService) as SettingsConfigurationService).initialize())
+      .catch(err => log(`settings failed to load, using defaults: ${err instanceof Error ? err.message : String(err)}`));
     listen();
-  }, err => {
+  }).catch(err => {
     log(`extension state failed to load: ${err instanceof Error ? err.message : String(err)}`);
     process.exit(1);
   });
@@ -256,11 +290,9 @@ async function applyDelta(msg: {disabledExtensionIds?: unknown}): Promise<void> 
     return;
   }
   learnLanguages(toAdd);
-  rpc.getProxy(ExtHostContext.ExtHostConfiguration).$acceptConfigurationChanged(configData(runnable) as never, {
-    keys: configurationDefaults([...toAdd, ...toRemove]).keys,
-    overrides: [],
-  });
+  updateExtensionSettings({add: toAdd, remove: toRemove}, log);
   const removeIds = toRemove.map(e => e.identifier);
+  toRemove.forEach(e => clearTerminalEnv(idOf(e)));
   await rpc.getProxy(ExtHostContext.ExtHostExtensionService).$deltaExtensions({
     versionId: ++versionId,
     toAdd: toAdd as never,
@@ -294,6 +326,19 @@ async function handleRpc(msg: {id: number; name: string; args?: unknown}): Promi
     }
     if (isFeatureRequest(msg.name)) {
       emit({type: 'rpcResult', id: msg.id, result: (await provide(rpc, msg.name, msg.args as never)) ?? null});
+      return;
+    }
+    if (msg.name === 'handleExternalUri') {
+      const {uri, confirmed} = msg.args as {uri: string; confirmed?: boolean};
+      const parsed = URI.parse(uri);
+      const result = await handleInboundUri(
+        parsed,
+        confirmed === true,
+        id => running.some(e => idOf(e).toLowerCase() === id),
+        id => rpc!.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(`onUri:${id}`, 1 /* ActivationKind.Immediate */),
+        handle => rpc!.getProxy(ExtHostContext.ExtHostUrls).$handleExternalUri(handle, parsed),
+      );
+      emit({type: 'rpcResult', id: msg.id, result});
       return;
     }
     if (isWebviewRequest(msg.name)) {
@@ -347,6 +392,8 @@ process.stdin.on('data', (chunk: string) => {
 // Hermes went away (kill or app death): take the host down with us.
 process.stdin.on('end', () => {
   hostRequests.rejectAll('stdin closed');
+  clearPendingQuickPicks();
+  adoptedStore.dispose();
   host?.removeAllListeners('exit'); // exit 0 here, not 1 from the host exit handler
   host?.kill();
   exitAfterFlush(0);

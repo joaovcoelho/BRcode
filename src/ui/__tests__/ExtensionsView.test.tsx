@@ -7,6 +7,7 @@
 import ReactTestRenderer from 'react-test-renderer';
 import {Alert, Image} from 'react-native';
 import {ExtensionsView, confirmCode} from '../ExtensionsView';
+import {usePanels} from '../../services/panels';
 import {COMPAT_NOTICE, Markdown, UNVERIFIED_LINE} from '../ExtensionDetail';
 
 jest.mock('../../host/extensions', () => ({
@@ -57,11 +58,18 @@ const DETAIL = {
   readme: '# Prettier\n\nFormats code.',
 };
 
+// Every view subscribes to the request store; a mounted tree would re-render after the test ends.
+const mounted: ReactTestRenderer.ReactTestRenderer[] = [];
+afterEach(async () => {
+  await ReactTestRenderer.act(async () => mounted.splice(0).forEach(t => t.unmount()));
+});
+
 async function render() {
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(<ExtensionsView />);
   });
+  mounted.push(tree);
   return tree;
 }
 
@@ -298,4 +306,16 @@ test('a double tap on Update runs one download and one code warning; the button 
   expect(tree.root.findByProps({testID: 'extensions-banner'}).props.accessibilityLabel).toBe('Installed Prettier 12.4.0');
   mkt.installFromMarketplace.mockReset();
   alert.mockRestore();
+});
+
+test('the Installed tab lists a waiting request at the top, even for an extension with no row', async () => {
+  const show = jest.fn();
+  usePanels.setState({
+    waiting: [{id: 9, at: Date.now(), show, request: {extensionId: 'gone.ext', extensionName: 'Gone', kind: 'text', reason: 'Token'}}],
+  });
+  const tree = await render();
+  expect(has(tree, {testID: 'needs-attention'})).toBe(true);
+  await press(tree, 'Respond to Gone');
+  expect(show).toHaveBeenCalledWith(true);
+  usePanels.setState({waiting: []});
 });

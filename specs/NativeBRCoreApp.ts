@@ -42,6 +42,11 @@ export interface Spec extends TurboModule {
   registerWebview(handle: string, html: string, roots: Array<string>): void;
   /** Drops what registerWebview stored for this handle. */
   unregisterWebview(handle: string): void;
+  /** Extension secrets (vscode.SecretStorage): AES-GCM under an Android Keystore key, app-private, not backed up. */
+  secretGet(extensionId: string, key: string): Promise<string | null>;
+  secretSet(extensionId: string, key: string, value: string): Promise<void>;
+  secretDelete(extensionId: string, key: string): Promise<void>;
+  secretKeys(extensionId: string): Promise<Array<string>>;
 }
 
 export default TurboModuleRegistry.getEnforcing<Spec>('NativeBRCoreApp');

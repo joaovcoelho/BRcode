@@ -1,0 +1,37 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file in the project root for details.
+ */
+
+import {ToastAndroid} from 'react-native';
+import {useExtensionFocus} from '../services/extensionFocus';
+import {open, text, who} from './quickInput';
+
+const SEVERITY = {2: 'warning', 3: 'error'} as const;
+
+/** Info shows a toast. Warning and error wait as an attention item until the user opens them. */
+export async function showMessage(
+  args: unknown,
+  toast: (text: string, duration: number) => void = ToastAndroid.show,
+): Promise<number | undefined> {
+  const a = (args ?? {}) as Record<string, unknown>;
+  const message = text(a.message) ?? '';
+  const {extensionId, extensionName} = who(a);
+  const severity = SEVERITY[a.severity as 2 | 3];
+  if (!severity) {
+    toast(`${extensionName}: ${message}`, ToastAndroid.LONG);
+    return undefined;
+  }
+  const detail = text(a.detail);
+  const items = (Array.isArray(a.items) ? a.items : []).filter(
+    (i): i is {title: string; handle: number} => typeof i?.handle === 'number' && typeof i?.title === 'string',
+  ).map(i => ({...i, title: text(i.title, 120) ?? ''}));
+  if (extensionId && useExtensionFocus.getState().extensionsOpen) {
+    useExtensionFocus.getState().focus(extensionId);
+  }
+  return open<number>(
+    {extensionId, extensionName, kind: 'message', severity, reason: detail ? `${message}\n${detail}` : message},
+    resolve => ({kind: 'message', extensionName, reason: message, detail, items, resolve}),
+  );
+}

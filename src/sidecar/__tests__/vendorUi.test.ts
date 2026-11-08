@@ -1,0 +1,130 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file for details.
+ */
+
+/// <reference types="node" />
+
+// Vendor MainThreadCommands, MainThreadMessageService and MainThreadProgress on the shared
+// services, with a fake app behind `ask`. Bundled like services.test.ts.
+
+import {execFileSync} from 'child_process';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import {pathToFileURL} from 'url';
+
+const ROOT = path.resolve(__dirname, '../../..');
+const ESBUILD = path.join(ROOT, 'vendor/vscode/build/node_modules/esbuild');
+const HAVE_ESBUILD = fs.existsSync(ESBUILD);
+
+if (!HAVE_ESBUILD && process.env.BRCODE_REQUIRE_EH === '1') {
+  throw new Error(`BRCODE_REQUIRE_EH=1 but ${ESBUILD} is absent (run vendor npm ci)`);
+}
+if (!HAVE_ESBUILD) {
+  console.log(`vendorUi tests skipped: ${ESBUILD} is absent (run vendor npm ci)`);
+}
+
+let tmp = '';
+let bundle = '';
+
+/** `answer(name, args)` is the fake app; every request is pushed to `asked`. */
+function run(answer: string, body: string): any {
+  const code = `import * as V from ${JSON.stringify(pathToFileURL(bundle).href)};
+const asked = [];
+const ask = async (name, args) => { asked.push([name, args]); return (${answer})(name, args); };
+const proxy = {$executeContributedCommand: async (id, ...a) => ['ran', id, ...a], $acceptProgressCanceled() {}};
+const s = V.createServices({stateDir: ${JSON.stringify(tmp)}, posixRoot: '/w/ws', ask, log: () => {}, activateByEvent: async () => {}});
+const ctx = {getProxy: () => proxy};
+const make = C => s.instantiation.createInstance(C, ctx);
+${body}`;
+  return JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', code], {encoding: 'utf8', timeout: 20000}));
+}
+
+(HAVE_ESBUILD ? describe : describe.skip)('vendor commands, messages and progress', () => {
+  beforeAll(() => {
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'brui-'));
+    bundle = path.join(tmp, 'ui.mjs');
+    const entry = path.join(tmp, 'entry.ts');
+    const v = (p: string) => JSON.stringify(path.join(ROOT, 'vendor/vscode/src/vs', p));
+    fs.writeFileSync(entry, `export * from ${JSON.stringify(path.join(ROOT, 'src/sidecar/services.ts'))};
+export {ICommandService} from ${v('platform/commands/common/commands.js')};
+export {MainThreadCommands} from ${v('workbench/api/browser/mainThreadCommands.js')};
+export {MainThreadMessageService} from ${v('workbench/api/browser/mainThreadMessageService.js')};
+export {MainThreadProgress} from ${v('workbench/api/browser/mainThreadProgress.js')};
+`);
+    require(ESBUILD).buildSync({
+      entryPoints: [entry],
+      outfile: bundle,
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      target: 'node22',
+      logLevel: 'warning',
+      tsconfigRaw: {compilerOptions: {experimentalDecorators: true, useDefineForClassFields: false}},
+    });
+  });
+
+  afterAll(() => fs.rmSync(tmp, {recursive: true, force: true}));
+
+  test('a registered command runs through the extension host and is listed', () => {
+    const out = run('() => null', `const c = make(V.MainThreadCommands);
+c.$registerCommand('x.hello');
+const result = await s.instantiation.invokeFunction(a => a.get(V.ICommandService)).executeCommand('x.hello', 1);
+const listed = (await c.$getCommands()).some(x => x === 'x.hello');
+c.$unregisterCommand('x.hello');
+const gone = !(await c.$getCommands()).some(x => x === 'x.hello');
+console.log(JSON.stringify({result, listed, gone}));`);
+    expect(out).toEqual({result: ['ran', 'x.hello', 1], listed: true, gone: true});
+  });
+
+  test('a message with buttons asks the app and answers the chosen handle', () => {
+    const out = run('() => 3', `const m = make(V.MainThreadMessageService);
+const opts = {source: {identifier: {value: 'pub.ext'}, label: 'Ext'}};
+const cmds = [{title: 'Retry', isCloseAffordance: false, handle: 3}];
+const handle = await m.$showMessage(2, 'hi', opts, cmds);
+console.log(JSON.stringify({handle, asked}));`);
+    expect(out.handle).toBe(3);
+    expect(out.asked[0]).toEqual([
+      'showMessage',
+      {severity: 2, message: 'hi', extensionId: 'pub.ext', extensionName: 'Ext', items: [{title: 'Retry', handle: 3}]},
+    ]);
+  });
+
+  test('a message without buttons answers undefined at once', () => {
+    const out = run('() => new Promise(() => {})', `const m = make(V.MainThreadMessageService);
+const handle = (await m.$showMessage(3, 'hi', {}, [])) ?? null;
+console.log(JSON.stringify({handle, name: asked[0][0]}));`);
+    expect(out).toEqual({handle: null, name: 'showMessage'});
+  });
+
+  test('a modal message sends its buttons and answers the chosen handle', () => {
+    const out = run('() => 7', `const m = make(V.MainThreadMessageService);
+const handle = await m.$showMessage(1, 'sure?', {modal: true, detail: 'd'}, [{title: 'Yes', isCloseAffordance: false, handle: 7}]);
+console.log(JSON.stringify({handle, args: asked[0][1]}));`);
+    expect(out.handle).toBe(7);
+    expect(out.args).toMatchObject({severity: 1, message: 'sure?', detail: 'd', items: [{title: 'Yes', handle: 7}]});
+  });
+
+  test('a failed ask answers undefined', () => {
+    const out = run('() => { throw new Error("gone"); }', `const m = make(V.MainThreadMessageService);
+const handle = (await m.$showMessage(3, 'hi', {}, [{title: 'A', isCloseAffordance: false, handle: 1}])) ?? null;
+console.log(JSON.stringify({handle}));`);
+    expect(out.handle).toBeNull();
+  });
+
+  test('progress start, report and end send progress requests', () => {
+    const out = run('() => null', `const p = make(V.MainThreadProgress);
+await p.$startProgress(7, {location: 15, title: 'Work'});
+p.$progressReport(7, {message: 'half'});
+p.$progressEnd(7);
+await new Promise(r => setTimeout(r, 20));
+console.log(JSON.stringify(asked.map(([n, a]) => [n, a.title, a.message, a.done])));`);
+    expect(out.map((r: unknown[]) => r.map(x => x ?? null))).toEqual([
+      ['progress', 'Work', null, null],
+      ['progress', null, 'half', null],
+      ['progress', null, null, true],
+    ]);
+  });
+});
