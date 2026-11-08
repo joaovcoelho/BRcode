@@ -81,20 +81,20 @@ describe('capabilities', () => {
   });
 
   test('capabilities reads loader from the native module once', () => {
-    original.mockReturnValue({loader: true});
-    expect(capabilities()).toEqual({loader: true});
-    expect(capabilities()).toEqual({loader: true});
+    original.mockReturnValue({loader: true, abi: 'arm64-v8a'});
+    expect(capabilities()).toEqual({loader: true, abi: 'arm64-v8a'});
+    expect(capabilities()).toEqual({loader: true, abi: 'arm64-v8a'});
     expect(original).toHaveBeenCalledTimes(1);
   });
 
   test('capabilities is loader=false when the native method is missing or throws', () => {
     native.capabilities = undefined;
-    expect(capabilities()).toEqual({loader: false});
+    expect(capabilities()).toEqual({loader: false, abi: 'arm64-v8a'});
     resetCapabilities();
     native.capabilities = original;
     original.mockImplementation(() => {
       throw new Error('boom');
     });
-    expect(capabilities()).toEqual({loader: false});
+    expect(capabilities()).toEqual({loader: false, abi: 'arm64-v8a'});
   });
 });

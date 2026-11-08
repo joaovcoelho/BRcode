@@ -1,4 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- FlavorSupport.refreshDns reads the active network's DNS servers for the musl Python. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- UpdateInstaller installs a downloaded BRcode update. Never in the play flavor. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <application>
+        <receiver android:name=".UpdateInstallReceiver" android:exported="false" />
+    </application>
 </manifest>

@@ -20,12 +20,14 @@ function safeCheck(): DeviceIssue[] {
   }
 }
 
+export function deviceCheckWillAutoOpen(issues: DeviceIssue[] = safeCheck()): boolean {
+  return storageGet(HIDE_KEY, 'app') !== true && issues.some(i => i.blocking);
+}
+
 /** Opens on launch only for blocking issues, unless hidden; `forceOpen` comes from the palette. */
 export function DeviceCheck(props: {forceOpen: boolean; onClose: () => void}) {
   const [issues, setIssues] = useState<DeviceIssue[]>(() => safeCheck());
-  const [auto, setAuto] = useState(
-    () => storageGet(HIDE_KEY, 'app') !== true && issues.some(i => i.blocking),
-  );
+  const [auto, setAuto] = useState(() => deviceCheckWillAutoOpen(issues));
   // Re-check when the user comes back from a settings screen.
   useEffect(() => {
     const sub = AppState.addEventListener('change', s => s === 'active' && setIssues(safeCheck()));

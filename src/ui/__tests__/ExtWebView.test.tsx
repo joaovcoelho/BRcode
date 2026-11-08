@@ -25,9 +25,11 @@ jest.mock('../../host/extHost', () => ({invokeMainThread: jest.fn(async () => nu
 jest.mock('../../host/extensions', () => ({listExtensions: jest.fn(() => [])}));
 jest.mock('../../core/workspace', () => ({getPublishedIdentity: jest.fn(() => null)}));
 
+import fs from 'fs';
+import path from 'path';
 import NativeBRCoreApp from '../../../specs/NativeBRCoreApp';
 import {handleWebviewEvent, resetExtWebviews} from '../../host/extWebviews';
-import {ExtHostWebView, fromWebviewOrigin} from '../ExtWebView';
+import {ExtHostWebView, WEBVIEW_ORIGIN, fromWebviewOrigin} from '../ExtWebView';
 
 const app = NativeBRCoreApp as unknown as {registerWebview: jest.Mock; unregisterWebview: jest.Mock};
 const URL = 'https://vscode-webview.vscode-cdn.net/h1/index.html';
@@ -103,4 +105,12 @@ test('accepts a message from the view origin (bare origin or handle path) and dr
   expect(fromWebviewOrigin(URL, 'h1')).toBe(true);
   expect(fromWebviewOrigin(null, 'h1')).toBe(true);
   expect(fromWebviewOrigin('https://evil.example.com/', 'h1')).toBe(false);
+});
+
+test('the origin equals the constant the Android document-start script is bound to', () => {
+  const kotlin = fs.readFileSync(
+    path.join(__dirname, '../../../android/app/src/main/java/com/brcode/app/BrcodeWebViewManager.kt'),
+    'utf8',
+  );
+  expect(/const val WEBVIEW_ORIGIN = "([^"]+)"/.exec(kotlin)?.[1]).toBe(WEBVIEW_ORIGIN);
 });

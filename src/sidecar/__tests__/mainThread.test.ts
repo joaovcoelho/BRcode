@@ -13,6 +13,10 @@ jest.mock('../surface.json', () => ({
     $uri: 'Promise<uriArg0>',
     $none: 'undefined',
   },
+  MainThreadTelemetry: {
+    $publicLog: 'undefined',
+    $getTelemetryLevel: 'Promise<false>',
+  },
 }));
 
 // require, not import: tsc excludes src/sidecar/*.ts, which pull in vendor sources.
@@ -64,4 +68,21 @@ test('each unsupported method is logged once, tagged with its fallback', () => {
     ['MainThreadFoo.$list not supported in BRcode (fallback: array)'],
     ['MainThreadFoo.$uri not supported in BRcode (fallback: uriArg0)'],
   ]);
+});
+
+test('a context BRcode does not provide answers empty, without a log line or an inventory entry', async () => {
+  const log = jest.fn();
+  const inventory = new Map<string, Record<string, unknown>>();
+  const telemetry = createActors({log, onActivated: () => {}, commands: new Set<string>(), inventory})('MainThreadTelemetry');
+  expect(telemetry.$publicLog('event', {})).toBeUndefined();
+  await expect(telemetry.$getTelemetryLevel()).resolves.toBe(false);
+  expect(log).not.toHaveBeenCalled();
+  expect(inventory.size).toBe(0);
+});
+
+test('an unexpected extension error is logged with its message', () => {
+  const log = jest.fn();
+  const errors = createActors({log, onActivated: () => {}, commands: new Set<string>(), inventory: new Map()})('MainThreadErrors');
+  errors.$onUnexpectedError({message: 'boom'});
+  expect(log).toHaveBeenCalledWith('extension error: boom');
 });

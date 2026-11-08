@@ -107,6 +107,12 @@ export const MainContext = {
   warn.mockRestore();
 });
 
+test('every context BRcode does not provide is in the committed table', () => {
+  const {NOT_PROVIDED} = require('../mainThread') as {NOT_PROVIDED: Set<string>};
+  const committed = JSON.parse(fs.readFileSync(path.join(__dirname, '../surface.json'), 'utf8'));
+  expect([...NOT_PROVIDED].filter(sid => !(sid in committed))).toEqual([]);
+});
+
 test('the $tryCreateDocument fallback does not hand its options back as a document uri', async () => {
   // require, not import: tsc excludes src/sidecar/*.ts, which pull in vendor sources.
   const {createActors} = require('../mainThread') as {

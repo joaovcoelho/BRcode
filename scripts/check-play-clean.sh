@@ -14,12 +14,21 @@ for lib in libbrexec.so ld-musl-aarch64.so.1 ld-musl-x86_64.so.1 libld-musl.so l
   fi
 done
 
-# FlavorSupport in play is the stub (HAS_LOADER=false); brexec/loader class names must be absent from the dex.
+# Play must never install APKs: the manifest is binary in the APK, so aapt2 reads the permissions.
+sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
+aapt2=$(ls "$sdk"/build-tools/*/aapt2 2>/dev/null | sort -V | tail -1)
+[ -n "$aapt2" ] || { echo "aapt2 not found under $sdk/build-tools"; exit 1; }
+if "$aapt2" dump permissions "$apk" | grep -q REQUEST_INSTALL_PACKAGES; then
+  echo "play APK requests REQUEST_INSTALL_PACKAGES"
+  fail=1
+fi
+
+# FlavorSupport in play is the stub (HAS_LOADER=false); loader and installer class names must be absent from the dex.
 dex=$(mktemp -d)
 trap 'rm -rf "$dex"' EXIT
 unzip -o -q "$apk" 'classes*.dex' -d "$dex" || true
-if grep -aqE 'libbrexec|brexecMain|BrexecLoader' "$dex"/*.dex 2>/dev/null; then
-  echo "play APK dex references the loader"
+if grep -aqE 'libbrexec|brexecMain|BrexecLoader|UpdateInstaller|UpdateInstallReceiver' "$dex"/*.dex 2>/dev/null; then
+  echo "play APK dex references the loader or the update installer"
   fail=1
 fi
 

@@ -158,14 +158,14 @@ jobs:
           "$ANDROID_HOME/build-tools/$BT/apksigner" sign \
             --ks "$RUNNER_TEMP/release.keystore" --ks-pass env:STORE_PASSWORD \
             --ks-key-alias "$KEY_ALIAS" --key-pass env:KEY_PASSWORD \
-            --out "BRcode-$TAG.apk" unsigned/app-full-release-unsigned.apk
+            --out "BRcode-$TAG-arm64-v8a.apk" unsigned/app-full-release-unsigned.apk
 
       - name: Verify signature and pin certificate
         env:
           TAG: ${{ github.ref_name }}
         run: |
           BT=$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)
-          "$ANDROID_HOME/build-tools/$BT/apksigner" verify --print-certs "BRcode-$TAG.apk" > certs.txt
+          "$ANDROID_HOME/build-tools/$BT/apksigner" verify --print-certs "BRcode-$TAG-arm64-v8a.apk" > certs.txt
           digest=$(sed -n 's/^Signer #1 certificate SHA-256 digest: *//p' certs.txt | tr -d '[:space:]' | tr 'A-F' 'a-f')
           if [ -z "$digest" ]; then
             echo "no signer certificate digest found"
@@ -185,15 +185,15 @@ jobs:
       - name: Checksum
         env:
           TAG: ${{ github.ref_name }}
-        run: sha256sum "BRcode-$TAG.apk" > "BRcode-$TAG.apk.sha256"
+        run: sha256sum "BRcode-$TAG-arm64-v8a.apk" > "BRcode-$TAG-arm64-v8a.apk.sha256"
 
       - name: Upload signed APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed-apk
           path: |
-            BRcode-${{ github.ref_name }}.apk
-            BRcode-${{ github.ref_name }}.apk.sha256
+            BRcode-${{ github.ref_name }}-arm64-v8a.apk
+            BRcode-${{ github.ref_name }}-arm64-v8a.apk.sha256
             cert.sha256.txt
           retention-days: 1
           if-no-files-found: error
@@ -226,11 +226,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          hash=$(cut -d' ' -f1 "BRcode-$TAG.apk.sha256")
+          hash=$(cut -d' ' -f1 "BRcode-$TAG-arm64-v8a.apk.sha256")
           cert=$(cat cert.sha256.txt)
-          notes=$(printf 'APK sha256: %s\nSigning certificate SHA-256: %s\nVerify: sha256sum -c BRcode-%s.apk.sha256' "$hash" "$cert" "$TAG")
+          checks=$(printf 'APK sha256: %s\nSigning certificate SHA-256: %s\nVerify: sha256sum -c BRcode-%s-arm64-v8a.apk.sha256' "$hash" "$cert" "$TAG")
+          # What's new (shown by the in-app update check): docs/release-notes/<tag>.md, else the tag message.
+          whatsnew=""
+          if [ -f "docs/release-notes/$TAG.md" ]; then
+            whatsnew=$(cat "docs/release-notes/$TAG.md")
+          elif [ "$(git cat-file -t "refs/tags/$TAG")" = "tag" ]; then
+            whatsnew=$(git tag -l --format='%(contents)' "$TAG")
+          fi
+          notes=$(printf '%s\n\n%s' "$whatsnew" "$checks")
           gh release create "$TAG" \
             --verify-tag \
             --title "BRcode $TAG" \
             --notes "$notes" \
-            "BRcode-$TAG.apk" "BRcode-$TAG.apk.sha256"
+            "BRcode-$TAG-arm64-v8a.apk" "BRcode-$TAG-arm64-v8a.apk.sha256"

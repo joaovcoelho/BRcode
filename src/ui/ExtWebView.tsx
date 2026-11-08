@@ -74,7 +74,7 @@ const VSCODE_API =
   `var st=document.createElement('style');st.id='_defaultStyles';st.textContent=${JSON.stringify(DEFAULT_CSS)};document.head.prepend(st);});` +
   '})();true;';
 
-const WEBVIEW_ORIGIN = 'https://vscode-webview.vscode-cdn.net';
+export const WEBVIEW_ORIGIN = 'https://vscode-webview.vscode-cdn.net';
 
 /** True for a message from this view's page: the bare origin (WebMessageListener) or a URL under its handle. */
 export function fromWebviewOrigin(url: string | null | undefined, handle: string): boolean {
