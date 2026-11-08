@@ -98,3 +98,20 @@ test('an untagged title carries no extension id', async () => {
   await h['MainThreadQuickOpen.$input']({title: 'Plain'});
   expect(ask.mock.calls[0][1]).toMatchObject({title: 'Plain', extensionId: undefined, extensionName: undefined});
 });
+
+test('an unknown extension id gives no tag and strips tag marks from the title', async () => {
+  const {ask, h} = setup(() => Promise.resolve('x'));
+  await h['MainThreadQuickOpen.$input']({title: '\u0001ext:unknown.id\u0001Name\u0001'});
+  expect(ask.mock.calls[0][1]).toMatchObject({title: 'Name'});
+  expect(ask.mock.calls[0][1]).toMatchObject({extensionId: undefined, extensionName: undefined});
+});
+
+test('a new extension host answers the old pending $show with undefined', async () => {
+  let shown!: Promise<unknown>;
+  jest.isolateModules(() => {
+    const {quickInputHandlers} = require('../quickInput') as {quickInputHandlers: (a: unknown, l: unknown) => Handlers};
+    shown = quickInputHandlers(jest.fn(), jest.fn())['MainThreadQuickOpen.$show'](1, {});
+    quickInputHandlers(jest.fn(), jest.fn());
+  });
+  await expect(shown).resolves.toBeUndefined();
+});

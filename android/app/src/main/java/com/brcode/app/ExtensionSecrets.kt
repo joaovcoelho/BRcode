@@ -7,14 +7,20 @@ package com.brcode.app
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
+import android.util.AtomicFile
 import android.util.Base64
+import android.util.Log
 import java.io.File
 import java.security.KeyStore
+import java.security.UnrecoverableKeyException
+import javax.crypto.BadPaddingException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import org.json.JSONException
 import org.json.JSONObject
 
 /** Extension secrets: AES-GCM under an Android Keystore key, in the app's no-backup folder. */
@@ -32,8 +38,10 @@ object ExtensionSecrets {
     if (stored.isEmpty()) return null
     return try {
       decrypt(slot, Base64.decode(stored, Base64.NO_WRAP))
-    } catch (_: Exception) {
-      // Key lost (restore or reinstall): the value is unreadable, so drop it.
+    } catch (err: Exception) {
+      // Drop the slot only when the value can never decrypt; other errors may pass.
+      if (!(err is BadPaddingException || err is KeyPermanentlyInvalidatedException || err is UnrecoverableKeyException)) throw err
+      cachedKey = null
       store.remove(slot)
       write(ctx, store)
       null
@@ -63,7 +71,11 @@ object ExtensionSecrets {
 
   private fun slot(extensionId: String, key: String) = "${extensionId.lowercase()}\u0000$key"
 
-  private fun secretKey(): SecretKey {
+  @Volatile private var cachedKey: SecretKey? = null
+
+  private fun secretKey(): SecretKey = cachedKey ?: loadKey().also { cachedKey = it }
+
+  private fun loadKey(): SecretKey {
     val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
     (keyStore.getKey(ALIAS, null) as? SecretKey)?.let { return it }
     val spec =
@@ -94,13 +106,25 @@ object ExtensionSecrets {
 
   private fun read(ctx: Context): JSONObject {
     val file = File(ctx.noBackupFilesDir, FILE)
-    return if (file.exists()) JSONObject(file.readText()) else JSONObject()
+    if (!file.exists()) return JSONObject()
+    return try {
+      JSONObject(AtomicFile(file).readFully().toString(Charsets.UTF_8))
+    } catch (err: JSONException) {
+      Log.w("ExtensionSecrets", "corrupt store: ${err.javaClass.simpleName}")
+      file.renameTo(File(ctx.noBackupFilesDir, "$FILE.bad"))
+      JSONObject()
+    }
   }
 
   private fun write(ctx: Context, store: JSONObject) {
-    val file = File(ctx.noBackupFilesDir, FILE)
-    val tmp = File(ctx.noBackupFilesDir, "$FILE.tmp")
-    tmp.writeText(store.toString())
-    if (!tmp.renameTo(file)) throw java.io.IOException("rename failed")
+    val atomic = AtomicFile(File(ctx.noBackupFilesDir, FILE))
+    val out = atomic.startWrite()
+    try {
+      out.write(store.toString().toByteArray())
+      atomic.finishWrite(out)
+    } catch (err: Exception) {
+      atomic.failWrite(out)
+      throw err
+    }
   }
 }

@@ -108,8 +108,12 @@ function PickCard({prompt}: {prompt: Pick}) {
 
 function InputCard({prompt}: {prompt: Input}) {
   const [text, setText] = useState(prompt.value ?? '');
-  const dismiss = () => answer(prompt.resolve, undefined);
-  const submit = () => answer(prompt.resolve, text);
+  const done = (value: string | undefined) => {
+    setText('');
+    answer(prompt.resolve, value);
+  };
+  const dismiss = () => done(undefined);
+  const submit = () => done(text);
   return (
     <Card extensionName={prompt.extensionName} reason={prompt.reason} onDismiss={dismiss}>
       <TextInput
@@ -154,10 +158,10 @@ export function ExtensionProgress() {
   if (handles.length === 0) {
     return null;
   }
-  const {title, message} = progress[Number(handles[handles.length - 1])];
+  const {extensionName, title, message} = progress[Number(handles[handles.length - 1])];
   return (
     <View style={styles.progress} accessibilityLabel="Extension progress">
-      <Text style={styles.label}>{[title, message].filter(Boolean).join(': ')}</Text>
+      <Text style={styles.label}>{[extensionName, title, message].filter(Boolean).join(': ')}</Text>
     </View>
   );
 }
