@@ -5,7 +5,7 @@
  */
 
 import {showNextRequest, usePanels} from '../../services/panels';
-import {inputBox, progress, quickPick, useExtensionPrompts} from '../quickInput';
+import {clearPrompts, dismissCard, inputBox, progress, quickPick, useExtensionPrompts} from '../quickInput';
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
@@ -151,4 +151,26 @@ test('the sidecar closing a card the user never opened withdraws its chip entry'
   expect(usePanels.getState().waiting).toHaveLength(0);
   expect(useExtensionPrompts.getState().prompt).toBeUndefined();
   expect(send).not.toHaveBeenCalled();
+});
+
+test('after a host restart a reused card id opens again', async () => {
+  const cardId = id();
+  void inputBox({id: cardId}, send);
+  await tap();
+  dismissCard(useExtensionPrompts.getState().prompt as any);
+  void inputBox({id: cardId}, send);
+  await tick();
+  expect(useExtensionPrompts.getState().prompt).toBeUndefined(); // closed ids stay closed within one host
+  clearPrompts();
+  void inputBox({id: cardId}, send);
+  await tap();
+  expect((useExtensionPrompts.getState().prompt as any).id).toBe(cardId);
+});
+
+test('clearPrompts withdraws waiting chip entries of the old host', async () => {
+  void inputBox({id: id(), extensionId: 'a.b'}, send);
+  await tick();
+  expect(usePanels.getState().waiting).toHaveLength(1);
+  clearPrompts();
+  expect(usePanels.getState().waiting).toHaveLength(0);
 });

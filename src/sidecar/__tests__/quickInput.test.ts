@@ -152,4 +152,71 @@ s.quickInput.closeAll();
 console.log(JSON.stringify({result: (await shown) ?? null, closed: asked.some(a => a[1].closed)}));`);
     expect(out).toEqual({result: null, closed: true});
   });
+
+  test('a throwing or rejecting validateInput does not stop the sidecar, and accept still works', () => {
+    const out = run(`const m2 = s.instantiation.createInstance(V.MainThreadQuickOpen, {getProxy: () => ({...proxy, $validateInput: async () => { throw new Error('boom'); }})});
+const shown = m2.$input({}, true, {onCancellationRequested() {}});
+await tick();
+const id = last().id;
+s.quickInput.dispatch(id, {event: 'value', value: 'x'});
+await tick();
+s.quickInput.dispatch(id, {event: 'accept'});
+console.log(JSON.stringify({result: await shown}));`);
+    expect(out).toEqual({result: 'x'});
+  });
+
+  test('showing again after a hide is a new card with a new id, and ids come from the clock', () => {
+    const out = run(`main.$createOrUpdate({id: 4, type: 'quickPick', visible: true});
+await tick();
+const first = last().id;
+main.$createOrUpdate({id: 4, visible: false});
+main.$createOrUpdate({id: 4, visible: true});
+await tick();
+console.log(JSON.stringify({first, second: last().id, closed: asked.some(a => a[1].closed && a[1].id === first)}));`);
+    expect(out.second).toBeGreaterThan(out.first);
+    expect(out.first).toBeGreaterThan(1.7e12);
+    expect(out.closed).toBe(true);
+  });
+
+  test('while disabled every event but hide is dropped', () => {
+    const out = run(`main.$createOrUpdate({id: 4, type: 'quickPick', enabled: false, items: [{handle: 1, label: 'A'}], visible: true});
+await tick();
+const id = last().id;
+s.quickInput.dispatch(id, {event: 'selection', handles: [1]});
+s.quickInput.dispatch(id, {event: 'accept'});
+const before = calls.filter(c => c[0] === '$onDidAccept' || c[0] === '$onDidChangeSelection').length;
+s.quickInput.dispatch(id, {event: 'hide'});
+console.log(JSON.stringify({enabled: last().enabled, before, hid: calls.some(c => c[0] === '$onDidHide')}));`);
+    expect(out).toEqual({enabled: false, before: 0, hid: true});
+  });
+
+  test('items that arrive after the picker was closed open nothing', () => {
+    const out = run(`const shown = main.$show(1, {}, {onCancellationRequested() {}});
+s.quickInput.closeAll();
+await shown;
+await main.$setItems(1, [{handle: 1, label: 'A'}]);
+await tick();
+console.log(JSON.stringify(asked.length));`);
+    expect(out).toBe(0);
+  });
+
+  test('a password value never reaches the app, whichever update sets the password', () => {
+    const out = run(`main.$createOrUpdate({id: 5, type: 'inputBox', value: 'secret'});
+main.$createOrUpdate({id: 5, password: true});
+main.$createOrUpdate({id: 5, visible: true});
+main.$createOrUpdate({id: 6, type: 'inputBox', password: true, value: 'secret', visible: true});
+await tick();
+main.$createOrUpdate({id: 6, value: 'secret2', busy: true});
+await tick();
+console.log(JSON.stringify(asked));`);
+    expect(JSON.stringify(out)).not.toContain('secret');
+  });
+
+  test('a single-select tap sets the active item for onDidAccept', () => {
+    const out = run(`main.$createOrUpdate({id: 4, type: 'quickPick', items: [{handle: 7, label: 'A'}], visible: true});
+await tick();
+s.quickInput.dispatch(last().id, {event: 'selection', handles: [7]});
+console.log(JSON.stringify(calls.filter(c => c[0] === '$onDidChangeActive')));`);
+    expect(out).toEqual([['$onDidChangeActive', 4, [7]]]);
+  });
 });

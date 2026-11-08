@@ -16,6 +16,7 @@ import {PLAINTEXT_LANGUAGE_ID} from '../../vendor/vscode/src/vs/editor/common/la
 import {IFileService} from '../../vendor/vscode/src/vs/platform/files/common/files.js';
 import {Workspace, toWorkspaceFolder} from '../../vendor/vscode/src/vs/platform/workspace/common/workspace.js';
 import {Emitter} from '../../vendor/vscode/src/vs/base/common/event.js';
+import Severity from '../../vendor/vscode/src/vs/base/common/severity.js';
 import type {IAction} from '../../vendor/vscode/src/vs/base/common/actions.js';
 import type {IPrompt} from '../../vendor/vscode/src/vs/platform/dialogs/common/dialogs.js';
 import type {INotification} from '../../vendor/vscode/src/vs/platform/notification/common/notification.js';
@@ -174,7 +175,6 @@ type Caller = (title: unknown) => {title?: string; extensionId?: string; extensi
 type Validation = string | {content: string; severity: number} | null | undefined;
 type PickEvent = {event: string; value?: unknown; handles?: unknown; handle?: unknown};
 
-const ERROR = 3; // vendor Severity.Error
 const wireItem = (i: any) =>
   i.type === 'separator'
     ? {separator: true, label: i.label}
@@ -182,8 +182,9 @@ const wireItem = (i: any) =>
 
 class RemoteQuickInput {
   [key: string]: any;
-  private static next = 0;
-  readonly id = ++RemoteQuickInput.next;
+  // Seeded from the clock: ids stay unique across sidecar restarts, so the app never sees an old id again.
+  private static next = Date.now();
+  id = ++RemoteQuickInput.next;
   private readonly values: Record<string, unknown> = {items: [], buttons: [], selectedItems: [], value: '', enabled: true};
   private readonly emitters = {
     onDidAccept: new Emitter<void>(),
@@ -193,9 +194,12 @@ class RemoteQuickInput {
     onDidChangeActive: new Emitter<unknown[]>(),
     onDidTriggerItemButton: new Emitter<unknown>(),
     onDidHide: new Emitter<void>(),
+    onDidDispose: new Emitter<void>(), // ours, not vendor: lets pick() and input() settle when closed before they were shown
   };
   private visible = false;
   private queued = false;
+  private disposed = false;
+  private closedOnce = false;
   // The value goes to the app only after the extension set it; the app owns what the user types (an echo would overwrite newer keystrokes).
   private valueChanged = false;
 
@@ -213,6 +217,13 @@ class RemoteQuickInput {
   }
 
   show(): void {
+    if (this.disposed) {
+      return;
+    }
+    if (this.closedOnce) {
+      this.id = ++RemoteQuickInput.next; // a card the app closed is gone for good: a new show is a new card
+      this.closedOnce = false;
+    }
     this.visible = true;
     this.schedule();
   }
@@ -222,12 +233,20 @@ class RemoteQuickInput {
   }
 
   dispose(): void {
+    if (this.disposed) {
+      return;
+    }
     this.close(true);
+    this.disposed = true;
+    this.emitters.onDidDispose.fire();
     this.forget(this);
   }
 
   /** The app answered: set the state it changed without echoing it back, then fire the vendor event. */
   receive({event, value, handles, handle}: PickEvent): void {
+    if (this.values.enabled === false && event !== 'hide') {
+      return;
+    }
     if (event === 'value' && typeof value === 'string') {
       this.values.value = value;
       this.emitters.onDidChangeValue.fire(value);
@@ -235,6 +254,10 @@ class RemoteQuickInput {
       const items = (this.values.items as any[]).filter(i => i.type !== 'separator' && handles.includes(i.handle));
       this.values.selectedItems = items;
       this.emitters.onDidChangeSelection.fire(items);
+      if (this.values.canSelectMany !== true) {
+        this.values.activeItems = items; // extensions read activeItems[0] in onDidAccept
+        this.emitters.onDidChangeActive.fire(items);
+      }
     } else if (event === 'accept') {
       this.emitters.onDidAccept.fire();
     } else if (event === 'button') {
@@ -252,6 +275,7 @@ class RemoteQuickInput {
       return;
     }
     this.visible = false;
+    this.closedOnce = true;
     this.emitters.onDidHide.fire();
     if (tellApp) {
       this.send({id: this.id, closed: true});
@@ -259,13 +283,13 @@ class RemoteQuickInput {
   }
 
   private schedule(): void {
-    if (!this.visible || this.queued) {
+    if (!this.visible || this.queued || this.disposed) {
       return;
     }
     this.queued = true;
     queueMicrotask(() => {
       this.queued = false;
-      if (this.visible) {
+      if (this.visible && !this.disposed) {
         this.send(this.state());
       }
     });
@@ -308,7 +332,10 @@ class RemoteQuickInput {
   }
 }
 
-/** Only what MainThreadQuickOpen calls: backButton, pick, input, createQuickPick, createInputBox. */
+/**
+ * Only what MainThreadQuickOpen calls: backButton, pick, input, createQuickPick, createInputBox.
+ * shortcut: only the Back title button is shown; item buttons and focus events (onDidFocus) are not sent, add them when an extension needs them.
+ */
 export class QuickInputAdapter {
   declare readonly _serviceBrand: undefined;
   readonly backButton = BACK_BUTTON;
@@ -358,13 +385,18 @@ export class QuickInputAdapter {
     Object.assign(input, {title: options.title, prompt: options.prompt, placeholder: options.placeHolder, value: options.value ?? '', password: options.password === true});
     const check = async (): Promise<boolean> => {
       const typed = input.value;
-      const result: Validation = await options.validateInput?.(typed);
+      // A failing validateInput must not take the sidecar down: no message, and the error text only goes to the log.
+      const result: Validation = await Promise.resolve()
+        .then(() => options.validateInput?.(typed))
+        .catch(err => {
+          this.log(`validateInput failed: ${err instanceof Error ? err.message : 'error'}`);
+        });
       if (input.value !== typed) {
         return false; // the user typed on: this answer is stale
       }
       input.validationMessage = typeof result === 'string' ? result : result?.content;
-      input.severity = typeof result === 'string' ? ERROR : result?.severity;
-      return !input.validationMessage || input.severity !== ERROR;
+      input.severity = typeof result === 'string' ? Severity.Error : result?.severity;
+      return !input.validationMessage || input.severity !== Severity.Error;
     };
     return this.settle(input, token, done => {
       input.onDidChangeValue(() => void check());
@@ -387,6 +419,7 @@ export class QuickInputAdapter {
       const timer = setTimeout(() => done(undefined), PICK_WAIT);
       timer.unref();
       input.onDidHide(() => done(undefined));
+      input.onDidDispose(() => done(undefined));
       token?.onCancellationRequested(() => done(undefined));
       wire(done);
     });

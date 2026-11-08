@@ -73,9 +73,14 @@ function Status({prompt}: {prompt: Quick}) {
   );
 }
 
-function OkButton({onPress}: {onPress: () => void}) {
+function OkButton({onPress, enabled}: {onPress: () => void; enabled: boolean}) {
   return (
-    <Pressable style={styles.ok} onPress={onPress} accessibilityRole="button" accessibilityLabel="OK">
+    <Pressable
+      style={[styles.ok, !enabled && styles.okDisabled]}
+      onPress={enabled ? onPress : undefined}
+      accessibilityRole="button"
+      accessibilityState={{disabled: !enabled}}
+      accessibilityLabel="OK">
       <Text style={styles.okLabel}>OK</Text>
     </Pressable>
   );
@@ -192,7 +197,7 @@ function PickCard({prompt}: {prompt: Pick}) {
           ),
         )}
       </ScrollView>
-      {prompt.canPickMany ? <OkButton onPress={() => prompt.send({event: 'accept'})} /> : null}
+      {prompt.canPickMany ? <OkButton enabled={prompt.enabled} onPress={() => prompt.send({event: 'accept'})} /> : null}
     </Card>
   );
 }
@@ -219,7 +224,7 @@ function InputCard({prompt}: {prompt: Input}) {
           : {})}
       />
       <Status prompt={prompt} />
-      <OkButton onPress={submit} />
+      <OkButton enabled={prompt.enabled} onPress={submit} />
     </Card>
   );
 }
@@ -231,11 +236,11 @@ export function QuickInput() {
     return null;
   }
   return prompt.kind === 'pick' ? (
-    <PickCard prompt={prompt} />
+    <PickCard key={prompt.id} prompt={prompt} />
   ) : prompt.kind === 'message' ? (
     <MessageCard prompt={prompt} />
   ) : (
-    <InputCard prompt={prompt} />
+    <InputCard key={prompt.id} prompt={prompt} />
   );
 }
 
@@ -340,6 +345,7 @@ const styles = StyleSheet.create({
   back: {minHeight: 44, minWidth: 44, justifyContent: 'center'},
   backLabel: {color: '#4daafc', fontSize: 16},
   ok: {minHeight: 44, justifyContent: 'center', alignItems: 'center', backgroundColor: '#0e639c', marginTop: 8},
+  okDisabled: {opacity: 0.4},
   okLabel: {color: '#fff', fontWeight: '700', fontSize: 16},
   validation: {fontSize: 13, marginBottom: 8},
   busy: {height: 2, backgroundColor: '#0e639c', marginBottom: 8},

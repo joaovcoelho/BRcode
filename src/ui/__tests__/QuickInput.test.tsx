@@ -297,3 +297,11 @@ test('ExtensionName onColor renders white', () => {
   });
   expect(StyleSheet.flatten(tree.root.findByType('Text' as never).props.style).color).toBe('#ffffff');
 });
+
+test('OK is greyed out and does nothing while the extension disables the input', async () => {
+  usePanels.setState({open: 0, waiting: [], chipHidden: false, direct: {until: 0}});
+  const tree = await open(() => inputBox({enabled: false}));
+  const ok = tree.root.findAllByProps({accessibilityLabel: 'OK'})[0];
+  expect(StyleSheet.flatten(ok.props.style).opacity).toBe(0.4);
+  expect(ok.props.onPress).toBeUndefined();
+});

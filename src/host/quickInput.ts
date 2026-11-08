@@ -23,6 +23,7 @@ type QuickInputView = {
   totalSteps?: number;
   back: boolean;
   busy: boolean;
+  enabled: boolean;
   validation?: {message: string; severity: number};
   placeHolder?: string;
   /** Set only when the extension changed it; the card owns what the user types. */
@@ -111,6 +112,7 @@ function view(a: Record<string, unknown>, send: SendEvent): Omit<QuickInputView,
     totalSteps: typeof a.totalSteps === 'number' ? a.totalSteps : undefined,
     back: buttons.some(b => b?.handle === -1),
     busy: a.busy === true,
+    enabled: a.enabled !== false,
     validation: message ? {message, severity: SEVERITIES.includes(a.severity as number) ? (a.severity as number) : 3} : undefined,
     placeHolder: text(a.placeHolder),
     value: typeof a.value === 'string' ? a.value : undefined,
@@ -177,6 +179,8 @@ export function dismissCard(prompt: {id: number; send: SendEvent}): void {
 /** Host restart: no card of the old host can be answered. */
 export function clearPrompts(): void {
   sessions.clear();
+  closed.clear();
+  cancelRequests(r => r.cardId !== undefined);
   useExtensionPrompts.setState({prompt: undefined});
 }
 
