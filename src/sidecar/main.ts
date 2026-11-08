@@ -57,6 +57,7 @@ import {clearPendingQuickPicks, quickInputHandlers} from './quickInput.js';
 import {HostSchemeGuardFileSystem} from './fileSystem.js';
 import {createStorage, type ExtensionStorage} from './state.js';
 import {handleInboundUri, urlHandlers} from './uris.js';
+import {clearTerminalEnv, terminalEnvHandlers} from './terminalEnv.js';
 import {isWebviewRequest, webviewHandlers, webviewRequest} from './webviews.js';
 
 export type StartDTO = {
@@ -151,6 +152,7 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
   const actor = createActors({log, inventory, onActivated: id => emit({type: 'activated', id}), extra: {
     ...featureHandlers(emit),
     ...webviewHandlers(emit),
+    ...terminalEnvHandlers(),
     ...urlHandlers(),
     ...authHandlers(hostRequest, () => r.getProxy(ExtHostContext.ExtHostAuthentication) as never, event => r.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(event, 1 /* ActivationKind.Immediate */), path.join(dto.stateDir, 'auth-allowed.json'), log),
     ...quickInputHandlers(hostRequest, log, id => {
@@ -290,6 +292,7 @@ async function applyDelta(msg: {disabledExtensionIds?: unknown}): Promise<void> 
   learnLanguages(toAdd);
   updateExtensionSettings({add: toAdd, remove: toRemove}, log);
   const removeIds = toRemove.map(e => e.identifier);
+  toRemove.forEach(e => clearTerminalEnv(idOf(e)));
   await rpc.getProxy(ExtHostContext.ExtHostExtensionService).$deltaExtensions({
     versionId: ++versionId,
     toAdd: toAdd as never,

@@ -34,6 +34,8 @@ const idOf = (ext: {id?: unknown} | undefined): string => {
   return typeof id === 'object' && id !== null ? String(id.value) : String(id);
 };
 
+// shortcut: panels are not restored after a restart; call ExtHostWebviewPanels.$deserializeWebviewPanel on start when restore lands.
+
 export function webviewHandlers(emit: (msg: Json) => void): Record<string, (...args: any[]) => unknown> {
   return {
     'MainThreadWebviews.$setHtml': (handle: string, html: string) => emit({type: 'webviewHtml', handle, html}),
@@ -71,6 +73,9 @@ export function webviewHandlers(emit: (msg: Json) => void): Record<string, (...a
         panelOptions: init?.panelOptions,
         showOptions,
       }),
+    // shortcut: no panel state is restored across restarts, so serializers are not tracked; keep a set when restore lands.
+    'MainThreadWebviewPanels.$registerSerializer': () => {},
+    'MainThreadWebviewPanels.$unregisterSerializer': () => {},
     'MainThreadWebviewPanels.$disposeWebview': (handle: string) => emit({type: 'webviewPanelDispose', handle}),
     'MainThreadWebviewPanels.$reveal': (handle: string, showOptions: unknown) => emit({type: 'webviewPanelReveal', handle, showOptions}),
     'MainThreadWebviewPanels.$setTitle': (handle: string, title: string) => emit({type: 'webviewPanelTitle', handle, title}),
