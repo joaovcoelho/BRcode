@@ -15,10 +15,13 @@ import {
   type ExtHostStatusDTO,
   type SidecarHooks,
 } from '../core/extHost';
+import {openExternal} from './app';
+import {authConsent, authContinue, authDeviceCode} from './auth';
 import {storageGet, storageSet} from './configuration';
 import {handleWebviewEvent, resetExtWebviews} from './extWebviews';
 import {setMarkers} from './markers';
 import {appendOutput} from './output';
+import {secretDelete, secretGet, secretKeys, secretSet} from './secrets';
 import {inputBox, progress, quickPick} from './quickInput';
 
 export type {
@@ -133,6 +136,14 @@ export function wireExtHostSidecar(): void {
   };
   const service = getServices().get(IExtHostService);
   service.setHooks(hooks);
+  service.setHostRequestHandler('openExternal', url => openExternal(String(url)));
+  service.setHostRequestHandler('authConsent', args => authConsent(args));
+  service.setHostRequestHandler('authContinue', args => authContinue(args));
+  service.setHostRequestHandler('authDeviceCode', args => authDeviceCode(args));
+  service.setHostRequestHandler('secretGet', args => secretGet(args));
+  service.setHostRequestHandler('secretSet', args => secretSet(args));
+  service.setHostRequestHandler('secretDelete', args => secretDelete(args));
+  service.setHostRequestHandler('secretKeys', args => secretKeys(args));
   service.setHostRequestHandler('quickPick', args => quickPick(args));
   service.setHostRequestHandler('inputBox', args => inputBox(args));
   service.setHostRequestHandler('progress', args => progress(args));

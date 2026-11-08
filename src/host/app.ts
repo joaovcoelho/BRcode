@@ -21,7 +21,13 @@ export async function share(title: string, text: string): Promise<void> {
   await loadApp().share(title, text);
 }
 
+const EXTERNAL_URL = /^(https?|mailto):/i;
+
+/** Only web and mail links: any other scheme could start an arbitrary app through an Android intent. */
 export async function openExternal(url: string): Promise<void> {
+  if (!EXTERNAL_URL.test(url)) {
+    throw new Error(`openExternal: '${url.split(':')[0]}' links are not allowed`);
+  }
   await loadApp().openExternal(url);
 }
 
