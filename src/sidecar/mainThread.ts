@@ -30,7 +30,7 @@ export type ActorContext = {
 
 // Contexts BRcode does not provide by decision (no telemetry, notebooks, debug, AI or MCP hosts):
 // they answer the empty value without a log line or an inventory entry.
-const NOT_PROVIDED = new Set([
+export const NOT_PROVIDED = new Set([
   'MainThreadAgentEditorComments',
   'MainThreadAiEmbeddingVector',
   'MainThreadAiRelatedInformation',
