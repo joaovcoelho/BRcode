@@ -44,6 +44,9 @@ import {IProgressService} from '../../vendor/vscode/src/vs/platform/progress/com
 import {IExtensionService} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/extensions.js';
 import {IUndoRedoService} from '../../vendor/vscode/src/vs/platform/undoRedo/common/undoRedo.js';
 import {UndoRedoService} from '../../vendor/vscode/src/vs/platform/undoRedo/common/undoRedoService.js';
+import {IBulkEditService} from '../../vendor/vscode/src/vs/editor/browser/services/bulkEditService.js';
+import {IWorkingCopyFileService, WorkingCopyFileService} from '../../vendor/vscode/src/vs/workbench/services/workingCopy/common/workingCopyFileService.js';
+import {IWorkingCopyService, WorkingCopyService} from '../../vendor/vscode/src/vs/workbench/services/workingCopy/common/workingCopyService.js';
 import {IUserDataProfilesService} from '../../vendor/vscode/src/vs/platform/userDataProfile/common/userDataProfile.js';
 import {ILanguageService} from '../../vendor/vscode/src/vs/editor/common/languages/language.js';
 import {ILanguageConfigurationService, LanguageConfigurationService} from '../../vendor/vscode/src/vs/editor/common/languages/languageConfigurationRegistry.js';
@@ -348,6 +351,10 @@ export function createServices({stateDir, posixRoot, ask, log, activateByEvent =
     [IHostService, new HostServiceAdapter()],
     [IUserActivityService, new UserActivityAdapter()],
     [IOpenerService, new OpenerAdapter(ask, log)],
+    // MainThreadFileSystemEventService: file events and watchers. Its file operation participants run only for working copy operations, which the sidecar never starts.
+    [IWorkingCopyService, new SyncDescriptor(WorkingCopyService)],
+    [IWorkingCopyFileService, new SyncDescriptor(WorkingCopyFileService)],
+    [IBulkEditService, {}],
   );
   const instantiation = new InstantiationService(services);
   const textFiles = new SettingsTextFiles(files, createSettingsModel((ctor, ...args) => instantiation.createInstance(ctor as never, ...(args as never[])) as never));
