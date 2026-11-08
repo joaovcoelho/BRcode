@@ -15,6 +15,7 @@ import {
   type ExtHostStatusDTO,
   type SidecarHooks,
 } from '../core/extHost';
+import {openExternal} from './app';
 import {storageGet, storageSet} from './configuration';
 import {handleWebviewEvent, resetExtWebviews} from './extWebviews';
 import {setMarkers} from './markers';
@@ -130,7 +131,9 @@ export function wireExtHostSidecar(): void {
     onOutput: (name, text) => appendOutput(name, text),
     onWebview: event => handleWebviewEvent(event),
   };
-  getServices().get(IExtHostService).setHooks(hooks);
+  const service = getServices().get(IExtHostService);
+  service.setHooks(hooks);
+  service.setHostRequestHandler('openExternal', url => openExternal(String(url)));
 }
 
 /** KTD27: rescan in the running host through $deltaExtensions; false when it is not ready. */

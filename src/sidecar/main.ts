@@ -43,6 +43,7 @@ import {featureHandlers, isFeatureRequest, learnLanguages, openLanguages, provid
 import {createHostRequests} from './hostRequest.js';
 import {createActors, type FallbackHit} from './mainThread.js';
 import {createStorage, type ExtensionStorage} from './state.js';
+import {windowHandlers} from './uris.js';
 import {isWebviewRequest, webviewHandlers, webviewRequest} from './webviews.js';
 
 export type StartDTO = {
@@ -145,7 +146,11 @@ const configData = (runnable: Json[]) => ({
 
 function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: string, name: string, state: ExtensionStorage): RPCProtocol {
   const r = new RPCProtocol(protocol);
-  const actor = createActors({log, commands, inventory, onActivated: id => emit({type: 'activated', id}), extra: {...featureHandlers(emit), ...webviewHandlers(emit)}});
+  const actor = createActors({log, commands, inventory, onActivated: id => emit({type: 'activated', id}), extra: {
+    ...featureHandlers(emit),
+    ...webviewHandlers(emit),
+    ...windowHandlers(hostRequest, uri => URI.revive(uri as never).toString(), log),
+  }});
   for (const id of Object.values(MainContext)) {
     r.set(id, actor(id.sid) as never);
   }
