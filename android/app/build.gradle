@@ -92,9 +92,9 @@ android {
         applicationId "com.brcode.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        // BRcode v0.80: versionCode is the version without the dot (0.80 -> 80, 1.00 -> 100).
-        versionCode 80
-        versionName "v0.80"
+        // versionCode = major*10000 + minor*100 + patch (0.90.0 -> 9000); it only ever grows (v0.80 was 80).
+        versionCode 9000
+        versionName "v0.90.0"
     }
     // play: the Google Play build (no downloaded executables). full: GitHub releases, adds the
     // loader and its tools. Shared code checks BuildConfig.LOADER through NativeBRCoreApp.capabilities().
