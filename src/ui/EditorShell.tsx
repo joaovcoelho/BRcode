@@ -157,6 +157,7 @@ import {
   titleFor,
   toLayoutDTO,
   useKeyboardInset,
+  STATUS_BAR_HEIGHT,
 } from './layout';
 import { Drawer } from './overlays/Drawer';
 import { Palette } from './overlays/Palette';
@@ -2247,7 +2248,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     paddingHorizontal: 12,
-    minHeight: 24,
+    minHeight: STATUS_BAR_HEIGHT,
     alignItems: 'center',
     backgroundColor: '#007acc',
   },

@@ -15,9 +15,10 @@ import {
 } from '../host/extWebviews';
 import {isWorkspaceTrusted, RESTART_EXT_HOST_COMMAND_ID, setWorkspaceTrust} from '../host/extHost';
 import {executeCommand} from '../host/commands';
-import {contributedViews, subscribeExtensions} from '../host/extensions';
+import {contributedViews, listExtensions, subscribeExtensions} from '../host/extensions';
 import {getPublishedIdentity} from '../core/workspace';
 import {ExtHostWebView} from './ExtWebView';
+import {ExtensionName} from './ExtensionName';
 import {Icon} from './Icon';
 
 /** Sidebar title action, like VS Code's Running Extensions restart; disabled while a restart runs. */
@@ -58,9 +59,14 @@ function readRows(): Row[] {
   return [...rows.values()];
 }
 
+function ownerName(row: Row | null): string {
+  return listExtensions().find(e => e.id === row?.extensionId)?.name ?? row?.extensionId ?? '';
+}
+
 export function WebviewViewsPane() {
   const [providers, setProviders] = useState(readRows);
   const [handle, setHandle] = useState<string | null>(null);
+  const [opened, setOpened] = useState<Row | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [trusted, setTrusted] = useState(false);
 
@@ -85,14 +91,22 @@ export function WebviewViewsPane() {
 
   if (handle) {
     return (
-      <View style={styles.fill}>
-        <Pressable
-          testID="webview-back"
-          accessibilityLabel="Back to extension views"
-          style={styles.row}
-          onPress={() => setHandle(null)}>
-          <Text style={styles.text}>Back</Text>
-        </Pressable>
+      <View style={styles.frame}>
+        <View style={styles.header}>
+          <Pressable
+            testID="webview-back"
+            accessibilityLabel="Back to extension views"
+            style={styles.back}
+            onPress={() => setHandle(null)}>
+            <Text style={styles.text}>Back</Text>
+          </Pressable>
+          <View testID="webview-owner" style={styles.owner}>
+            <ExtensionName>{ownerName(opened)}</ExtensionName>
+            <Text numberOfLines={1} style={styles.muted}>
+              {opened?.title}
+            </Text>
+          </View>
+        </View>
         <View style={styles.fill}>
           <ExtHostWebView handle={handle} />
         </View>
@@ -144,7 +158,10 @@ export function WebviewViewsPane() {
           style={styles.row}
           onPress={() => {
             setError(null);
-            resolveWebviewView(p.viewType).then(setHandle, (e: unknown) =>
+            resolveWebviewView(p.viewType).then(h => {
+              setOpened(p);
+              setHandle(h);
+            }, (e: unknown) =>
               setError(e instanceof Error ? e.message : String(e)),
             );
           }}>
@@ -158,6 +175,10 @@ export function WebviewViewsPane() {
 
 const styles = StyleSheet.create({
   fill: {flex: 1},
+  frame: {flex: 1, margin: 8, borderWidth: 1, borderColor: '#3c3c3c', borderRadius: 6, overflow: 'hidden'},
+  header: {flexDirection: 'row', alignItems: 'center', minHeight: 44, borderBottomWidth: 1, borderBottomColor: '#3c3c3c'},
+  back: {minWidth: 44, minHeight: 44, paddingHorizontal: 12, justifyContent: 'center'},
+  owner: {flex: 1, justifyContent: 'center', paddingRight: 12},
   action: {minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center'},
   row: {minHeight: 44, paddingHorizontal: 12, justifyContent: 'center'},
   text: {color: '#cccccc', fontSize: 13},

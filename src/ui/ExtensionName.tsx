@@ -7,9 +7,9 @@
 import {StyleSheet, Text, type TextProps} from 'react-native';
 
 /** An extension name, styled apart from BRcode text. */
-export function ExtensionName({children, ...rest}: TextProps) {
+export function ExtensionName({children, onColor, ...rest}: TextProps & {onColor?: boolean}) {
   return (
-    <Text numberOfLines={1} ellipsizeMode="tail" {...rest} style={[styles.name, rest.style]}>
+    <Text numberOfLines={1} ellipsizeMode="tail" {...rest} style={[styles.name, onColor ? styles.onColor : null, rest.style]}>
       {children}
     </Text>
   );
@@ -17,4 +17,5 @@ export function ExtensionName({children, ...rest}: TextProps) {
 
 const styles = StyleSheet.create({
   name: {color: '#4fc1ff', fontWeight: '700'},
+  onColor: {color: '#ffffff', textDecorationLine: 'underline'},
 });

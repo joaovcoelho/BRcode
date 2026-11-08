@@ -11,6 +11,7 @@ import {useExtensionFocus} from '../../services/extensionFocus';
 import {safeName, shortName} from '../../services/extensionName';
 import {hideChip, showRequest, usePanels} from '../../services/panels';
 import {ExtensionName} from '../ExtensionName';
+import {ACTIVITY_BAR_SIZE, orientationOf, STATUS_BAR_HEIGHT, useKeyboardInset} from '../layout';
 import {SafeModal} from './SafeModal';
 
 type Pick = Extract<Prompt, {kind: 'pick'}>;
@@ -162,7 +163,9 @@ export function ExtensionProgress() {
 }
 
 const ERROR_COLOR = '#c72e2e';
-const WARNING_COLOR = '#b98900';
+const CHIP_GAP = 12;
+const CHIP_SIZE = 44;
+const WARNING_COLOR = '#8a6500';
 
 export function ExtensionRequests() {
   const first = usePanels(s => s.waiting[0]);
@@ -171,7 +174,8 @@ export function ExtensionRequests() {
   const waiting = usePanels(s => s.waiting);
   const drawerOpen = useExtensionFocus(s => s.drawerOpen);
   const [expanded, setExpanded] = useState(false);
-  const {width} = useWindowDimensions();
+  const {width, height} = useWindowDimensions();
+  const keyboard = useKeyboardInset();
   if (!first || hidden || drawerOpen) {
     return null;
   }
@@ -186,14 +190,29 @@ export function ExtensionRequests() {
   const shownName = expanded ? safeName(extensionName) : shortName(extensionName);
   const suffix = kind === 'message' ? 'reported a problem' : 'needs your input';
   const open = () => (extensionId ? useExtensionFocus.getState().focus(extensionId) : showRequest(first.id));
+  // The app root already lifts the shell above the keyboard, so only the bars below the chip count.
+  const bottom = CHIP_GAP + STATUS_BAR_HEIGHT + (orientationOf(width, height) === 'portrait' ? ACTIVITY_BAR_SIZE : 0);
+  const compact = keyboard > 0 && bottom + CHIP_SIZE > (height - keyboard) / 4;
+  const background = color ? {backgroundColor: color} : null;
+  if (compact) {
+    return (
+      <Pressable
+        style={[styles.request, styles.compact, {bottom}, background]}
+        onPress={open}
+        accessibilityRole="button"
+        accessibilityLabel="Open extension request">
+        <Text style={styles.label}>!</Text>
+      </Pressable>
+    );
+  }
   return (
-    <View style={[styles.request, {maxWidth: width - 16}, color ? {backgroundColor: color} : null]}>
+    <View style={[styles.request, {bottom, maxWidth: width - 2 * CHIP_GAP}, background]}>
       <Pressable style={styles.requestText} onPress={open} accessibilityRole="button" accessibilityLabel="Open extension request">
         {count > 1 ? (
           <Text style={styles.label}>{count} extensions need your input</Text>
         ) : (
           <Text style={styles.label} numberOfLines={expanded ? 2 : 1}>
-            <ExtensionName numberOfLines={expanded ? 2 : 1}>{shownName}</ExtensionName> {suffix}
+            <ExtensionName onColor numberOfLines={expanded ? 2 : 1}>{shownName}</ExtensionName> {suffix}
           </Text>
         )}
       </Pressable>
@@ -227,7 +246,19 @@ const styles = StyleSheet.create({
   label: {color: '#eee', fontSize: 16},
   detail: {color: '#aaa', fontSize: 13},
   progress: {position: 'absolute', left: 0, right: 0, bottom: 28, backgroundColor: '#2d2d2d', paddingHorizontal: 16, paddingVertical: 8},
-  request: {position: 'absolute', right: 8, bottom: 72, minHeight: 44, flexDirection: 'row', alignItems: 'center', backgroundColor: '#0e639c', borderRadius: 4},
+  request: {
+    position: 'absolute',
+    right: CHIP_GAP,
+    minHeight: CHIP_SIZE,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#0e639c',
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: '#ffffff33',
+    elevation: 8,
+  },
+  compact: {width: CHIP_SIZE, justifyContent: 'center', borderRadius: CHIP_SIZE / 2},
   requestText: {minHeight: 44, justifyContent: 'center', paddingLeft: 16, flexShrink: 1},
   dismiss: {width: 44, height: 44, alignItems: 'center', justifyContent: 'center'},
 });

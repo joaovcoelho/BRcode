@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-import {TextInput} from 'react-native';
+import {Keyboard, StyleSheet, TextInput} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import ReactTestRenderer from 'react-test-renderer';
 import {useExtensionFocus} from '../../services/extensionFocus';
@@ -12,6 +12,8 @@ import {showNextRequest, usePanels} from '../../services/panels';
 import {ExtensionDetail} from '../ExtensionDetail';
 import {showMessage} from '../../host/messages';
 import {inputBox, quickPick, useExtensionPrompts} from '../../host/quickInput';
+import {ExtensionName} from '../ExtensionName';
+import {ACTIVITY_BAR_SIZE, STATUS_BAR_HEIGHT} from '../layout';
 import {ExtensionRequests, QuickInput} from '../overlays/QuickInput';
 
 // A prompt opens after the free-screen check, one tick later.
@@ -208,4 +210,48 @@ test('a short name shows no arrow', async () => {
     chip = ReactTestRenderer.create(<ExtensionRequests />);
   });
   expect(chip.root.findAllByProps({accessibilityLabel: 'Show full name'})).toHaveLength(0);
+});
+
+async function chipWithRequest() {
+  usePanels.setState({open: 0, waiting: [], chipHidden: false, direct: {until: 0}});
+  let chip!: ReactTestRenderer.ReactTestRenderer;
+  await ReactTestRenderer.act(async () => {
+    void inputBox({extensionName: 'Ext'});
+    await tick();
+    chip = ReactTestRenderer.create(<ExtensionRequests />);
+  });
+  return chip;
+}
+
+const chipStyle = (chip: ReactTestRenderer.ReactTestRenderer) =>
+  StyleSheet.flatten(chip.root.findByProps({accessibilityLabel: 'Open extension request'}).parent!.props.style);
+
+test('the chip sits 12 px above the status bar and the activity bar', async () => {
+  const chip = await chipWithRequest();
+  expect(chipStyle(chip).bottom).toBe(12 + STATUS_BAR_HEIGHT + ACTIVITY_BAR_SIZE);
+  expect(chipStyle(chip).elevation).toBe(8);
+});
+
+test('with the keyboard open and little room the chip collapses to a "!" button', async () => {
+  const listeners: Record<string, (e: unknown) => void> = {};
+  jest.spyOn(Keyboard, 'addListener').mockImplementation(((name: string, fn: (e: unknown) => void) => {
+    listeners[name] = fn;
+    return {remove: jest.fn()};
+  }) as never);
+  const keyboardChip = await chipWithRequest();
+  await ReactTestRenderer.act(async () => {
+    listeners.keyboardDidShow({endCoordinates: {height: 1000}});
+  });
+  expect(JSON.stringify(keyboardChip.toJSON())).not.toContain('needs your input');
+  const button = keyboardChip.root.findByProps({accessibilityLabel: 'Open extension request'});
+  expect(StyleSheet.flatten(button.props.style).width).toBe(44);
+  jest.restoreAllMocks();
+});
+
+test('ExtensionName onColor renders white', () => {
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  ReactTestRenderer.act(() => {
+    tree = ReactTestRenderer.create(<ExtensionName onColor>Ext</ExtensionName>);
+  });
+  expect(StyleSheet.flatten(tree.root.findByType('Text' as never).props.style).color).toBe('#ffffff');
 });
