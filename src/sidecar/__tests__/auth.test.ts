@@ -13,7 +13,7 @@ type Handlers = Record<string, (...args: any[]) => Promise<any>>;
 const GET = 'MainThreadAuthentication.$getSession';
 const SESSION = {id: 's1', account: {id: 'a1', label: 'one'}};
 
-function setup(answer: unknown = true) {
+function setup(answer: unknown = true, allowedFile?: string) {
   let mod: any;
   jest.isolateModules(() => {
     mod = require('../auth');
@@ -26,7 +26,7 @@ function setup(answer: unknown = true) {
     $onDidChangeAuthenticationSessions: jest.fn(),
   };
   const activate = jest.fn(async () => {});
-  const h: Handlers = mod.authHandlers(ask, () => ext, activate);
+  const h: Handlers = mod.authHandlers(ask, () => ext, activate, allowedFile);
   const register = () => h['MainThreadAuthentication.$registerAuthenticationProvider']({id: 'p', label: 'P', supportsMultipleAccounts: false});
   return {ask, ext, activate, h, register};
 }
@@ -89,4 +89,17 @@ test('the device code modal returns true only when the host answers true', async
   await expect(yes.h['MainThreadAuthentication.$showDeviceCodeModal']('C', 'https://a.example')).resolves.toBe(true);
   const no = setup('yes');
   await expect(no.h['MainThreadAuthentication.$showDeviceCodeModal']('C', 'https://a.example')).resolves.toBe(false);
+});
+
+test('an allowed sign-in is remembered across app restarts', async () => {
+  const fs = require('fs');
+  const file = require('path').join(fs.mkdtempSync(require('path').join(require('os').tmpdir(), 'auth-')), 'auth-allowed.json');
+  const first = setup(true, file);
+  await first.register();
+  await first.h[GET]('p', ['read'], 'pub.ext', 'Ext', {createIfNone: true});
+  const restarted = setup(true, file);
+  await restarted.register();
+  restarted.ext.$getSessions.mockResolvedValue([SESSION]);
+  await expect(restarted.h[GET]('p', ['read'], 'pub.ext', 'Ext', {silent: true})).resolves.toBe(SESSION);
+  expect(restarted.ask).not.toHaveBeenCalled();
 });

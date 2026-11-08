@@ -6,6 +6,8 @@
 
 // MainThreadAuthentication: extensions get sign-in sessions after the user confirms once per extension.
 
+import * as fs from 'fs';
+
 type Ask = (name: string, args: unknown, timeoutMs: number) => Promise<unknown>;
 type ExtHostAuth = {
   $getSessions: (...args: any[]) => Promise<any>;
@@ -17,10 +19,26 @@ type ExtHostAuth = {
 const USER_TIMEOUT_MS = 10 * 60_000;
 
 const providers = new Map<string, {label: string; supportsMultipleAccounts: boolean}>();
-// shortcut: consent lasts for this app run; persist it (state.ts) if users ask to stay signed in across restarts.
-const allowed = new Set<string>();
+// `<provider>|<extension id>` pairs the user allowed; kept in a file so a restart does not ask again, as in VS Code.
+let allowed = new Set<string>();
 
-export function authHandlers(ask: Ask, ext: () => ExtHostAuth, activate: (event: string) => Promise<void>) {
+function loadAllowed(file: string): Set<string> {
+  try {
+    return new Set(JSON.parse(fs.readFileSync(file, 'utf8')));
+  } catch {
+    return new Set();
+  }
+}
+
+function saveAllowed(file: string): void {
+  fs.writeFileSync(`${file}.tmp`, JSON.stringify([...allowed]));
+  fs.renameSync(`${file}.tmp`, file);
+}
+
+export function authHandlers(ask: Ask, ext: () => ExtHostAuth, activate: (event: string) => Promise<void>, allowedFile?: string) {
+  if (allowedFile) {
+    allowed = loadAllowed(allowedFile);
+  }
   const ensure = async (id: string) => {
     if (!providers.has(id)) {
       await activate(`onAuthenticationRequest:${id}`);
@@ -72,6 +90,9 @@ export function authHandlers(ask: Ask, ext: () => ExtHostAuth, activate: (event:
           ? sessions[0]
           : await ext().$createSession(providerId, scopes, {activateImmediate: true, account: options.account});
         allowed.add(key);
+        if (allowedFile) {
+          saveAllowed(allowedFile);
+        }
         return session;
       }
       return undefined;

@@ -153,7 +153,7 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
     ...featureHandlers(emit),
     ...webviewHandlers(emit),
     ...windowHandlers(hostRequest, uri => URI.revive(uri as never).toString(), log),
-    ...authHandlers(hostRequest, () => r.getProxy(ExtHostContext.ExtHostAuthentication) as never, event => r.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(event, 1 /* ActivationKind.Immediate */)),
+    ...authHandlers(hostRequest, () => r.getProxy(ExtHostContext.ExtHostAuthentication) as never, event => r.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(event, 1 /* ActivationKind.Immediate */), path.join(dto.stateDir, 'auth-allowed.json')),
     ...secretHandlers(hostRequest, () => r.getProxy(ExtHostContext.ExtHostSecretState) as never),
     ...quickInputHandlers(hostRequest, log),
   }});
