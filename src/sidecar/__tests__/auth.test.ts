@@ -103,3 +103,27 @@ test('an allowed sign-in is remembered across app restarts', async () => {
   await expect(restarted.h[GET]('p', ['read'], 'pub.ext', 'Ext', {silent: true})).resolves.toBe(SESSION);
   expect(restarted.ask).not.toHaveBeenCalled();
 });
+
+test('a consent file that cannot be written is logged and the session still returns', async () => {
+  let mod: any;
+  jest.isolateModules(() => {
+    mod = require('../auth');
+  });
+  const log = jest.fn();
+  const ext = {$getSessions: jest.fn(async () => [] as any[]), $createSession: jest.fn(async () => SESSION), $removeSession: jest.fn(), $onDidChangeAuthenticationSessions: jest.fn()};
+  const h: Handlers = mod.authHandlers(jest.fn(async () => true), () => ext, jest.fn(async () => {}), '/nonexistent-dir/auth-allowed.json', log);
+  await h['MainThreadAuthentication.$registerAuthenticationProvider']({id: 'p', label: 'P', supportsMultipleAccounts: false});
+  await expect(h[GET]('p', ['read'], 'pub.ext', 'Ext', {createIfNone: true})).resolves.toBe(SESSION);
+  expect(log).toHaveBeenCalledWith(expect.stringContaining('auth consent not saved'));
+});
+
+test('removing a session revokes the stored consent', async () => {
+  const {h, ext, ask, register} = setup();
+  await register();
+  await h[GET]('p', ['read'], 'pub.ext', 'Ext', {createIfNone: true});
+  await h['MainThreadAuthentication.$removeSession']('p', 's1');
+  ext.$getSessions.mockResolvedValue([SESSION]);
+  ask.mockClear();
+  await h[GET]('p', ['read'], 'pub.ext', 'Ext', {createIfNone: true});
+  expect(ask).toHaveBeenCalled();
+});
