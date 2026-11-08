@@ -120,9 +120,10 @@ object FlavorSupport {
       writeText(
         """
         #!/system/bin/sh
-        # Alpine's scripts are not run: they expect root and a chroot.
+        # Android cannot chroot; BRcode's musl maps /etc, /usr, /lib into the Alpine root, so package
+        # scripts run without one. The first-run bootstrap keeps --no-scripts (its packages need none).
         [ -s "${root.path}/lib/apk/db/installed" ] || "$apk" --root "${root.path}" --usermode --initdb --no-scripts --no-network --force-overwrite add "${root.path}"/var/cache/brcode-boot/*.apk > /dev/null || exit
-        exec "$apk" --root "${root.path}" --no-scripts "${'$'}@"
+        exec "$apk" --root "${root.path}" --force-no-chroot "${'$'}@"
         """.trimIndent() + "\n",
       )
     }.setExecutable(true)
