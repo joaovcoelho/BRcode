@@ -4,7 +4,8 @@
  * See LICENSE file for details.
  */
 
-// Places libgit.so (git built by scripts/build-android-git.sh), libbash.so and the curl command into jniLibs.
+// Places libgit.so (git built by scripts/build-android-git.sh), libbash.so, the curl command and libjq.so
+// (scripts/build-android-jq.sh) into jniLibs.
 // Uses a local build when present, else the pinned GitHub release asset.
 const crypto = require('crypto');
 const fs = require('fs');
@@ -31,6 +32,9 @@ const ARTIFACTS = [
    sha256: {'arm64-v8a': '9e4e42089a6da8b29e57b75d86eea609782f54aa1f2617104dc95eeda8c53188'}},
   {lib: 'curl_exec', tag: 'android-curl-8.23.0', local: path.join(root, 'build', 'android-curl', 'out'),
    sha256: {'arm64-v8a': 'e654423f5e42c4344a0cdb801cc98940b2e8cc2d8dcc5ae6f92ace3788d1dd2c'}},
+  // arm64-v8a only: the musl build is arm64 (an x86_64 emulator has no jq).
+  {lib: 'jq', tag: 'android-jq-1.8.2', local: path.join(root, 'build', 'android-jq', 'out'), build: 'bash scripts/build-android-jq.sh',
+   sha256: {'arm64-v8a': '86457ffd2a129380625f850ae52e077f9426f4697aed553bd16bcf1f5d101b1b'}},
 ];
 
 const REPO = 'joaovcoelho/BRcode';
@@ -149,7 +153,11 @@ async function fetchAbi(art, abi, readelf) {
     } else {
       candidate = path.join(tmpDir, file);
       console.log(`fetch android ${art.lib} ${abi} (${art.tag})`);
-      await downloadAsset(art, abi, candidate);
+      try {
+        await downloadAsset(art, abi, candidate);
+      } catch (err) {
+        throw art.build ? new Error(`${err.message}; build it locally: ${art.build}`) : err;
+      }
       const actual = sha256(candidate);
       if (actual !== expected) {
         throw Object.assign(new Error(`sha256 mismatch for ${art.lib} ${abi}: expected ${expected}, got ${actual}`), {fatal: true});
