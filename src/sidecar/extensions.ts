@@ -98,15 +98,15 @@ export function scanExtensions(dto: ScanDTO): {runnable: Json[]; restricted: str
   return {runnable, restricted};
 }
 
-export function contributedCommands(runnable: Json[]): Array<{id: string; title: string}> {
-  const out: Array<{id: string; title: string}> = [];
+export function contributedCommands(runnable: Json[]): Array<{id: string; title: string; extensionId: string}> {
+  const out: Array<{id: string; title: string; extensionId: string}> = [];
   for (const ext of runnable) {
     const list = ext.contributes?.commands;
     for (const raw of Array.isArray(list) ? list : []) {
       const title = text(raw?.title);
       if (typeof raw?.command === 'string' && title) {
         const category = text(raw.category);
-        out.push({id: raw.command, title: category ? `${category}: ${title}` : title});
+        out.push({id: raw.command, title: category ? `${category}: ${title}` : title, extensionId: ext.identifier.value});
       }
     }
   }

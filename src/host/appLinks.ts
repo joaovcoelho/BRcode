@@ -16,7 +16,8 @@ type Inbound = {status: 'none' | 'delivered'} | {status: 'confirm'; extension: s
 
 const askUser = (extension: string, url: string) =>
   new Promise<boolean>(resolve =>
-    Alert.alert('Open link in extension?', `${extension} will receive:\n${url}`, [
+    // The query can hold an OAuth code, so the dialog never shows it.
+    Alert.alert('Open link in extension?', `${extension} will receive:\n${url.split(/[?#]/)[0]}`, [
       {text: 'Cancel', style: 'cancel', onPress: () => resolve(false)},
       {text: 'Open', onPress: () => resolve(true)},
     ], {cancelable: true, onDismiss: () => resolve(false)}),

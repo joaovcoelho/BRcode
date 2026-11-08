@@ -104,7 +104,7 @@ const children: ChildProcess[] = [];
     const s = startSidecar(true);
     children.push(s.child);
     const cmds = await s.waitFor(m => m.type === 'commands');
-    expect(cmds.items).toEqual([{id: 'brcodeNoop.hello', title: 'BRcode Noop: Hello'}]);
+    expect(cmds.items).toEqual([{id: 'brcodeNoop.hello', title: 'BRcode Noop: Hello', extensionId: 'brcode.brcode-noop'}]);
     const init = await s.waitFor(m => m.type === 'initialized');
     expect(init.extensions).toBe(1);
     // The socket lives under stateDir/run (filesDir/eh/run on device), never /tmp.
@@ -153,7 +153,7 @@ const children: ChildProcess[] = [];
     );
     s.send({type: 'delta', disabledExtensionIds: []});
     const added = await s.waitFor(m => m.type === 'commands' && Array.isArray(m.items) && m.items.length > 0 && !!m.removed);
-    expect(added.items).toEqual([{id: 'brcodeNls.hi', title: 'NLS: Say Hi'}]);
+    expect(added.items).toEqual([{id: 'brcodeNls.hi', title: 'NLS: Say Hi', extensionId: 'brcode.brcode-nls'}]);
     await s.waitFor(m => m.type === 'activated' && m.id === 'brcode.brcode-nls');
     s.send({type: 'rpc', id: 7, name: 'executeContributedCommand', args: 'brcodeNls.hi'});
     expect((await s.waitFor(m => m.type === 'rpcResult' && m.id === 7)).result).toBe('hi');

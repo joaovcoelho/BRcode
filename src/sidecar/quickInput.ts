@@ -15,14 +15,24 @@ const PROGRESS = 10_000;
 
 const pending = new Map<number, {options: any; resolve: (value: unknown) => void}>();
 
+/** Answers every waiting $show with undefined, so no extension call stays pending. */
+export function clearPendingQuickPicks(): void {
+  pending.forEach(entry => entry.resolve(undefined));
+  pending.clear();
+}
+
 function reason(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
 export function quickInputHandlers(ask: Ask, log: (text: string) => void, nameOf: (id: string) => string | undefined = () => undefined) {
+  clearPendingQuickPicks(); // a new extension host: the old one's prompts have no one to answer
   const caller = (title: unknown) => {
-    const {extensionId, title: plain} = untagTitle(title);
-    return {title: plain, extensionId, extensionName: extensionId ? nameOf(extensionId) ?? extensionId : undefined};
+    const {extensionId, title: tagged} = untagTitle(title);
+    const extensionName = extensionId ? nameOf(extensionId) : undefined;
+    // eslint-disable-next-line no-control-regex
+    const plain = tagged?.replace(/\u0001/g, '');
+    return {title: plain, extensionId: extensionName ? extensionId : undefined, extensionName};
   };
   // shortcut: cancel is not offered; wire $acceptProgressCanceled when an extension needs it.
   const progress = (args: unknown) => {
@@ -31,7 +41,15 @@ export function quickInputHandlers(ask: Ask, log: (text: string) => void, nameOf
   return {
     // The host calls $show first and $setItems later, so $show waits for the items.
     'MainThreadQuickOpen.$show': (instance: number, options: any) =>
-      new Promise(resolve => pending.set(instance, {options, resolve})),
+      new Promise(resolve => {
+        pending.set(instance, {options, resolve});
+        setTimeout(() => {
+          if (pending.get(instance)?.resolve === resolve) {
+            pending.delete(instance);
+          }
+          resolve(undefined);
+        }, WAIT).unref();
+      }),
     'MainThreadQuickOpen.$setItems': async (instance: number, items: any[]) => {
       const entry = pending.get(instance);
       if (!entry) {
@@ -77,7 +95,8 @@ export function quickInputHandlers(ask: Ask, log: (text: string) => void, nameOf
         return undefined;
       }
     },
-    'MainThreadProgress.$startProgress': (handle: number, options: any) => progress({handle, title: options?.title}),
+    'MainThreadProgress.$startProgress': (handle: number, options: any, extensionId?: string) =>
+      progress({handle, title: options?.title, extensionName: extensionId ? nameOf(extensionId) : undefined}),
     'MainThreadProgress.$progressReport': (handle: number, step: any) => progress({handle, message: step?.message}),
     'MainThreadProgress.$progressEnd': (handle: number) => progress({handle, done: true}),
   };

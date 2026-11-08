@@ -44,7 +44,7 @@ import {featureHandlers, isFeatureRequest, learnLanguages, openLanguages, provid
 import {createHostRequests} from './hostRequest.js';
 import {createActors, type FallbackHit} from './mainThread.js';
 import {secretHandlers} from './secrets.js';
-import {quickInputHandlers} from './quickInput.js';
+import {clearPendingQuickPicks, quickInputHandlers} from './quickInput.js';
 import {createStorage, type ExtensionStorage} from './state.js';
 import {handleInboundUri, windowHandlers} from './uris.js';
 import {isWebviewRequest, webviewHandlers, webviewRequest} from './webviews.js';
@@ -161,7 +161,7 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
     ...featureHandlers(emit),
     ...webviewHandlers(emit),
     ...windowHandlers(hostRequest, externalText, log),
-    ...authHandlers(hostRequest, () => r.getProxy(ExtHostContext.ExtHostAuthentication) as never, event => r.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(event, 1 /* ActivationKind.Immediate */), path.join(dto.stateDir, 'auth-allowed.json')),
+    ...authHandlers(hostRequest, () => r.getProxy(ExtHostContext.ExtHostAuthentication) as never, event => r.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(event, 1 /* ActivationKind.Immediate */), path.join(dto.stateDir, 'auth-allowed.json'), log),
     ...secretHandlers(hostRequest, () => r.getProxy(ExtHostContext.ExtHostSecretState) as never),
     ...quickInputHandlers(hostRequest, log, id => {
       const e = running.find(x => idOf(x).toLowerCase() === id.toLowerCase());
@@ -241,6 +241,7 @@ function start(dto: StartDTO): void {
       log(`extension host exited (${code ?? signal})`);
       logInventory();
       hostRequests.rejectAll('extension host exited');
+      clearPendingQuickPicks();
       exitAfterFlush(1);
     });
   });
@@ -328,6 +329,7 @@ async function handleRpc(msg: {id: number; name: string; args?: unknown}): Promi
       const result = await handleInboundUri(
         parsed,
         confirmed === true,
+        id => running.some(e => idOf(e).toLowerCase() === id),
         id => rpc!.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(`onUri:${id}`, 1 /* ActivationKind.Immediate */),
         handle => rpc!.getProxy(ExtHostContext.ExtHostUrls).$handleExternalUri(handle, parsed),
       );
@@ -385,6 +387,7 @@ process.stdin.on('data', (chunk: string) => {
 // Hermes went away (kill or app death): take the host down with us.
 process.stdin.on('end', () => {
   hostRequests.rejectAll('stdin closed');
+  clearPendingQuickPicks();
   host?.removeAllListeners('exit'); // exit 0 here, not 1 from the host exit handler
   host?.kill();
   exitAfterFlush(0);
