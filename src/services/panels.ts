@@ -6,11 +6,25 @@
 
 import {create} from 'zustand';
 
-type Waiting = {at: number; show: (fresh: boolean) => void};
+export type ExtensionRequest = {
+  extensionId?: string;
+  extensionName: string;
+  kind: 'pick' | 'text' | 'password' | 'signin';
+  reason: string;
+};
 
-// Extension prompts never open by themselves: each waits until the user taps "An extension needs
-// input", then until no app panel (SafeModal) is on screen.
-export const usePanels = create<{open: number; waiting: Waiting[]}>(() => ({open: 0, waiting: []}));
+export type Waiting = {id: number; at: number; request: ExtensionRequest; show: (fresh: boolean) => void};
+
+// Extension prompts never open by themselves: each waits until the user opens its request, then
+// until no app panel (SafeModal) is on screen. `chipHidden`: the user dismissed the chip; the
+// requests stay waiting and show on the extension's page.
+export const usePanels = create<{open: number; waiting: Waiting[]; chipHidden: boolean}>(() => ({
+  open: 0,
+  waiting: [],
+  chipHidden: false,
+}));
+
+let nextId = 1;
 
 // The sidecar stops waiting for an answer after 10 minutes; an older request has no one to answer.
 const EXPIRES_MS = 10 * 60_000;
@@ -36,8 +50,26 @@ export function whenScreenFree(): Promise<void> {
 }
 
 /** Resolves true when the user asks to see this request, false when it expired first. */
-export function whenUserAsks(): Promise<boolean> {
-  return new Promise(show => usePanels.setState(s => ({waiting: [...s.waiting, {at: Date.now(), show}]})));
+export function whenUserAsks(request: ExtensionRequest): Promise<boolean> {
+  return new Promise(show =>
+    usePanels.setState(s => ({
+      waiting: [...s.waiting, {id: nextId++, at: Date.now(), request, show}],
+      chipHidden: false,
+    })),
+  );
+}
+
+export function hideChip(): void {
+  usePanels.setState({chipHidden: true});
+}
+
+export function showRequest(id: number, now = Date.now()): void {
+  const {waiting} = usePanels.getState();
+  const found = waiting.find(w => w.id === id);
+  if (found) {
+    usePanels.setState({waiting: waiting.filter(w => w !== found)});
+    found.show(now - found.at < EXPIRES_MS);
+  }
 }
 
 export function showNextRequest(now = Date.now()): void {

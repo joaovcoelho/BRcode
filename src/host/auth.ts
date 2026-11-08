@@ -8,10 +8,11 @@
 
 import {Alert} from 'react-native';
 import {clipboard, openExternal} from './app';
-import {whenScreenFree, whenUserAsks} from '../services/panels';
+import {whenScreenFree, whenUserAsks, type ExtensionRequest} from '../services/panels';
+import {UNKNOWN_EXTENSION} from './quickInput';
 
-const prompt = async (title: string, text: string, accept: string) => {
-  if (!(await whenUserAsks())) {
+const prompt = async (request: ExtensionRequest, title: string, text: string, accept: string) => {
+  if (!(await whenUserAsks(request))) {
     return false;
   }
   await whenScreenFree();
@@ -23,11 +24,23 @@ const prompt = async (title: string, text: string, accept: string) => {
   );
 };
 
-const askConsent = (extensionName: string, provider: string) =>
-  prompt('Sign in?', `${extensionName} wants to sign in with ${provider}.`, 'Allow');
-const askContinue = (message: string) => prompt('Continue?', message, 'Continue');
+const signIn = (reason: string, extensionName = UNKNOWN_EXTENSION, extensionId?: string): ExtensionRequest => ({
+  extensionId,
+  extensionName,
+  kind: 'signin',
+  reason,
+});
+
+const askConsent = (extensionName: string, provider: string, extensionId?: string) =>
+  prompt(
+    signIn(`Sign in with ${provider}`, extensionName, extensionId),
+    `${extensionName}: sign in?`,
+    `${extensionName} wants to sign in with ${provider}. It gets access to your ${provider} account.`,
+    'Allow',
+  );
+const askContinue = (message: string) => prompt(signIn(message), 'Continue?', message, 'Continue');
 const showDeviceCode = async (userCode: string, verificationUri: string) => {
-  if (!(await whenUserAsks())) {
+  if (!(await whenUserAsks(signIn('Sign in with a code')))) {
     return false;
   }
   await whenScreenFree();
@@ -48,7 +61,12 @@ const showDeviceCode = async (userCode: string, verificationUri: string) => {
 const isText = (...values: unknown[]) => values.every(v => typeof v === 'string');
 
 export async function authConsent(args: any, confirm = askConsent): Promise<boolean> {
-  return isText(args?.extensionName, args?.provider) && confirm(args.extensionName, args.provider);
+  if (!isText(args?.provider)) {
+    return false;
+  }
+  const name = isText(args.extensionName) ? args.extensionName : UNKNOWN_EXTENSION;
+  const id = isText(args.extensionId) ? args.extensionId : undefined;
+  return confirm(name, args.provider, id);
 }
 
 export async function authContinue(args: any, confirm = askContinue): Promise<boolean> {

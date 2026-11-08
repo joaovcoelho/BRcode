@@ -5,13 +5,13 @@
  */
 
 import {create} from 'zustand';
-import {whenScreenFree, whenUserAsks} from '../services/panels';
+import {whenScreenFree, whenUserAsks, type ExtensionRequest} from '../services/panels';
 
 export type PickItem = {handle: number; label: string; description?: string; detail?: string; picked?: boolean};
 
 export type Prompt =
-  | {kind: 'pick'; title?: string; placeHolder?: string; canPickMany: boolean; items: PickItem[]; resolve: (v: number | number[] | undefined) => void}
-  | {kind: 'input'; title?: string; prompt?: string; placeHolder?: string; value?: string; password: boolean; resolve: (v: string | undefined) => void};
+  | {kind: 'pick'; extensionName: string; reason: string; title?: string; placeHolder?: string; canPickMany: boolean; items: PickItem[]; resolve: (v: number | number[] | undefined) => void}
+  | {kind: 'input'; extensionName: string; reason: string; title?: string; prompt?: string; placeHolder?: string; value?: string; password: boolean; resolve: (v: string | undefined) => void};
 
 export type ExtensionPromptState = {
   prompt?: Prompt;
@@ -26,8 +26,17 @@ function text(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
-async function open<T>(make: (resolve: (v: T | undefined) => void) => Prompt): Promise<T | undefined> {
-  if (!(await whenUserAsks())) {
+export const UNKNOWN_EXTENSION = 'An extension';
+
+function who(a: Record<string, unknown>): Pick<ExtensionRequest, 'extensionId' | 'extensionName'> {
+  return {extensionId: text(a.extensionId), extensionName: text(a.extensionName) ?? UNKNOWN_EXTENSION};
+}
+
+async function open<T>(
+  request: ExtensionRequest,
+  make: (resolve: (v: T | undefined) => void) => Prompt,
+): Promise<T | undefined> {
+  if (!(await whenUserAsks(request))) {
     return undefined;
   }
   await whenScreenFree();
@@ -39,8 +48,12 @@ export function quickPick(args: unknown): Promise<number | number[] | undefined>
   const items = (Array.isArray(a.items) ? a.items : [])
     .filter((i): i is PickItem => typeof i?.handle === 'number' && typeof i?.label === 'string')
     .map(i => ({...i, label: i.label.replace(ICON, '')}));
-  return open<number | number[]>(resolve => ({
+  const {extensionName} = who(a);
+  const reason = text(a.title) || text(a.placeHolder) || 'Choose an option';
+  return open<number | number[]>({...who(a), kind: 'pick', reason}, resolve => ({
     kind: 'pick',
+    extensionName,
+    reason,
     title: text(a.title),
     placeHolder: text(a.placeHolder),
     canPickMany: a.canPickMany === true,
@@ -51,13 +64,18 @@ export function quickPick(args: unknown): Promise<number | number[] | undefined>
 
 export function inputBox(args: unknown): Promise<string | undefined> {
   const a = (args ?? {}) as Record<string, unknown>;
-  return open<string>(resolve => ({
+  const password = a.password === true;
+  const {extensionName} = who(a);
+  const reason = text(a.prompt) || text(a.title) || text(a.placeHolder) || (password ? 'Enter a password' : 'Enter text');
+  return open<string>({...who(a), kind: password ? 'password' : 'text', reason}, resolve => ({
     kind: 'input',
+    extensionName,
+    reason,
     title: text(a.title),
     prompt: text(a.prompt),
     placeHolder: text(a.placeHolder),
     value: text(a.value),
-    password: a.password === true,
+    password,
     resolve,
   }));
 }

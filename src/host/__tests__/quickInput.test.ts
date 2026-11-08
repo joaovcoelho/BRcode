@@ -11,7 +11,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 
 beforeEach(() => {
   useExtensionPrompts.setState({prompt: undefined, progress: {}});
-  usePanels.setState({open: 0, waiting: []});
+  usePanels.setState({open: 0, waiting: [], chipHidden: false});
 });
 
 async function tap() {
@@ -51,4 +51,30 @@ test('progress done removes the handle', () => {
   expect(useExtensionPrompts.getState().progress[1]).toEqual({title: 'T', message: 'M'});
   progress({handle: 1, done: true});
   expect(useExtensionPrompts.getState().progress).toEqual({});
+});
+
+test('reason defaults per kind and the password kind', async () => {
+  void quickPick({items: []});
+  void quickPick({title: 'Pick one', placeHolder: 'ph', items: []});
+  void inputBox({});
+  void inputBox({password: true});
+  void inputBox({prompt: 'Token', title: 'T', password: true});
+  await tick();
+  const requests = usePanels.getState().waiting.map(w => [w.request.kind, w.request.reason]);
+  expect(requests).toEqual([
+    ['pick', 'Choose an option'],
+    ['pick', 'Pick one'],
+    ['text', 'Enter text'],
+    ['password', 'Enter a password'],
+    ['password', 'Token'],
+  ]);
+});
+
+test('the request names the extension, or "An extension" when it is missing', async () => {
+  void inputBox({extensionId: 'a.b', extensionName: 'Named'});
+  void inputBox({});
+  await tick();
+  const [named, unnamed] = usePanels.getState().waiting.map(w => w.request);
+  expect([named.extensionId, named.extensionName]).toEqual(['a.b', 'Named']);
+  expect(unnamed.extensionName).toBe('An extension');
 });

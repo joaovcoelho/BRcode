@@ -7,7 +7,8 @@
 import {useState} from 'react';
 import {Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
 import {useExtensionPrompts, type PickItem, type Prompt} from '../../host/quickInput';
-import {showNextRequest, usePanels} from '../../services/panels';
+import {useExtensionFocus} from '../../services/extensionFocus';
+import {hideChip, showRequest, usePanels} from '../../services/panels';
 import {SafeModal} from './SafeModal';
 
 type Pick = Extract<Prompt, {kind: 'pick'}>;
@@ -18,12 +19,13 @@ function answer<T>(resolve: (v: T | undefined) => void, value: T | undefined): v
   resolve(value);
 }
 
-function Card(props: {title?: string; onDismiss: () => void; children: React.ReactNode}) {
+function Card(props: {extensionName: string; reason: string; onDismiss: () => void; children: React.ReactNode}) {
   return (
     <SafeModal visible onRequestClose={props.onDismiss}>
       <Pressable style={styles.scrim} onPress={props.onDismiss}>
         <Pressable style={styles.card} onPress={() => undefined}>
-          {props.title ? <Text style={styles.title}>{props.title}</Text> : null}
+          <Text style={styles.title}>{props.extensionName}</Text>
+          <Text style={styles.reason}>{props.reason}</Text>
           {props.children}
         </Pressable>
       </Pressable>
@@ -59,7 +61,7 @@ function PickCard({prompt}: {prompt: Pick}) {
       ? setChosen(c => (c.includes(item.handle) ? c.filter(h => h !== item.handle) : [...c, item.handle]))
       : answer(prompt.resolve, item.handle);
   return (
-    <Card title={prompt.title} onDismiss={dismiss}>
+    <Card extensionName={prompt.extensionName} reason={prompt.reason} onDismiss={dismiss}>
       <TextInput
         value={filter}
         onChangeText={setFilter}
@@ -92,8 +94,7 @@ function InputCard({prompt}: {prompt: Input}) {
   const dismiss = () => answer(prompt.resolve, undefined);
   const submit = () => answer(prompt.resolve, text);
   return (
-    <Card title={prompt.title} onDismiss={dismiss}>
-      {prompt.prompt ? <Text style={styles.detail}>{prompt.prompt}</Text> : null}
+    <Card extensionName={prompt.extensionName} reason={prompt.reason} onDismiss={dismiss}>
       <TextInput
         value={text}
         onChangeText={setText}
@@ -139,21 +140,31 @@ export function ExtensionProgress() {
 }
 
 export function ExtensionRequests() {
+  const first = usePanels(s => s.waiting[0]);
   const count = usePanels(s => s.waiting.length);
-  if (count === 0) {
+  const hidden = usePanels(s => s.chipHidden);
+  if (!first || hidden) {
     return null;
   }
+  const {extensionId, extensionName} = first.request;
+  const open = () => (extensionId ? useExtensionFocus.getState().focus(extensionId) : showRequest(first.id));
   return (
-    <Pressable style={styles.request} onPress={() => showNextRequest()} accessibilityRole="button" accessibilityLabel="Extension needs input">
-      <Text style={styles.label}>{count === 1 ? 'An extension needs input' : `${count} extensions need input`}</Text>
-    </Pressable>
+    <View style={styles.request}>
+      <Pressable style={styles.requestText} onPress={open} accessibilityRole="button" accessibilityLabel="Open extension request">
+        <Text style={styles.label}>{count === 1 ? `${extensionName} needs your input` : `${count} extensions need your input`}</Text>
+      </Pressable>
+      <Pressable style={styles.dismiss} onPress={hideChip} accessibilityRole="button" accessibilityLabel="Dismiss">
+        <Text style={styles.label}>X</Text>
+      </Pressable>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   scrim: {flex: 1, justifyContent: 'flex-start', padding: 16},
   card: {backgroundColor: '#2d2d2d', borderRadius: 6, padding: 16, flexShrink: 1},
-  title: {color: '#fff', fontWeight: '600', marginBottom: 12},
+  title: {color: '#fff', fontWeight: '700'},
+  reason: {color: '#aaa', fontSize: 13, marginBottom: 12},
   input: {
     backgroundColor: '#1e1e1e',
     color: '#fff',
@@ -167,5 +178,7 @@ const styles = StyleSheet.create({
   label: {color: '#eee', fontSize: 16},
   detail: {color: '#aaa', fontSize: 13},
   progress: {position: 'absolute', left: 0, right: 0, bottom: 28, backgroundColor: '#2d2d2d', paddingHorizontal: 16, paddingVertical: 8},
-  request: {position: 'absolute', right: 8, bottom: 72, minHeight: 44, justifyContent: 'center', backgroundColor: '#0e639c', borderRadius: 4, paddingHorizontal: 16},
+  request: {position: 'absolute', right: 8, bottom: 72, minHeight: 44, flexDirection: 'row', alignItems: 'center', backgroundColor: '#0e639c', borderRadius: 4},
+  requestText: {minHeight: 44, justifyContent: 'center', paddingLeft: 16},
+  dismiss: {width: 44, height: 44, alignItems: 'center', justifyContent: 'center'},
 });
