@@ -39,7 +39,7 @@ function show(flavor: 'FULL' | 'PLAY') {
 test('full flavor shows title, versions, rendered notes and Update', () => {
   const texts = show('FULL');
   expect(texts).toEqual(
-    expect.arrayContaining(['There is a new version of BRcode', 'v0.81 (you have v0.80)', "What's new", 'Highlights', 'Update']),
+    expect.arrayContaining(['There is a new version of BRcode', 'Current: v0.80', 'New \u2192 v0.81', "What's new", 'Highlights', 'Update']),
   );
   expect(texts).not.toContain('Open Play Store');
 });

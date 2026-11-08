@@ -26,25 +26,31 @@ function Available({update}: {update: UpdateInfo}) {
     setStatus('Downloading...');
     startUpdate(update.asset!).catch((err: {code?: string}) => setStatus(ERRORS[err?.code ?? ''] ?? 'Update failed.'));
   };
+  const action =
+    update.flavor === 'PLAY' ? (
+      <Pressable style={styles.btn} accessibilityLabel="Open Play Store" onPress={() => void openExternal(PLAY_URL).catch(() => {})}>
+        <Text style={styles.btnText}>Open Play Store</Text>
+      </Pressable>
+    ) : update.asset ? (
+      <Pressable style={styles.btn} accessibilityLabel="Update BRcode" onPress={install}>
+        <Text style={styles.btnText}>Update</Text>
+      </Pressable>
+    ) : null;
   return (
     <>
-      <Text style={styles.line}>{`v${update.version} (you have v${update.current})`}</Text>
+      <View style={styles.header}>
+        <View style={styles.versions}>
+          <Text style={styles.current}>{`Current: v${update.current}`}</Text>
+          <Text style={styles.next}>{`New \u2192 v${update.version}`}</Text>
+        </View>
+        {action}
+      </View>
+      {update.flavor !== 'PLAY' && !update.asset ? <Text style={styles.line}>{`No download for this device (${update.abi})`}</Text> : null}
+      {status ? <Text style={styles.line}>{status}</Text> : null}
       <Text style={styles.section}>What's new</Text>
-      <ScrollView style={styles.notes} nestedScrollEnabled>
+      <ScrollView style={styles.notes} contentContainerStyle={styles.notesBody} nestedScrollEnabled>
         <Markdown text={update.body} />
       </ScrollView>
-      {status ? <Text style={styles.line}>{status}</Text> : null}
-      {update.flavor === 'PLAY' ? (
-        <Pressable style={styles.btn} accessibilityLabel="Open Play Store" onPress={() => void openExternal(PLAY_URL).catch(() => {})}>
-          <Text style={styles.btnText}>Open Play Store</Text>
-        </Pressable>
-      ) : update.asset ? (
-        <Pressable style={styles.btn} accessibilityLabel="Update BRcode" onPress={install}>
-          <Text style={styles.btnText}>Update</Text>
-        </Pressable>
-      ) : (
-        <Text style={styles.line}>{`No download for this device (${update.abi})`}</Text>
-      )}
     </>
   );
 }
@@ -58,6 +64,7 @@ export function UpdateDialog({autoReady}: {autoReady: boolean}) {
     <CardModal
       visible={visible}
       onClose={close}
+      scroll={result?.kind !== 'available'}
       title={result?.kind === 'available' ? 'There is a new version of BRcode' : 'Check for updates'}>
       {result?.kind === 'available' ? <Available update={result.update} /> : null}
       {result?.kind === 'current' ? <Text style={styles.line}>{`BRcode is up to date (v${BRCODE_VERSION}).`}</Text> : null}
@@ -73,17 +80,21 @@ export function UpdateDialog({autoReady}: {autoReady: boolean}) {
 
 const styles = StyleSheet.create({
   line: {color: '#ccc', marginTop: 4},
+  header: {flexDirection: 'row', alignItems: 'center'},
+  versions: {flex: 1},
+  current: {color: '#4fc1ff'},
+  next: {color: '#4ec9b0', fontWeight: '600', marginTop: 2},
+  notesBody: {padding: 12},
   section: {color: '#fff', fontWeight: '600', marginTop: 12},
-  notes: {maxHeight: Dimensions.get('window').height * 0.6, marginTop: 6},
+  notes: {maxHeight: Dimensions.get('window').height * 0.5, marginTop: 6, backgroundColor: '#181818', borderRadius: 6},
   row: {flexDirection: 'row', justifyContent: 'flex-end', marginTop: 8},
   btn: {
     minHeight: 44,
     paddingHorizontal: 20,
     justifyContent: 'center',
-    alignSelf: 'flex-start',
     backgroundColor: '#0e639c',
     borderRadius: 22,
-    marginTop: 12,
+    marginLeft: 12,
   },
   btnText: {color: '#fff', fontWeight: '600'},
   later: {minHeight: 44, paddingHorizontal: 14, justifyContent: 'center'},
