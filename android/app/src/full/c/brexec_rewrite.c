@@ -186,6 +186,71 @@ static int brcode_step(const char *path, char *const argv[], const char **npath,
   return *nargv != 0;
 }
 
+#define BRCODE_PRELOAD_NAME "libbrexec-preload"
+#define BRCODE_ENV_MAX 4096
+
+static char brcode_env_preload[BRCODE_ENV_MAX], brcode_env_files[BRCODE_ENV_MAX];
+static int brcode_env_has_preload, brcode_env_has_files;
+
+static int brcode_capture(const char *name, const char *value, char *buf) {
+  size_t nlen = strlen(name), vlen = value ? strlen(value) : 0;
+  if (!vlen || nlen + vlen + 1 >= BRCODE_ENV_MAX) return 0;
+  memcpy(buf, name, nlen);
+  memcpy(buf + nlen, value, vlen + 1);
+  return 1;
+}
+
+/* env -i and friends drop the exec layer: put LD_PRELOAD and BRCODE_FILES back (termux-exec does the same). */
+void brcode_exec_env_init(void) {
+  const char *preload = getenv("LD_PRELOAD");
+  if (!brcode_env_has_files) brcode_env_has_files = brcode_capture("BRCODE_FILES=", getenv("BRCODE_FILES"), brcode_env_files);
+  /* Only our own preload is restored; a foreign LD_PRELOAD is not ours to spread. */
+  if (!brcode_env_has_preload && preload && strstr(preload, BRCODE_PRELOAD_NAME))
+    brcode_env_has_preload = brcode_capture("LD_PRELOAD=", preload, brcode_env_preload);
+}
+
+static int brcode_env_is(const char *entry, const char *prefix) {
+  return strncmp(entry, prefix, strlen(prefix)) == 0;
+}
+
+char *const *brcode_exec_env(char *const envp[]) {
+  brcode_exec_env_init();
+  if (!brcode_env_has_files && !brcode_env_has_preload) return envp;
+  size_t n = 0;
+  int files = 0, ours = 0;
+  const char *foreign = 0;
+  for (; envp && envp[n]; n++) {
+    if (brcode_env_is(envp[n], "BRCODE_FILES=")) files = 1;
+    else if (brcode_env_is(envp[n], "LD_PRELOAD=")) {
+      if (strstr(envp[n], BRCODE_PRELOAD_NAME)) ours = 1;
+      else foreign = envp[n] + strlen("LD_PRELOAD=");
+    }
+  }
+  int add_files = brcode_env_has_files && !files;
+  int add_preload = brcode_env_has_preload && !ours;
+  if (!add_files && !add_preload) return envp;
+
+  char **out = calloc(n + 3, sizeof(char *));
+  if (!out) return envp;
+  size_t k = 0;
+  for (size_t i = 0; i < n; i++)
+    if (!(add_preload && brcode_env_is(envp[i], "LD_PRELOAD="))) out[k++] = envp[i];
+  if (add_files) out[k++] = brcode_env_files;
+  if (add_preload) {
+    char *entry = brcode_env_preload;
+    if (foreign && *foreign) {
+      size_t olen = strlen(brcode_env_preload), flen = strlen(foreign);
+      entry = malloc(olen + flen + 2);
+      if (!entry) return envp;
+      memcpy(entry, brcode_env_preload, olen);
+      entry[olen] = ':';
+      memcpy(entry + olen + 1, foreign, flen + 1);
+    }
+    out[k++] = entry;
+  }
+  return out;
+}
+
 /* Allocations live until the exec. */
 int brcode_exec_rewrite(const char *path, char *const argv[], const char **npath, char ***nargv) {
   int changed = 0;

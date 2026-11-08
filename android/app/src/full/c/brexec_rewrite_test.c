@@ -20,6 +20,7 @@
 int brcode_exec_rewrite(const char *path, char *const argv[], const char **npath, char ***nargv);
 size_t brcode_patch_trapped_syscalls(uint32_t *code, size_t words);
 const char *brcode_map_path(const char *path, char *buf, size_t size);
+char *const *brcode_exec_env(char *const envp[]);
 
 static int fails;
 
@@ -84,6 +85,7 @@ int main(void) {
   put(files, "plain", "echo hi\n");
   put(lib, "outside.sh", "#!/bin/sh\n");
   setenv("BRCODE_FILES", files, 1);
+  setenv("LD_PRELOAD", "/lib/libbrexec-preload.so", 1);
   setenv("PATH", bin, 1);
 
   snprintf(w, sizeof(w), "%s/node | %s/node %s/env-node a1", bin, bin, files);
@@ -155,7 +157,40 @@ int main(void) {
       fails++;
     }
   }
+  {
+    const char *preload = "LD_PRELOAD=/lib/libbrexec-preload.so";
+    char filesvar[700];
+    snprintf(filesvar, sizeof filesvar, "BRCODE_FILES=%s", files);
+    char *empty[] = {0};
+    char *full[] = {"A=1", (char *)preload, filesvar, 0};
+    char *foreign[] = {"LD_PRELOAD=/x.so", "A=1", 0};
+    char *const *got = brcode_exec_env(empty);
+    if (!got[0] || !got[1] || got[2] || strcmp(got[0], filesvar) != 0 || strcmp(got[1], preload) != 0) {
+      fprintf(stderr, "FAIL empty env does not get BRCODE_FILES and LD_PRELOAD\n");
+      fails++;
+    }
+    if (brcode_exec_env(NULL)[0] == 0) {
+      fprintf(stderr, "FAIL NULL env is not treated as empty\n");
+      fails++;
+    }
+    if (brcode_exec_env(full) != full) {
+      fprintf(stderr, "FAIL complete env was copied\n");
+      fails++;
+    }
+    got = brcode_exec_env(foreign);
+    int seen = 0, dup = 0;
+    for (size_t i = 0; got[i]; i++) {
+      if (strncmp(got[i], "LD_PRELOAD=", 11) == 0) {
+        seen++;
+        dup += strcmp(got[i], "LD_PRELOAD=/lib/libbrexec-preload.so:/x.so") != 0;
+      }
+    }
+    if (seen != 1 || dup) {
+      fprintf(stderr, "FAIL foreign LD_PRELOAD is not appended after ours\n");
+      fails++;
+    }
+  }
   if (fails) return 1;
-  printf("brexec rewrite: 14 cases ok\n");
+  printf("brexec rewrite: 18 cases ok\n");
   return 0;
 }

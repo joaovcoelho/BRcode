@@ -99,6 +99,7 @@ EOF
   # The exec layer (brexec_rewrite.c). musl's execvp and posix_spawn go through execve.
   sed -e 's#^int brcode_exec_rewrite#hidden int brcode_exec_rewrite#' -e 's#^char \*brcode_which#hidden char *brcode_which#' \
     -e 's#^const char \*brcode_map_path#hidden const char *brcode_map_path#' \
+    -e 's#^void brcode_exec_env_init#hidden void brcode_exec_env_init#' -e 's#^char \*const \*brcode_exec_env#hidden char *const *brcode_exec_env#' \
     -e "s#^\\#include <fcntl.h>#\\#include <features.h>\\n\\#define BRCODE_ALPINE_ROOT \"$ALPINE\"\\n&#" \
     "$repo/android/app/src/full/c/brexec_rewrite.c" > "$src/musl/src/process/brcode_exec_rewrite.c"
   # A program started as "ld.so program" sees the loader as /proc/self/exe, so a self re-exec
@@ -111,6 +112,7 @@ EOF
 #include "syscall.h"
 
 hidden int brcode_exec_rewrite(const char *path, char *const argv[], const char **npath, char ***nargv);
+hidden char *const *brcode_exec_env(char *const envp[]);
 
 static char loaded_program[PATH_MAX];
 
@@ -134,14 +136,14 @@ int execve(const char *path, char *const argv[], char *const envp[])
 	char **na;
 	path = self_reexec_target(path);
 	if (brcode_exec_rewrite(path, argv, &np, &na))
-		return syscall(SYS_execve, np, na, envp);
-	return syscall(SYS_execve, path, argv, envp);
+		return syscall(SYS_execve, np, na, brcode_exec_env(envp));
+	return syscall(SYS_execve, path, argv, brcode_exec_env(envp));
 }
 EOF
   sed -i.orig -e 's#^\#include <fcntl.h>$#&\nhidden void __brcode_set_loaded_program(const char *);#' \
     -e 's#^\t\tapp.name = argv\[0\];$#&\n\t\t__brcode_set_loaded_program(argv[0]);#' "$src/musl/ldso/dynlink.c"
   [ "$(grep -c __brcode_set_loaded_program "$src/musl/ldso/dynlink.c")" = 2 ] || { echo "loaded program patch did not apply"; exit 1; }
-  [ "$(grep -c '^hidden' "$src/musl/src/process/brcode_exec_rewrite.c")" = 3 ] || { echo "exec layer patch did not apply"; exit 1; }
+  [ "$(grep -c '^hidden' "$src/musl/src/process/brcode_exec_rewrite.c")" = 5 ] || { echo "exec layer patch did not apply"; exit 1; }
   # BRcode's Linux file layout (brcode_map_path): every path musl passes to the kernel, its loader's
   # included, goes through the map, so Alpine packages find /usr, /lib and /etc under $ALPINE.
   cat > "$src/musl/src/internal/brcode_path.h" <<'EOF'
