@@ -14,11 +14,12 @@ for lib in libbrexec.so ld-musl-aarch64.so.1 ld-musl-x86_64.so.1 libld-musl.so l
   fi
 done
 
+# Play must never install APKs: the manifest is binary in the APK, so check the dex for the installer too.
 # FlavorSupport in play is the stub (HAS_LOADER=false); brexec/loader class names must be absent from the dex.
 dex=$(mktemp -d)
 trap 'rm -rf "$dex"' EXIT
 unzip -o -q "$apk" 'classes*.dex' -d "$dex" || true
-if grep -aqE 'libbrexec|brexecMain|BrexecLoader' "$dex"/*.dex 2>/dev/null; then
+if grep -aqE 'libbrexec|brexecMain|BrexecLoader|UpdateInstaller|PackageInstaller|REQUEST_INSTALL_PACKAGES' "$dex"/*.dex 2>/dev/null; then
   echo "play APK dex references the loader"
   fail=1
 fi

@@ -16,7 +16,7 @@ export type AppDirs = {
   nativeLibDir: string;
 };
 
-export type Capabilities = {loader: boolean};
+export type Capabilities = {loader: boolean; abi: string};
 
 /** What this device needs for long-running sessions (minSdk 31 to targetSdk 36). */
 export type DeviceCheck = {
@@ -38,6 +38,11 @@ export interface Spec extends TurboModule {
   deviceCheck(): DeviceCheck;
   /** kind: notifications | battery | autostart | developer. Falls back to the app's info screen. */
   openDeviceSetting(kind: string): Promise<void>;
+  /**
+   * Full flavor: downloads the APK, checks sha256 and the signing certificate, then starts the install.
+   * Rejects with CHECKSUM, SIGNATURE, PERMISSION, NETWORK or UNSUPPORTED (always in the play flavor).
+   */
+  installUpdate(url: string, sha256: string): Promise<void>;
   /** Hands a webview's HTML and its allowed local folders to the native interceptor. */
   registerWebview(handle: string, html: string, roots: Array<string>): void;
   /** Drops what registerWebview stored for this handle. */
