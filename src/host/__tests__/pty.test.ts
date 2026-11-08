@@ -75,6 +75,8 @@ const ENV = {
   ENV: `${FILES}/etc/mkshrc`,
   BRCODE_RC: `${FILES}/etc/bashrc`,
   TERM: 'xterm-256color',
+  // An entry with a cursor-up capability, so readline wraps long input lines instead of scrolling them.
+  TERMCAP: expect.stringMatching(/^xterm-256color\|.*:up=\\E\[A:/),
   PYTHONHOME: `${FILES}/python`,
   SSL_CERT_FILE: `${FILES}/etc/cacert.pem`,
 };
