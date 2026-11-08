@@ -5,82 +5,14 @@
  */
 
 import React, {useState} from 'react';
-import {Image, Pressable, StyleSheet, Text, View} from 'react-native';
+import {Image, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {marked} from '../../vendor/vscode/src/vs/base/common/marked/marked';
+import {openExternal} from '../host/app';
 import type {MarketplaceDetail} from '../host/marketplace';
 
 export const UNVERIFIED_LINE = 'Unverified publisher: the registry has not verified who publishes this extension.';
 export const COMPAT_NOTICE =
   'Some extensions may not work on BRcode. Being able to install an extension does not mean it works here. Test it yourself before relying on it, and review what it does.';
-
-type Block = {kind: 'h' | 'p' | 'li' | 'code' | 'img'; text: string; url?: string};
-
-const IMG = /!\[([^\]]*)\]\(\s*([^)\s]+)[^)]*\)|<img\b[^>]*>/gi;
-
-/**
- * README markdown to blocks for plain RN Text (no WebView, no JS): headings, paragraphs, list
- * items, fenced code, and images (markdown or <img>) as their own blocks so they load only on tap.
- * ponytail: inline emphasis and links render as plain text, tables as their raw lines.
- */
-export function parseMarkdown(md: string): Block[] {
-  const out: Block[] = [];
-  let para: string[] = [];
-  let code: string[] | null = null;
-  const flush = () => {
-    const text = inline(para.join(' '));
-    if (text) {
-      out.push({kind: 'p', text});
-    }
-    para = [];
-  };
-  for (const line of md.replace(/\r/g, '').split('\n')) {
-    if (line.trimStart().startsWith('```')) {
-      if (code) {
-        out.push({kind: 'code', text: code.join('\n')});
-        code = null;
-      } else {
-        flush();
-        code = [];
-      }
-      continue;
-    }
-    if (code) {
-      code.push(line);
-      continue;
-    }
-    for (const m of line.matchAll(IMG)) {
-      const url = m[2] ?? /\bsrc\s*=\s*["']([^"']+)/i.exec(m[0])?.[1];
-      if (url) {
-        flush();
-        out.push({kind: 'img', text: m[1] ?? /\balt\s*=\s*["']([^"']*)/i.exec(m[0])?.[1] ?? '', url});
-      }
-    }
-    const rest = line.replace(IMG, '');
-    const h = /^\s{0,3}#{1,6}\s+(.*)$/.exec(rest);
-    const li = /^\s*(?:[-*+]|\d+\.)\s+(.*)$/.exec(rest);
-    if (h || li) {
-      flush();
-      out.push({kind: h ? 'h' : 'li', text: inline((h ?? li)![1])});
-    } else if (!inline(rest)) {
-      flush();
-    } else {
-      para.push(rest.trim());
-    }
-  }
-  flush();
-  return out;
-}
-
-function inline(s: string): string {
-  return s
-    .replace(/<[^>]*>/g, '')
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/\*\*|__|`/g, '')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&amp;/g, '&')
-    .trim();
-}
 
 function RemoteImage({alt, url}: {alt: string; url: string}): React.JSX.Element {
   const [on, setOn] = useState(false);
@@ -93,18 +25,146 @@ function RemoteImage({alt, url}: {alt: string; url: string}): React.JSX.Element 
   );
 }
 
+// marked's token union has no usable common shape; the token kinds are handled by `type` below.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Tok = Record<string, any>;
+
+const IMG_TAG = /<img\b[^>]*>/gi;
+const SAFE_LINK = /^(https?:|mailto:)/i;
+const HEADING_SIZE = [22, 20, 18, 16, 15, 14];
+
+const decode = (s: string): string =>
+  s.replace(/&(amp|lt|gt|quot|#39);/g, (_, e: string) => ({amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'"})[e]!);
+
+const attr = (tag: string, name: string): string | undefined =>
+  new RegExp(`\\b${name}\\s*=\\s*["']([^"']*)`, 'i').exec(tag)?.[1];
+
+/** Images in a token tree (markdown or <img>), found so they load only on tap. */
+function imagesOf(tokens: Tok[]): {alt: string; url: string}[] {
+  return tokens.flatMap(t => {
+    if (t.type === 'image') {
+      return [{alt: t.text, url: t.href}];
+    }
+    if (t.type === 'html') {
+      return [...t.raw.matchAll(IMG_TAG)].flatMap(m => {
+        const url = attr(m[0], 'src');
+        return url ? [{alt: attr(m[0], 'alt') ?? '', url}] : [];
+      });
+    }
+    return t.tokens ? imagesOf(t.tokens) : [];
+  });
+}
+
+function inline(tokens: Tok[], onLink: (url: string) => void): React.ReactNode[] {
+  return tokens.map((t, i) => {
+    const kids = () => inline(t.tokens ?? [], onLink);
+    switch (t.type) {
+      case 'image':
+        return null;
+      case 'html':
+        return <Text key={i}>{t.raw.replace(IMG_TAG, '')}</Text>;
+      case 'strong':
+        return <Text key={i} style={styles.bold}>{kids()}</Text>;
+      case 'em':
+        return <Text key={i} style={styles.italic}>{kids()}</Text>;
+      case 'del':
+        return <Text key={i} style={styles.strike}>{kids()}</Text>;
+      case 'codespan':
+        return <Text key={i} style={styles.codespan}>{decode(t.text)}</Text>;
+      case 'br':
+        return '\n';
+      case 'link':
+        return SAFE_LINK.test(t.href) ? (
+          <Text key={i} style={styles.mdLink} accessibilityLabel={`Open link ${t.href}`} onPress={() => onLink(t.href)}>
+            {kids()}
+          </Text>
+        ) : (
+          <Text key={i}>{kids()}</Text>
+        );
+      default:
+        return t.tokens ? <Text key={i}>{kids()}</Text> : <Text key={i}>{decode(t.text ?? t.raw)}</Text>;
+    }
+  });
+}
+
+function InlineBlock({tokens, style, onLink}: {tokens: Tok[]; style: object; onLink: (url: string) => void}) {
+  return (
+    <>
+      <Text style={style}>{inline(tokens, onLink)}</Text>
+      {imagesOf(tokens).map((im, i) => (
+        <RemoteImage key={i} alt={im.alt} url={im.url} />
+      ))}
+    </>
+  );
+}
+
+function Blocks({tokens, onLink}: {tokens: Tok[]; onLink: (url: string) => void}): React.JSX.Element {
+  return (
+    <>
+      {tokens.map((t, i) => {
+        switch (t.type) {
+          case 'heading':
+            return <InlineBlock key={i} tokens={t.tokens} style={[styles.h, {fontSize: HEADING_SIZE[t.depth - 1]}]} onLink={onLink} />;
+          case 'paragraph':
+          case 'text':
+            return <InlineBlock key={i} tokens={t.tokens ?? [t]} style={styles.p} onLink={onLink} />;
+          case 'html':
+            return <InlineBlock key={i} tokens={[t]} style={styles.p} onLink={onLink} />;
+          case 'blockquote':
+            return (
+              <View key={i} style={styles.quote}>
+                <Blocks tokens={t.tokens} onLink={onLink} />
+              </View>
+            );
+          case 'list':
+            return (
+              <View key={i} style={styles.list}>
+                {t.items.map((item: Tok, n: number) => (
+                  <View key={n} style={styles.item}>
+                    <Text style={styles.p}>{t.ordered ? `${(t.start || 1) + n}.` : '•'}</Text>
+                    <View style={styles.itemBody}>
+                      <Blocks tokens={item.tokens} onLink={onLink} />
+                    </View>
+                  </View>
+                ))}
+              </View>
+            );
+          case 'code':
+            return (
+              <ScrollView key={i} horizontal style={styles.codeBox}>
+                <Text style={styles.code}>{t.text}</Text>
+              </ScrollView>
+            );
+          case 'hr':
+            return <View key={i} style={styles.hr} />;
+          case 'table':
+            return (
+              <ScrollView key={i} horizontal>
+                <View>
+                  {[t.header, ...t.rows].map((cells: Tok[], r: number) => (
+                    <View key={r} style={styles.tableRow}>
+                      {cells.map((c, n) => (
+                        <Text key={n} style={[styles.p, styles.cell, c.header ? styles.bold : null]}>
+                          {inline(c.tokens, onLink)}
+                        </Text>
+                      ))}
+                    </View>
+                  ))}
+                </View>
+              </ScrollView>
+            );
+          default:
+            return null;
+        }
+      })}
+    </>
+  );
+}
+
 export function Markdown({text}: {text: string}): React.JSX.Element {
   return (
     <View testID="extension-readme">
-      {parseMarkdown(text).map((b, i) =>
-        b.kind === 'img' ? (
-          <RemoteImage key={i} alt={b.text} url={b.url!} />
-        ) : (
-          <Text key={i} style={b.kind === 'h' ? styles.h : b.kind === 'code' ? styles.code : styles.p}>
-            {b.kind === 'li' ? `• ${b.text}` : b.text}
-          </Text>
-        ),
-      )}
+      <Blocks tokens={marked.lexer(text)} onLink={url => openExternal(url).catch(() => {})} />
     </View>
   );
 }
@@ -186,9 +246,22 @@ const styles = StyleSheet.create({
   action: {minHeight: 44, justifyContent: 'center', alignItems: 'center', backgroundColor: '#0e639c', marginVertical: 8},
   busy: {opacity: 0.5},
   actionText: {color: '#fff', fontSize: 15},
-  h: {color: '#eee', fontSize: 17, marginTop: 12},
+  h: {color: '#eee', marginTop: 12, fontWeight: 'bold'},
+  mdLink: {color: '#3794ff', textDecorationLine: 'underline'},
+  bold: {fontWeight: 'bold'},
+  italic: {fontStyle: 'italic'},
+  strike: {textDecorationLine: 'line-through'},
+  codespan: {fontFamily: 'monospace', backgroundColor: '#252526'},
+  quote: {borderLeftWidth: 3, borderLeftColor: '#555', paddingLeft: 8, marginTop: 6},
+  list: {marginTop: 4, marginLeft: 8},
+  item: {flexDirection: 'row', gap: 6},
+  itemBody: {flex: 1},
+  codeBox: {backgroundColor: '#252526', marginTop: 6},
+  hr: {height: StyleSheet.hairlineWidth, backgroundColor: '#555', marginVertical: 8},
+  tableRow: {flexDirection: 'row'},
+  cell: {width: 120, marginRight: 8},
   p: {color: '#ccc', fontSize: 14, marginTop: 6},
-  code: {color: '#d4d4d4', fontFamily: 'monospace', fontSize: 13, backgroundColor: '#252526', padding: 6, marginTop: 6},
+  code: {color: '#d4d4d4', fontFamily: 'monospace', fontSize: 13, padding: 6},
   img: {width: '100%', height: 160, marginTop: 6},
   imgSlot: {minHeight: 44, justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth, borderColor: '#555', paddingHorizontal: 8, marginTop: 6},
 });
