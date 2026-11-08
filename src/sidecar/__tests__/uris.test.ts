@@ -32,7 +32,7 @@ describe('inbound brcode:// links', () => {
   });
 
   test('createAppUri gives a brcode uri and counts as asked for', async () => {
-    const {h, deliver, inbound, mod} = fresh();
+    const {h, deliver, inbound} = fresh();
     await h['MainThreadUrls.$registerUriHandler'](3, 'pub.ext', 'Ext');
     await expect(h['MainThreadUrls.$createAppUri']({scheme: 'vscode', authority: 'pub.ext', path: '/cb'})).resolves.toEqual({scheme: 'brcode', authority: 'pub.ext', path: '/cb'});
     await expect(inbound(link)).resolves.toEqual({status: 'delivered'});
@@ -40,7 +40,7 @@ describe('inbound brcode:// links', () => {
   });
 
   test('a link nobody asked for needs a confirm, then is delivered', async () => {
-    const {h, deliver, inbound, mod} = fresh();
+    const {h, deliver, inbound} = fresh();
     await h['MainThreadUrls.$registerUriHandler'](7, 'pub.ext', 'Ext');
     await expect(inbound(link)).resolves.toEqual({status: 'confirm', extension: 'Ext'});
     expect(deliver).not.toHaveBeenCalled();
@@ -80,7 +80,7 @@ describe('inbound brcode:// links', () => {
   });
 
   test('an unregistered handler and other schemes are dropped', async () => {
-    const {h, inbound, mod} = fresh();
+    const {h, inbound} = fresh();
     await h['MainThreadUrls.$registerUriHandler'](7, 'pub.ext', 'Ext');
     await h['MainThreadUrls.$unregisterUriHandler'](7);
     await expect(inbound(link, true)).resolves.toEqual({status: 'none'});
