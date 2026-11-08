@@ -42,7 +42,7 @@ test('the sign-in alert names the extension and the provider', async () => {
   showNextRequest();
   await new Promise(resolve => setImmediate(resolve));
   expect(alert.mock.calls[0][0]).toBe('Ext: sign in?');
-  expect(alert.mock.calls[0][1]).toBe('Ext wants to sign in with GitHub. It gets access to your GitHub account.');
+  expect(alert.mock.calls[0][1]).toBe('"Ext" wants to sign in with GitHub. It gets access to your GitHub account.');
   (alert.mock.calls[0][2] as any)[0].onPress();
   await expect(answer).resolves.toBe(false);
   alert.mockRestore();

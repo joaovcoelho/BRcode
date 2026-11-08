@@ -9,6 +9,7 @@
 import {Alert} from 'react-native';
 import {clipboard, openExternal} from './app';
 import {whenScreenFree, whenUserAsks, type ExtensionRequest} from '../services/panels';
+import {safeName} from '../services/extensionName';
 import {UNKNOWN_EXTENSION} from './quickInput';
 
 const prompt = async (request: ExtensionRequest, title: string, text: string, accept: string) => {
@@ -35,7 +36,7 @@ const askConsent = (extensionName: string, provider: string, extensionId?: strin
   prompt(
     signIn(`Sign in with ${provider}`, extensionName, extensionId),
     `${extensionName}: sign in?`,
-    `${extensionName} wants to sign in with ${provider}. It gets access to your ${provider} account.`,
+    `"${extensionName}" wants to sign in with ${provider}. It gets access to your ${provider} account.`,
     'Allow',
   );
 const askContinue = (message: string) => prompt(signIn(message), 'Continue?', message, 'Continue');
@@ -64,7 +65,7 @@ export async function authConsent(args: any, confirm = askConsent): Promise<bool
   if (!isText(args?.provider)) {
     return false;
   }
-  const name = isText(args.extensionName) ? args.extensionName : UNKNOWN_EXTENSION;
+  const name = safeName(isText(args.extensionName) ? args.extensionName : UNKNOWN_EXTENSION);
   const id = isText(args.extensionId) ? args.extensionId : undefined;
   return confirm(name, args.provider, id);
 }

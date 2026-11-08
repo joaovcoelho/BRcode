@@ -262,7 +262,7 @@ export function EditorShell() {
     }
   }, [focusedExtension]);
   useEffect(() => {
-    useExtensionFocus.setState({ extensionsOpen: sidebarOpen && activeActivity === 'extensions' });
+    useExtensionFocus.setState({ drawerOpen: sidebarOpen, extensionsOpen: sidebarOpen && activeActivity === 'extensions' });
   }, [sidebarOpen, activeActivity]);
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();

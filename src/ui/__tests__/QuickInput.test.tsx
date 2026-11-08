@@ -111,7 +111,7 @@ test('without an extension id the chip opens the prompt, which shows the name an
     await tick();
     chip = ReactTestRenderer.create(<ExtensionRequests />);
   });
-  expect(JSON.stringify(chip.toJSON())).toContain('Ext needs your input');
+  expect(JSON.stringify(chip.toJSON())).toContain('needs your input');
   await openChip(chip);
   expect(useExtensionPrompts.getState().prompt?.kind).toBe('input');
   expect(chip.toJSON()).toBeNull();
@@ -168,16 +168,44 @@ test('the extension page lists a waiting request and Respond opens the prompt', 
 
 test('the chip is red for an error message and hidden while the Extensions drawer is open', async () => {
   usePanels.setState({open: 0, waiting: [], chipHidden: false, direct: {until: 0}});
-  useExtensionFocus.setState({extensionsOpen: false});
+  useExtensionFocus.setState({drawerOpen: false});
   let chip!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     void showMessage({severity: 3, message: 'Broke', extensionName: 'Ext'}, jest.fn());
     await tick();
     chip = ReactTestRenderer.create(<ExtensionRequests />);
   });
-  expect(JSON.stringify(chip.toJSON())).toContain('Ext reported a problem');
+  expect(JSON.stringify(chip.toJSON())).toContain('reported a problem');
   expect(JSON.stringify(chip.toJSON())).toContain('#c72e2e');
-  ReactTestRenderer.act(() => useExtensionFocus.setState({extensionsOpen: true}));
+  ReactTestRenderer.act(() => useExtensionFocus.setState({drawerOpen: true}));
   expect(chip.toJSON()).toBeNull();
-  ReactTestRenderer.act(() => useExtensionFocus.setState({extensionsOpen: false}));
+  ReactTestRenderer.act(() => useExtensionFocus.setState({drawerOpen: false}));
+});
+
+test('a long name is shortened on the chip and the arrow shows the capped full name', async () => {
+  usePanels.setState({open: 0, waiting: [], chipHidden: false, direct: {until: 0}});
+  useExtensionFocus.setState({drawerOpen: false});
+  const long = 'N'.repeat(200);
+  let chip!: ReactTestRenderer.ReactTestRenderer;
+  await ReactTestRenderer.act(async () => {
+    void showMessage({severity: 3, message: 'Broke', extensionName: long}, jest.fn());
+    await tick();
+    chip = ReactTestRenderer.create(<ExtensionRequests />);
+  });
+  expect(JSON.stringify(chip.toJSON())).toContain(`${'N'.repeat(21)}…`);
+  expect(JSON.stringify(chip.toJSON())).not.toContain('N'.repeat(30));
+  ReactTestRenderer.act(() => chip.root.findByProps({accessibilityLabel: 'Show full name'}).props.onPress());
+  expect(JSON.stringify(chip.toJSON())).toContain(`${'N'.repeat(59)}…`);
+  expect(JSON.stringify(chip.toJSON())).not.toContain('N'.repeat(60));
+});
+
+test('a short name shows no arrow', async () => {
+  usePanels.setState({open: 0, waiting: [], chipHidden: false, direct: {until: 0}});
+  let chip!: ReactTestRenderer.ReactTestRenderer;
+  await ReactTestRenderer.act(async () => {
+    void showMessage({severity: 3, message: 'Broke', extensionName: 'Claude Code'}, jest.fn());
+    await tick();
+    chip = ReactTestRenderer.create(<ExtensionRequests />);
+  });
+  expect(chip.root.findAllByProps({accessibilityLabel: 'Show full name'})).toHaveLength(0);
 });

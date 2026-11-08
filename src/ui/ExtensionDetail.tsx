@@ -7,6 +7,7 @@
 import React, {useState} from 'react';
 import {Image, Pressable, StyleSheet, Text, View} from 'react-native';
 import type {MarketplaceDetail} from '../host/marketplace';
+import {ExtensionName} from './ExtensionName';
 import {showRequest, usePanels, type ExtensionRequest} from '../services/panels';
 
 export const UNVERIFIED_LINE = 'Unverified publisher: the registry has not verified who publishes this extension.';
@@ -153,7 +154,7 @@ export function AttentionCard({extensionId}: {extensionId?: string}): React.JSX.
       {waiting.map(w => (
         <View key={w.id} style={styles.attentionRow}>
           <Text style={styles.attentionText}>
-            <Text style={styles.title}>{w.request.extensionName}</Text>
+            <ExtensionName>{w.request.extensionName}</ExtensionName>
             {'\n'}
             {kindLabel(w.request)}: {w.request.reason}
           </Text>

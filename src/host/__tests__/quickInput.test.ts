@@ -78,3 +78,10 @@ test('the request names the extension, or "An extension" when it is missing', as
   expect([named.extensionId, named.extensionName]).toEqual(['a.b', 'Named']);
   expect(unnamed.extensionName).toBe('An extension');
 });
+
+test('a 500 character extension name is capped before it reaches the store', async () => {
+  void inputBox({extensionId: 'a.b', extensionName: 'x'.repeat(500)});
+  await tick();
+  const {extensionName} = usePanels.getState().waiting[0].request;
+  expect(extensionName).toHaveLength(60);
+});

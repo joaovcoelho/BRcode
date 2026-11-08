@@ -5,6 +5,7 @@
  */
 
 import {create} from 'zustand';
+import {safeName} from '../services/extensionName';
 import {whenScreenFree, whenUserAsks, type ExtensionRequest} from '../services/panels';
 
 export type PickItem = {handle: number; label: string; description?: string; detail?: string; picked?: boolean};
@@ -30,7 +31,7 @@ export function text(value: unknown): string | undefined {
 export const UNKNOWN_EXTENSION = 'An extension';
 
 export function who(a: Record<string, unknown>): Pick<ExtensionRequest, 'extensionId' | 'extensionName'> {
-  return {extensionId: text(a.extensionId), extensionName: text(a.extensionName) ?? UNKNOWN_EXTENSION};
+  return {extensionId: text(a.extensionId), extensionName: safeName(text(a.extensionName) ?? UNKNOWN_EXTENSION)};
 }
 
 export async function open<T>(

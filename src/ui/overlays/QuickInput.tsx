@@ -5,10 +5,12 @@
  */
 
 import {useState} from 'react';
-import {Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
+import {Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View} from 'react-native';
 import {useExtensionPrompts, type PickItem, type Prompt} from '../../host/quickInput';
 import {useExtensionFocus} from '../../services/extensionFocus';
+import {safeName, shortName} from '../../services/extensionName';
 import {hideChip, showRequest, usePanels} from '../../services/panels';
+import {ExtensionName} from '../ExtensionName';
 import {SafeModal} from './SafeModal';
 
 type Pick = Extract<Prompt, {kind: 'pick'}>;
@@ -25,7 +27,7 @@ function Card(props: {extensionName: string; reason: string; onDismiss: () => vo
     <SafeModal visible onRequestClose={props.onDismiss}>
       <Pressable style={styles.scrim} onPress={props.onDismiss}>
         <Pressable style={styles.card} onPress={() => undefined}>
-          <Text style={styles.title}>{props.extensionName}</Text>
+          <ExtensionName>{props.extensionName}</ExtensionName>
           <Text style={styles.reason}>{props.reason}</Text>
           {props.children}
         </Pressable>
@@ -167,8 +169,10 @@ export function ExtensionRequests() {
   const count = usePanels(s => s.waiting.length);
   const hidden = usePanels(s => s.chipHidden);
   const waiting = usePanels(s => s.waiting);
-  const extensionsOpen = useExtensionFocus(s => s.extensionsOpen);
-  if (!first || hidden || extensionsOpen) {
+  const drawerOpen = useExtensionFocus(s => s.drawerOpen);
+  const [expanded, setExpanded] = useState(false);
+  const {width} = useWindowDimensions();
+  if (!first || hidden || drawerOpen) {
     return null;
   }
   const {extensionId, extensionName, kind} = first.request;
@@ -178,14 +182,26 @@ export function ExtensionRequests() {
     : newest.severity === 'warning'
       ? WARNING_COLOR
       : undefined;
-  const label =
-    count > 1 ? `${count} extensions need your input` : kind === 'message' ? `${extensionName} reported a problem` : `${extensionName} needs your input`;
+  const shortened = shortName(extensionName) !== safeName(extensionName);
+  const shownName = expanded ? safeName(extensionName) : shortName(extensionName);
+  const suffix = kind === 'message' ? 'reported a problem' : 'needs your input';
   const open = () => (extensionId ? useExtensionFocus.getState().focus(extensionId) : showRequest(first.id));
   return (
-    <View style={[styles.request, color ? {backgroundColor: color} : null]}>
+    <View style={[styles.request, {maxWidth: width - 16}, color ? {backgroundColor: color} : null]}>
       <Pressable style={styles.requestText} onPress={open} accessibilityRole="button" accessibilityLabel="Open extension request">
-        <Text style={styles.label}>{label}</Text>
+        {count > 1 ? (
+          <Text style={styles.label}>{count} extensions need your input</Text>
+        ) : (
+          <Text style={styles.label} numberOfLines={expanded ? 2 : 1}>
+            <ExtensionName numberOfLines={expanded ? 2 : 1}>{shownName}</ExtensionName> {suffix}
+          </Text>
+        )}
       </Pressable>
+      {count === 1 && shortened ? (
+        <Pressable style={styles.dismiss} onPress={() => setExpanded(e => !e)} accessibilityRole="button" accessibilityLabel="Show full name">
+          <Text style={styles.label}>{expanded ? '▾' : '▸'}</Text>
+        </Pressable>
+      ) : null}
       <Pressable style={styles.dismiss} onPress={hideChip} accessibilityRole="button" accessibilityLabel="Dismiss">
         <Text style={styles.label}>X</Text>
       </Pressable>
@@ -212,6 +228,6 @@ const styles = StyleSheet.create({
   detail: {color: '#aaa', fontSize: 13},
   progress: {position: 'absolute', left: 0, right: 0, bottom: 28, backgroundColor: '#2d2d2d', paddingHorizontal: 16, paddingVertical: 8},
   request: {position: 'absolute', right: 8, bottom: 72, minHeight: 44, flexDirection: 'row', alignItems: 'center', backgroundColor: '#0e639c', borderRadius: 4},
-  requestText: {minHeight: 44, justifyContent: 'center', paddingLeft: 16},
+  requestText: {minHeight: 44, justifyContent: 'center', paddingLeft: 16, flexShrink: 1},
   dismiss: {width: 44, height: 44, alignItems: 'center', justifyContent: 'center'},
 });
