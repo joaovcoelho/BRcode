@@ -94,7 +94,7 @@ export function authHandlers(
         return sessions[0];
       }
       if (options.createIfNone || options.forceNewSession) {
-        const ok = await ask('authConsent', {extensionName, provider: providers.get(providerId)?.label}, USER_TIMEOUT_MS);
+        const ok = await ask('authConsent', {extensionName, extensionId, provider: providers.get(providerId)?.label}, USER_TIMEOUT_MS);
         if (ok !== true) {
           throw new Error('User did not consent to login.');
         }

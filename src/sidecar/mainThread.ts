@@ -25,6 +25,8 @@ export type ActorContext = {
   inventory: Map<string, FallbackHit>;
   /** Extra real handlers keyed `Sid.$method` (features.ts). */
   extra?: Record<string, Handler>;
+  /** hostRequest: asks the app and waits for the answer. */
+  ask?: (name: string, args: unknown, timeoutMs: number) => Promise<unknown>;
 };
 
 
@@ -61,6 +63,31 @@ function emptyValue(kind: string, args: unknown[]): unknown {
   return kind === 'array' ? [] : kind === 'false' ? false : kind === 'uriArg0' ? args[0] : undefined;
 }
 
+type MessageOptions = {source?: {identifier?: {value?: string}; label?: string}; detail?: string} | undefined;
+type MessageCommand = {title: string; isCloseAffordance: boolean; handle: number};
+
+// The message text is never logged: it can hold user data.
+function showMessage(ctx: ActorContext, severity: number, message: string, options: MessageOptions, commands: MessageCommand[]): Promise<number | undefined> | undefined {
+  ctx.log(`message shown (${severity}) from ${options?.source?.identifier?.value ?? 'unknown'}`);
+  if (!ctx.ask) {
+    return undefined;
+  }
+  const items = commands.filter(c => !c.isCloseAffordance).map(c => ({title: c.title, handle: c.handle}));
+  const answer = ctx.ask('showMessage', {
+    severity,
+    message,
+    detail: options?.detail,
+    extensionId: options?.source?.identifier?.value,
+    extensionName: options?.source?.label,
+    items,
+  }, 10 * 60_000) as Promise<number | undefined>;
+  if (items.length === 0) {
+    answer.catch(() => {});
+    return undefined;
+  }
+  return answer.then(h => (typeof h === 'number' ? h : undefined), () => undefined);
+}
+
 function realHandlers(ctx: ActorContext): Record<string, Handler> {
   return {
     'MainThreadWindow.$getInitialState': () => ({isFocused: true, isActive: true}),
@@ -79,8 +106,8 @@ function realHandlers(ctx: ActorContext): Record<string, Handler> {
       ctx.log(`activation failed: ${idOf(id)}: ${errorText(err)}`),
     'MainThreadExtensionService.$onExtensionRuntimeError': (id: unknown, err: unknown) =>
       ctx.log(`runtime error: ${idOf(id)}: ${errorText(err)}`),
-    // ponytail: messages are logged, never shown; the first button is never picked. U7 adds UI.
-    'MainThreadMessageService.$showMessage': (_severity: number, message: string) => ctx.log(`message: ${message}`),
+    'MainThreadMessageService.$showMessage': (severity: number, message: string, options: MessageOptions, commands: MessageCommand[]) =>
+      showMessage(ctx, severity, message, options, commands),
   };
 }
 

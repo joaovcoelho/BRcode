@@ -44,6 +44,7 @@ import {featureHandlers, isFeatureRequest, learnLanguages, openLanguages, provid
 import {createHostRequests} from './hostRequest.js';
 import {createActors, type FallbackHit} from './mainThread.js';
 import {secretHandlers} from './secrets.js';
+import {clearPendingQuickPicks, quickInputHandlers} from './quickInput.js';
 import {createStorage, type ExtensionStorage} from './state.js';
 import {handleInboundUri, windowHandlers} from './uris.js';
 import {isWebviewRequest, webviewHandlers, webviewRequest} from './webviews.js';
@@ -156,12 +157,16 @@ const configData = (runnable: Json[]) => ({
 
 function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: string, name: string, state: ExtensionStorage): RPCProtocol {
   const r = new RPCProtocol(protocol);
-  const actor = createActors({log, commands, inventory, onActivated: id => emit({type: 'activated', id}), extra: {
+  const actor = createActors({log, commands, inventory, ask: hostRequest, onActivated: id => emit({type: 'activated', id}), extra: {
     ...featureHandlers(emit),
     ...webviewHandlers(emit),
     ...windowHandlers(hostRequest, externalText, log),
     ...authHandlers(hostRequest, () => r.getProxy(ExtHostContext.ExtHostAuthentication) as never, event => r.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(event, 1 /* ActivationKind.Immediate */), path.join(dto.stateDir, 'auth-allowed.json'), log),
     ...secretHandlers(hostRequest, () => r.getProxy(ExtHostContext.ExtHostSecretState) as never),
+    ...quickInputHandlers(hostRequest, log, id => {
+      const e = running.find(x => idOf(x).toLowerCase() === id.toLowerCase());
+      return (e?.displayName || e?.name) as string | undefined;
+    }),
   }});
   for (const id of Object.values(MainContext)) {
     r.set(id, actor(id.sid) as never);
@@ -224,6 +229,7 @@ function start(dto: StartDTO): void {
         VSCODE_ESM_ENTRYPOINT: 'vs/workbench/api/node/extensionHostProcess',
         VSCODE_EXTHOST_IPC_HOOK: socketPath,
         VSCODE_HANDLES_UNCAUGHT_ERRORS: 'true',
+        BRCODE_EXTENSIONS_DIR: dto.extensionsDir,
       },
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     });
@@ -235,6 +241,7 @@ function start(dto: StartDTO): void {
       log(`extension host exited (${code ?? signal})`);
       logInventory();
       hostRequests.rejectAll('extension host exited');
+      clearPendingQuickPicks();
       exitAfterFlush(1);
     });
   });
@@ -377,6 +384,7 @@ process.stdin.on('data', (chunk: string) => {
 // Hermes went away (kill or app death): take the host down with us.
 process.stdin.on('end', () => {
   hostRequests.rejectAll('stdin closed');
+  clearPendingQuickPicks();
   host?.removeAllListeners('exit'); // exit 0 here, not 1 from the host exit handler
   host?.kill();
   exitAfterFlush(0);

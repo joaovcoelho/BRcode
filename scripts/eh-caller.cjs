@@ -1,0 +1,90 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file for details.
+ */
+
+// Extension host side: tag the title of every quick pick and input box with the calling extension id,
+// because MainThreadQuickOpen carries no caller. The sidecar strips the tag (src/sidecar/quickInput.ts).
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+
+const MARK = '\u0001ext:';
+const END = '\u0001';
+
+const tagTitle = (id, title) => `${MARK}${id}${END}${title ?? ''}`;
+
+function untagTitle(title) {
+  if (typeof title !== 'string' || !title.startsWith(MARK)) {
+    return {title};
+  }
+  const end = title.indexOf(END, MARK.length);
+  if (end < 0) {
+    return {title};
+  }
+  return {extensionId: title.slice(MARK.length, end), title: title.slice(end + END.length) || undefined};
+}
+
+function extensionIdOf(file, extensionsDir) {
+  if (typeof file !== 'string') {
+    return undefined;
+  }
+  // Real paths: on Android /data/data is a link to /data/user/0, so the two spellings differ.
+  const real = p => {
+    try {
+      return fs.realpathSync(p);
+    } catch {
+      return path.resolve(p);
+    }
+  };
+  const root = real(extensionsDir);
+  let dir = path.dirname(real(file));
+  while (path.dirname(dir) !== root) {
+    if (dir === path.dirname(dir) || !dir.startsWith(root + path.sep)) {
+      return undefined;
+    }
+    dir = path.dirname(dir);
+  }
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+    return typeof pkg.name === 'string' ? `${pkg.publisher || 'brcode'}.${pkg.name}` : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const wrapped = new WeakSet();
+
+function tagApi(api, id) {
+  if (wrapped.has(api) || !api.window) {
+    return api;
+  }
+  wrapped.add(api);
+  for (const name of ['showQuickPick', 'showInputBox']) {
+    const original = api.window[name];
+    const secondArg = name === 'showQuickPick';
+    api.window[name] = (...args) => {
+      const optionsAt = secondArg ? 1 : 0;
+      args[optionsAt] = {...args[optionsAt], title: tagTitle(id, args[optionsAt]?.title)};
+      return original.apply(api.window, args);
+    };
+  }
+  return api;
+}
+
+function install(extensionsDir) {
+  const Module = require('module');
+  const intercept = load =>
+    function (request, parent) {
+      const result = load.apply(this, arguments);
+      const id = request === 'vscode' && result ? extensionIdOf(parent?.filename, extensionsDir) : undefined;
+      return id ? tagApi(result, id) : result;
+    };
+  // The vendor sets Module._load after this preload; the setter keeps our wrapper around its function.
+  let current = intercept(Module._load);
+  Object.defineProperty(Module, '_load', {get: () => current, set: load => (current = intercept(load)), configurable: true});
+}
+
+module.exports = {MARK, END, tagTitle, untagTitle, extensionIdOf, install};

@@ -65,3 +65,49 @@ test('each unsupported method is logged once, tagged with its fallback', () => {
     ['MainThreadFoo.$uri not supported in BRcode (fallback: uriArg0)'],
   ]);
 });
+
+describe('MainThreadMessageService.$showMessage', () => {
+  const options = {source: {identifier: {value: 'pub.ext'}, label: 'Ext'}, detail: 'more'};
+  const commands = [
+    {title: 'Retry', isCloseAffordance: false, handle: 3},
+    {title: 'Close', isCloseAffordance: true, handle: 0},
+  ];
+
+  function messages(ask?: jest.Mock) {
+    const log = jest.fn();
+    const actor = createActors({log, onActivated: () => {}, commands: new Set<string>(), inventory: new Map(), ask});
+    return {log, svc: actor('MainThreadMessageService')};
+  }
+
+  test('the message text is never logged', () => {
+    const {log, svc} = messages(jest.fn(() => Promise.resolve(undefined)));
+    svc.$showMessage(3, 'secret text', options, []);
+    expect(log).toHaveBeenCalledWith('message shown (3) from pub.ext');
+    expect(JSON.stringify(log.mock.calls)).not.toContain('secret text');
+  });
+
+  test('a message without buttons answers undefined at once and asks the app', () => {
+    const ask = jest.fn(() => new Promise(() => {}));
+    const {svc} = messages(ask);
+    expect(svc.$showMessage(2, 'hi', options, [commands[1]])).toBeUndefined();
+    expect(ask).toHaveBeenCalledWith(
+      'showMessage',
+      {severity: 2, message: 'hi', detail: 'more', extensionId: 'pub.ext', extensionName: 'Ext', items: []},
+      600000,
+    );
+  });
+
+  test('a message with buttons answers the handle the app returns', async () => {
+    const {svc} = messages(jest.fn(() => Promise.resolve(3)));
+    await expect(svc.$showMessage(3, 'hi', options, commands)).resolves.toBe(3);
+  });
+
+  test('a failed ask answers undefined', async () => {
+    const {svc} = messages(jest.fn(() => Promise.reject(new Error('gone'))));
+    await expect(svc.$showMessage(3, 'hi', options, commands)).resolves.toBeUndefined();
+  });
+
+  test('without ask the answer is undefined', () => {
+    expect(messages().svc.$showMessage(3, 'hi', options, commands)).toBeUndefined();
+  });
+});
