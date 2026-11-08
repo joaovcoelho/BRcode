@@ -103,7 +103,16 @@ class NativeBRCoreAppModule(reactContext: ReactApplicationContext) :
   }
 
   override fun capabilities(): WritableMap =
-    Arguments.createMap().apply { putBoolean("loader", BuildConfig.LOADER) }
+    Arguments.createMap().apply {
+      putBoolean("loader", BuildConfig.LOADER)
+      putString("abi", Build.SUPPORTED_ABIS[0])
+    }
+
+  override fun installUpdate(url: String, sha256: String, promise: Promise) {
+    val ctx = reactApplicationContext
+    // The download is about 120 MB: never on the UI thread.
+    Thread { FlavorSupport.installUpdate(ctx, url, sha256, promise) }.start()
+  }
 
   override fun moveTaskToBack() {
     val activity = reactApplicationContext.currentActivity ?: return

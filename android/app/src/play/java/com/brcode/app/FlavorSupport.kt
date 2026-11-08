@@ -6,6 +6,7 @@
 package com.brcode.app
 
 import android.content.Context
+import com.facebook.react.bridge.Promise
 
 /**
  * play flavor: no loader. The Google Play build never runs a downloaded native program, so this adds
@@ -25,6 +26,16 @@ object FlavorSupport {
 
   /** No musl resolver in the play build. */
   fun refreshDns(@Suppress("UNUSED_PARAMETER") ctx: Context) {}
+
+  /** The play build never downloads or installs an APK. */
+  fun installUpdate(
+    @Suppress("UNUSED_PARAMETER") ctx: Context,
+    @Suppress("UNUSED_PARAMETER") url: String,
+    @Suppress("UNUSED_PARAMETER") sha256: String,
+    promise: Promise,
+  ) {
+    promise.reject("UNSUPPORTED", "updates install through Google Play")
+  }
 
   /** No exec layer in the play build: it never runs a downloaded program. */
   fun execEnv(@Suppress("UNUSED_PARAMETER") ctx: Context): Map<String, String> = emptyMap()
