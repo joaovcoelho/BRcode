@@ -95,6 +95,8 @@ export function ExtensionDetail(props: {
   updateTo?: string;
   /** An install or update of this id is in flight: Install/Update is disabled. */
   busy?: boolean;
+  /** Installed but not from the registry: no publisher check, license or download count. */
+  local?: boolean;
   onBack: () => void;
   onInstall: () => void;
   onUninstall: () => void;
@@ -114,15 +116,20 @@ export function ExtensionDetail(props: {
       <Text style={styles.muted}>
         {d.id} · {d.publisher}
       </Text>
-      <VerifiedBadge verified={d.verified} />
-      {d.verified ? null : (
-        <Text testID="unverified-warning" style={styles.warn}>
-          {UNVERIFIED_LINE}
-        </Text>
+      {d.description ? <Text style={styles.muted}>{d.description}</Text> : null}
+      {props.local ? null : (
+        <>
+          <VerifiedBadge verified={d.verified} />
+          {d.verified ? null : (
+            <Text testID="unverified-warning" style={styles.warn}>
+              {UNVERIFIED_LINE}
+            </Text>
+          )}
+          <Text style={styles.muted}>
+            {d.license} · {formatCount(d.downloads)} downloads
+          </Text>
+        </>
       )}
-      <Text style={styles.muted}>
-        {d.license} · {formatCount(d.downloads)} downloads
-      </Text>
       {installedVersion ? <Text style={styles.muted}>Installed: {installedVersion}</Text> : null}
       <Text style={styles.warn}>{COMPAT_NOTICE}</Text>
       <Pressable

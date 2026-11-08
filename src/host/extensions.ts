@@ -229,6 +229,22 @@ function readText(path: string): Promise<string | null> {
   }
 }
 
+/** Description (package.json) and README.md of an installed extension; empty when missing. */
+export async function readInstalledInfo(ext: ExtensionDTO): Promise<{description: string; readme: string}> {
+  const dir = toAbs(ext.location);
+  const read = (name: string) => readText(`${dir}/${name}`).catch(() => null);
+  const [pkg, readme] = await Promise.all([read('package.json'), read('README.md')]);
+  let description = '';
+  try {
+    const d = JSON.parse(pkg ?? '').description;
+    // A %key% placeholder is localized in package.nls.json: not shown.
+    description = typeof d === 'string' && !d.startsWith('%') ? d : '';
+  } catch {
+    // no readable manifest: no description
+  }
+  return {description, readme: readme ?? ''};
+}
+
 export async function discardDownload(path: string): Promise<void> {
   await runVsix(['remove', extensionsDirAbs(), path.slice(path.lastIndexOf('/') + 1)]);
 }

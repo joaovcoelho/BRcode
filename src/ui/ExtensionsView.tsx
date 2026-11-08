@@ -21,6 +21,7 @@ import {
   installExtension,
   listExtensions,
   pickVsix,
+  readInstalledInfo,
   setEnablement,
   subscribeExtensions,
   uninstallExtension,
@@ -101,6 +102,7 @@ export function ExtensionsView(): React.JSX.Element {
   const inFlight = useRef(new Set<string>());
   const [busyIds, setBusyIds] = useState<string[]>([]);
   const [detail, setDetail] = useState<MarketplaceDetail | null>(null);
+  const [localDetail, setLocalDetail] = useState<MarketplaceDetail | null>(null);
   // Anchored popups (sort menu, Open VSX balloon): anchor box in rootRef coordinates.
   const [popup, setPopup] = useState<null | { kind: 'sort' | 'about'; at: Box }>(null);
   const [rootWidth, setRootWidth] = useState(320);
@@ -214,6 +216,24 @@ export function ExtensionsView(): React.JSX.Element {
       return '';
     });
 
+  const openInstalled = (ext: ExtensionDTO) =>
+    run(`Loading ${ext.id}`, async () => {
+      const info = await readInstalledInfo(ext);
+      setLocalDetail({
+        id: ext.id,
+        name: ext.name,
+        publisher: ext.id.split('.')[0],
+        version: ext.version,
+        description: info.description,
+        readme: info.readme,
+        downloads: 0,
+        reviews: 0,
+        verified: false,
+        license: '',
+      });
+      return '';
+    });
+
   // A request chip asked for this extension: its Installed row shows what it needs.
   const focusId = useExtensionFocus((s) => s.extensionId);
   const waiting = usePanels((s) => s.waiting);
@@ -221,6 +241,7 @@ export function ExtensionsView(): React.JSX.Element {
     if (focusId) {
       useExtensionFocus.getState().focus(undefined);
       setTab('installed');
+      setLocalDetail(null);
     }
   }, [focusId]);
 
@@ -265,7 +286,10 @@ export function ExtensionsView(): React.JSX.Element {
       style={[styles.tab, tab === id ? styles.tabOn : null]}
       accessibilityLabel={`${label} tab`}
       accessibilityState={{ selected: tab === id }}
-      onPress={() => setTab(id)}
+      onPress={() => {
+        setTab(id);
+        setLocalDetail(null);
+      }}
     >
       <Text style={styles.label}>{label}</Text>
     </Pressable>
@@ -273,6 +297,24 @@ export function ExtensionsView(): React.JSX.Element {
 
   const installedOf = (id: string) =>
     extensions.find((e) => e.id.toLowerCase() === id.toLowerCase());
+
+  const detailView = (d: MarketplaceDetail, local: boolean, close: () => void) => (
+    <ExtensionDetail
+      detail={d}
+      local={local}
+      installedVersion={installedOf(d.id)?.version}
+      updateTo={updates[installedOf(d.id)?.id ?? '']}
+      busy={busyIds.includes(d.id)}
+      onBack={close}
+      onInstall={() => installMarket(d.id)}
+      onUninstall={() => {
+        uninstall(installedOf(d.id)!);
+        if (local) {
+          close();
+        }
+      }}
+    />
+  );
 
   return (
     <View
@@ -343,15 +385,7 @@ export function ExtensionsView(): React.JSX.Element {
               </View>
             </View>
           ) : detail ? (
-            <ExtensionDetail
-              detail={detail}
-              installedVersion={installedOf(detail.id)?.version}
-              updateTo={updates[installedOf(detail.id)?.id ?? '']}
-              busy={busyIds.includes(detail.id)}
-              onBack={() => setDetail(null)}
-              onInstall={() => installMarket(detail.id)}
-              onUninstall={() => uninstall(installedOf(detail.id)!)}
-            />
+            detailView(detail, false, () => setDetail(null))
           ) : (
             <View>
               <View style={styles.rowHead}>
@@ -447,6 +481,8 @@ export function ExtensionsView(): React.JSX.Element {
               ))}
             </View>
           )
+        ) : localDetail ? (
+          detailView(localDetail, true, () => setLocalDetail(null))
         ) : (
           <View>
             <AttentionCard />
@@ -472,12 +508,18 @@ export function ExtensionsView(): React.JSX.Element {
               const enabled = ext.enablement === 'enabled';
               return (
                 <View key={ext.id} testID={`extension-${ext.id}`} style={styles.item}>
-                  <Text style={styles.label}>
-                    {ext.name} {ext.version}
-                  </Text>
-                  <Text style={styles.muted}>
-                    {ext.id} · {ext.enablement}
-                  </Text>
+                  <Pressable
+                    style={styles.row}
+                    accessibilityLabel={`Details ${ext.id}`}
+                    onPress={() => openInstalled(ext)}
+                  >
+                    <Text style={styles.label}>
+                      {ext.name} {ext.version}
+                    </Text>
+                    <Text style={styles.muted}>
+                      {ext.id} · {ext.enablement}
+                    </Text>
+                  </Pressable>
                   {hasRequests(ext.id, waiting) ? (
                     <Text style={styles.notice}>Needs attention</Text>
                   ) : null}
