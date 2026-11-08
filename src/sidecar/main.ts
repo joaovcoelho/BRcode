@@ -35,11 +35,14 @@ import {VSBuffer} from '../../vendor/vscode/src/vs/base/common/buffer.js';
 import {URI} from '../../vendor/vscode/src/vs/base/common/uri.js';
 import {PersistentProtocol} from '../../vendor/vscode/src/vs/base/parts/ipc/common/ipc.net.js';
 import {NodeSocket} from '../../vendor/vscode/src/vs/base/parts/ipc/node/ipc.net.js';
+import {IConfigurationService} from '../../vendor/vscode/src/vs/platform/configuration/common/configuration.js';
+import {MainThreadConfiguration} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadConfiguration.js';
 import {ExtHostContext, MainContext} from '../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol.js';
 import {isMessageOfType, MessageType} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/extensionHostProtocol.js';
 import {RPCProtocol} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/rpcProtocol.js';
 import {authHandlers} from './auth.js';
-import {activationEventsOf, configurationDefaults, contributedCommands, scanExtensions} from './extensions.js';
+import {type SettingsConfigurationService, updateExtensionSettings} from './configuration.js';
+import {activationEventsOf, contributedCommands, scanExtensions} from './extensions.js';
 import {featureHandlers, isFeatureRequest, learnLanguages, openLanguages, provide, syncDocument} from './features.js';
 import {createHostRequests} from './hostRequest.js';
 import {createActors, type FallbackHit} from './mainThread.js';
@@ -143,18 +146,6 @@ function initData(dto: StartDTO, runnable: Json[], workspaceId: string, name: st
   };
 }
 
-const emptyModel = () => ({contents: {}, keys: [], overrides: []});
-const configData = (runnable: Json[]) => ({
-  defaults: configurationDefaults(runnable),
-  policy: emptyModel(),
-  application: emptyModel(),
-  userLocal: emptyModel(),
-  userRemote: emptyModel(),
-  workspace: emptyModel(),
-  folders: [],
-  configurationScopes: [],
-});
-
 function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: string, name: string, state: ExtensionStorage): RPCProtocol {
   const r = new RPCProtocol(protocol);
   const actor = createActors({log, commands, inventory, ask: hostRequest, onActivated: id => emit({type: 'activated', id}), extra: {
@@ -173,7 +164,8 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
   }
   // The vendor class only calls getProxy on its IExtHostContext; the RPCProtocol has it.
   r.set(MainContext.MainThreadStorage, state.createMainThread(r as never));
-  r.getProxy(ExtHostContext.ExtHostConfiguration).$initializeConfiguration(configData(running) as never);
+  // The vendor class sends $initializeConfiguration itself and $acceptConfigurationChanged on every change.
+  r.set(MainContext.MainThreadConfiguration, state.instantiation.createInstance(MainThreadConfiguration, r as never));
   // ponytail: the host only sees the open workspace, but nothing stops extension code from reading
   // other workspaces under filesDir; real isolation needs an Android isolatedProcess (deferred).
   r.getProxy(ExtHostContext.ExtHostWorkspace).$initializeWorkspace(
@@ -244,13 +236,15 @@ function start(dto: StartDTO): void {
       exitAfterFlush(1);
     });
   });
+  updateExtensionSettings({add: runnable, remove: []});
   createStorage(dto.stateDir, dto.posixRoot, log, {
     ask: hostRequest,
     activateByEvent: event => rpc!.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(event, 1 /* ActivationKind.Immediate */),
-  }).then(s => {
+  }).then(async s => {
     storage = s;
+    await s.instantiation.invokeFunction(a => (a.get(IConfigurationService) as SettingsConfigurationService).initialize());
     listen();
-  }, err => {
+  }).catch(err => {
     log(`extension state failed to load: ${err instanceof Error ? err.message : String(err)}`);
     process.exit(1);
   });
@@ -282,10 +276,7 @@ async function applyDelta(msg: {disabledExtensionIds?: unknown}): Promise<void> 
     return;
   }
   learnLanguages(toAdd);
-  rpc.getProxy(ExtHostContext.ExtHostConfiguration).$acceptConfigurationChanged(configData(runnable) as never, {
-    keys: configurationDefaults([...toAdd, ...toRemove]).keys,
-    overrides: [],
-  });
+  updateExtensionSettings({add: toAdd, remove: toRemove});
   const removeIds = toRemove.map(e => e.identifier);
   await rpc.getProxy(ExtHostContext.ExtHostExtensionService).$deltaExtensions({
     versionId: ++versionId,

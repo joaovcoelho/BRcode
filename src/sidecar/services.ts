@@ -9,9 +9,12 @@
 
 import * as crypto from 'crypto';
 import * as path from 'path';
+import {URI} from '../../vendor/vscode/src/vs/base/common/uri.js';
 import {Schemas} from '../../vendor/vscode/src/vs/base/common/network.js';
 import {CommandService} from '../../vendor/vscode/src/vs/workbench/services/commands/common/commandService.js';
 import {ICommandService} from '../../vendor/vscode/src/vs/platform/commands/common/commands.js';
+import {IConfigurationService} from '../../vendor/vscode/src/vs/platform/configuration/common/configuration.js';
+import {IEnvironmentService} from '../../vendor/vscode/src/vs/platform/environment/common/environment.js';
 import {ExtensionStorageService, IExtensionStorageService} from '../../vendor/vscode/src/vs/platform/extensionManagement/common/extensionStorage.js';
 import {FileService} from '../../vendor/vscode/src/vs/platform/files/common/fileService.js';
 import {IFileService} from '../../vendor/vscode/src/vs/platform/files/common/files.js';
@@ -21,12 +24,14 @@ import {InstantiationService} from '../../vendor/vscode/src/vs/platform/instanti
 import {ServiceCollection} from '../../vendor/vscode/src/vs/platform/instantiation/common/serviceCollection.js';
 import {ILogService, NullLogService} from '../../vendor/vscode/src/vs/platform/log/common/log.js';
 import {IProductService} from '../../vendor/vscode/src/vs/platform/product/common/productService.js';
+import {IWorkspaceContextService, WorkbenchState} from '../../vendor/vscode/src/vs/platform/workspace/common/workspace.js';
 import {IStorageService} from '../../vendor/vscode/src/vs/platform/storage/common/storage.js';
 import {ITelemetryService} from '../../vendor/vscode/src/vs/platform/telemetry/common/telemetry.js';
 import {NullTelemetryService} from '../../vendor/vscode/src/vs/platform/telemetry/common/telemetryUtils.js';
 import {IUriIdentityService} from '../../vendor/vscode/src/vs/platform/uriIdentity/common/uriIdentity.js';
 import {UriIdentityService} from '../../vendor/vscode/src/vs/platform/uriIdentity/common/uriIdentityService.js';
 import {IExtensionService} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/extensions.js';
+import {SettingsConfigurationService} from './configuration.js';
 import {FileStorageService} from './state.js';
 
 export type HostAsk = (name: string, args: unknown, timeoutMs: number) => Promise<unknown>;
@@ -67,6 +72,12 @@ export function createServices({stateDir, posixRoot, log, activateByEvent = () =
   const logService = new NullLogService();
   const files = new FileService(logService);
   files.registerProvider(Schemas.file, new DiskFileSystemProvider(logService));
+  const configuration = new SettingsConfigurationService(
+    URI.file(path.join(stateDir, 'User', 'settings.json')),
+    URI.file(path.posix.join(posixRoot, '.vscode', 'settings.json')),
+    files,
+    logService,
+  );
   const services = new ServiceCollection(
     [IStorageService, storage],
     [ILogService, logService],
@@ -77,6 +88,10 @@ export function createServices({stateDir, posixRoot, log, activateByEvent = () =
     [IExtensionService, new ExtensionServiceAdapter(activateByEvent)],
     [ICommandService, new SyncDescriptor(CommandService)],
     [IExtensionStorageService, new SyncDescriptor(ExtensionStorageService)],
+    [IConfigurationService, configuration],
+    // Only what MainThreadConfiguration reads: one open folder, a built (non-development) app.
+    [IWorkspaceContextService, {getWorkbenchState: () => WorkbenchState.FOLDER}],
+    [IEnvironmentService, {isBuilt: true, isExtensionDevelopment: false}],
   );
-  return {instantiation: new InstantiationService(services), storage};
+  return {instantiation: new InstantiationService(services), storage, configuration};
 }
