@@ -27,3 +27,7 @@ if (process.platform === 'android') {
   // ESM `import {platform} from 'os'` reads a snapshot of the builtin's exports.
   require('module').syncBuiltinESMExports();
 }
+
+if (process.env.BRCODE_EXTENSIONS_DIR) {
+  require('./eh-caller.cjs').install(process.env.BRCODE_EXTENSIONS_DIR);
+}

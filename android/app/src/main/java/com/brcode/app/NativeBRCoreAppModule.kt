@@ -80,6 +80,31 @@ class NativeBRCoreAppModule(reactContext: ReactApplicationContext) :
     }
   }
 
+  override fun secretGet(extensionId: String, key: String, promise: Promise) =
+    settleSecret(promise) { ExtensionSecrets.get(reactApplicationContext, extensionId, key) }
+
+  override fun secretSet(extensionId: String, key: String, value: String, promise: Promise) =
+    settleSecret(promise) { ExtensionSecrets.set(reactApplicationContext, extensionId, key, value) }
+
+  override fun secretDelete(extensionId: String, key: String, promise: Promise) =
+    settleSecret(promise) { ExtensionSecrets.delete(reactApplicationContext, extensionId, key) }
+
+  override fun secretKeys(extensionId: String, promise: Promise) =
+    settleSecret(promise) {
+      Arguments.createArray().also { array ->
+        ExtensionSecrets.keys(reactApplicationContext, extensionId).forEach { array.pushString(it) }
+      }
+    }
+
+  // Only the exception class name goes out: the message could hold secret data.
+  private fun settleSecret(promise: Promise, work: () -> Any?) {
+    try {
+      promise.resolve(work().takeIf { it !is Unit })
+    } catch (err: Exception) {
+      promise.reject("SECRET_FAILED", err.javaClass.simpleName)
+    }
+  }
+
   override fun appDirs(): WritableMap {
     val ctx = reactApplicationContext
     val files = ctx.filesDir

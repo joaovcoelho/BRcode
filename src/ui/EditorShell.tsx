@@ -159,9 +159,12 @@ import {
   titleFor,
   toLayoutDTO,
   useKeyboardInset,
+  STATUS_BAR_HEIGHT,
 } from './layout';
 import { Drawer } from './overlays/Drawer';
 import { Palette } from './overlays/Palette';
+import { useExtensionFocus } from '../services/extensionFocus';
+import { ExtensionProgress, ExtensionRequests, QuickInput } from './overlays/QuickInput';
 import { CardModal, onEscapeKey } from './overlays/CardModal';
 import { SafeModal } from './overlays/SafeModal';
 import { MonacoEditor, type MonacoHandle } from './MonacoEditor';
@@ -254,6 +257,16 @@ export function EditorShell() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
   const [activeActivity, setActiveActivity] = useState<ActivityId>('explorer');
+  const focusedExtension = useExtensionFocus((s) => s.extensionId);
+  useEffect(() => {
+    if (focusedExtension) {
+      setActiveActivity('extensions');
+      setSidebarOpen(true);
+    }
+  }, [focusedExtension]);
+  useEffect(() => {
+    useExtensionFocus.setState({ drawerOpen: sidebarOpen, extensionsOpen: sidebarOpen && activeActivity === 'extensions' });
+  }, [sidebarOpen, activeActivity]);
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardInset();
@@ -2020,6 +2033,9 @@ export function EditorShell() {
         onClose={closePalette}
         onRun={runCommand}
       />
+      <QuickInput />
+      <ExtensionProgress />
+      <ExtensionRequests />
 
       <CardModal visible={quickOpen} onClose={closeQuickOpen} title="Go to File">
         <TextInput
@@ -2256,7 +2272,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     paddingHorizontal: 12,
-    minHeight: 24,
+    minHeight: STATUS_BAR_HEIGHT,
     alignItems: 'center',
     backgroundColor: '#007acc',
   },

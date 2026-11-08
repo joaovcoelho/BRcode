@@ -4,6 +4,7 @@
  * See LICENSE file for details.
  */
 
+import {usePanels} from '../../services/panels';
 import {getPublishedIdentity} from '../../core/workspace';
 import {invokeMainThread} from '../extHost';
 import {listExtensions} from '../extensions';
@@ -109,6 +110,26 @@ describe('U11 ext webviews', () => {
   test('postToExtWebview calls the sidecar', async () => {
     await postToExtWebview('h1', {a: 1});
     expect(invoke).toHaveBeenCalledWith('postMessageToWebview', {handle: 'h1', message: {a: 1}});
+  });
+});
+
+describe('webview taps count as user action', () => {
+  beforeEach(() => {
+    resetExtWebviews();
+    usePanels.setState({direct: {until: 0}});
+  });
+
+  test('a message from a panel marks its extension', async () => {
+    handleWebviewEvent({type: 'webviewPanelCreate', handle: 'p1', viewType: 'x.panel', extensionId: 'pub.ext'});
+    await postToExtWebview('p1', {a: 1});
+    expect(usePanels.getState().direct).toEqual({until: expect.any(Number), extensionId: 'pub.ext'});
+  });
+
+  test('a message from a view marks the extension that owns its provider', async () => {
+    handleWebviewEvent({type: 'webviewViewProvider', viewType: 'x.view', extensionId: 'pub.view'});
+    await resolveWebviewView('x.view');
+    await postToExtWebview('view-1', {a: 1});
+    expect(usePanels.getState().direct.extensionId).toBe('pub.view');
   });
 });
 

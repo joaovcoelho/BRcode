@@ -55,6 +55,14 @@ describe('G-APP', () => {
     await openExternal('https://example.com');
     expect(app.openExternal).toHaveBeenCalledWith('https://example.com');
   });
+
+  test.each(['intent:#Intent;end', 'file:///sdcard/x', 'content://a/b', 'tel:123', 'vscode://a/b', 'brcode://a/b', 'javascript:x'])(
+    'openExternal refuses %s and never reaches native',
+    async url => {
+      await expect(openExternal(url)).rejects.toThrow('not allowed');
+      expect(app.openExternal).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('capabilities', () => {

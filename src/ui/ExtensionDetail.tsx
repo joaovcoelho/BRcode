@@ -7,6 +7,8 @@
 import React, {useState} from 'react';
 import {Image, Pressable, StyleSheet, Text, View} from 'react-native';
 import type {MarketplaceDetail} from '../host/marketplace';
+import {ExtensionName} from './ExtensionName';
+import {showRequest, usePanels, type ExtensionRequest} from '../services/panels';
 
 export const UNVERIFIED_LINE = 'Unverified publisher: the registry has not verified who publishes this extension.';
 export const COMPAT_NOTICE =
@@ -125,6 +127,49 @@ export function VerifiedBadge({verified}: {verified: boolean}): React.JSX.Elemen
   ) : null;
 }
 
+const KIND_LABEL: Record<Exclude<ExtensionRequest['kind'], 'message'>, string> = {
+  pick: 'Choose an option',
+  text: 'Enter text',
+  password: 'Enter a password',
+  signin: 'Sign in',
+};
+
+function kindLabel(r: ExtensionRequest): string {
+  return r.kind === 'message' ? (r.severity === 'error' ? 'Error' : 'Warning') : KIND_LABEL[r.kind];
+}
+
+export function hasRequests(extensionId: string, waiting: {request: ExtensionRequest}[]): boolean {
+  return waiting.some(w => w.request.extensionId?.toLowerCase() === extensionId.toLowerCase());
+}
+
+/** Waiting requests of one extension, or of all when `extensionId` is omitted. */
+export function AttentionCard({extensionId}: {extensionId?: string}): React.JSX.Element | null {
+  const waiting = usePanels(s => s.waiting).filter(w => !extensionId || hasRequests(extensionId, [w]));
+  if (waiting.length === 0) {
+    return null;
+  }
+  return (
+    <View testID="needs-attention" style={styles.attention}>
+      <Text style={styles.title}>Needs your attention</Text>
+      {waiting.map(w => (
+        <View key={w.id} style={styles.attentionRow}>
+          <Text style={styles.attentionText}>
+            <ExtensionName>{w.request.extensionName}</ExtensionName>
+            {'\n'}
+            {kindLabel(w.request)}: {w.request.reason}
+          </Text>
+          <Pressable
+            style={styles.respond}
+            accessibilityLabel={`${w.request.kind === 'message' ? 'View' : 'Respond to'} ${w.request.extensionName}`}
+            onPress={() => showRequest(w.id)}>
+            <Text style={styles.actionText}>{w.request.kind === 'message' ? 'View' : 'Respond'}</Text>
+          </Pressable>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 export function ExtensionDetail(props: {
   detail: MarketplaceDetail;
   installedVersion?: string;
@@ -143,6 +188,7 @@ export function ExtensionDetail(props: {
       <Pressable style={styles.back} accessibilityLabel="Back to results" onPress={props.onBack}>
         <Text style={styles.link}>Back</Text>
       </Pressable>
+      <AttentionCard extensionId={d.id} />
       <Text style={styles.title}>
         {d.name} {d.version}
       </Text>
@@ -185,6 +231,10 @@ const styles = StyleSheet.create({
   warn: {color: '#cca700', fontSize: 14, marginVertical: 4},
   action: {minHeight: 44, justifyContent: 'center', alignItems: 'center', backgroundColor: '#0e639c', marginVertical: 8},
   busy: {opacity: 0.5},
+  attention: {backgroundColor: '#2d2d2d', borderRadius: 6, padding: 12, marginVertical: 8},
+  attentionRow: {flexDirection: 'row', alignItems: 'center', gap: 8},
+  attentionText: {color: '#eee', fontSize: 14, flex: 1},
+  respond: {minHeight: 44, justifyContent: 'center', paddingHorizontal: 16, backgroundColor: '#0e639c'},
   actionText: {color: '#fff', fontSize: 15},
   h: {color: '#eee', fontSize: 17, marginTop: 12},
   p: {color: '#ccc', fontSize: 14, marginTop: 6},
