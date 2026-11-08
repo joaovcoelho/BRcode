@@ -85,3 +85,30 @@ test('a 500 character extension name is capped before it reaches the store', asy
   const {extensionName} = usePanels.getState().waiting[0].request;
   expect(extensionName).toHaveLength(60);
 });
+
+test('a second prompt waits until the first is answered', async () => {
+  const first = inputBox({extensionId: 'a.b'});
+  const second = inputBox({extensionId: 'a.b'});
+  await tick();
+  showNextRequest();
+  showNextRequest();
+  await tick();
+  const one = useExtensionPrompts.getState().prompt as any;
+  expect(one.kind).toBe('input');
+  one.resolve('x');
+  useExtensionPrompts.setState({prompt: undefined});
+  await expect(first).resolves.toBe('x');
+  await tick();
+  const two = useExtensionPrompts.getState().prompt as any;
+  expect(two).toBeDefined();
+  two.resolve('y');
+  await expect(second).resolves.toBe('y');
+});
+
+test('prompt text loses bidi marks and is capped', async () => {
+  void inputBox({title: `a‮b${'x'.repeat(500)}`});
+  await tap();
+  const prompt = useExtensionPrompts.getState().prompt as any;
+  expect(prompt.title).not.toContain('‮');
+  expect(prompt.title.length).toBe(300);
+});

@@ -66,3 +66,13 @@ test('the direct window closes after 30 seconds', () => {
   void whenUserAsks({extensionId: 'pub.notes', extensionName: 'Notes', kind: 'text', reason: 'Title'});
   expect(usePanels.getState().waiting).toHaveLength(1);
 });
+
+test('a fourth waiting request from one extension drops the oldest', async () => {
+  const request = {extensionId: 'pub.notes', extensionName: 'Notes', kind: 'text' as const, reason: 'r'};
+  const first = whenUserAsks(request);
+  void whenUserAsks(request);
+  void whenUserAsks(request);
+  void whenUserAsks(request);
+  await expect(first).resolves.toBe(false);
+  expect(usePanels.getState().waiting).toHaveLength(3);
+});

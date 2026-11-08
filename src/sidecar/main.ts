@@ -44,7 +44,7 @@ import {featureHandlers, isFeatureRequest, learnLanguages, openLanguages, provid
 import {createHostRequests} from './hostRequest.js';
 import {createActors, type FallbackHit} from './mainThread.js';
 import {secretHandlers} from './secrets.js';
-import {quickInputHandlers} from './quickInput.js';
+import {clearPendingQuickPicks, quickInputHandlers} from './quickInput.js';
 import {createStorage, type ExtensionStorage} from './state.js';
 import {handleInboundUri, windowHandlers} from './uris.js';
 import {isWebviewRequest, webviewHandlers, webviewRequest} from './webviews.js';
@@ -241,6 +241,7 @@ function start(dto: StartDTO): void {
       log(`extension host exited (${code ?? signal})`);
       logInventory();
       hostRequests.rejectAll('extension host exited');
+      clearPendingQuickPicks();
       exitAfterFlush(1);
     });
   });
@@ -382,6 +383,7 @@ process.stdin.on('data', (chunk: string) => {
 // Hermes went away (kill or app death): take the host down with us.
 process.stdin.on('end', () => {
   hostRequests.rejectAll('stdin closed');
+  clearPendingQuickPicks();
   host?.removeAllListeners('exit'); // exit 0 here, not 1 from the host exit handler
   host?.kill();
   exitAfterFlush(0);
