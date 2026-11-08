@@ -8,66 +8,25 @@
 
 export {};
 
-const {windowHandlers} = require('../uris') as {
-  windowHandlers: (
-    ask: (name: string, args: unknown, timeoutMs: number) => Promise<unknown>,
-    externalText: (uri: {scheme: string}, uriString?: string) => string,
-    log: (text: string) => void,
-  ) => Record<string, (...args: any[]) => Promise<unknown>>;
-};
-
-const text = (uri: {scheme: string; authority?: string; path?: string}, uriString?: string) =>
-  uriString ?? `${uri.scheme}://${uri.authority ?? ''}${uri.path ?? ''}`;
-
-function setup(answer: Promise<unknown> = Promise.resolve(null)) {
-  const ask = jest.fn(() => answer);
-  const log = jest.fn();
-  return {ask, log, h: windowHandlers(ask, text, log)};
-}
-
-test.each(['https', 'http', 'mailto', 'HTTPS'])('openExternal of a %s uri opens it and answers true', async scheme => {
-  const {ask, h} = setup();
-  await expect(h['MainThreadWindow.$openUri']({scheme, authority: 'a.example', path: '/x'}, undefined, {})).resolves.toBe(true);
-  expect(ask).toHaveBeenCalledWith('openExternal', `${scheme}://a.example/x`, expect.any(Number));
-});
-
-test('openExternal keeps the exact string the extension passed', async () => {
-  const {ask, h} = setup();
-  await h['MainThreadWindow.$openUri']({scheme: 'https'}, 'https://a.example/cb?code=a%26b', {});
-  expect(ask).toHaveBeenCalledWith('openExternal', 'https://a.example/cb?code=a%26b', expect.any(Number));
-});
-
-test('openExternal answers false when the app cannot open the link', async () => {
-  const {log, h} = setup(Promise.reject(new Error('no activity')));
-  await expect(h['MainThreadWindow.$openUri']({scheme: 'https'}, 'https://a.example', {})).resolves.toBe(false);
-  expect(log).toHaveBeenCalledWith('openExternal failed: no activity');
-});
-
-test.each(['http', 'vscode', 'brcode'])('asExternalUri passes a %s uri through unchanged', async scheme => {
-  const {h} = setup();
-  const uri = {scheme, authority: 'localhost:54545', path: '/callback'};
-  await expect(h['MainThreadWindow.$asExternalUri'](uri, {})).resolves.toBe(uri);
-});
-
 describe('inbound brcode:// links', () => {
   function fresh() {
     let mod: any;
     jest.isolateModules(() => {
       mod = require('../uris');
     });
-    const h = mod.windowHandlers(jest.fn(), text, jest.fn());
+    const h = mod.urlHandlers();
     const activate = jest.fn(async () => {});
     const deliver = jest.fn(async () => {});
     const inbound = (uri: {scheme: string; authority?: string; path?: string; query?: string}, confirmed = false) =>
       mod.handleInboundUri(uri, confirmed, (id: string) => id === 'pub.ext', activate, deliver);
-    return {h, activate, deliver, inbound};
+    return {h, activate, deliver, inbound, mod};
   }
   const link = {scheme: 'brcode', authority: 'pub.ext', path: '/cb'};
 
   test('a callback the extension asked for is delivered without a prompt', async () => {
-    const {h, deliver, inbound} = fresh();
+    const {h, deliver, inbound, mod} = fresh();
     await h['MainThreadUrls.$registerUriHandler'](7, {value: 'Pub.Ext'}, 'Ext');
-    await h['MainThreadWindow.$asExternalUri']({scheme: 'brcode', authority: 'pub.ext', path: '/cb'}, {});
+    mod.remember({scheme: 'brcode', authority: 'pub.ext', path: '/cb'});
     await expect(inbound(link)).resolves.toEqual({status: 'delivered'});
     expect(deliver).toHaveBeenCalledWith(7);
   });
@@ -89,10 +48,10 @@ describe('inbound brcode:// links', () => {
   });
 
   test('an asked-for callback is consumed once and bound to path and state', async () => {
-    const {h, deliver, inbound} = fresh();
+    const {h, deliver, inbound, mod} = fresh();
     await h['MainThreadUrls.$registerUriHandler'](7, 'pub.ext', 'Ext');
     const asked = {scheme: 'brcode', authority: 'pub.ext', path: '/cb', query: 'state=s1'};
-    await h['MainThreadWindow.$asExternalUri'](asked, {});
+    mod.remember(asked);
     await expect(inbound({...asked, query: 'state=other'})).resolves.toEqual({status: 'confirm', extension: 'Ext'});
     await expect(inbound({...asked, path: '/x'})).resolves.toEqual({status: 'confirm', extension: 'Ext'});
     await expect(inbound({...asked, query: 'code=1&state=s1'})).resolves.toEqual({status: 'delivered'});
@@ -101,9 +60,9 @@ describe('inbound brcode:// links', () => {
   });
 
   test('a request for an authority without its own handler is not recorded', async () => {
-    const {h, inbound} = fresh();
+    const {h, inbound, mod} = fresh();
     await h['MainThreadUrls.$registerUriHandler'](7, 'pub.ext', 'Ext');
-    await h['MainThreadWindow.$asExternalUri']({scheme: 'brcode', authority: 'other.ext', path: '/cb'}, {});
+    mod.remember({scheme: 'brcode', authority: 'other.ext', path: '/cb'});
     await expect(inbound({scheme: 'brcode', authority: 'other.ext', path: '/cb'})).resolves.toEqual({status: 'none'});
   });
 

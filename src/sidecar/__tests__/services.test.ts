@@ -34,7 +34,9 @@ function run(body: string): any {
   const code = `import * as fs from 'fs';
 import * as V from ${JSON.stringify(pathToFileURL(bundle).href)};
 const dir = ${JSON.stringify(tmp)};
-const s = V.createServices({stateDir: dir, posixRoot: '/w/ws', ask: async () => null, log: () => {}, activateByEvent: async e => { V.events.push(e); }});
+const asked = [];
+const answers = {};
+const s = V.createServices({stateDir: dir, posixRoot: '/w/ws', ask: async (name, args) => { asked.push([name, args]); const a = answers[name]; if (a instanceof Error) throw a; return a ?? null; }, log: () => {}, extensionIds: () => ['pub.ext'], activateByEvent: async e => { V.events.push(e); }});
 const get = id => s.instantiation.invokeFunction(a => a.get(id));
 ${body}`;
   return JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', code], {encoding: 'utf8', timeout: 20000}));
@@ -58,6 +60,9 @@ export {IExtensionStorageService} from ${v('platform/extensionManagement/common/
 export {IExtensionService} from ${v('workbench/services/extensions/common/extensions.js')};
 export {URI} from ${v('base/common/uri.js')};
 export {VSBuffer} from ${v('base/common/buffer.js')};
+export {MainThreadWindow} from ${v('workbench/api/browser/mainThreadWindow.js')};
+export {MainThreadSecretState} from ${v('workbench/api/browser/mainThreadSecretState.js')};
+export {remember} from ${JSON.stringify(path.join(ROOT, 'src/sidecar/uris.ts'))};
 export {MainThreadStorage} from ${v('workbench/api/browser/mainThreadStorage.js')};
 export const events = [];
 `);
@@ -106,5 +111,67 @@ const value = await main.$initializeExtensionStorage(true, 'pub.ext');
 await s.storage.close();
 console.log(JSON.stringify(value));`);
     expect(JSON.parse(out)).toEqual({a: 1});
+  });
+
+  const window = `const proxy = {$onDidChangeWindowFocus() {}, $onDidChangeWindowActive() {}, $onDidChangeActiveNativeWindowHandle() {}};
+const main = s.instantiation.createInstance(V.MainThreadWindow, {getProxy: () => proxy});`;
+  const secrets = `const changes = [];
+const main = s.instantiation.createInstance(V.MainThreadSecretState, {getProxy: () => ({$onDidChangePassword: e => changes.push(e)})});`;
+
+  test('openUri keeps the extension string, and encodes a changed uri', () => {
+    const out = run(`${window}
+const u = V.URI.parse('https://a.example/cb?code=a%26b');
+await main.$openUri(u.toJSON(), 'https://a.example/cb?code=a%26b', {});
+await main.$openUri(V.URI.parse('https://a.example/x y').toJSON(), undefined, {});
+console.log(JSON.stringify(asked.map(a => a[1])));`);
+    expect(out).toEqual(['https://a.example/cb?code=a%26b', 'https://a.example/x%20y']);
+  });
+
+  test('openUri answers false when the app cannot open the link', () => {
+    const out = run(`${window}
+answers.openExternal = new Error('no activity');
+console.log(JSON.stringify(await main.$openUri(V.URI.parse('https://a.example').toJSON(), undefined, {})));`);
+    expect(out).toBe(false);
+  });
+
+  test('initial state is focused and active; asExternalUri returns the uri and remembers a brcode callback', () => {
+    const out = run(`${window}
+const uri = {scheme: 'brcode', authority: 'pub.ext', path: '/cb', query: '', fragment: ''};
+console.log(JSON.stringify([await main.$getInitialState(), (await main.$asExternalUri(uri, {})).authority]));`);
+    expect(out).toEqual([{isFocused: true, isActive: true}, 'pub.ext']);
+  });
+
+  test('a set asks the app with plain fields and fires the change event', () => {
+    const out = run(`${secrets}
+await main.$setPassword('pub.ext', 'token', 'v');
+await main.$deletePassword('pub.ext', 'token');
+console.log(JSON.stringify([asked, changes]));`);
+    expect(out).toEqual([
+      [['secretSet', {extensionId: 'pub.ext', key: 'token', value: 'v'}], ['secretDelete', {extensionId: 'pub.ext', key: 'token'}]],
+      [{extensionId: 'pub.ext', key: 'token'}, {extensionId: 'pub.ext', key: 'token'}],
+    ]);
+  });
+
+  test('a get for an unset key returns undefined and a set value comes back', () => {
+    const out = run(`${secrets}
+const first = await main.$getPassword('pub.ext', 'k');
+answers.secretGet = 'v';
+console.log(JSON.stringify([first ?? null, await main.$getPassword('pub.ext', 'k')]));`);
+    expect(out).toEqual([null, 'v']);
+  });
+
+  test('getKeys lists the keys of one extension', () => {
+    const out = run(`${secrets}
+answers.secretKeys = ['a', 'b'];
+console.log(JSON.stringify([await main.$getKeys('pub.ext'), await main.$getKeys('other.ext')]));`);
+    expect(out).toEqual([['a', 'b'], []]);
+  });
+
+  test('an app error rejects the call and fires no event', () => {
+    const out = run(`${secrets}
+answers.secretSet = new Error('SecretFailed');
+const err = await main.$setPassword('pub.ext', 'k', 'v').catch(e => e.message);
+console.log(JSON.stringify([err, changes]));`);
+    expect(out).toEqual(['SecretFailed', []]);
   });
 });

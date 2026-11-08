@@ -9,6 +9,8 @@
 
 import * as crypto from 'crypto';
 import * as path from 'path';
+import {Emitter, Event} from '../../vendor/vscode/src/vs/base/common/event.js';
+import {URI} from '../../vendor/vscode/src/vs/base/common/uri.js';
 import {Schemas} from '../../vendor/vscode/src/vs/base/common/network.js';
 import {CommandService} from '../../vendor/vscode/src/vs/workbench/services/commands/common/commandService.js';
 import {ICommandService} from '../../vendor/vscode/src/vs/platform/commands/common/commands.js';
@@ -20,26 +22,36 @@ import {SyncDescriptor} from '../../vendor/vscode/src/vs/platform/instantiation/
 import {InstantiationService} from '../../vendor/vscode/src/vs/platform/instantiation/common/instantiationService.js';
 import {ServiceCollection} from '../../vendor/vscode/src/vs/platform/instantiation/common/serviceCollection.js';
 import {ILogService, NullLogService} from '../../vendor/vscode/src/vs/platform/log/common/log.js';
+import {IOpenerService} from '../../vendor/vscode/src/vs/platform/opener/common/opener.js';
 import {IProductService} from '../../vendor/vscode/src/vs/platform/product/common/productService.js';
+import {ISecretStorageService} from '../../vendor/vscode/src/vs/platform/secrets/common/secrets.js';
 import {IStorageService} from '../../vendor/vscode/src/vs/platform/storage/common/storage.js';
 import {ITelemetryService} from '../../vendor/vscode/src/vs/platform/telemetry/common/telemetry.js';
 import {NullTelemetryService} from '../../vendor/vscode/src/vs/platform/telemetry/common/telemetryUtils.js';
 import {IUriIdentityService} from '../../vendor/vscode/src/vs/platform/uriIdentity/common/uriIdentity.js';
 import {UriIdentityService} from '../../vendor/vscode/src/vs/platform/uriIdentity/common/uriIdentityService.js';
+import {IBrowserWorkbenchEnvironmentService} from '../../vendor/vscode/src/vs/workbench/services/environment/browser/environmentService.js';
+import {IHostService} from '../../vendor/vscode/src/vs/workbench/services/host/browser/host.js';
+import {IUserActivityService} from '../../vendor/vscode/src/vs/workbench/services/userActivity/common/userActivityService.js';
 import {IExtensionService} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/extensions.js';
 import {FileStorageService} from './state.js';
+import {remember} from './uris.js';
 
 export type HostAsk = (name: string, args: unknown, timeoutMs: number) => Promise<unknown>;
 
 export interface ServiceOptions {
   stateDir: string;
   posixRoot: string;
-  /** Not used yet: later units give their adapters the app through it. */
+  /** Adapters reach the app through it (secrets, openExternal). */
   ask: HostAsk;
   log: (text: string) => void;
   /** Sends an activation event to the extension host; read when the first command runs. */
   activateByEvent?: (event: string) => Promise<void>;
+  /** Extensions that may hold secrets: the app lists keys per extension, the vendor class wants them all. */
+  extensionIds?: () => string[];
 }
+
+const ASK_TIMEOUT_MS = 10_000;
 
 /** Only what CommandService calls. The sidecar has no extension scan of its own: the host already runs. */
 class ExtensionServiceAdapter {
@@ -56,8 +68,89 @@ class ExtensionServiceAdapter {
   }
 }
 
+/** Keys are the vendor's JSON `{extensionId, key}`; the app still receives plain fields. */
+class SecretStorageAdapter {
+  declare readonly _serviceBrand: undefined;
+  readonly type = 'persisted';
+  private readonly changed = new Emitter<string>();
+  readonly onDidChangeSecret = this.changed.event;
+
+  constructor(
+    private readonly ask: HostAsk,
+    private readonly extensionIds: () => string[],
+  ) {}
+
+  async get(fullKey: string): Promise<string | undefined> {
+    return ((await this.ask('secretGet', JSON.parse(fullKey), ASK_TIMEOUT_MS)) as string | null) ?? undefined;
+  }
+
+  async set(fullKey: string, value: string): Promise<void> {
+    await this.ask('secretSet', {...JSON.parse(fullKey), value}, ASK_TIMEOUT_MS);
+    this.changed.fire(fullKey);
+  }
+
+  async delete(fullKey: string): Promise<void> {
+    await this.ask('secretDelete', JSON.parse(fullKey), ASK_TIMEOUT_MS);
+    this.changed.fire(fullKey);
+  }
+
+  async keys(): Promise<string[]> {
+    const perExtension = await Promise.all(
+      this.extensionIds().map(async extensionId => {
+        const keys = await this.ask('secretKeys', {extensionId}, ASK_TIMEOUT_MS);
+        return (Array.isArray(keys) ? keys : []).map(key => JSON.stringify({extensionId, key}));
+      }),
+    );
+    return perExtension.flat();
+  }
+}
+
+/** The app is always in front of the user and opens links itself (src/host/app.ts openExternal). */
+class HostServiceAdapter {
+  declare readonly _serviceBrand: undefined;
+  readonly hasFocus = true;
+  readonly onDidChangeFocus = Event.None;
+  readonly onDidChangeActiveWindow = Event.None;
+  getNativeWindowHandle(): Promise<undefined> {
+    return Promise.resolve(undefined);
+  }
+}
+
+class UserActivityAdapter {
+  declare readonly _serviceBrand: undefined;
+  readonly isActive = true;
+  readonly onDidChangeIsActive = Event.None;
+}
+
+/** Only external opens: MainThreadWindow always passes openExternal. The text is what vendor OpenerService hands the browser. */
+class OpenerAdapter {
+  declare readonly _serviceBrand: undefined;
+
+  constructor(
+    private readonly ask: HostAsk,
+    private readonly log: (text: string) => void,
+  ) {}
+
+  async open(target: URI | string): Promise<boolean> {
+    const href = typeof target === 'string' ? target : encodeURI(target.toString(true));
+    try {
+      await this.ask('openExternal', href, ASK_TIMEOUT_MS);
+      return true;
+    } catch (err) {
+      this.log(`openExternal failed: ${err instanceof Error ? err.message : String(err)}`);
+      return false;
+    }
+  }
+
+  // Extensions pass their own callback uri (env.uriScheme) through it.
+  async resolveExternalUri(uri: URI) {
+    remember(uri);
+    return {resolved: uri, dispose() {}};
+  }
+}
+
 /** The workspace key is a hash of the full root, so two folders with the same name keep separate state. */
-export function createServices({stateDir, posixRoot, log, activateByEvent = () => Promise.resolve()}: ServiceOptions) {
+export function createServices({stateDir, posixRoot, ask, log, activateByEvent = () => Promise.resolve(), extensionIds = () => []}: ServiceOptions) {
   const workspaceKey = crypto.createHash('sha256').update(posixRoot).digest('hex').slice(0, 16);
   const storage = new FileStorageService(
     path.join(stateDir, 'globalStorage', 'state.json'),
@@ -77,6 +170,11 @@ export function createServices({stateDir, posixRoot, log, activateByEvent = () =
     [IExtensionService, new ExtensionServiceAdapter(activateByEvent)],
     [ICommandService, new SyncDescriptor(CommandService)],
     [IExtensionStorageService, new SyncDescriptor(ExtensionStorageService)],
+    [IBrowserWorkbenchEnvironmentService, {_serviceBrand: undefined}], // MainThreadSecretState injects it and never reads it
+    [ISecretStorageService, new SecretStorageAdapter(ask, extensionIds)],
+    [IHostService, new HostServiceAdapter()],
+    [IUserActivityService, new UserActivityAdapter()],
+    [IOpenerService, new OpenerAdapter(ask, log)],
   );
   return {instantiation: new InstantiationService(services), storage};
 }

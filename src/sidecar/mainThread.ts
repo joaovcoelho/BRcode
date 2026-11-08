@@ -90,7 +90,6 @@ function showMessage(ctx: ActorContext, severity: number, message: string, optio
 
 function realHandlers(ctx: ActorContext): Record<string, Handler> {
   return {
-    'MainThreadWindow.$getInitialState': () => ({isFocused: true, isActive: true}),
     'MainThreadChatSkills.$getTools': () => [],
     'MainThreadConsole.$logExtensionHostMessage': (m: {severity: string; arguments: string}) =>
       ctx.log(`console.${m.severity}: ${consoleText(m.arguments)}`),
