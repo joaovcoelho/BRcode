@@ -6,26 +6,68 @@
 
 /// <reference types="node" />
 
-export {};
+// The terminalEnv handler feeds the vendor MergedEnvironmentVariableCollection. Bundled with the
+// vendor esbuild and run in plain Node (see state.test.ts). Skips when the vendor build deps are absent.
 
-const {terminalEnvHandlers, terminalEnvFor} = require('../terminalEnv') as {
-  terminalEnvHandlers: () => Record<string, (...args: any[]) => void>;
-  terminalEnvFor: (base?: Record<string, string>) => Record<string, string>;
-};
+import {execFileSync} from 'child_process';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import {pathToFileURL} from 'url';
 
-const SET = 'MainThreadTerminalService.$setEnvironmentVariableCollection';
-const mutator = (variable: string, value: string, type: number) => [variable, {variable, value, type}];
+const ROOT = path.resolve(__dirname, '../../..');
+const ESBUILD = path.join(ROOT, 'vendor/vscode/build/node_modules/esbuild');
+const HAVE_ESBUILD = fs.existsSync(ESBUILD);
 
-test('replace, append and prepend of two extensions merge in registration order', () => {
-  const set = terminalEnvHandlers()[SET];
-  set('a.one', false, [mutator('X', '1', 1), mutator('PATH', ':a', 2)], []);
-  set('b.two', false, [mutator('PATH', 'b:', 3), mutator('X', '2', 1)], []);
-  expect(terminalEnvFor({PATH: '/bin'})).toEqual({PATH: 'b:/bin:a', X: '2'});
-});
+if (!HAVE_ESBUILD && process.env.BRCODE_REQUIRE_EH === '1') {
+  throw new Error(`BRCODE_REQUIRE_EH=1 but ${ESBUILD} is absent (run vendor npm ci)`);
+}
+if (!HAVE_ESBUILD) {
+  console.log(`terminal env tests skipped: ${ESBUILD} is absent (run vendor npm ci)`);
+}
 
-test('an empty collection clears that extension', () => {
-  const set = terminalEnvHandlers()[SET];
-  set('a.one', false, [], []);
-  set('b.two', false, undefined, []);
-  expect(terminalEnvFor({PATH: '/bin'})).toEqual({PATH: '/bin'});
+let tmp = '';
+let bundle = '';
+
+function run(body: string): any {
+  const code = `import * as V from ${JSON.stringify(pathToFileURL(bundle).href)};
+const set = V.terminalEnvHandlers()['MainThreadTerminalService.$setEnvironmentVariableCollection'];
+const mutator = (variable, value, type) => [variable, {variable, value, type}];
+const merged = async base => { const env = {...base}; await new V.MergedEnvironmentVariableCollection(V.terminalEnvCollections).applyToProcessEnvironment(env, undefined); return env; };
+${body}`;
+  return JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', code], {encoding: 'utf8', timeout: 20000}));
+}
+
+(HAVE_ESBUILD ? describe : describe.skip)('terminal environment collections', () => {
+  beforeAll(() => {
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'brte-'));
+    bundle = path.join(tmp, 'terminalEnv.mjs');
+    const entry = path.join(tmp, 'entry.ts');
+    fs.writeFileSync(entry, `export * from ${JSON.stringify(path.join(ROOT, 'src/sidecar/terminalEnv.ts'))};
+export {MergedEnvironmentVariableCollection} from ${JSON.stringify(path.join(ROOT, 'vendor/vscode/src/vs/platform/terminal/common/environmentVariableCollection.ts'))};
+`);
+    require(ESBUILD).buildSync({
+      entryPoints: [entry],
+      outfile: bundle,
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      target: 'node22',
+      logLevel: 'warning',
+      tsconfigRaw: {compilerOptions: {experimentalDecorators: true, useDefineForClassFields: false}},
+    });
+  });
+
+  afterAll(() => fs.rmSync(tmp, {recursive: true, force: true}));
+
+  test('stored collections merge through the vendor class; clearing an extension drops its mutators', () => {
+    const out = run(`set('a.one', false, [mutator('X', '1', 1), mutator('PATH', ':a', 2)], []);
+set('b.two', false, [mutator('PATH', 'b:', 3)], []);
+const both = await merged({PATH: '/bin'});
+V.clearTerminalEnv('a.one');
+set('b.two', false, undefined, []);
+console.log(JSON.stringify({both, none: await merged({PATH: '/bin'})}));`);
+    expect(out.both).toEqual({PATH: 'b:/bin:a', X: '1'});
+    expect(out.none).toEqual({PATH: '/bin'});
+  });
 });
