@@ -45,6 +45,7 @@ import {createHostRequests} from './hostRequest.js';
 import {createActors, type FallbackHit} from './mainThread.js';
 import {secretHandlers} from './secrets.js';
 import {quickInputHandlers} from './quickInput.js';
+import {HostSchemeGuardFileSystem} from './fileSystem.js';
 import {createStorage, type ExtensionStorage} from './state.js';
 import {handleInboundUri, windowHandlers} from './uris.js';
 import {isWebviewRequest, webviewHandlers, webviewRequest} from './webviews.js';
@@ -173,6 +174,7 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
   }
   // The vendor class only calls getProxy on its IExtHostContext; the RPCProtocol has it.
   r.set(MainContext.MainThreadStorage, state.createMainThread(r as never));
+  r.set(MainContext.MainThreadFileSystem, state.instantiation.createInstance(HostSchemeGuardFileSystem, r as never));
   r.getProxy(ExtHostContext.ExtHostConfiguration).$initializeConfiguration(configData(running) as never);
   // ponytail: the host only sees the open workspace, but nothing stops extension code from reading
   // other workspaces under filesDir; real isolation needs an Android isolatedProcess (deferred).
