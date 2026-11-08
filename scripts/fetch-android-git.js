@@ -32,9 +32,8 @@ const ARTIFACTS = [
    sha256: {'arm64-v8a': '9e4e42089a6da8b29e57b75d86eea609782f54aa1f2617104dc95eeda8c53188'}},
   {lib: 'curl_exec', tag: 'android-curl-8.23.0', local: path.join(root, 'build', 'android-curl', 'out'),
    sha256: {'arm64-v8a': 'e654423f5e42c4344a0cdb801cc98940b2e8cc2d8dcc5ae6f92ace3788d1dd2c'}},
-  // arm64-v8a only: the musl build is arm64 (an x86_64 emulator has no jq).
   {lib: 'jq', tag: 'android-jq-1.8.2', local: path.join(root, 'build', 'android-jq', 'out'), build: 'bash scripts/build-android-jq.sh',
-   sha256: {'arm64-v8a': '86457ffd2a129380625f850ae52e077f9426f4697aed553bd16bcf1f5d101b1b'}},
+   sha256: {'arm64-v8a': 'a3e9cd4a587ab237676d0409759a222cfb415e46eaed7cbe3413f53ee5e2d9d6', 'x86_64': '1c12abfec14e124a78cc08b2d6bca760b6bfab18c506750e0f712c91d210b75f'}},
 ];
 
 const REPO = 'joaovcoelho/BRcode';
@@ -148,7 +147,7 @@ async function fetchAbi(art, abi, readelf) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), `brcode-${art.lib}-`));
   try {
     let candidate = local;
-    if (fs.existsSync(local)) {
+    if (fs.existsSync(local) && sha256(local) === expected) {
       console.log(`android ${art.lib} ${abi}: using local build ${path.relative(root, local)}`);
     } else {
       candidate = path.join(tmpDir, file);
