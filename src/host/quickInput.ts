@@ -8,12 +8,31 @@ import {create} from 'zustand';
 import {safeName, safeText} from '../services/extensionName';
 import {whenScreenFree, whenUserAsks, type ExtensionRequest} from '../services/panels';
 
-export type PickItem = {handle: number; label: string; description?: string; detail?: string; picked?: boolean};
+export type PickItem = {handle: number; label: string; description?: string; detail?: string; alwaysShow?: boolean};
+export type Separator = {separator: true; label: string};
+export type QuickInputEvent = {event: 'value'; value: string} | {event: 'selection'; handles: number[]} | {event: 'accept'} | {event: 'button'; handle: number} | {event: 'hide'};
+export type SendEvent = (event: QuickInputEvent) => void;
+
+/** What the card shows of a quick pick or input box; the sidecar sends it whole on every change. */
+type QuickInputView = {
+  id: number;
+  extensionName: string;
+  reason: string;
+  title?: string;
+  step?: number;
+  totalSteps?: number;
+  back: boolean;
+  busy: boolean;
+  validation?: {message: string; severity: number};
+  placeHolder?: string;
+  value: string;
+  send: SendEvent;
+};
 
 export type Prompt =
-  | {kind: 'pick'; extensionName: string; reason: string; title?: string; placeHolder?: string; canPickMany: boolean; items: PickItem[]; resolve: (v: number | number[] | undefined) => void}
+  | (QuickInputView & {kind: 'pick'; canPickMany: boolean; items: (PickItem | Separator)[]; selected: number[]})
   | {kind: 'message'; extensionName: string; reason: string; detail?: string; items: {title: string; handle: number}[]; resolve: (v: number | undefined) => void}
-  | {kind: 'input'; extensionName: string; reason: string; title?: string; prompt?: string; placeHolder?: string; value?: string; password: boolean; resolve: (v: string | undefined) => void};
+  | (QuickInputView & {kind: 'input'; prompt?: string; password: boolean});
 
 export type ExtensionPromptState = {
   prompt?: Prompt;
@@ -54,7 +73,7 @@ const whenNoPrompt = () =>
 // One card at a time: a prompt waits, in order, until the one on screen is answered.
 export async function open<T>(
   request: ExtensionRequest,
-  make: (resolve: (v: T | undefined) => void) => Prompt,
+  make: (resolve: (v: T | undefined) => void) => Prompt | undefined,
 ): Promise<T | undefined> {
   if (!(await whenUserAsks(request))) {
     return undefined;
@@ -64,50 +83,137 @@ export async function open<T>(
     await whenNoPrompt();
     await whenScreenFree();
   }
-  return new Promise(resolve => useExtensionPrompts.setState({prompt: make(resolve as never)}));
+  return new Promise(resolve => {
+    const prompt = make(resolve as never);
+    if (prompt) {
+      useExtensionPrompts.setState({prompt});
+    } else {
+      resolve(undefined);
+    }
+  });
 }
 
-export function quickPick(args: unknown): Promise<number | number[] | undefined> {
-  const a = (args ?? {}) as Record<string, unknown>;
-  const items = (Array.isArray(a.items) ? a.items : [])
-    .filter((i): i is PickItem => typeof i?.handle === 'number' && typeof i?.label === 'string')
-    .map(i => ({
-      ...i,
+// Latest state of each card the sidecar owns. A card closed here stays in `closed`, so a late update cannot reopen it.
+const sessions = new Map<number, Record<string, unknown>>();
+const closed = new Set<number>();
+
+const SEVERITIES = [1, 2, 3];
+
+function view(a: Record<string, unknown>, send: SendEvent): Omit<QuickInputView, 'reason'> {
+  const buttons = Array.isArray(a.buttons) ? a.buttons : [];
+  const message = text(a.validationMessage);
+  return {
+    id: a.id as number,
+    extensionName: safeName(text(a.extensionName) ?? UNKNOWN_EXTENSION),
+    title: text(a.title),
+    step: typeof a.step === 'number' ? a.step : undefined,
+    totalSteps: typeof a.totalSteps === 'number' ? a.totalSteps : undefined,
+    back: buttons.some(b => b?.handle === -1),
+    busy: a.busy === true,
+    validation: message ? {message, severity: SEVERITIES.includes(a.severity as number) ? (a.severity as number) : 3} : undefined,
+    placeHolder: text(a.placeHolder),
+    value: typeof a.value === 'string' ? a.value : '',
+    send,
+  };
+}
+
+type Card = Extract<Prompt, {kind: 'pick' | 'input'}>;
+
+function pickPrompt(a: Record<string, unknown>, send: SendEvent): Card {
+  const items = (Array.isArray(a.items) ? a.items : []).flatMap((i): (PickItem | Separator)[] => {
+    if (i?.separator === true && typeof i.label === 'string') {
+      return [{separator: true, label: safeText(i.label, LABEL_MAX)}];
+    }
+    if (typeof i?.handle !== 'number' || typeof i?.label !== 'string') {
+      return [];
+    }
+    return [{
+      handle: i.handle,
       label: safeText(i.label.replace(ICON, ''), LABEL_MAX),
       description: text(i.description, LABEL_MAX),
       detail: text(i.detail, LABEL_MAX),
-    }));
-  const {extensionName} = who(a);
-  const reason = text(a.title) || text(a.placeHolder) || 'Choose an option';
-  return open<number | number[]>({...who(a), kind: 'pick', reason}, resolve => ({
+      alwaysShow: i.alwaysShow === true,
+    }];
+  });
+  const base = view(a, send);
+  return {
+    ...base,
     kind: 'pick',
-    extensionName,
-    reason,
-    title: text(a.title),
-    placeHolder: text(a.placeHolder),
+    reason: text(a.title) || text(a.placeHolder) || 'Choose an option',
     canPickMany: a.canPickMany === true,
     items,
-    resolve,
-  }));
+    selected: (Array.isArray(a.selected) ? a.selected : []).filter((h): h is number => typeof h === 'number'),
+  };
 }
 
-export function inputBox(args: unknown): Promise<string | undefined> {
-  const a = (args ?? {}) as Record<string, unknown>;
+function inputPrompt(a: Record<string, unknown>, send: SendEvent): Card {
   const password = a.password === true;
-  const {extensionName} = who(a);
-  const reason = text(a.prompt) || text(a.title) || text(a.placeHolder) || (password ? 'Enter a password' : 'Enter text');
-  return open<string>({...who(a), kind: password ? 'password' : 'text', reason}, resolve => ({
+  const base = view(a, send);
+  return {
+    ...base,
     kind: 'input',
-    extensionName,
-    reason,
-    title: text(a.title),
+    reason: text(a.prompt) || text(a.title) || text(a.placeHolder) || (password ? 'Enter a password' : 'Enter text'),
     prompt: text(a.prompt),
-    placeHolder: text(a.placeHolder),
-    value: typeof a.value === 'string' ? a.value : undefined,
     password,
-    resolve,
-  }));
+    value: password ? '' : base.value,
+  };
 }
+
+/** Closes the card with that id here; the sidecar already knows. */
+function drop(id: number): void {
+  sessions.delete(id);
+  closed.add(id);
+  useExtensionPrompts.setState(s => ((s.prompt as {id?: number} | undefined)?.id === id ? {prompt: undefined} : s));
+}
+
+/** A card is gone: the app dismissed it, so the sidecar must hear it too. */
+export function dismissCard(prompt: {id: number; send: SendEvent}): void {
+  prompt.send({event: 'hide'});
+  drop(prompt.id);
+}
+
+/** Host restart: no card of the old host can be answered. */
+export function clearPrompts(): void {
+  sessions.clear();
+  useExtensionPrompts.setState({prompt: undefined});
+}
+
+async function card(args: unknown, sender: Sender, build: (a: Record<string, unknown>, send: SendEvent) => Card): Promise<void> {
+  const a = (args ?? {}) as Record<string, unknown>;
+  const id = a.id;
+  if (typeof id !== 'number' || closed.has(id)) {
+    return;
+  }
+  if (a.closed === true) {
+    drop(id);
+    return;
+  }
+  const send: SendEvent = event => sender(id, event);
+  const known = sessions.has(id);
+  sessions.set(id, a);
+  if (known) {
+    useExtensionPrompts.setState(s => ((s.prompt as {id?: number} | undefined)?.id === id ? {prompt: build(a, send)} : s));
+    return;
+  }
+  const first = build(a, send);
+  const password = first.kind === 'input' && first.password;
+  const request: ExtensionRequest = {...who(a), kind: first.kind === 'pick' ? 'pick' : password ? 'password' : 'text', reason: first.reason};
+  // shortcut: a card closed while it waits for the user's tap keeps its chip until tapped, then does not open.
+  const opened = await open<boolean>(request, resolve => {
+    const prompt = sessions.has(id) ? build(sessions.get(id)!, send) : undefined;
+    resolve(prompt ? true : undefined);
+    return prompt;
+  });
+  if (!opened && sessions.has(id)) {
+    dismissCard({id, send});
+  }
+}
+
+type Sender = (id: number, event: QuickInputEvent) => void;
+
+export const quickPick = (args: unknown, send: Sender) => card(args, send, pickPrompt);
+
+export const inputBox = (args: unknown, send: Sender) => card(args, send, inputPrompt);
 
 export function progress(args: unknown): void {
   const a = (args ?? {}) as {handle?: unknown; extensionName?: unknown; title?: unknown; message?: unknown; done?: unknown};

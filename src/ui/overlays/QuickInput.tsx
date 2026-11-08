@@ -4,9 +4,9 @@
  * See LICENSE file in the project root for details.
  */
 
-import {useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View} from 'react-native';
-import {useExtensionPrompts, type PickItem, type Prompt} from '../../host/quickInput';
+import {dismissCard, useExtensionPrompts, type PickItem, type Prompt, type Separator} from '../../host/quickInput';
 import {useExtensionFocus} from '../../services/extensionFocus';
 import {safeName, shortName} from '../../services/extensionName';
 import {hideChip, showRequest, usePanels} from '../../services/panels';
@@ -17,17 +17,21 @@ import {SafeModal} from './SafeModal';
 type Pick = Extract<Prompt, {kind: 'pick'}>;
 type Input = Extract<Prompt, {kind: 'input'}>;
 type Message = Extract<Prompt, {kind: 'message'}>;
+type Quick = Pick | Input;
+
+const VALIDATION_COLOR: Record<number, string> = {1: '#aaaaaa', 2: '#cca700', 3: '#f85149'};
 
 function answer<T>(resolve: (v: T | undefined) => void, value: T | undefined): void {
   useExtensionPrompts.setState({prompt: undefined});
   resolve(value);
 }
 
-function Card(props: {extensionName: string; reason: string; onDismiss: () => void; children: React.ReactNode}) {
+function Card(props: {extensionName: string; reason: string; onDismiss: () => void; header?: React.ReactNode; children: React.ReactNode}) {
   return (
     <SafeModal visible onRequestClose={props.onDismiss}>
       <Pressable style={styles.scrim} onPress={props.onDismiss}>
         <Pressable style={styles.card} onPress={() => undefined}>
+          {props.header}
           <ExtensionName>{props.extensionName}</ExtensionName>
           <Text style={styles.reason}>{props.reason}</Text>
           {props.children}
@@ -37,11 +41,50 @@ function Card(props: {extensionName: string; reason: string; onDismiss: () => vo
   );
 }
 
-function Row(props: {label: string; onPress: () => void; detail?: string}) {
+/** Back (when the extension added it) and "Step x/y", as in the VS Code quick input title bar. */
+function Header({prompt}: {prompt: Quick}) {
+  if (!prompt.back && prompt.step === undefined) {
+    return null;
+  }
   return (
-    <Pressable style={styles.row} onPress={props.onPress} accessibilityLabel={props.label}>
-      <Text style={styles.label}>{props.label}</Text>
-      {props.detail ? <Text style={styles.detail}>{props.detail}</Text> : null}
+    <View style={styles.header}>
+      {prompt.back ? (
+        <Pressable style={styles.back} onPress={() => prompt.send({event: 'button', handle: -1})} accessibilityRole="button" accessibilityLabel="Back">
+          <Text style={styles.label}>Back</Text>
+        </Pressable>
+      ) : null}
+      {prompt.step !== undefined ? (
+        <Text style={styles.detail}>{prompt.totalSteps ? `Step ${prompt.step}/${prompt.totalSteps}` : `Step ${prompt.step}`}</Text>
+      ) : null}
+    </View>
+  );
+}
+
+function Status({prompt}: {prompt: Quick}) {
+  return (
+    <>
+      {prompt.validation ? (
+        <Text style={[styles.validation, {color: VALIDATION_COLOR[prompt.validation.severity]}]} accessibilityLabel="Validation message">
+          {prompt.validation.message}
+        </Text>
+      ) : null}
+      {prompt.busy ? <View style={styles.busy} accessibilityLabel="Busy" /> : null}
+    </>
+  );
+}
+
+function Row(props: {label: string; onPress: () => void; detail?: string; checked?: boolean}) {
+  return (
+    <Pressable
+      style={styles.row}
+      onPress={props.onPress}
+      accessibilityLabel={props.label}
+      {...(props.checked === undefined ? {} : {accessibilityRole: 'checkbox' as const, accessibilityState: {checked: props.checked}})}>
+      {props.checked === undefined ? null : <View style={[styles.box, props.checked && styles.boxChecked]} />}
+      <View style={styles.rowText}>
+        <Text style={styles.label}>{props.label}</Text>
+        {props.detail ? <Text style={styles.detail}>{props.detail}</Text> : null}
+      </View>
     </Pressable>
   );
 }
@@ -67,21 +110,53 @@ function escapeKey(onDismiss: () => void) {
   };
 }
 
-function PickCard({prompt}: {prompt: Pick}) {
-  const [filter, setFilter] = useState('');
-  const [chosen, setChosen] = useState<number[]>(() => prompt.items.filter(i => i.picked).map(i => i.handle));
-  const dismiss = () => answer(prompt.resolve, undefined);
+const isSeparator = (i: PickItem | Separator): i is Separator => 'separator' in i;
+
+/** Filtered rows; a separator stays only above a row that stays. */
+function visibleRows(items: (PickItem | Separator)[], filter: string): (PickItem | Separator)[] {
   const needle = filter.toLowerCase();
-  const shown = prompt.items.filter(i => `${i.label} ${i.description ?? ''}`.toLowerCase().includes(needle));
-  const press = (item: PickItem) =>
-    prompt.canPickMany
-      ? setChosen(c => (c.includes(item.handle) ? c.filter(h => h !== item.handle) : [...c, item.handle]))
-      : answer(prompt.resolve, item.handle);
+  const rows = items.filter(i => isSeparator(i) || i.alwaysShow || `${i.label} ${i.description ?? ''}`.toLowerCase().includes(needle));
+  return rows.filter((row, i) => !isSeparator(row) || (rows[i + 1] !== undefined && !isSeparator(rows[i + 1])));
+}
+
+/** Text the user types: it follows the sidecar value only when the extension changed it. */
+function useTyped(prompt: Quick) {
+  const [text, setText] = useState(prompt.value);
+  const sent = useRef(prompt.value);
+  useEffect(() => {
+    if (prompt.value !== sent.current) {
+      sent.current = prompt.value;
+      setText(prompt.value);
+    }
+  }, [prompt.value]);
+  const type = (value: string) => {
+    sent.current = value;
+    setText(value);
+    prompt.send({event: 'value', value});
+  };
+  return [text, type] as const;
+}
+
+function PickCard({prompt}: {prompt: Pick}) {
+  const [filter, type] = useTyped(prompt);
+  const [chosen, setChosen] = useState(prompt.selected);
+  useEffect(() => setChosen(prompt.selected), [prompt.selected]);
+  const dismiss = () => dismissCard(prompt);
+  const press = (item: PickItem) => {
+    if (prompt.canPickMany) {
+      const next = chosen.includes(item.handle) ? chosen.filter(h => h !== item.handle) : [...chosen, item.handle];
+      setChosen(next);
+      prompt.send({event: 'selection', handles: next});
+    } else {
+      prompt.send({event: 'selection', handles: [item.handle]});
+      prompt.send({event: 'accept'});
+    }
+  };
   return (
-    <Card extensionName={prompt.extensionName} reason={prompt.reason} onDismiss={dismiss}>
+    <Card extensionName={prompt.extensionName} reason={prompt.reason} onDismiss={dismiss} header={<Header prompt={prompt} />}>
       <TextInput
         value={filter}
-        onChangeText={setFilter}
+        onChangeText={type}
         onKeyPress={escapeKey(dismiss)}
         autoFocus
         autoCapitalize="none"
@@ -91,34 +166,38 @@ function PickCard({prompt}: {prompt: Pick}) {
         accessibilityLabel="Filter"
         style={styles.input}
       />
+      <Status prompt={prompt} />
       <ScrollView style={styles.list} keyboardShouldPersistTaps="handled">
-        {shown.map(item => (
-          <Row
-            key={item.handle}
-            label={prompt.canPickMany && chosen.includes(item.handle) ? `${item.label} (selected)` : item.label}
-            detail={item.description ?? item.detail}
-            onPress={() => press(item)}
-          />
-        ))}
+        {visibleRows(prompt.items, filter).map((item, i) =>
+          isSeparator(item) ? (
+            <Text key={`s${i}`} style={styles.separator}>
+              {item.label.toUpperCase()}
+            </Text>
+          ) : (
+            <Row
+              key={item.handle}
+              label={item.label}
+              detail={item.description ?? item.detail}
+              checked={prompt.canPickMany ? chosen.includes(item.handle) : undefined}
+              onPress={() => press(item)}
+            />
+          ),
+        )}
       </ScrollView>
-      {prompt.canPickMany ? <Row label="OK" onPress={() => answer(prompt.resolve, chosen)} /> : null}
+      {prompt.canPickMany ? <Row label="OK" onPress={() => prompt.send({event: 'accept'})} /> : null}
     </Card>
   );
 }
 
 function InputCard({prompt}: {prompt: Input}) {
-  const [text, setText] = useState(prompt.value ?? '');
-  const done = (value: string | undefined) => {
-    setText('');
-    answer(prompt.resolve, value);
-  };
-  const dismiss = () => done(undefined);
-  const submit = () => done(text);
+  const [text, type] = useTyped(prompt);
+  const dismiss = () => dismissCard(prompt);
+  const submit = () => prompt.send({event: 'accept'});
   return (
-    <Card extensionName={prompt.extensionName} reason={prompt.reason} onDismiss={dismiss}>
+    <Card extensionName={prompt.extensionName} reason={prompt.reason} onDismiss={dismiss} header={<Header prompt={prompt} />}>
       <TextInput
         value={text}
-        onChangeText={setText}
+        onChangeText={type}
         onSubmitEditing={submit}
         onKeyPress={escapeKey(dismiss)}
         autoFocus
@@ -131,6 +210,7 @@ function InputCard({prompt}: {prompt: Input}) {
           ? {secureTextEntry: true, autoCorrect: false, autoComplete: 'off', importantForAutofill: 'no', contextMenuHidden: true}
           : {})}
       />
+      <Status prompt={prompt} />
       <Row label="OK" onPress={submit} />
     </Card>
   );
@@ -248,7 +328,15 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   list: {flexGrow: 0},
-  row: {minHeight: 44, justifyContent: 'center', paddingHorizontal: 16},
+  header: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'},
+  back: {minHeight: 44, minWidth: 44, justifyContent: 'center'},
+  validation: {fontSize: 13, marginBottom: 8},
+  busy: {height: 2, backgroundColor: '#0e639c', marginBottom: 8},
+  separator: {color: '#aaa', fontSize: 11, letterSpacing: 1, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4},
+  row: {minHeight: 44, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16},
+  rowText: {flexShrink: 1, justifyContent: 'center'},
+  box: {width: 20, height: 20, borderRadius: 3, borderWidth: 2, borderColor: '#aaa', marginRight: 12},
+  boxChecked: {backgroundColor: '#0e639c', borderColor: '#0e639c'},
   label: {color: '#eee', fontSize: 16},
   detail: {color: '#aaa', fontSize: 13},
   progress: {position: 'absolute', left: 0, right: 0, bottom: 28, backgroundColor: '#2d2d2d', paddingHorizontal: 16, paddingVertical: 8},

@@ -9,7 +9,12 @@ import {inputBox, progress, quickPick, useExtensionPrompts} from '../quickInput'
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
+let next = 1;
+const id = () => next++;
+const send = jest.fn();
+
 beforeEach(() => {
+  send.mockReset();
   useExtensionPrompts.setState({prompt: undefined, progress: {}});
   usePanels.setState({open: 0, waiting: [], chipHidden: false, direct: {until: 0}});
 });
@@ -21,15 +26,16 @@ async function tap() {
 }
 
 test('quickPick drops invalid items, strips icons and sets the prompt', async () => {
-  void quickPick({items: [{handle: 1, label: '$(file) A'}, {handle: 'x', label: 'B'}, {handle: 3}]});
+  void quickPick({id: id(), items: [{handle: 1, label: '$(file) A'}, {handle: 'x', label: 'B'}, {handle: 3}]}, send);
   await tap();
   const prompt = useExtensionPrompts.getState().prompt as any;
   expect(prompt.kind).toBe('pick');
-  expect(prompt.items).toEqual([{handle: 1, label: 'A'}]);
+  expect(prompt.items).toHaveLength(1);
+  expect(prompt.items[0]).toMatchObject({handle: 1, label: 'A'});
 });
 
 test('a prompt opens only after the user taps the request', async () => {
-  void inputBox({});
+  void inputBox({id: id()}, send);
   await tick();
   expect(useExtensionPrompts.getState().prompt).toBeUndefined();
   expect(usePanels.getState().waiting).toHaveLength(1);
@@ -37,12 +43,14 @@ test('a prompt opens only after the user taps the request', async () => {
   expect(useExtensionPrompts.getState().prompt?.kind).toBe('input');
 });
 
-test('a request older than the sidecar wait answers undefined without opening', async () => {
-  const answer = inputBox({});
+test('a request older than the sidecar wait tells the sidecar to hide and does not open', async () => {
+  const cardId = id();
+  const answer = inputBox({id: cardId}, send);
   await tick();
   showNextRequest(Date.now() + 11 * 60_000);
-  await expect(answer).resolves.toBeUndefined();
+  await answer;
   expect(useExtensionPrompts.getState().prompt).toBeUndefined();
+  expect(send).toHaveBeenCalledWith(cardId, {event: 'hide'});
 });
 
 test('progress done removes the handle', () => {
@@ -54,11 +62,11 @@ test('progress done removes the handle', () => {
 });
 
 test('reason defaults per kind and the password kind', async () => {
-  void quickPick({items: []});
-  void quickPick({title: 'Pick one', placeHolder: 'ph', items: []});
-  void inputBox({});
-  void inputBox({password: true});
-  void inputBox({prompt: 'Token', title: 'T', password: true});
+  void quickPick({id: id(), items: []}, send);
+  void quickPick({id: id(), title: 'Pick one', placeHolder: 'ph', items: []}, send);
+  void inputBox({id: id()}, send);
+  void inputBox({id: id(), password: true}, send);
+  void inputBox({id: id(), prompt: 'Token', title: 'T', password: true}, send);
   await tick();
   const requests = usePanels.getState().waiting.map(w => [w.request.kind, w.request.reason]);
   expect(requests).toEqual([
@@ -71,8 +79,8 @@ test('reason defaults per kind and the password kind', async () => {
 });
 
 test('the request names the extension, or "An extension" when it is missing', async () => {
-  void inputBox({extensionId: 'a.b', extensionName: 'Named'});
-  void inputBox({});
+  void inputBox({id: id(), extensionId: 'a.b', extensionName: 'Named'}, send);
+  void inputBox({id: id()}, send);
   await tick();
   const [named, unnamed] = usePanels.getState().waiting.map(w => w.request);
   expect([named.extensionId, named.extensionName]).toEqual(['a.b', 'Named']);
@@ -80,33 +88,53 @@ test('the request names the extension, or "An extension" when it is missing', as
 });
 
 test('a 500 character extension name is capped before it reaches the store', async () => {
-  void inputBox({extensionId: 'a.b', extensionName: 'x'.repeat(500)});
+  void inputBox({id: id(), extensionId: 'a.b', extensionName: 'x'.repeat(500)}, send);
   await tick();
   const {extensionName} = usePanels.getState().waiting[0].request;
   expect(extensionName).toHaveLength(60);
 });
 
-test('a second prompt waits until the first is answered', async () => {
-  const first = inputBox({extensionId: 'a.b'});
-  const second = inputBox({extensionId: 'a.b'});
+test('a second prompt waits until the first is closed by the sidecar', async () => {
+  const [one, two] = [id(), id()];
+  void inputBox({id: one, extensionId: 'a.b'}, send);
+  void inputBox({id: two, extensionId: 'a.b'}, send);
   await tick();
   showNextRequest();
   showNextRequest();
   await tick();
-  const one = useExtensionPrompts.getState().prompt as any;
-  expect(one.kind).toBe('input');
-  one.resolve('x');
+  expect((useExtensionPrompts.getState().prompt as any).id).toBe(one);
+  void inputBox({id: one, closed: true}, send);
+  await tick();
+  expect((useExtensionPrompts.getState().prompt as any).id).toBe(two);
+});
+
+test('an update for the open card replaces its state; an update after it closed is ignored', async () => {
+  const cardId = id();
+  void quickPick({id: cardId, items: [{handle: 1, label: 'A'}], step: 1, totalSteps: 3}, send);
+  await tap();
+  void quickPick({id: cardId, items: [{handle: 1, label: 'A'}], step: 2, totalSteps: 3, buttons: [{handle: -1}], validationMessage: 'Bad', severity: 2}, send);
+  const prompt = useExtensionPrompts.getState().prompt as any;
+  expect([prompt.step, prompt.back, prompt.validation]).toEqual([2, true, {message: 'Bad', severity: 2}]);
+  void quickPick({id: cardId, closed: true}, send);
+  void quickPick({id: cardId, items: []}, send);
+  await tick();
+  expect(useExtensionPrompts.getState().prompt).toBeUndefined();
+});
+
+test('separators stay in the list and a password value is never kept', async () => {
+  void quickPick({id: id(), items: [{separator: true, label: 'Group'}, {handle: 1, label: 'A'}]}, send);
+  await tap();
+  expect((useExtensionPrompts.getState().prompt as any).items[0]).toEqual({separator: true, label: 'Group'});
+  void inputBox({id: id(), password: true, value: 'secret'}, send);
+  await tick();
+  showNextRequest();
   useExtensionPrompts.setState({prompt: undefined});
-  await expect(first).resolves.toBe('x');
   await tick();
-  const two = useExtensionPrompts.getState().prompt as any;
-  expect(two).toBeDefined();
-  two.resolve('y');
-  await expect(second).resolves.toBe('y');
+  expect(JSON.stringify(useExtensionPrompts.getState().prompt)).not.toContain('secret');
 });
 
 test('prompt text loses bidi marks and is capped', async () => {
-  void inputBox({title: `a‮b${'x'.repeat(500)}`});
+  void inputBox({id: id(), title: `a‮b${'x'.repeat(500)}`}, send);
   await tap();
   const prompt = useExtensionPrompts.getState().prompt as any;
   expect(prompt.title).not.toContain('‮');
