@@ -10,6 +10,9 @@ import ReactTestRenderer from 'react-test-renderer';
 import {inputBox, quickPick, useExtensionPrompts} from '../../host/quickInput';
 import {QuickInput} from '../overlays/QuickInput';
 
+// A prompt opens after the free-screen check, one tick later.
+const tick = () => new Promise(resolve => setImmediate(resolve));
+
 const METRICS = {frame: {x: 0, y: 0, width: 400, height: 800}, insets: {top: 0, left: 0, right: 0, bottom: 0}};
 
 function render() {
@@ -38,8 +41,9 @@ const ITEMS = [{handle: 1, label: 'A'}, {handle: 2, label: 'B'}];
 
 test('tapping a row resolves its handle', async () => {
   let result!: Promise<unknown>;
-  ReactTestRenderer.act(() => {
+  await ReactTestRenderer.act(async () => {
     result = quickPick({items: ITEMS});
+    await tick();
   });
   const tree = render();
   press(tree, 'B');
@@ -48,8 +52,9 @@ test('tapping a row resolves its handle', async () => {
 
 test('canPickMany with OK resolves the toggled handles', async () => {
   let result!: Promise<unknown>;
-  ReactTestRenderer.act(() => {
+  await ReactTestRenderer.act(async () => {
     result = quickPick({items: ITEMS, canPickMany: true});
+    await tick();
   });
   const tree = render();
   press(tree, 'A');
@@ -57,9 +62,10 @@ test('canPickMany with OK resolves the toggled handles', async () => {
   await expect(result).resolves.toEqual([1]);
 });
 
-test('a password input hides the text', () => {
-  ReactTestRenderer.act(() => {
+test('a password input hides the text', async () => {
+  await ReactTestRenderer.act(async () => {
     void inputBox({password: true});
+    await tick();
   });
   const tree = render();
   expect(tree.root.findByType(TextInput).props.secureTextEntry).toBe(true);
@@ -67,8 +73,9 @@ test('a password input hides the text', () => {
 
 test('dismiss resolves undefined', async () => {
   let result!: Promise<unknown>;
-  ReactTestRenderer.act(() => {
+  await ReactTestRenderer.act(async () => {
     result = inputBox({});
+    await tick();
   });
   const tree = render();
   ReactTestRenderer.act(() => {

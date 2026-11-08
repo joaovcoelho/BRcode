@@ -6,10 +6,13 @@
 
 import {inputBox, progress, quickPick, useExtensionPrompts} from '../quickInput';
 
+const tick = () => new Promise(resolve => setImmediate(resolve));
+
 beforeEach(() => useExtensionPrompts.setState({prompt: undefined, progress: {}}));
 
-test('quickPick drops invalid items, strips icons and sets the prompt', () => {
+test('quickPick drops invalid items, strips icons and sets the prompt', async () => {
   void quickPick({items: [{handle: 1, label: '$(file) A'}, {handle: 'x', label: 'B'}, {handle: 3}]});
+  await tick();
   const prompt = useExtensionPrompts.getState().prompt as any;
   expect(prompt.kind).toBe('pick');
   expect(prompt.items).toEqual([{handle: 1, label: 'A'}]);
@@ -19,6 +22,7 @@ test('a second prompt resolves the first with undefined', async () => {
   const first = quickPick({items: []});
   void inputBox({});
   await expect(first).resolves.toBeUndefined();
+  await tick();
   expect(useExtensionPrompts.getState().prompt?.kind).toBe('input');
 });
 

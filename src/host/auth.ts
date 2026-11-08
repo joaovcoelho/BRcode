@@ -8,20 +8,24 @@
 
 import {Alert} from 'react-native';
 import {clipboard, openExternal} from './app';
+import {whenScreenFree} from '../services/panels';
 
-const prompt = (title: string, text: string, accept: string) =>
-  new Promise<boolean>(resolve =>
+const prompt = async (title: string, text: string, accept: string) => {
+  await whenScreenFree();
+  return new Promise<boolean>(resolve =>
     Alert.alert(title, text, [
       {text: 'Cancel', style: 'cancel', onPress: () => resolve(false)},
       {text: accept, onPress: () => resolve(true)},
     ], {cancelable: true, onDismiss: () => resolve(false)}),
   );
+};
 
 const askConsent = (extensionName: string, provider: string) =>
   prompt('Sign in?', `${extensionName} wants to sign in with ${provider}.`, 'Allow');
 const askContinue = (message: string) => prompt('Continue?', message, 'Continue');
-const showDeviceCode = (userCode: string, verificationUri: string) =>
-  new Promise<boolean>(resolve =>
+const showDeviceCode = async (userCode: string, verificationUri: string) => {
+  await whenScreenFree();
+  return new Promise<boolean>(resolve =>
     Alert.alert('Sign in with a code', `Code: ${userCode}\nOpen ${verificationUri} and enter the code.`, [
       {text: 'Cancel', style: 'cancel', onPress: () => resolve(false)},
       {
@@ -33,6 +37,7 @@ const showDeviceCode = (userCode: string, verificationUri: string) =>
       },
     ], {cancelable: true, onDismiss: () => resolve(false)}),
   );
+};
 
 const isText = (...values: unknown[]) => values.every(v => typeof v === 'string');
 
