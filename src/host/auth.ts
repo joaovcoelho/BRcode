@@ -6,23 +6,37 @@
 
 // Sign-in prompts for extension authentication (src/sidecar/auth.ts asks through hostRequest).
 
-import {Alert} from 'react-native';
+import {Alert, type AlertButton} from 'react-native';
 import {clipboard, openExternal} from './app';
-import {whenScreenFree, whenUserAsks, type ExtensionRequest} from '../services/panels';
-import {safeName} from '../services/extensionName';
+import {panelShown, whenScreenFree, whenUserAsks, type ExtensionRequest} from '../services/panels';
+import {safeName, safeText} from '../services/extensionName';
 import {UNKNOWN_EXTENSION} from './quickInput';
+
+// An Alert counts as a panel while it shows, so no card opens over it.
+const showAlert = (title: string, message: string, buttons: (done: (accepted: boolean) => void) => AlertButton[]) => {
+  const release = panelShown();
+  return new Promise<boolean>(resolve => {
+    let open = true;
+    const done = (accepted: boolean) => {
+      if (open) {
+        open = false;
+        release();
+      }
+      resolve(accepted);
+    };
+    Alert.alert(title, message, buttons(done), {cancelable: true, onDismiss: () => done(false)});
+  });
+};
 
 const prompt = async (request: ExtensionRequest, title: string, text: string, accept: string) => {
   if (!(await whenUserAsks(request))) {
     return false;
   }
   await whenScreenFree();
-  return new Promise<boolean>(resolve =>
-    Alert.alert(title, text, [
-      {text: 'Cancel', style: 'cancel', onPress: () => resolve(false)},
-      {text: accept, onPress: () => resolve(true)},
-    ], {cancelable: true, onDismiss: () => resolve(false)}),
-  );
+  return showAlert(title, text, done => [
+    {text: 'Cancel', style: 'cancel', onPress: () => done(false)},
+    {text: accept, onPress: () => done(true)},
+  ]);
 };
 
 const signIn = (reason: string, extensionName = UNKNOWN_EXTENSION, extensionId?: string): ExtensionRequest => ({
@@ -45,18 +59,16 @@ const showDeviceCode = async (userCode: string, verificationUri: string) => {
     return false;
   }
   await whenScreenFree();
-  return new Promise<boolean>(resolve =>
-    Alert.alert('Sign in with a code', `Code: ${userCode}\nOpen ${verificationUri} and enter the code.`, [
-      {text: 'Cancel', style: 'cancel', onPress: () => resolve(false)},
-      {
-        text: 'Copy and open',
-        onPress: () => {
-          clipboard(userCode);
-          openExternal(verificationUri).then(() => resolve(true), () => resolve(false));
-        },
+  return showAlert('Sign in with a code', `Code: ${userCode}\nOpen ${verificationUri} and enter the code.`, done => [
+    {text: 'Cancel', style: 'cancel', onPress: () => done(false)},
+    {
+      text: 'Copy and open',
+      onPress: () => {
+        clipboard(userCode);
+        openExternal(verificationUri).then(() => done(true), () => done(false));
       },
-    ], {cancelable: true, onDismiss: () => resolve(false)}),
-  );
+    },
+  ]);
 };
 
 const isText = (...values: unknown[]) => values.every(v => typeof v === 'string');
@@ -71,7 +83,7 @@ export async function authConsent(args: any, confirm = askConsent): Promise<bool
 }
 
 export async function authContinue(args: any, confirm = askContinue): Promise<boolean> {
-  return isText(args?.message) && confirm(args.message);
+  return isText(args?.message) && confirm(safeText(args.message, 300));
 }
 
 export async function authDeviceCode(args: any, show = showDeviceCode): Promise<boolean> {

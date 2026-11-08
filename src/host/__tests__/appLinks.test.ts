@@ -50,3 +50,13 @@ test('a refused confirm sends nothing more', async () => {
   await expect(openAppLink(URL, jest.fn(async () => false))).resolves.toBe(false);
   expect(invoke).toHaveBeenCalledTimes(1);
 });
+
+test('the confirm dialog text never holds the query', async () => {
+  const {Alert} = require('react-native');
+  const spy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  invoke.mockResolvedValueOnce({status: 'confirm', extension: 'Ext'});
+  openAppLink(URL);
+  await new Promise(r => setImmediate(r));
+  expect(spy.mock.calls[0][1]).toBe('Ext will receive:\nbrcode://pub.ext/cb');
+  spy.mockRestore();
+});

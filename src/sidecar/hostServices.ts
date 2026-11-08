@@ -133,7 +133,8 @@ export class ProgressAdapter {
   async withProgress<R>(options: IProgressOptions, task: (progress: IProgress<IProgressStep>) => Promise<R>): Promise<R> {
     const handle = ++this.next;
     const send = (args: object) => this.ask('progress', {handle, ...args}, PROGRESS).catch(() => {});
-    send({title: options.title});
+    const source = typeof options.source === 'object' ? options.source.label : options.source;
+    send({title: options.title, extensionName: source});
     try {
       return await task({report: step => send({message: step.message})});
     } finally {
