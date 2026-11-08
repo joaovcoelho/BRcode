@@ -16,13 +16,19 @@ import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.content.pm.PackageInfo
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
+import android.util.Log
+import com.facebook.react.bridge.LifecycleEventListener
 import com.facebook.react.bridge.Promise
+import com.facebook.react.bridge.ReactContext
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -35,13 +41,22 @@ object UpdateInstaller {
   private const val MAX_REDIRECTS = 5
   private const val NOTIFICATION_ID = 2
   private val busy = AtomicBoolean(false)
-  private val pending = AtomicReference<Promise?>()
+  private const val TAG = "BRUpdate"
+  private const val RESUME_GRACE_MS = 3_000L
+  private class Pending(val promise: Promise, val sessionId: Int)
+  private val pending = AtomicReference<Pending?>()
+  private val handler = Handler(Looper.getMainLooper())
+  private const val NO_SESSION = -1
+  private val staleSession = AtomicInteger(NO_SESSION)
+  private val listening = AtomicBoolean(false)
+  private val resumeCheck = Runnable { expirePending() }
 
   fun install(ctx: Context, url: String, sha256: String, promise: Promise) {
     if (!busy.compareAndSet(false, true)) {
       promise.reject("BUSY", "an update is already running")
       return
     }
+    abandonStale(ctx)
     if (!start(ctx, url, sha256, promise)) {
       busy.set(false)
     }
@@ -50,9 +65,43 @@ object UpdateInstaller {
   /** Called by UpdateInstallReceiver when the session ends: success when code is null. */
   fun finish(ctx: Context, code: String?, message: String?) {
     ctx.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
-    val promise = pending.getAndSet(null) ?: return
+    val promise = pending.getAndSet(null)?.promise ?: return
     busy.set(false)
     if (code == null) promise.resolve(null) else promise.reject(code, message)
+  }
+
+  /** The user left the system confirm screen without an answer: free the Update button. The session stays open, so a slow install can still finish; install() abandons it later. */
+  private fun expirePending() {
+    val old = pending.getAndSet(null) ?: return
+    staleSession.set(old.sessionId)
+    busy.set(false)
+    old.promise.reject("UNCONFIRMED", "install was not confirmed")
+  }
+
+  private fun abandonStale(ctx: Context) {
+    val id = staleSession.getAndSet(NO_SESSION)
+    if (id == NO_SESSION) return
+    try {
+      ctx.packageManager.packageInstaller.abandonSession(id)
+    } catch (err: RuntimeException) {
+      Log.w(TAG, "abandonSession failed: ${err.javaClass.simpleName}")
+    }
+  }
+
+  private fun listenForResume(ctx: Context) {
+    val react = ctx as? ReactContext ?: return
+    if (!listening.compareAndSet(false, true)) return
+    react.addLifecycleEventListener(
+      object : LifecycleEventListener {
+        override fun onHostResume() {
+          if (pending.get() != null) handler.postDelayed(resumeCheck, RESUME_GRACE_MS)
+        }
+
+        override fun onHostPause() = handler.removeCallbacks(resumeCheck)
+
+        override fun onHostDestroy() = handler.removeCallbacks(resumeCheck)
+      },
+    )
   }
 
   /** The system confirm screen cannot open from the background, so a notification opens it instead. */
@@ -107,9 +156,9 @@ object UpdateInstaller {
       promise.reject("SIGNATURE", "update is not signed by this app's certificate")
       return false
     }
-    pending.set(promise)
+    listenForResume(ctx)
     try {
-      commit(ctx, apk)
+      commit(ctx, apk, promise)
     } catch (err: Exception) {
       pending.set(null)
       promise.reject("NETWORK", "install session failed", err)
@@ -179,7 +228,7 @@ object UpdateInstaller {
       MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).toHex()
     }.toSet()
 
-  private fun commit(ctx: Context, apk: File) {
+  private fun commit(ctx: Context, apk: File, promise: Promise) {
     val installer = ctx.packageManager.packageInstaller
     val id = installer.createSession(PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL))
     installer.openSession(id).use { session ->
@@ -191,8 +240,9 @@ object UpdateInstaller {
       }
       // Explicit and not exported: only our receiver gets the status. PackageInstaller fills in the extras, so the intent must be mutable.
       val status = Intent(ctx, UpdateInstallReceiver::class.java).setComponent(ComponentName(ctx, UpdateInstallReceiver::class.java))
-      val pending = PendingIntent.getBroadcast(ctx, id, status, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
-      session.commit(pending.intentSender)
+      val statusIntent = PendingIntent.getBroadcast(ctx, id, status, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
+      pending.set(Pending(promise, id))
+      session.commit(statusIntent.intentSender)
     }
   }
 }

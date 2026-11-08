@@ -79,3 +79,24 @@ test('Update is disabled while the install runs, then the failure text shows', a
   expect(texts()).toContain('Android could not install the update.');
   expect(texts()).not.toContain('Downloading...');
 });
+
+test('an unconfirmed install shows the message and Update works again', async () => {
+  const {installUpdate} = require('../../host/app') as {installUpdate: jest.Mock};
+  installUpdate.mockRejectedValue({code: 'UNCONFIRMED'});
+  global.fetch = jest.fn(async () => ({status: 200, text: async () => 'abc  a.apk'})) as never;
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  ReactTestRenderer.act(() => {
+    useUpdateStore.setState({result: {kind: 'available', update: update('FULL')}, manual: true});
+    tree = ReactTestRenderer.create(
+      <SafeAreaProvider initialMetrics={METRICS}>
+        <UpdateDialog autoReady />
+      </SafeAreaProvider>,
+    );
+  });
+  const button = () => tree.root.findByProps({accessibilityLabel: 'Update BRcode'});
+  await ReactTestRenderer.act(async () => button().props.onPress());
+  expect(button().props.disabled).toBe(false);
+  expect(tree.root.findAllByType(Text).map(t => [t.props.children].flat().join(''))).toContain(
+    'Install not confirmed. Tap Update to try again.',
+  );
+});

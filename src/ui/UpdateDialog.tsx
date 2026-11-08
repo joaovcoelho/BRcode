@@ -20,6 +20,7 @@ const ERRORS: Record<string, string> = {
   PERMISSION: 'Allow BRcode to install apps, then tap Update again.',
   BUSY: 'An update is already running.',
   ABORTED: 'The update was cancelled.',
+  UNCONFIRMED: 'Install not confirmed. Tap Update to try again.',
   INSTALL_FAILED: 'Android could not install the update.',
 };
 
