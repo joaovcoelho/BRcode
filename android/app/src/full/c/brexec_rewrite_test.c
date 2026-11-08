@@ -14,11 +14,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 int brcode_exec_rewrite(const char *path, char *const argv[], const char **npath, char ***nargv);
-size_t brcode_patch_trapped_syscalls(uint32_t *code, size_t words);
+size_t brcode_scan_syscalls(uint32_t *code, size_t words, size_t **sites, size_t *count);
+uint32_t brcode_branch(const uint32_t *from, const uint32_t *to, uint32_t op);
+void brcode_emit_stub(uint32_t *stub, const uint32_t *site, const uint32_t *common);
 const char *brcode_map_path(const char *path, char *buf, size_t size);
 char *const *brcode_exec_env(char *const envp[]);
 
@@ -120,14 +123,59 @@ int main(void) {
   {
     /* agy's thread start: movz w8,#99 (set_robust_list) .. svc #0 runs with SIGSYS blocked. */
     uint32_t code[] = {0x52800c68, 0x52800309, 0x91038260, 0x2a0903e1, 0xd4000001, /* patched */
-                       0xd2800ba8, 0xd4000001,                                     /* write(64): kept */
-                       0x52800c68, 0xaa0003e8, 0xd4000001};                        /* x8 overwritten: kept */
-    size_t n = brcode_patch_trapped_syscalls(code, sizeof(code) / sizeof(code[0]));
-    if (n != 1 || code[4] != 0x928004a0 || code[6] != 0xd4000001 || code[9] != 0xd4000001) {
-      fprintf(stderr, "FAIL trapped syscall patch: %zu patched\n", n);
+                       0xd2800ba8, 0xd4000001,                                     /* exit(93): kept */
+                       0x52800c68, 0xaa0003e8, 0xd4000001,                         /* x8 overwritten: kept */
+                       0x52800708, 0xd4000001,                                     /* movz w8,#56 openat: listed */
+                       0xd2800708, 0xd4000001,                                     /* movz x8,#56 openat: listed */
+                       0xaa0103e8, 0xd4000001,                                     /* mov x8,x1: kept */
+                       0xf9400028, 0xd4000001,                                     /* ldr x8,[x1]: kept */
+                       0xd4000001};                                                /* no writer: kept */
+    size_t *sites, count;
+    size_t n = brcode_scan_syscalls(code, sizeof(code) / sizeof(code[0]), &sites, &count);
+    if (n != 1 || code[4] != 0x928004a0 || code[6] != 0xd4000001 || code[9] != 0xd4000001 || code[11] != 0xd4000001 ||
+        count != 2 || sites[0] != 11 || sites[1] != 13 || code[15] != 0xd4000001 || code[17] != 0xd4000001 ||
+        code[18] != 0xd4000001) {
+      fprintf(stderr, "FAIL syscall scan: %zu patched, %zu openat sites\n", n, count);
+      fails++;
+    }
+    free(sites);
+    uint32_t mem[16] = {0}, *common = mem + 8, *site = mem + 2, *stub = mem + 4;
+    brcode_emit_stub(stub, site, common);
+    if (stub[0] != 0xa9bf07fe || stub[1] != (0x94000000u | ((uint32_t)(common - (stub + 1)) & 0x3ffffff)) || stub[2] != 0xd4000001 ||
+        stub[3] != 0xa8c107fe || stub[4] != (0x14000000u | ((uint32_t)(site + 1 - (stub + 4)) & 0x3ffffff))) {
+      fprintf(stderr, "FAIL stub encoding\n");
+      fails++;
+    }
+    if (brcode_branch(mem, mem + (1u << 25), 0x14000000u) != 0 || brcode_branch(mem, mem - (1u << 25), 0x14000000u) == 0 ||
+        brcode_branch(mem, mem - (1u << 25) - 1, 0x14000000u) != 0) {
+      fprintf(stderr, "FAIL branch range\n");
       fails++;
     }
   }
+#ifdef BRCODE_BLOB_TEST
+  {
+    /* The shared routine, run for real (Linux arm64 only): only the exact path is swapped. */
+    extern const char brcode_tramp_start[], brcode_tramp_end[], brcode_tramp_repl[];
+    size_t len = (size_t)(brcode_tramp_end - brcode_tramp_start);
+    char *mem = mmap(NULL, 4096, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    const char *repl = "/data/files/etc/resolv.conf";
+    if (mem == MAP_FAILED) return 2;
+    memcpy(mem, brcode_tramp_start, len);
+    memcpy(mem + (brcode_tramp_repl - brcode_tramp_start), &repl, sizeof(repl));
+    __builtin___clear_cache(mem, mem + len);
+    const char *cases[][2] = {{"/etc/resolv.conf", "R"}, {"/etc/resolv.conf2", 0}, {"/etc/resolv.con", 0}, {"/etc/hosts", 0},
+                              {"", 0}, {"etc/resolv.conf", 0}, {0, 0}};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+      register const char *x1 __asm__("x1") = cases[i][0];
+      __asm__ volatile("blr %1" : "+r"(x1) : "r"(mem) : "x30", "cc", "memory");
+      const char *want = cases[i][1] ? repl : cases[i][0];
+      if (x1 != want) {
+        fprintf(stderr, "FAIL resolv compare case %zu\n", i);
+        fails++;
+      }
+    }
+  }
+#endif
   {
     char buf[900], want[900];
     const char *cases[][2] = {{"/usr/include/stdio.h", "/alpine/usr/include/stdio.h"}, {"/etc", "/alpine/etc"},
@@ -191,6 +239,6 @@ int main(void) {
     }
   }
   if (fails) return 1;
-  printf("brexec rewrite: 18 cases ok\n");
+  printf("brexec rewrite: all cases ok\n");
   return 0;
 }

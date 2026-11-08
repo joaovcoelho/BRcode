@@ -137,7 +137,15 @@ object FlavorSupport {
   /** Puts the exec layer (brexec_preload.c) in every process the app starts; children inherit it. */
   fun execEnv(ctx: Context): Map<String, String> {
     val preload = File(ctx.applicationInfo.nativeLibraryDir, "libbrexec-preload.so")
-    return if (preload.exists()) mapOf("LD_PRELOAD" to preload.path, "BRCODE_FILES" to ctx.filesDir.path) else emptyMap()
+    if (!preload.exists()) return emptyMap()
+    // Static programs (Codex) have their own libc: they read the CA bundle ExecSupport writes from these.
+    val ca = File(ctx.filesDir, CA_BUNDLE).path
+    return mapOf(
+      "LD_PRELOAD" to preload.path,
+      "BRCODE_FILES" to ctx.filesDir.path,
+      "SSL_CERT_FILE" to ca,
+      "CODEX_CA_CERTIFICATE" to ca,
+    )
   }
 
   /**
