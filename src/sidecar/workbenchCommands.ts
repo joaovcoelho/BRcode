@@ -61,7 +61,7 @@ export function viewCommandIds(extension: Json): string[] {
   ];
 }
 
-export function workbenchCommands(registry: CommandRegistry, ask: Ask, stringifyUris: (value: unknown) => unknown) {
+export function workbenchCommands(registry: CommandRegistry, ask: Ask, stringifyUris: (value: unknown) => unknown, languageHandlers: Record<string, (...args: any[]) => unknown> = {}) {
   const forward = (id: string): Handler => (_accessor, ...args) =>
     ask('workbenchCommand', {id, args: stringifyUris(args)}, ASK_TIMEOUT_MS).then(() => undefined);
   for (const id of FORWARDED) {
@@ -69,6 +69,9 @@ export function workbenchCommands(registry: CommandRegistry, ask: Ask, stringify
   }
   for (const id of NO_OP) {
     registry.registerCommand(id, () => undefined);
+  }
+  for (const [id, handler] of Object.entries(languageHandlers)) {
+    registry.registerCommand(id, (_accessor, ...args) => handler(...args));
   }
   // Mirrors vendor contextKeyService.ts setContext; that file needs a window.
   registry.registerCommand('_setContext', (_accessor, key, value) =>

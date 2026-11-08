@@ -106,6 +106,18 @@ type Msg = {type: string; [key: string]: unknown};
     expect(Date.now() - t0).toBeLessThan(2000);
   }, 30000);
 
+  test('vscode.execute*Provider commands are answered by the bridge in vendor shapes', async () => {
+    send({type: 'document', uri: fileUri('a.txt'), text: 'one\ntwo\n', versionId: 1});
+    const api = (await rpc('executeContributedCommand', {id: 'fixture.api'})) as Record<string, any[]>;
+    expect(api.references).toHaveLength(1);
+    expect(api.references[0].range).toEqual([{line: 0, character: 0}, {line: 0, character: 3}]);
+    expect(api.references[0].uri.path).toBe(new URL(fileUri('a.txt')).pathname);
+    expect(api.symbols.map(s => [s.name, s.containerName])).toEqual([['sym:q', 'cont']]);
+    expect(api.noSymbols).toEqual([]);
+    expect(api.definitions).toHaveLength(1);
+    expect(api.hovers).toEqual([['**hello** from fixture']]);
+  }, 30000);
+
   test('diagnostics arrive as MarkerDTO and appendLine reaches the output channel', async () => {
     const diag = await waitFor(m => m.type === 'diagnostics' && m.uri === fileUri('a.txt'));
     expect(diag.items).toEqual([{severity: 'warning', line: 3, column: 1, endLine: 3, endColumn: 8, message: 'unexpected token'}]);

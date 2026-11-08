@@ -50,7 +50,7 @@ import {authHandlers} from './auth.js';
 import {type SettingsConfigurationService, updateExtensionSettings} from './configuration.js';
 import {watchWorkspaceFolder} from './fileWatcher.js';
 import {activationEventsOf, contributedCommands, scanExtensions} from './extensions.js';
-import {featureHandlers, isFeatureRequest, learnLanguages, openLanguages, provide, syncDocument} from './features.js';
+import {featureHandlers, isFeatureRequest, languageCommands, learnLanguages, openLanguages, provide, syncDocument} from './features.js';
 import {createHostRequests} from './hostRequest.js';
 import {MainThreadCommands} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadCommands.js';
 import {MainThreadFileSystemEventService} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadFileSystemEventService.js';
@@ -117,7 +117,7 @@ const stringifyUris = (value: unknown) =>
     }
     return obj instanceof URI ? obj.toString() : undefined;
   });
-const workbench = workbenchCommands(CommandsRegistry, hostRequest, stringifyUris);
+const workbench = workbenchCommands(CommandsRegistry, hostRequest, stringifyUris, languageCommands(() => rpc));
 
 function logInventory(): void {
   for (const hit of inventory.values()) {
