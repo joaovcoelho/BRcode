@@ -5,14 +5,39 @@
  */
 package com.brcode.app
 
+import androidx.webkit.ScriptHandler
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import com.facebook.react.uimanager.ThemedReactContext
 import com.reactnativecommunity.webview.RNCWebViewManager
 import com.reactnativecommunity.webview.RNCWebViewWrapper
+import java.util.WeakHashMap
 
 /** The library's new-arch manager (getName() stays "RNCWebView") with BrcodeWebViewClient on each WebView. */
 class BrcodeWebViewManager : RNCWebViewManager() {
+  private val startScripts = WeakHashMap<RNCWebViewWrapper, ScriptHandler>()
+
   // The super call only sets a plain RNCWebViewClient, so it is skipped.
   override fun addEventEmitters(reactContext: ThemedReactContext, view: RNCWebViewWrapper) {
     view.webView.webViewClient = BrcodeWebViewClient()
+  }
+
+  // As in VS Code, acquireVsCodeApi must exist before the page's first script. The library runs this
+  // script with evaluateJavascript once the page starts, which races the page; a document-start script
+  // runs first, whatever the page's CSP.
+  override fun setInjectedJavaScriptBeforeContentLoaded(view: RNCWebViewWrapper, value: String?) {
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+      super.setInjectedJavaScriptBeforeContentLoaded(view, value)
+      return
+    }
+    startScripts.remove(view)?.remove()
+    if (!value.isNullOrEmpty()) {
+      startScripts[view] = WebViewCompat.addDocumentStartJavaScript(view.webView, value, setOf(WEBVIEW_ORIGIN))
+    }
+  }
+
+  private companion object {
+    // Must match WEBVIEW_ORIGIN in src/ui/ExtWebView.tsx.
+    const val WEBVIEW_ORIGIN = "https://vscode-webview.vscode-cdn.net"
   }
 }
