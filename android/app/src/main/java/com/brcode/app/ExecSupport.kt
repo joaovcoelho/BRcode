@@ -163,7 +163,14 @@ val MKSHRC =
 val BASHRC =
   """
   # BRcode bash profile. Rewritten on every app update; put your own settings in ~/.bashrc.
-  PS1='\[\r\e]633;D\a\]\W \$ '
+  # Prompt: the workspace name (pty.ts BRCODE_PROMPT_NAME) in green and the path inside it in blue; elsewhere the path.
+  __brcode_ps1() {
+    if [ -n "${'$'}BRCODE_WORKSPACE" ] && [[ ${'$'}PWD/ == "${'$'}BRCODE_WORKSPACE"/* ]]; then __pn=${'$'}BRCODE_PROMPT_NAME __pd=${'$'}{PWD#"${'$'}BRCODE_WORKSPACE"}
+    else __pn= __pd=${'$'}{PWD/#"${'$'}HOME"/\~}; fi
+  }
+  [[ ${'$'}PROMPT_COMMAND == *__brcode_ps1* ]] || PROMPT_COMMAND="__brcode_ps1${'$'}{PROMPT_COMMAND:+;${'$'}PROMPT_COMMAND}"
+  PS1='\[\r\e]633;D\a\e[1;32m\]${'$'}{__pn}\[\e[1;34m\]${'$'}{__pd}\[\e[0m\] \${'$'} '
+  alias ls='ls --color=auto' grep='grep --color=auto'
   brcode() { node "${'$'}{BRCODE_RC%/etc/bashrc}/bin/brcode-cli.js" "${'$'}@"; }
   BRCODE_BIN="${'$'}{BRCODE_RC%/etc/bashrc}/bin"
   """.trimIndent() + "\n" + TOOLS_RC

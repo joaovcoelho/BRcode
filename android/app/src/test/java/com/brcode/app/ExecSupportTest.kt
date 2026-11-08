@@ -76,6 +76,8 @@ class ExecSupportTest {
   fun bashrcKeepsTheCommandEndMarker() {
     assertTrue(BASHRC.contains("633;D"))
     assertTrue(BASHRC.contains("brcode()"))
+    assertTrue(BASHRC.contains("BRCODE_PROMPT_NAME"))
+    assertTrue(BASHRC.contains("ls --color=auto"))
     assertTrue(USER_BASHRC.contains("BRCODE_RC"))
   }
 

@@ -44,8 +44,10 @@ jest.mock('../../../specs/NativeBRCoreApp', () => ({
   },
 }));
 
+jest.mock('../configuration', () => ({getConfiguration: jest.fn()}));
 jest.mock('../extHost', () => ({getExtHostStatus: jest.fn(() => ({state: 'stopped'})), invokeMainThread: jest.fn()}));
 
+import {getConfiguration} from '../configuration';
 import {getExtHostStatus, invokeMainThread} from '../extHost';
 import NativeBRCorePty from '../../../specs/NativeBRCorePty';
 import {kill, read, spawn, write} from '../pty';
@@ -77,8 +79,12 @@ const ENV = {
   TERM: 'xterm-256color',
   // An entry with a cursor-up capability, so readline wraps long input lines instead of scrolling them.
   TERMCAP: expect.stringMatching(/^xterm-256color\|.*:up=\\E\[A:/),
+  COLORTERM: 'truecolor',
   PYTHONHOME: `${FILES}/python`,
   SSL_CERT_FILE: `${FILES}/etc/cacert.pem`,
+  // The prompt shows the folder name, not the workspace's hash directory.
+  BRCODE_WORKSPACE: FILES,
+  BRCODE_PROMPT_NAME: 'Proj',
 };
 
 describe('G-PTY', () => {
@@ -111,6 +117,14 @@ describe('G-PTY', () => {
     expect(pty.write).toHaveBeenCalledWith('sess-1', 'echo hi\n');
     await expect(read(session.id)).resolves.toEqual({type: 'data', bytes: 'hi'});
     await expect(kill(session.id)).resolves.toEqual({type: 'exit', code: 0});
+  });
+
+  test('the promptName setting renames the prompt; blank keeps the folder name', async () => {
+    (getConfiguration as jest.Mock).mockReturnValueOnce(' my-app ').mockReturnValueOnce('  ');
+    await spawn();
+    await spawn();
+    expect(pty.spawn.mock.calls[0][3].BRCODE_PROMPT_NAME).toBe('my-app');
+    expect(pty.spawn.mock.calls[1][3].BRCODE_PROMPT_NAME).toBe('Proj');
   });
 
   test('env is forwarded on spawn over the shell env', async () => {

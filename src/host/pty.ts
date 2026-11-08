@@ -6,8 +6,9 @@
 
 import NativeBRCoreApp from '../../specs/NativeBRCoreApp';
 import NativeBRCorePty from '../../specs/NativeBRCorePty';
-import {FileError, toAbs} from '../core/files';
-import {getPublishedIdentity} from '../core/workspace';
+import {FileError, posixRootPath, toAbs} from '../core/files';
+import {getPublishedIdentity, WorkspaceIdentity} from '../core/workspace';
+import {getConfiguration} from './configuration';
 import {getExtHostStatus, invokeMainThread} from './extHost';
 
 export type PtySpawnDTO = {
@@ -51,9 +52,24 @@ export function shellEnv(): {[k: string]: string} {
     BRCODE_RC: `${files}/etc/bashrc`,
     TERM: 'xterm-256color',
     TERMCAP: XTERM_TERMCAP,
+    COLORTERM: 'truecolor',
     // Written by ExecSupport.kt prepareExecDirs.
     PYTHONHOME: `${files}/python`,
     SSL_CERT_FILE: `${files}/etc/cacert.pem`,
+  };
+}
+
+/** bashrc's prompt shows this name, not the workspace's hash directory: setting `brcode.terminal.promptName`, else the folder name. */
+function promptEnv(identity: WorkspaceIdentity): {[k: string]: string} {
+  let name: unknown;
+  try {
+    name = getConfiguration('brcode.terminal.promptName');
+  } catch {
+    // Settings not booted yet: a cosmetic name must not block the shell.
+  }
+  return {
+    BRCODE_WORKSPACE: posixRootPath(identity),
+    BRCODE_PROMPT_NAME: (typeof name === 'string' && name.trim()) || identity.folders[0]?.name || 'workspace',
   };
 }
 
@@ -85,7 +101,7 @@ export async function spawn(dto: Partial<PtySpawnDTO> = {}): Promise<TerminalSes
   }
   const cols = dto.cols ?? 80;
   const rows = dto.rows ?? 24;
-  const env = await extensionEnv({...shellEnv(), ...dto.env});
+  const env = await extensionEnv({...shellEnv(), ...promptEnv(identity), ...dto.env});
   const shell = dto.shell ?? `${NativeBRCoreApp.appDirs().appRoot}/bin/bash`;
   const id = await NativeBRCorePty.spawn(cwd, cols, rows, env, shell);
   NativeBRCorePty.waitFor(id).then(
