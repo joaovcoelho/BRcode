@@ -30,14 +30,15 @@ export function markdownPage(text: string, allowImages: boolean): string {
   // A nonce only has to be unguessable by the markdown; the text is also sanitized by the renderer.
   const nonce = Math.random().toString(36).slice(2);
   const csp =
-    `default-src 'none'; script-src ${ASSET} 'nonce-${nonce}'; style-src ${STYLE_ASSET} 'nonce-${nonce}'; ` +
+    // Chromium rejects a file:///path CSP source, so the asset tags carry the nonce too.
+    `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; ` +
     `img-src ${allowImages ? 'https: data:' : 'data:'};`;
   const raw = literal(text);
   return (
     `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
-    `<meta http-equiv="Content-Security-Policy" content="${csp}"><link rel="stylesheet" href="${STYLE_ASSET}">` +
+    `<meta http-equiv="Content-Security-Policy" content="${csp}"><link rel="stylesheet" nonce="${nonce}" href="${STYLE_ASSET}">` +
     `<style nonce="${nonce}">${THEME}</style></head><body>` +
-    `<script src="${ASSET}"></script>` +
+    `<script nonce="${nonce}" src="${ASSET}"></script>` +
     `<script nonce="${nonce}">if(typeof brcodeRender==="function"){brcodeRender(${raw})}else{` +
     `var n=document.createElement("p");n.textContent=${literal(RAW_NOTICE)};document.body.appendChild(n);` +
     `var r=document.createElement("pre");r.textContent=${raw};document.body.appendChild(r)}` +

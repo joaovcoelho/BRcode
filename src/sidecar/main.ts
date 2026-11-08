@@ -57,7 +57,7 @@ import {MainThreadQuickOpen} from '../../vendor/vscode/src/vs/workbench/api/brow
 import {HostSchemeGuardFileSystem} from './fileSystem.js';
 import {createStorage, type ExtensionStorage} from './state.js';
 import {handleInboundUri, urlHandlers} from './uris.js';
-import {clearTerminalEnv, terminalEnvHandlers} from './terminalEnv.js';
+import {applyTerminalEnv, clearTerminalEnv, terminalEnvHandlers} from './terminalEnv.js';
 import {isWebviewRequest, webviewHandlers, webviewRequest} from './webviews.js';
 
 export type StartDTO = {
@@ -333,6 +333,11 @@ async function handleRpc(msg: {id: number; name: string; args?: unknown}): Promi
       const {id, ...event} = msg.args as {id: number; event: string};
       storage?.quickInput.dispatch(id, event);
       emit({type: 'rpcResult', id: msg.id, result: null});
+      return;
+    }
+    if (msg.name === 'terminalEnv') {
+      const folder = current && {uri: URI.file(current.posixRoot), name: current.name || path.basename(current.posixRoot), index: 0};
+      emit({type: 'rpcResult', id: msg.id, result: await applyTerminalEnv(msg.args as {[k: string]: string}, folder && {workspaceFolder: folder})});
       return;
     }
     if (msg.name === 'handleExternalUri') {

@@ -24,7 +24,7 @@ jobs:
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/local/lib/node_modules/@angular
           sudo docker image prune --all --force > /dev/null
           df -h /
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: NDK 27.1.12297006 (Google sdkmanager)
         run: |
           yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "ndk;27.1.12297006" > /dev/null
@@ -38,7 +38,7 @@ jobs:
           chmod 700 "$RUNNER_TEMP/release-keys/gpg-only-active-keys"
           echo "NODE_GNUPGHOME=$RUNNER_TEMP/release-keys/gpg-only-active-keys" >> "$GITHUB_ENV"
       - run: scripts/build-android-node.sh ${{ matrix.abi }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: libnode-${{ matrix.abi }}
           path: build/android-node/out/${{ matrix.abi }}/

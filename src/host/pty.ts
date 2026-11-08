@@ -8,6 +8,7 @@ import NativeBRCoreApp from '../../specs/NativeBRCoreApp';
 import NativeBRCorePty from '../../specs/NativeBRCorePty';
 import {FileError, toAbs} from '../core/files';
 import {getPublishedIdentity} from '../core/workspace';
+import {getExtHostStatus, invokeMainThread} from './extHost';
 
 export type PtySpawnDTO = {
   cwd: string;
@@ -50,6 +51,23 @@ export function shellEnv(): {[k: string]: string} {
   };
 }
 
+/** Extension environmentVariableCollection changes; any failure keeps the base env (values may be secrets, never logged). */
+async function extensionEnv(base: {[k: string]: string}): Promise<{[k: string]: string}> {
+  try {
+    if (getExtHostStatus().state !== 'ready') {
+      return base;
+    }
+    const merged = await invokeMainThread('terminalEnv', base);
+    if (merged && typeof merged === 'object') {
+      return merged as {[k: string]: string};
+    }
+    console.warn('terminalEnv: no result, using base env');
+  } catch (err) {
+    console.warn(`terminalEnv failed: ${err instanceof Error ? err.name : 'error'}`);
+  }
+  return base;
+}
+
 export async function spawn(dto: Partial<PtySpawnDTO> = {}): Promise<TerminalSessionDTO> {
   const identity = getPublishedIdentity();
   if (!identity) {
@@ -61,7 +79,7 @@ export async function spawn(dto: Partial<PtySpawnDTO> = {}): Promise<TerminalSes
   }
   const cols = dto.cols ?? 80;
   const rows = dto.rows ?? 24;
-  const env = {...shellEnv(), ...dto.env};
+  const env = await extensionEnv({...shellEnv(), ...dto.env});
   const shell = dto.shell ?? `${NativeBRCoreApp.appDirs().appRoot}/bin/bash`;
   const id = await NativeBRCorePty.spawn(cwd, cols, rows, env, shell);
   NativeBRCorePty.waitFor(id).then(

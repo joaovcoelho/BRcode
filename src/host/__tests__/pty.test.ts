@@ -44,6 +44,9 @@ jest.mock('../../../specs/NativeBRCoreApp', () => ({
   },
 }));
 
+jest.mock('../extHost', () => ({getExtHostStatus: jest.fn(() => ({state: 'stopped'})), invokeMainThread: jest.fn()}));
+
+import {getExtHostStatus, invokeMainThread} from '../extHost';
 import NativeBRCorePty from '../../../specs/NativeBRCorePty';
 import {kill, read, spawn, write} from '../pty';
 
@@ -58,6 +61,9 @@ const pty = NativeBRCorePty as unknown as {
   read: jest.Mock;
   waitFor: jest.Mock;
 };
+
+const invoke = invokeMainThread as jest.Mock;
+const status = getExtHostStatus as jest.Mock;
 
 const BASH = `${FILES}/bin/bash`;
 
@@ -79,6 +85,8 @@ describe('G-PTY', () => {
     disposeServices();
     bootServices();
     registerWorkspace();
+    invoke.mockReset();
+    status.mockReset().mockReturnValue({state: 'stopped'});
     pty.spawn.mockReset().mockResolvedValue('sess-1');
     pty.write.mockReset().mockResolvedValue(undefined);
     pty.resize.mockReset().mockResolvedValue(undefined);
@@ -106,6 +114,28 @@ describe('G-PTY', () => {
   test('env is forwarded on spawn over the shell env', async () => {
     await spawn({env: {FOO: 'bar'}});
     expect(pty.spawn).toHaveBeenCalledWith(POSIX, 80, 24, {...ENV, FOO: 'bar'}, BASH);
+  });
+
+  test('spawn passes the env returned by the extension host', async () => {
+    status.mockReturnValue({state: 'ready'});
+    invoke.mockResolvedValue({...ENV, FOO: 'ext'});
+    await spawn();
+    expect(invoke).toHaveBeenCalledWith('terminalEnv', ENV);
+    expect(pty.spawn).toHaveBeenCalledWith(POSIX, 80, 24, {...ENV, FOO: 'ext'}, BASH);
+  });
+
+  test('spawn keeps the base env when the extension host rejects or answers nothing', async () => {
+    status.mockReturnValue({state: 'ready'});
+    invoke.mockRejectedValueOnce(new Error('boom')).mockResolvedValueOnce(undefined);
+    await spawn();
+    await spawn();
+    expect(pty.spawn).toHaveBeenNthCalledWith(1, POSIX, 80, 24, ENV, BASH);
+    expect(pty.spawn).toHaveBeenNthCalledWith(2, POSIX, 80, 24, ENV, BASH);
+  });
+
+  test('spawn does not ask a stopped extension host', async () => {
+    await spawn();
+    expect(invoke).not.toHaveBeenCalled();
   });
 
   test('spawn defaults to the bundled bash and passes BRCODE_RC', async () => {
