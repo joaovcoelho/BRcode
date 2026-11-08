@@ -19,7 +19,7 @@
     "fetch-android-npm": "node scripts/fetch-android-npm.js",
     "fetch-android-git": "node scripts/fetch-android-git.js && node scripts/fetch-android-tools.js",
     "fetch-android-tools": "node scripts/fetch-android-tools.js",
-    "preandroid": "node scripts/copy-monaco.js && node scripts/copy-eh-bootstrap.js && node scripts/copy-licenses.js && node scripts/fetch-android-node.js && node scripts/fetch-android-python.js && node scripts/fetch-android-git.js && node scripts/fetch-android-npm.js && bash scripts/build-brexec.sh",
+    "preandroid": "node scripts/copy-monaco.js && node scripts/copy-eh-bootstrap.js && node scripts/build-markdown.js && node scripts/copy-licenses.js && node scripts/fetch-android-node.js && node scripts/fetch-android-python.js && node scripts/fetch-android-git.js && node scripts/fetch-android-npm.js && bash scripts/build-brexec.sh",
     "build-brexec": "bash scripts/build-brexec.sh",
     "prepare": "git config core.hooksPath .githooks || true"
   },

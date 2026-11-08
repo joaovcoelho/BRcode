@@ -5,7 +5,7 @@
  */
 
 import ReactTestRenderer from 'react-test-renderer';
-import {Alert, Image} from 'react-native';
+import {Alert} from 'react-native';
 import {ExtensionsView, confirmCode} from '../ExtensionsView';
 import {usePanels} from '../../services/panels';
 import {COMPAT_NOTICE, Markdown, UNVERIFIED_LINE} from '../ExtensionDetail';
@@ -23,6 +23,7 @@ jest.mock('../../host/extensions', () => ({
   subscribeExtensions: jest.fn(() => () => {}),
   uninstallExtension: jest.fn(),
 }));
+jest.mock('react-native-webview', () => ({WebView: () => null}));
 jest.mock('../../host/app', () => ({openExternal: jest.fn(async () => {})}));
 jest.mock('../../host/marketplace', () => ({
   DEFAULT_REGISTRY: 'https://open-vsx.org',
@@ -177,14 +178,12 @@ test('the code warning carries the unverified line only for an unverified publis
 test('README images stay off until tapped', async () => {
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
-    tree = ReactTestRenderer.create(
-      <Markdown text={'# T\n\n![logo](https://x.test/a.png) and <img alt="badge" src="https://x.test/b.svg">\n\n- item'} />,
-    );
+    tree = ReactTestRenderer.create(<Markdown text={'# T\n\n![logo](https://x.test/a.png)'} />);
   });
-  expect(tree.root.findAllByType(Image)).toHaveLength(0);
-  expect(has(tree, {accessibilityLabel: 'Load image badge'})).toBe(true);
-  await press(tree, 'Load image logo');
-  expect(tree.root.findAllByType(Image).map(i => i.props.source.uri)).toEqual(['https://x.test/a.png']);
+  const html = () => tree.root.findByProps({testID: 'markdown-view'}).props.source.html as string;
+  expect(html()).toContain("img-src data:;");
+  await press(tree, 'Load images');
+  expect(html()).toContain("img-src https: data:;");
 });
 
 const row = (i: number) => ({...DETAIL, id: `p.e${i}`, name: `E${i}`, rating: 4.5, reviews: 8});

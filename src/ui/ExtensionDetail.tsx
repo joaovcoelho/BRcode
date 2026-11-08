@@ -5,8 +5,9 @@
  */
 
 import React, {useState} from 'react';
-import {Image, Pressable, StyleSheet, Text, View} from 'react-native';
+import {Pressable, StyleSheet, Text, View} from 'react-native';
 import type {MarketplaceDetail} from '../host/marketplace';
+import {MarkdownView} from './MarkdownView';
 import {ExtensionName} from './ExtensionName';
 import {showRequest, usePanels, type ExtensionRequest} from '../services/panels';
 
@@ -14,102 +15,20 @@ export const UNVERIFIED_LINE = 'Unverified publisher: the registry has not verif
 export const COMPAT_NOTICE =
   'Some extensions may not work on BRcode. Being able to install an extension does not mean it works here. Test it yourself before relying on it, and review what it does.';
 
-type Block = {kind: 'h' | 'p' | 'li' | 'code' | 'img'; text: string; url?: string};
-
-const IMG = /!\[([^\]]*)\]\(\s*([^)\s]+)[^)]*\)|<img\b[^>]*>/gi;
-
-/**
- * README markdown to blocks for plain RN Text (no WebView, no JS): headings, paragraphs, list
- * items, fenced code, and images (markdown or <img>) as their own blocks so they load only on tap.
- * ponytail: inline emphasis and links render as plain text, tables as their raw lines.
- */
-export function parseMarkdown(md: string): Block[] {
-  const out: Block[] = [];
-  let para: string[] = [];
-  let code: string[] | null = null;
-  const flush = () => {
-    const text = inline(para.join(' '));
-    if (text) {
-      out.push({kind: 'p', text});
-    }
-    para = [];
-  };
-  for (const line of md.replace(/\r/g, '').split('\n')) {
-    if (line.trimStart().startsWith('```')) {
-      if (code) {
-        out.push({kind: 'code', text: code.join('\n')});
-        code = null;
-      } else {
-        flush();
-        code = [];
-      }
-      continue;
-    }
-    if (code) {
-      code.push(line);
-      continue;
-    }
-    for (const m of line.matchAll(IMG)) {
-      const url = m[2] ?? /\bsrc\s*=\s*["']([^"']+)/i.exec(m[0])?.[1];
-      if (url) {
-        flush();
-        out.push({kind: 'img', text: m[1] ?? /\balt\s*=\s*["']([^"']*)/i.exec(m[0])?.[1] ?? '', url});
-      }
-    }
-    const rest = line.replace(IMG, '');
-    const h = /^\s{0,3}#{1,6}\s+(.*)$/.exec(rest);
-    const li = /^\s*(?:[-*+]|\d+\.)\s+(.*)$/.exec(rest);
-    if (h || li) {
-      flush();
-      out.push({kind: h ? 'h' : 'li', text: inline((h ?? li)![1])});
-    } else if (!inline(rest)) {
-      flush();
-    } else {
-      para.push(rest.trim());
-    }
-  }
-  flush();
-  return out;
-}
-
-function inline(s: string): string {
-  return s
-    .replace(/<[^>]*>/g, '')
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/\*\*|__|`/g, '')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&amp;/g, '&')
-    .trim();
-}
-
-function RemoteImage({alt, url}: {alt: string; url: string}): React.JSX.Element {
-  const [on, setOn] = useState(false);
-  return on ? (
-    <Image source={{uri: url}} style={styles.img} resizeMode="contain" accessibilityLabel={alt || url} />
-  ) : (
-    <Pressable style={styles.imgSlot} accessibilityLabel={`Load image ${alt || url}`} onPress={() => setOn(true)}>
-      <Text style={styles.muted}>Image: {alt || url} (tap to load)</Text>
-    </Pressable>
-  );
-}
-
-export function Markdown({text}: {text: string}): React.JSX.Element {
+export function Markdown({text, height}: {text: string; height?: number}): React.JSX.Element {
+  const [images, setImages] = useState(false);
   return (
     <View testID="extension-readme">
-      {parseMarkdown(text).map((b, i) =>
-        b.kind === 'img' ? (
-          <RemoteImage key={i} alt={b.text} url={b.url!} />
-        ) : (
-          <Text key={i} style={b.kind === 'h' ? styles.h : b.kind === 'code' ? styles.code : styles.p}>
-            {b.kind === 'li' ? `• ${b.text}` : b.text}
-          </Text>
-        ),
+      {images ? null : (
+        <Pressable style={styles.imgSlot} accessibilityLabel="Load images" onPress={() => setImages(true)}>
+          <Text style={styles.muted}>Remote images are off (tap to load)</Text>
+        </Pressable>
       )}
+      <MarkdownView text={text} allowImages={images} height={height} />
     </View>
   );
 }
+
 
 export function formatCount(n: number): string {
   return n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : String(n);
@@ -236,9 +155,5 @@ const styles = StyleSheet.create({
   attentionText: {color: '#eee', fontSize: 14, flex: 1},
   respond: {minHeight: 44, justifyContent: 'center', paddingHorizontal: 16, backgroundColor: '#0e639c'},
   actionText: {color: '#fff', fontSize: 15},
-  h: {color: '#eee', fontSize: 17, marginTop: 12},
-  p: {color: '#ccc', fontSize: 14, marginTop: 6},
-  code: {color: '#d4d4d4', fontFamily: 'monospace', fontSize: 13, backgroundColor: '#252526', padding: 6, marginTop: 6},
-  img: {width: '100%', height: 160, marginTop: 6},
   imgSlot: {minHeight: 44, justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth, borderColor: '#555', paddingHorizontal: 8, marginTop: 6},
 });

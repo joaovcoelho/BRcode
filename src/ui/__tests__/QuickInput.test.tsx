@@ -16,6 +16,9 @@ import {ExtensionName} from '../ExtensionName';
 import {ACTIVITY_BAR_SIZE, STATUS_BAR_HEIGHT} from '../layout';
 import {ExtensionRequests, QuickInput} from '../overlays/QuickInput';
 
+// ExtensionDetail renders README markdown in a WebView.
+jest.mock('react-native-webview', () => ({WebView: () => null}));
+
 // A prompt opens after the free-screen check, one tick later.
 const tick = () => new Promise(resolve => setImmediate(resolve));
 

@@ -12,6 +12,10 @@ import ReactTestRenderer from 'react-test-renderer';
 import {useUpdateStore, type UpdateInfo} from '../../host/updates';
 import {UpdateDialog} from '../UpdateDialog';
 
+// The What's new notes render in a WebView.
+const mockWebView = jest.fn((_props: {source: {html: string}}) => null);
+jest.mock('react-native-webview', () => ({WebView: (p: {source: {html: string}}) => mockWebView(p)}));
+
 const METRICS = {frame: {x: 0, y: 0, width: 400, height: 800}, insets: {top: 0, left: 0, right: 0, bottom: 0}};
 
 const update = (flavor: 'FULL' | 'PLAY'): UpdateInfo => ({
@@ -39,8 +43,9 @@ function show(flavor: 'FULL' | 'PLAY') {
 test('full flavor shows title, versions, rendered notes and Update', () => {
   const texts = show('FULL');
   expect(texts).toEqual(
-    expect.arrayContaining(['There is a new version of BRcode', 'Current: v0.80', 'New \u2192 v0.81', "What's new", 'Highlights', 'Update']),
+    expect.arrayContaining(['There is a new version of BRcode', 'Current: v0.80', 'New \u2192 v0.81', "What's new", 'Update']),
   );
+  expect(mockWebView.mock.calls.at(-1)?.[0].source.html).toContain('## Highlights');
   expect(texts).not.toContain('Open Play Store');
 });
 

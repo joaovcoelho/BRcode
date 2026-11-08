@@ -4,7 +4,6 @@ const projectRoot = __dirname;
 
 /**
  * Do not pull vendor/vscode into the RN bundle. Host locators live in src/core.
- * UI must not import vs/*.
  */
 const config = {
   resolver: {
