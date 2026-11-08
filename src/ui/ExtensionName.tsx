@@ -17,5 +17,5 @@ export function ExtensionName({children, onColor, ...rest}: TextProps & {onColor
 
 const styles = StyleSheet.create({
   name: {color: '#4fc1ff', fontWeight: '700'},
-  onColor: {color: '#ffffff', textDecorationLine: 'underline'},
+  onColor: {color: '#ffffff'},
 });
