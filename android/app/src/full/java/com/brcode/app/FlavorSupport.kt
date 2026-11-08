@@ -123,7 +123,11 @@ object FlavorSupport {
         # Android cannot chroot; BRcode's musl maps /etc, /usr, /lib into the Alpine root, so package
         # scripts run without one. The first-run bootstrap keeps --no-scripts (its packages need none).
         [ -s "${root.path}/lib/apk/db/installed" ] || "$apk" --root "${root.path}" --usermode --initdb --no-scripts --no-network --force-overwrite add "${root.path}"/var/cache/brcode-boot/*.apk > /dev/null || exit
-        exec "$apk" --root "${root.path}" --force-no-chroot "${'$'}@"
+        # Busybox's own post-install makes its applet links (add-shell, ...); the bootstrap skipped it.
+        [ ! -x "${root.path}/bin/busybox" ] || [ -e "${root.path}/usr/sbin/add-shell" ] || "${root.path}/bin/busybox" --install -s
+        # Android has no /tmp for bionic sh (the scripts' shell), whose default is not writable.
+        export TMPDIR="${root.path}/tmp"
+        exec "$apk" --root "${root.path}" --force-no-chroot --preserve-env "${'$'}@"
         """.trimIndent() + "\n",
       )
     }.setExecutable(true)
