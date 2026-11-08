@@ -43,6 +43,7 @@ import {activationEventsOf, configurationDefaults, contributedCommands, scanExte
 import {featureHandlers, isFeatureRequest, learnLanguages, openLanguages, provide, syncDocument} from './features.js';
 import {createHostRequests} from './hostRequest.js';
 import {createActors, type FallbackHit} from './mainThread.js';
+import {secretHandlers} from './secrets.js';
 import {createStorage, type ExtensionStorage} from './state.js';
 import {handleInboundUri, windowHandlers} from './uris.js';
 import {isWebviewRequest, webviewHandlers, webviewRequest} from './webviews.js';
@@ -160,6 +161,7 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
     ...webviewHandlers(emit),
     ...windowHandlers(hostRequest, externalText, log),
     ...authHandlers(hostRequest, () => r.getProxy(ExtHostContext.ExtHostAuthentication) as never, event => r.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(event, 1 /* ActivationKind.Immediate */), path.join(dto.stateDir, 'auth-allowed.json'), log),
+    ...secretHandlers(hostRequest, () => r.getProxy(ExtHostContext.ExtHostSecretState) as never),
   }});
   for (const id of Object.values(MainContext)) {
     r.set(id, actor(id.sid) as never);
