@@ -58,11 +58,18 @@ const DETAIL = {
   readme: '# Prettier\n\nFormats code.',
 };
 
+// Every view subscribes to the request store; a mounted tree would re-render after the test ends.
+const mounted: ReactTestRenderer.ReactTestRenderer[] = [];
+afterEach(async () => {
+  await ReactTestRenderer.act(async () => mounted.splice(0).forEach(t => t.unmount()));
+});
+
 async function render() {
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(<ExtensionsView />);
   });
+  mounted.push(tree);
   return tree;
 }
 
