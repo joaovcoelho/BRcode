@@ -229,11 +229,24 @@ function readText(path: string): Promise<string | null> {
   }
 }
 
-/** Description (package.json) and README.md of an installed extension; empty when missing. */
+// VS Code matches /^readme(\.txt|\.md|)$/i (extensionManagementService.ts); with no directory listing
+// here, the usual spellings are tried in order.
+const README_NAMES = ['README.md', 'readme.md', 'Readme.md', 'README', 'readme', 'README.txt', 'readme.txt'];
+
+async function firstOf(reads: Promise<string | null>[]): Promise<string | null> {
+  for (const text of await Promise.all(reads)) {
+    if (text !== null) {
+      return text;
+    }
+  }
+  return null;
+}
+
+/** Description (package.json) and README of an installed extension; empty when missing. */
 export async function readInstalledInfo(ext: ExtensionDTO): Promise<{description: string; readme: string}> {
   const dir = toAbs(ext.location);
   const read = (name: string) => readText(`${dir}/${name}`).catch(() => null);
-  const [pkg, readme] = await Promise.all([read('package.json'), read('README.md')]);
+  const [pkg, readme] = await Promise.all([read('package.json'), firstOf(README_NAMES.map(read))]);
   let description = '';
   try {
     const d = JSON.parse(pkg ?? '').description;
