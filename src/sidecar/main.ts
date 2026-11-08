@@ -87,6 +87,14 @@ function log(text: string): void {
 
 const hostRequests = createHostRequests(emit);
 
+// As VS Code (MainThreadWindow.$openUri, then OpenerService): keep the extension's own string unless the
+// uri changed it; else encodeURI(uri.toString(true)). uri.toString() would percent-encode `=` and `&` in
+// the query and break sign-in links (Codex: missing_required_parameter).
+function externalText(uri: unknown, uriString: string | undefined): string {
+  const parsed = URI.revive(uri as never);
+  return uriString && URI.parse(uriString).toString() === parsed.toString() ? uriString : encodeURI(parsed.toString(true));
+}
+
 /** Asks Hermes (src/core/extHost.ts setHostRequestHandler) and waits for its answer. */
 export function hostRequest(name: string, args: unknown, timeoutMs: number): Promise<unknown> {
   return hostRequests.request(name, args, timeoutMs);
@@ -152,7 +160,7 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
   const actor = createActors({log, commands, inventory, ask: hostRequest, onActivated: id => emit({type: 'activated', id}), extra: {
     ...featureHandlers(emit),
     ...webviewHandlers(emit),
-    ...windowHandlers(hostRequest, uri => URI.revive(uri as never).toString(), log),
+    ...windowHandlers(hostRequest, externalText, log),
     ...authHandlers(hostRequest, () => r.getProxy(ExtHostContext.ExtHostAuthentication) as never, event => r.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(event, 1 /* ActivationKind.Immediate */), path.join(dto.stateDir, 'auth-allowed.json')),
     ...secretHandlers(hostRequest, () => r.getProxy(ExtHostContext.ExtHostSecretState) as never),
     ...quickInputHandlers(hostRequest, log, id => {
