@@ -37,6 +37,8 @@ import {PersistentProtocol} from '../../vendor/vscode/src/vs/base/parts/ipc/comm
 import {NodeSocket} from '../../vendor/vscode/src/vs/base/parts/ipc/node/ipc.net.js';
 import {IConfigurationService} from '../../vendor/vscode/src/vs/platform/configuration/common/configuration.js';
 import {MainThreadConfiguration} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadConfiguration.js';
+import {MainThreadSecretState} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadSecretState.js';
+import {MainThreadWindow} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadWindow.js';
 import {ExtHostContext, MainContext} from '../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol.js';
 import {isMessageOfType, MessageType} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/extensionHostProtocol.js';
 import {RPCProtocol} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/rpcProtocol.js';
@@ -45,11 +47,13 @@ import {type SettingsConfigurationService, updateExtensionSettings} from './conf
 import {activationEventsOf, contributedCommands, scanExtensions} from './extensions.js';
 import {featureHandlers, isFeatureRequest, learnLanguages, openLanguages, provide, syncDocument} from './features.js';
 import {createHostRequests} from './hostRequest.js';
+import {MainThreadCommands} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadCommands.js';
+import {MainThreadMessageService} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadMessageService.js';
+import {MainThreadProgress} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadProgress.js';
 import {createActors, type FallbackHit} from './mainThread.js';
-import {secretHandlers} from './secrets.js';
 import {quickInputHandlers} from './quickInput.js';
 import {createStorage, type ExtensionStorage} from './state.js';
-import {handleInboundUri, windowHandlers} from './uris.js';
+import {handleInboundUri, urlHandlers} from './uris.js';
 import {isWebviewRequest, webviewHandlers, webviewRequest} from './webviews.js';
 
 export type StartDTO = {
@@ -71,7 +75,6 @@ type Json = Record<string, unknown>;
 
 const DIST = path.dirname(fileURLToPath(import.meta.url));
 const t0 = Date.now();
-const commands = new Set<string>();
 const inventory = new Map<string, FallbackHit>();
 let rpc: RPCProtocol | undefined;
 let host: cp.ChildProcess | undefined;
@@ -89,14 +92,6 @@ function log(text: string): void {
 }
 
 const hostRequests = createHostRequests(emit);
-
-// As VS Code (MainThreadWindow.$openUri, then OpenerService): keep the extension's own string unless the
-// uri changed it; else encodeURI(uri.toString(true)). uri.toString() would percent-encode `=` and `&` in
-// the query and break sign-in links (Codex: missing_required_parameter).
-function externalText(uri: unknown, uriString: string | undefined): string {
-  const parsed = URI.revive(uri as never);
-  return uriString && URI.parse(uriString).toString() === parsed.toString() ? uriString : encodeURI(parsed.toString(true));
-}
 
 /** Asks Hermes (src/core/extHost.ts setHostRequestHandler) and waits for its answer. */
 export function hostRequest(name: string, args: unknown, timeoutMs: number): Promise<unknown> {
@@ -148,12 +143,11 @@ function initData(dto: StartDTO, runnable: Json[], workspaceId: string, name: st
 
 function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: string, name: string, state: ExtensionStorage): RPCProtocol {
   const r = new RPCProtocol(protocol);
-  const actor = createActors({log, commands, inventory, ask: hostRequest, onActivated: id => emit({type: 'activated', id}), extra: {
+  const actor = createActors({log, inventory, onActivated: id => emit({type: 'activated', id}), extra: {
     ...featureHandlers(emit),
     ...webviewHandlers(emit),
-    ...windowHandlers(hostRequest, externalText, log),
+    ...urlHandlers(),
     ...authHandlers(hostRequest, () => r.getProxy(ExtHostContext.ExtHostAuthentication) as never, event => r.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(event, 1 /* ActivationKind.Immediate */), path.join(dto.stateDir, 'auth-allowed.json')),
-    ...secretHandlers(hostRequest, () => r.getProxy(ExtHostContext.ExtHostSecretState) as never),
     ...quickInputHandlers(hostRequest, log, id => {
       const e = running.find(x => idOf(x).toLowerCase() === id.toLowerCase());
       return (e?.displayName || e?.name) as string | undefined;
@@ -164,6 +158,11 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
   }
   // The vendor class only calls getProxy on its IExtHostContext; the RPCProtocol has it.
   r.set(MainContext.MainThreadStorage, state.createMainThread(r as never));
+  r.set(MainContext.MainThreadWindow, state.instantiation.createInstance(MainThreadWindow, r as never));
+  r.set(MainContext.MainThreadSecretState, state.instantiation.createInstance(MainThreadSecretState, r as never));
+  r.set(MainContext.MainThreadCommands, state.instantiation.createInstance(MainThreadCommands, r as never));
+  r.set(MainContext.MainThreadMessageService, state.instantiation.createInstance(MainThreadMessageService, r as never));
+  r.set(MainContext.MainThreadProgress, state.instantiation.createInstance(MainThreadProgress, r as never));
   // The vendor class sends $initializeConfiguration itself and $acceptConfigurationChanged on every change.
   r.set(MainContext.MainThreadConfiguration, state.instantiation.createInstance(MainThreadConfiguration, r as never));
   // ponytail: the host only sees the open workspace, but nothing stops extension code from reading
@@ -239,6 +238,7 @@ function start(dto: StartDTO): void {
   updateExtensionSettings({add: runnable, remove: []});
   createStorage(dto.stateDir, dto.posixRoot, log, {
     ask: hostRequest,
+    extensionIds: () => running.map(idOf),
     activateByEvent: event => rpc!.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(event, 1 /* ActivationKind.Immediate */),
   }).then(async s => {
     storage = s;
