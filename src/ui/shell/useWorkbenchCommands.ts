@@ -43,7 +43,12 @@ import type { NameKind, TaskDialog, VsixDialog } from './Dialogs';
 import type { useTerminal } from './useTerminal';
 
 // Palette commands that run the Monaco action of the same id, so extension providers answer them.
-const EDITOR_ACTIONS = ['editor.action.formatDocument', 'editor.action.rename'];
+const EDITOR_ACTIONS = [
+  'editor.action.formatDocument',
+  'editor.action.rename',
+  'editor.action.goToReferences',
+  'editor.action.quickOutline',
+];
 
 type Context = {
   monaco: RefObject<MonacoHandle | null>;

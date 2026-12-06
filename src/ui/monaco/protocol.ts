@@ -97,6 +97,8 @@ export type HostToWeb =
   | {type: 'goto'; line: number}
   | {type: 'wrap'; enabled: boolean}
   | {type: 'font'; size: number}
+  // Monaco editor options (per layout mode and user settings), applied with updateOptions.
+  | {type: 'options'; options: Record<string, unknown>}
   | {type: 'diagnostics'; items: MarkerDTO[]}
   | {type: 'completions'; items: CompletionDTO[]; requestId: number}
   // The full provider list; the page replaces the Monaco providers it registered from the last one.
