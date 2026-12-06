@@ -9,6 +9,9 @@
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <stdarg.h>
+#include <stdio.h>
 #include <spawn.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,6 +19,7 @@
 
 int brcode_exec_rewrite(const char *path, char *const argv[], const char **npath, char ***nargv);
 char *brcode_which(const char *name);
+const char *brcode_vproc_path(const char *path, char *buf, size_t size);
 void brcode_exec_env_init(void);
 char *const *brcode_exec_env(char *const envp[]);
 
@@ -108,4 +112,66 @@ __attribute__((visibility("default"))) int posix_spawnp(pid_t *pid, const char *
   int r = posix_spawn(pid, found, actions, attr, argv, envp);
   free(found);
   return r;
+}
+
+/* Android blocks /proc/stat, /proc/uptime, /proc/loadavg and /proc/version: these hooks open a synthetic copy. */
+#define VPROC_REAL(type, name) \
+  static type real = 0;        \
+  if (!real) real = (type)dlsym(RTLD_NEXT, name)
+
+#define VPROC_MODE(flags, mode)                                      \
+  mode_t mode = 0;                                                   \
+  if ((flags & O_CREAT) || (flags & O_TMPFILE) == O_TMPFILE) {       \
+    va_list ap;                                                      \
+    va_start(ap, flags);                                             \
+    mode = (mode_t)va_arg(ap, int);                                  \
+    va_end(ap);                                                      \
+  }
+
+#define VPROC_OPEN(fn)                                                                              \
+  __attribute__((visibility("default"))) int fn(const char *path, int flags, ...) {                \
+    typedef int (*open_fn)(const char *, int, ...);                                                 \
+    VPROC_REAL(open_fn, #fn);                                                                       \
+    VPROC_MODE(flags, mode)                                                                         \
+    char buf[64];                                                                                   \
+    return real(brcode_vproc_path(path, buf, sizeof buf), flags, mode);                             \
+  }
+
+#define VPROC_OPENAT(fn)                                                                            \
+  __attribute__((visibility("default"))) int fn(int dirfd, const char *path, int flags, ...) {      \
+    typedef int (*openat_fn)(int, const char *, int, ...);                                          \
+    VPROC_REAL(openat_fn, #fn);                                                                     \
+    VPROC_MODE(flags, mode)                                                                         \
+    char buf[64];                                                                                   \
+    return real(dirfd, brcode_vproc_path(path, buf, sizeof buf), flags, mode);                      \
+  }
+
+#define VPROC_FOPEN(fn)                                                                             \
+  __attribute__((visibility("default"))) FILE *fn(const char *path, const char *mode) {            \
+    typedef FILE *(*fopen_fn)(const char *, const char *);                                          \
+    VPROC_REAL(fopen_fn, #fn);                                                                      \
+    char buf[64];                                                                                   \
+    return real(brcode_vproc_path(path, buf, sizeof buf), mode);                                    \
+  }
+
+VPROC_OPEN(open)
+VPROC_OPEN(open64)
+VPROC_OPENAT(openat)
+VPROC_OPENAT(openat64)
+VPROC_FOPEN(fopen)
+VPROC_FOPEN(fopen64)
+
+/* Fortified callers (_FORTIFY_SOURCE) pass no mode. */
+__attribute__((visibility("default"))) int __open_2(const char *path, int flags) {
+  static int (*real)(const char *, int);
+  if (!real) real = (int (*)(const char *, int))dlsym(RTLD_NEXT, "__open_2");
+  char buf[64];
+  return real(brcode_vproc_path(path, buf, sizeof buf), flags);
+}
+
+__attribute__((visibility("default"))) int __openat_2(int dirfd, const char *path, int flags) {
+  static int (*real)(int, const char *, int);
+  if (!real) real = (int (*)(int, const char *, int))dlsym(RTLD_NEXT, "__openat_2");
+  char buf[64];
+  return real(dirfd, brcode_vproc_path(path, buf, sizeof buf), flags);
 }
