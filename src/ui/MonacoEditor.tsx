@@ -9,7 +9,7 @@ import {Keyboard, StyleSheet} from 'react-native';
 import {WebView} from 'react-native-webview';
 import type {WebViewMessageEvent} from 'react-native-webview';
 import {acceptBufferVersion, encodeHostMessage, parseWebMessage} from './monaco/protocol';
-import type {CompletePosition, CompletionDTO, MarkerDTO, SaveAck} from './monaco/protocol';
+import type {CompletePosition, CompletionDTO, MarkerDTO, RangeDTO, SaveAck, TextEditDTO} from './monaco/protocol';
 
 const AnyWebView = WebView as unknown as React.ComponentType<Record<string, unknown>>;
 
@@ -31,6 +31,9 @@ export type MonacoHandle = {
   key: (key: string) => void;
   diff: (original: string, modified: string, language?: string) => void;
   closeDiff: () => void;
+  /** All edits in one undoable step, against the current text. */
+  applyEdits: (edits: TextEditDTO[]) => void;
+  setSelection: (range: RangeDTO, reveal: boolean) => void;
 };
 
 type Props = {
@@ -39,6 +42,7 @@ type Props = {
   onText?: (text: string, ack: SaveAck) => void;
   onBufferText?: (uri: string, text: string, versionId: number) => void;
   onCursor?: (line: number, column: number) => void;
+  onSelection?: (selection: RangeDTO, visibleRange?: RangeDTO) => void;
   onComplete?: (requestId: number, position: CompletePosition) => void;
   onToggleBreakpoint?: (line: number) => void;
   onFocusChange?: (focused: boolean) => void;
@@ -52,6 +56,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     onText,
     onBufferText,
     onCursor,
+    onSelection,
     onComplete,
     onToggleBreakpoint,
     onFocusChange,
@@ -99,6 +104,8 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     diff: (original: string, modified: string, language?: string) =>
       send({type: 'diff', original, modified, language}),
     closeDiff: () => send({type: 'diffClose'}),
+    applyEdits: (edits: TextEditDTO[]) => send({type: 'applyEdits', edits}),
+    setSelection: (range: RangeDTO, reveal: boolean) => send({type: 'setSelection', range, reveal}),
   }));
 
   // Callers pass an inline onReady: a ref keeps this to one call per ready transition.
@@ -144,6 +151,9 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     }
     if (msg.type === 'cursor') {
       onCursor?.(msg.line, msg.column);
+    }
+    if (msg.type === 'selection') {
+      onSelection?.(msg.selection, msg.visibleRange);
     }
     if (msg.type === 'complete') {
       onComplete?.(msg.requestId, msg.position);

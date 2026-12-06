@@ -266,4 +266,27 @@ describe('monaco protocol', () => {
       expect(run('toString')).toEqual({handled: false, calls: []});
     });
   });
+
+  describe('A1 editor model messages', () => {
+    const sel = {startLine: 1, startColumn: 2, endLine: 3, endColumn: 4};
+
+    test('selection parses with an optional visible range; bad ranges are dropped', () => {
+      expect(parseWebMessage(JSON.stringify({type: 'selection', selection: sel, visibleRange: sel}))).toEqual({
+        type: 'selection',
+        selection: sel,
+        visibleRange: sel,
+      });
+      expect(parseWebMessage(JSON.stringify({type: 'selection', selection: sel}))).toEqual({type: 'selection', selection: sel});
+      expect(parseWebMessage(JSON.stringify({type: 'selection', selection: {...sel, endLine: 0}}))).toBeNull();
+      expect(parseWebMessage(JSON.stringify({type: 'selection'}))).toBeNull();
+    });
+
+    test('the page handles applyEdits as one undoable edit and setSelection with reveal', () => {
+      const {html} = require('../../../../scripts/copy-monaco') as {html: string};
+      expect(JSON.parse(encodeHostMessage({type: 'applyEdits', edits: [{range: sel, text: 'x'}]})).edits).toHaveLength(1);
+      expect(html).toMatch(/msg\.type === 'applyEdits'[^]*pushUndoStop[^]*executeEdits[^]*pushUndoStop/);
+      expect(html).toMatch(/msg\.type === 'setSelection'[^]*revealRangeInCenterIfOutsideViewport/);
+      expect(html).toContain('onDidChangeCursorSelection');
+    });
+  });
 });

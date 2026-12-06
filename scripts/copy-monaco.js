@@ -190,6 +190,17 @@ require(['vs/editor/editor.main'], function () {
   editor.onDidChangeCursorPosition(function (e) {
     post({ type: 'cursor', line: e.position.lineNumber, column: e.position.column });
   });
+  // A1: the extension host sees the selection and the visible lines; the app throttles the stream.
+  function toRange(r) {
+    return { startLine: r.startLineNumber, startColumn: r.startColumn, endLine: r.endLineNumber, endColumn: r.endColumn };
+  }
+  editor.onDidChangeCursorSelection(function () {
+    var visible = editor.getVisibleRanges()[0];
+    post({ type: 'selection', selection: toRange(editor.getSelection()), visibleRange: visible ? toRange(visible) : undefined });
+  });
+  function monacoRange(r) {
+    return new monaco.Range(r.startLine, r.startColumn, r.endLine, r.endColumn);
+  }
   // Monaco's own touch handling places the caret (R5), but its focus() runs inside a
   // preventDefault-ed touchend, so Android never raises the soft keyboard. Re-focusing
   // after Monaco's tap (still within the user activation) does. Swipes are not taps.
@@ -378,6 +389,17 @@ require(['vs/editor/editor.main'], function () {
       openDiff(msg);
     } else if (msg.type === 'diffClose') {
       closeDiff();
+    } else if (msg.type === 'applyEdits' && Array.isArray(msg.edits)) {
+      // One undo step; Monaco applies every edit against the text before the call.
+      editor.pushUndoStop();
+      editor.executeEdits('brcode-extension', msg.edits.map(function (edit) {
+        return { range: monacoRange(edit.range), text: String(edit.text), forceMoveMarkers: true };
+      }));
+      editor.pushUndoStop();
+    } else if (msg.type === 'setSelection' && msg.range) {
+      var target = monacoRange(msg.range);
+      editor.setSelection(target);
+      if (msg.reveal) { editor.revealRangeInCenterIfOutsideViewport(target); }
     } else if (msg.type === 'breakpoints' && Array.isArray(msg.lines)) {
       updateBreakpointDecorations(msg.lines.filter(function (line) { return typeof line === 'number'; }));
     }
