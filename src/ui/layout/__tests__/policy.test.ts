@@ -20,20 +20,21 @@ describe('resolveLayoutMode', () => {
     },
   );
 
-  test('auto is agent on a phone in portrait and in landscape', () => {
+  test('auto keeps the orientation rule: code in landscape, agent in portrait', () => {
     expect(resolveLayoutMode('auto', PHONE_PORTRAIT)).toBe('agent');
-    expect(resolveLayoutMode('auto', PHONE_LANDSCAPE)).toBe('agent');
-  });
-
-  test('auto is code on a tablet in landscape and agent in portrait', () => {
+    expect(resolveLayoutMode('auto', PHONE_LANDSCAPE)).toBe('code');
     expect(resolveLayoutMode('auto', TABLET_LANDSCAPE)).toBe('code');
     expect(resolveLayoutMode('auto', TABLET_PORTRAIT)).toBe('agent');
   });
 
+  test('auto is code on a portrait screen at least 840dp wide', () => {
+    expect(resolveLayoutMode('auto', {width: 900, height: 1300})).toBe('code');
+  });
+
   test('an invalid setting acts as auto', () => {
     for (const setting of ['x', undefined, 3]) {
-      expect(resolveLayoutMode(setting, TABLET_LANDSCAPE)).toBe('code');
-      expect(resolveLayoutMode(setting, PHONE_LANDSCAPE)).toBe('agent');
+      expect(resolveLayoutMode(setting, PHONE_LANDSCAPE)).toBe('code');
+      expect(resolveLayoutMode(setting, PHONE_PORTRAIT)).toBe('agent');
     }
   });
 });

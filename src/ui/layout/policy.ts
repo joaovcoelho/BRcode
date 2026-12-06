@@ -7,13 +7,12 @@
 import {useEffect, useState} from 'react';
 import {useWindowDimensions} from 'react-native';
 import {getConfiguration, onConfigurationChange} from '../../host/configuration';
+import {orientationOf} from '../layout';
 
 export type LayoutMode = 'code' | 'agent';
 export type LayoutSetting = 'auto' | 'code' | 'agent';
 
 export const LAYOUT_SETTING = 'brcode.layout.mode';
-
-const MIN_CODE_SHORT_SIDE_DP = 600;
 
 export function resolveLayoutMode(
   setting: unknown,
@@ -22,18 +21,22 @@ export function resolveLayoutMode(
   if (setting === 'code' || setting === 'agent') {
     return setting;
   }
-  const landscape = window.width > window.height;
-  return landscape && Math.min(window.width, window.height) >= MIN_CODE_SHORT_SIDE_DP
-    ? 'code'
-    : 'agent';
+  // auto keeps the layout users already know: side-by-side on landscape or wide screens.
+  return orientationOf(window.width, window.height) === 'landscape' ? 'code' : 'agent';
+}
+
+// Before the host boots there are no settings yet: undefined means auto.
+function readSetting(): unknown {
+  try {
+    return getConfiguration(LAYOUT_SETTING);
+  } catch {
+    return undefined;
+  }
 }
 
 export function useLayoutMode(): LayoutMode {
   const window = useWindowDimensions();
-  const [setting, setSetting] = useState(() => getConfiguration(LAYOUT_SETTING));
-  useEffect(
-    () => onConfigurationChange(() => setSetting(getConfiguration(LAYOUT_SETTING))),
-    [],
-  );
+  const [setting, setSetting] = useState(readSetting);
+  useEffect(() => onConfigurationChange(() => setSetting(readSetting())), []);
   return resolveLayoutMode(setting, window);
 }
