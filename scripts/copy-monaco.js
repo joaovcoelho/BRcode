@@ -88,6 +88,8 @@ require(['vs/editor/editor.main'], function () {
     lineHeight: 18,
     lineNumbers: 'on',
     glyphMargin: true,
+    // Extension semantic tokens only show when this is on for every theme.
+    'semanticHighlighting.enabled': true,
     mouseWheelZoom: false,
     // Pin the textarea input path: EditContext (WebView 121+) is untested with Gboard here.
     editContext: false
@@ -321,6 +323,41 @@ require(['vs/editor/editor.main'], function () {
         }
       }];
     }
+    if (p.kind === 'semanticTokens') {
+      return [monaco.languages.registerDocumentSemanticTokensProvider, {
+        getLegend: function () { return p.legend; },
+        provideDocumentSemanticTokens: function (m) {
+          if (m !== model) { return null; }
+          return hostFeature('provideDocumentSemanticTokens', { handle: h }).then(function (tokens) {
+            return tokens ? { data: new Uint32Array(tokens.data) } : null;
+          });
+        },
+        releaseDocumentSemanticTokens: function () {}
+      }];
+    }
+    if (p.kind === 'inlineCompletion') {
+      return [monaco.languages.registerInlineCompletionsProvider, {
+        provideInlineCompletions: function (m, position, context) {
+          if (m !== model) { return undefined; }
+          var chosen = context.selectedSuggestionInfo;
+          var inline = { triggerKind: context.triggerKind, selectedSuggestionInfo: chosen ? { range: chosen.range, text: chosen.text } : undefined };
+          return hostFeature('provideInlineCompletions', atPosition(h, position, { inline: inline })).then(function (list) {
+            if (!list) { return undefined; }
+            return {
+              items: list.items.map(function (item) {
+                // The host runs the accept command itself, so an item only names its place in the list.
+                var command = item.hasCommand ? { id: 'brcode.inlineCompletion', title: '', arguments: [h, list.pid, item.index] } : undefined;
+                return { insertText: item.insertText, range: item.range, command: command };
+              }),
+              pid: list.pid
+            };
+          });
+        },
+        disposeInlineCompletions: function (list, reason) {
+          hostFeature('releaseInlineCompletions', { handle: h, pid: list.pid, reason: { kind: reason.kind } });
+        }
+      }];
+    }
     return [monaco.languages.registerSignatureHelpProvider, {
       signatureHelpTriggerCharacters: p.triggers || [],
       signatureHelpRetriggerCharacters: p.retriggers || [],
@@ -343,6 +380,10 @@ require(['vs/editor/editor.main'], function () {
   // Monaco runs this when a lens is tapped; the host runs the extension command behind it.
   monaco.editor.registerCommand('brcode.codeLens', function (_accessor, handle, cacheId, index) {
     return hostFeature('runCodeLens', { handle: handle, cacheId: cacheId, index: index }, 25000);
+  });
+  // Monaco runs this after it accepts ghost text; the host runs the extension command behind it.
+  monaco.editor.registerCommand('brcode.inlineCompletion', function (_accessor, handle, pid, index) {
+    return hostFeature('runInlineCompletion', { handle: handle, pid: pid, index: index }, 25000);
   });
   // Monaco runs a lens on mouse up only, and a finger tap sends none, so a tap on a lens replays it as a mouse press.
   var lensTouch = null;
