@@ -112,6 +112,11 @@ function setup() {
     $freeInlineCompletionsList: jest.fn(),
     $provideDocumentSemanticTokens: jest.fn(async () => ({id: 3, type: 'full', data: new Uint32Array([0, 0, 3, 1, 0, 1, 2, 4, 2, 1])})),
     $releaseDocumentSemanticTokens: jest.fn(),
+    $provideWorkspaceSymbols: jest.fn(async () => ({
+      cacheId: 9,
+      symbols: [{cacheId: 1, name: 'Widget', containerName: 'ui', kind: 4, tags: [], location: {uri: elsewhere, range: {...range, startLineNumber: 12}}}],
+    })),
+    $releaseWorkspaceSymbols: jest.fn(),
   };
   const stub = new Proxy({}, {get: () => jest.fn()});
   const rpc = {getProxy: (id: string) => (id === 'lf' ? lf : stub)};
@@ -727,5 +732,22 @@ describe('selection ranges', () => {
     lf.$provideSelectionRanges.mockResolvedValueOnce(undefined);
     await expect(ask('provideSelectionRanges', {handle: 15})).resolves.toEqual([]);
     await expect(ask('provideSelectionRanges', {handle: 12})).resolves.toBeNull();
+  });
+});
+
+describe('workspace symbols', () => {
+  test('every registered navigate provider is asked and its symbols answer as name, container, uri and line', async () => {
+    const {handlers, lf, ask} = setup();
+    handlers[`${P}$registerNavigateTypeSupport`](20, {});
+    await expect(ask('provideWorkspaceSymbols', {query: 'wid', uri: undefined})).resolves.toEqual([
+      {name: 'Widget', containerName: 'ui', uri: 'file:///w/b.ts', line: 12},
+    ]);
+    expect(lf.$provideWorkspaceSymbols.mock.calls[0].slice(0, 2)).toEqual([20, 'wid']);
+    expect(lf.$releaseWorkspaceSymbols).toHaveBeenCalledWith(20, 9);
+  });
+
+  test('no provider answers an empty list', async () => {
+    const {ask} = setup();
+    await expect(ask('provideWorkspaceSymbols', {query: 'wid'})).resolves.toEqual([]);
   });
 });

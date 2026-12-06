@@ -92,6 +92,7 @@ import {
   NameDialog,
   QuickOpenDialog,
   SettingsDialog,
+  SymbolDialog,
   TaskDialog,
   VsixDialog,
   type NameKind,
@@ -1142,6 +1143,7 @@ export function EditorShell() {
       <LicensesDialog {...settings.licensesProps} />
       <VsixDialog {...commands.vsixProps} />
       <TaskDialog {...commands.taskProps} />
+      <SymbolDialog {...commands.symbolProps} />
       <CodeActionsDialog {...commands.codeActionProps} />
 
       <HoverOverlay {...commands.hoverProps} />

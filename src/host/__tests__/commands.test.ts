@@ -87,6 +87,7 @@ describe('G-CMD', () => {
       'editor.action.revealDefinition',
       'editor.action.goToReferences',
       'editor.action.quickOutline',
+      'workbench.action.showAllSymbols',
       'editor.action.formatDocument',
       'editor.action.rename',
       'editor.action.quickFix',
@@ -119,6 +120,7 @@ describe('G-CMD', () => {
       expect.arrayContaining([
         {id: 'editor.action.goToReferences', title: 'Go to References'},
         {id: 'editor.action.quickOutline', title: 'Go to Symbol in Editor'},
+        {id: 'workbench.action.showAllSymbols', title: 'Go to Symbol in Workspace'},
       ]),
     );
   });

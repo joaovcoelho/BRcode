@@ -24,7 +24,7 @@ import {
   setWorkspaceTrust,
 } from '../../host/extHost';
 import { installExtension } from '../../host/extensions';
-import { definitionAt, hoverAt } from '../../host/languageFeatures';
+import { definitionAt, hoverAt, workspaceSymbols, type WorkspaceSymbolHit } from '../../host/languageFeatures';
 import { setMarketplaceConsent } from '../../host/marketplace';
 import { syncWorkspace } from '../../host/mirror';
 import { clearOutput, getOutput } from '../../host/output';
@@ -39,7 +39,7 @@ import type { ActivityId } from '../layout';
 import type { MonacoHandle } from '../MonacoEditor';
 import { toggleTerminalPanel, type PanelTabId } from '../panelHost';
 import { DEBUG_UNAVAILABLE, type useWorkbenchFeeds } from './useWorkbenchFeeds';
-import type { NameKind, TaskDialog, VsixDialog } from './Dialogs';
+import type { NameKind, SymbolDialog, TaskDialog, VsixDialog } from './Dialogs';
 import type { useTerminal } from './useTerminal';
 
 // Palette commands that run the Monaco action of the same id, so extension providers answer them.
@@ -114,6 +114,10 @@ export function useWorkbenchCommands(ctx: Context) {
   const [vsixOpen, setVsixOpen] = useState(false);
   const [vsixPath, setVsixPath] = useState('');
   const [vsixError, setVsixError] = useState('');
+  const [symbolOpen, setSymbolOpen] = useState(false);
+  const [symbolQuery, setSymbolQuery] = useState('');
+  const [symbolHits, setSymbolHits] = useState<WorkspaceSymbolHit[]>([]);
+  const symbolQueryRef = useRef('');
   const dispatchRef = useRef<(id: string) => unknown>(() => {});
   const loadFileRef = useRef<Context['loadFile']>(async () => {});
 
@@ -181,6 +185,26 @@ export function useWorkbenchCommands(ctx: Context) {
       return;
     }
     monaco.current?.goto(loc.line);
+  };
+
+  const searchSymbols = async (query: string) => {
+    symbolQueryRef.current = query;
+    setSymbolQuery(query);
+    const hits = await workspaceSymbols(query);
+    if (symbolQueryRef.current === query) {
+      setSymbolHits(hits);
+    }
+  };
+
+  const openSymbols = () => {
+    setSymbolOpen(true);
+    return searchSymbols('');
+  };
+
+  // shortcut: a hit in another file keeps the sidecar's file:// mirror uri, as Go to Definition does; map it back when SAF-only workspaces matter.
+  const pickSymbol = async (hit: WorkspaceSymbolHit) => {
+    setSymbolOpen(false);
+    await loadFile({uri: hit.uri, name: decodeURIComponent(hit.uri.split('/').pop() ?? '')}, hit.line);
   };
 
   const startDebug = async () => {
@@ -257,6 +281,8 @@ export function useWorkbenchCommands(ctx: Context) {
       return showHover();
     } else if (id === 'editor.action.revealDefinition') {
       return revealDefinition();
+    } else if (id === 'workbench.action.showAllSymbols') {
+      return openSymbols();
     } else if (id === 'editor.action.quickFix') {
       return showCodeActions('quickfix');
     } else if (id === 'editor.action.refactor') {
@@ -409,12 +435,22 @@ export function useWorkbenchCommands(ctx: Context) {
     onInstall: () => void installVsixFromOverlay(),
   };
 
+  const symbolProps: ComponentProps<typeof SymbolDialog> = {
+    visible: symbolOpen,
+    query: symbolQuery,
+    onQuery: (query) => void searchSymbols(query),
+    hits: symbolHits,
+    onClose: () => setSymbolOpen(false),
+    onPick: (hit) => void pickSymbol(hit),
+  };
+
   return {
     onToggleBreakpoint,
     taskProps,
+    symbolProps,
     vsixProps,
     hoverProps: { text: hover, onClose: () => setHover(null) },
     codeActionProps: { actions: codeActionChoices, onClose: closeCodeActions },
-    overlayOpen: vsixOpen || taskOpen || codeActionChoices.length > 0 || !!hover,
+    overlayOpen: vsixOpen || taskOpen || symbolOpen || codeActionChoices.length > 0 || !!hover,
   };
 }

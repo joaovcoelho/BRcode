@@ -25,6 +25,7 @@ const LANGUAGE_COMMANDS: Array<CommandDTO> = [
   {id: 'editor.action.revealDefinition', title: 'Go to Definition'},
   {id: 'editor.action.goToReferences', title: 'Go to References'},
   {id: 'editor.action.quickOutline', title: 'Go to Symbol in Editor'},
+  {id: 'workbench.action.showAllSymbols', title: 'Go to Symbol in Workspace'},
   {id: 'editor.action.formatDocument', title: 'Format Document'},
   {id: 'editor.action.rename', title: 'Rename Symbol'},
   {id: 'editor.action.quickFix', title: 'Quick Fix...'},

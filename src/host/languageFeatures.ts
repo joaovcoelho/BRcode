@@ -52,6 +52,17 @@ export async function requestFeature(name: FeatureName, args: FeatureArgs): Prom
   }
 }
 
+export type WorkspaceSymbolHit = {name: string; containerName: string; uri: string; line: number};
+
+export async function workspaceSymbols(query: string): Promise<WorkspaceSymbolHit[]> {
+  try {
+    const hits = await invokeMainThread('provideWorkspaceSymbols', {query});
+    return Array.isArray(hits) ? hits : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function completeItems(position?: FeaturePosition): Promise<CompletionDTO[]> {
   let ehItems: CompletionDTO[] = [];
   try {

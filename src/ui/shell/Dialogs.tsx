@@ -7,6 +7,7 @@
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { FileEntry } from '../../services/vscode-types';
 import type { TaskDTO } from '../../host/tasks';
+import type { WorkspaceSymbolHit } from '../../host/languageFeatures';
 import type { CodeActionDTO } from '../monaco/protocol';
 import { COLOR_THEME_IDS } from '../../host/themes';
 import { filterFiles } from '../commands';
@@ -224,6 +225,46 @@ export function TaskDialog(props: {
           <Text style={shared.menuLabel}>{task.label}</Text>
         </Pressable>
       ))}
+    </CardModal>
+  );
+}
+
+export function SymbolDialog(props: {
+  visible: boolean;
+  query: string;
+  onQuery: (query: string) => void;
+  hits: WorkspaceSymbolHit[];
+  onClose: () => void;
+  onPick: (hit: WorkspaceSymbolHit) => void;
+}) {
+  return (
+    <CardModal visible={props.visible} onClose={props.onClose} title="Go to Symbol in Workspace">
+      <TextInput
+        value={props.query}
+        onChangeText={props.onQuery}
+        onKeyPress={onEscapeKey(props.onClose)}
+        autoFocus
+        autoCapitalize="none"
+        autoCorrect={false}
+        placeholder="Symbol name"
+        accessibilityLabel="Symbol name"
+        placeholderTextColor="#777"
+        style={shared.input}
+      />
+      <ScrollView style={styles.quickList} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+        {props.hits.map((hit) => (
+          <Pressable
+            key={`${hit.uri}:${hit.line}:${hit.name}`}
+            style={shared.menuRow}
+            onPress={() => props.onPick(hit)}
+            accessibilityRole="button"
+            accessibilityLabel={hit.name}
+          >
+            <Text style={shared.menuLabel}>{hit.name}</Text>
+            <Text style={shared.menuLabel}>{hit.containerName || hit.uri.split('/').pop()}</Text>
+          </Pressable>
+        ))}
+      </ScrollView>
     </CardModal>
   );
 }
