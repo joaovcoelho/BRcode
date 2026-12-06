@@ -133,6 +133,11 @@ class ExecSupportTest {
   }
 
   @Test
+  fun toolEnvPointsBrowserAtTheXdgOpenLink() {
+    assertEquals("/f/bin/xdg-open", toolEnv(File("/f"), "play")["BROWSER"])
+  }
+
+  @Test
   fun toolEnvPassesTheFlavorThrough() {
     assertEquals("play", toolEnv(File("/f"), "play")["BRCODE_FLAVOR"])
     assertEquals("full", toolEnv(File("/f"), "full")["BRCODE_FLAVOR"])

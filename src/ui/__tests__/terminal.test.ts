@@ -212,6 +212,16 @@ describe('line-mode renderer (KTD6)', () => {
     expect(lines[lines.length - 1]).toBe(`l${SCROLLBACK + 49}`);
   });
 
+  test('OSC 7777;open hands its url to the callback, even split across reads, and prints nothing', () => {
+    const onUrl = jest.fn();
+    const screen = createScreen();
+    feedScreen(screen, 'a\x1b]7777;open;https://x.test/p?code=1', undefined, onUrl);
+    expect(onUrl).not.toHaveBeenCalled();
+    feedScreen(screen, '\x07b', undefined, onUrl);
+    expect(onUrl).toHaveBeenCalledWith('https://x.test/p?code=1');
+    expect(screenText(screen)).toBe('ab');
+  });
+
   test('OSC 633;D is stripped and fires one debounced syncPosix', () => {
     jest.useFakeTimers();
     (syncPosix as jest.Mock).mockClear();
