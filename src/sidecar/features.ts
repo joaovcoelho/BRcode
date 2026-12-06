@@ -376,7 +376,8 @@ async function providePageFeature(
     return null;
   }
   signatureHelps.set(handle, help);
-  const {id: _id, ...rest} = help;
+  const rest: Partial<typeof help> = {...help};
+  delete rest.id;
   return rest;
 }
 
