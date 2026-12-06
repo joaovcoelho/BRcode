@@ -95,7 +95,11 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     saved: (ack?: SaveAck) => send({type: 'saveResult', ok: true, ...ack}),
     bufferUri: (uri: string) => send({type: 'bufferUri', uri}),
     find: () => send({type: 'find'}),
-    action: (id: string) => send({type: 'action', id}),
+    action: (id: string) => {
+      // The rename box needs the soft keyboard, which needs Android focus on the WebView.
+      web.current?.requestFocus?.();
+      send({type: 'action', id});
+    },
     replace: () => send({type: 'replace'}),
     goto: (line: number) => send({type: 'goto', line}),
     wrap: (enabled: boolean) => send({type: 'wrap', enabled}),
