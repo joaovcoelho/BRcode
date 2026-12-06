@@ -21,8 +21,18 @@ export function CardModal(props: {
 }) {
   return (
     <SafeModal visible={props.visible} onRequestClose={props.onClose}>
-      <Pressable style={styles.scrim} onPress={props.onClose}>
-        <Pressable style={styles.card} onPress={() => undefined}>
+      <Pressable
+        style={styles.scrim}
+        onPress={props.onClose}
+        accessibilityRole="button"
+        accessibilityLabel={props.title ? `Dismiss ${props.title}` : 'Dismiss dialog'}
+      >
+        <Pressable
+          style={styles.card}
+          onPress={() => undefined}
+          accessible={false}
+          accessibilityLabel={props.title ?? 'Dialog'}
+        >
           {props.title ? <Text style={styles.title}>{props.title}</Text> : null}
           {props.scroll === false ? (
             props.children

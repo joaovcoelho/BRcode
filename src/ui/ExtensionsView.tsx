@@ -284,6 +284,7 @@ export function ExtensionsView(): React.JSX.Element {
     <Pressable
       key={id}
       style={[styles.tab, tab === id ? styles.tabOn : null]}
+      accessibilityRole="tab"
       accessibilityLabel={`${label} tab`}
       accessibilityState={{ selected: tab === id }}
       onPress={() => {
@@ -370,6 +371,7 @@ export function ExtensionsView(): React.JSX.Element {
               <View style={styles.actions}>
                 <Pressable
                   style={styles.action}
+                  accessibilityRole="button"
                   accessibilityLabel="Allow marketplace network access"
                   onPress={() => decide('allow')}
                 >
@@ -377,6 +379,7 @@ export function ExtensionsView(): React.JSX.Element {
                 </Pressable>
                 <Pressable
                   style={styles.action}
+                  accessibilityRole="button"
                   accessibilityLabel="Stay offline"
                   onPress={() => decide('deny')}
                 >
@@ -396,6 +399,7 @@ export function ExtensionsView(): React.JSX.Element {
                   <Pressable
                     ref={infoRef}
                     style={styles.iconButton}
+                    accessibilityRole="button"
                     accessibilityLabel="About Open VSX"
                     onPress={() => openPopup('about', infoRef)}
                   >
@@ -431,6 +435,7 @@ export function ExtensionsView(): React.JSX.Element {
                   ref={sortRef}
                   hitSlop={SLOP}
                   style={styles.sortButton}
+                  accessibilityRole="button"
                   accessibilityLabel={`Sort by ${sortLabel}`}
                   onPress={() => openPopup('sort', sortRef)}
                 >
@@ -441,6 +446,7 @@ export function ExtensionsView(): React.JSX.Element {
                 <Pressable
                   hitSlop={SLOP}
                   style={styles.sortButton}
+                  accessibilityRole="button"
                   accessibilityLabel={`Sort order ${
                     shown.order === 'desc' ? 'descending' : 'ascending'
                   }`}
@@ -460,6 +466,7 @@ export function ExtensionsView(): React.JSX.Element {
                   key={row.id}
                   testID={`market-${row.id}`}
                   style={styles.item}
+                  accessibilityRole="button"
                   accessibilityLabel={`Open ${row.id}`}
                   onPress={() => open(row.id)}
                 >
@@ -491,6 +498,7 @@ export function ExtensionsView(): React.JSX.Element {
               testID="install-vsix"
               style={styles.row}
               onPress={install}
+              accessibilityRole="button"
               accessibilityLabel="Install from VSIX"
             >
               <Text style={styles.label}>Install from VSIX...</Text>
@@ -498,6 +506,7 @@ export function ExtensionsView(): React.JSX.Element {
             {consent === 'deny' ? (
               <Pressable
                 style={styles.row}
+                accessibilityRole="button"
                 accessibilityLabel="Allow online search"
                 onPress={() => decide('allow')}
               >
@@ -511,6 +520,7 @@ export function ExtensionsView(): React.JSX.Element {
                 <View key={ext.id} testID={`extension-${ext.id}`} style={styles.item}>
                   <Pressable
                     style={styles.row}
+                    accessibilityRole="button"
                     accessibilityLabel={`Details ${ext.id}`}
                     onPress={() => openInstalled(ext)}
                   >
@@ -528,6 +538,7 @@ export function ExtensionsView(): React.JSX.Element {
                     {updates[ext.id] ? (
                       <Pressable
                         style={styles.action}
+                        accessibilityRole="button"
                         accessibilityLabel={`Update ${ext.id} to ${updates[ext.id]}`}
                         disabled={busyIds.includes(ext.id)}
                         accessibilityState={{ disabled: busyIds.includes(ext.id) }}
@@ -538,6 +549,7 @@ export function ExtensionsView(): React.JSX.Element {
                     ) : null}
                     <Pressable
                       style={styles.action}
+                      accessibilityRole="button"
                       accessibilityLabel={`${enabled ? 'Disable' : 'Enable'} ${ext.id}`}
                       onPress={() =>
                         run(enabled ? 'Disabling' : 'Enabling', async () => {
@@ -550,6 +562,7 @@ export function ExtensionsView(): React.JSX.Element {
                     </Pressable>
                     <Pressable
                       style={styles.action}
+                      accessibilityRole="button"
                       accessibilityLabel={`Uninstall ${ext.id}`}
                       onPress={() => uninstall(ext)}
                     >
@@ -571,6 +584,7 @@ export function ExtensionsView(): React.JSX.Element {
         <Pressable
           testID="popup-layer"
           style={StyleSheet.absoluteFill}
+          accessibilityRole="button"
           accessibilityLabel="Close popup"
           onPress={() => setPopup(null)}
         >
@@ -590,6 +604,7 @@ export function ExtensionsView(): React.JSX.Element {
                 <Pressable
                   key={sort.id}
                   style={styles.menuItem}
+                  accessibilityRole="button"
                   accessibilityLabel={`Sort option ${sort.label}`}
                   accessibilityState={{ selected: shown.sortBy === sort.id }}
                   onPress={() => {
@@ -630,6 +645,7 @@ function Balloon({ at, width, rootWidth }: { at: Box; width: number; rootWidth: 
       <Pressable
         hitSlop={SLOP}
         style={styles.balloonLink}
+        accessibilityRole="link"
         accessibilityLabel="Open open-vsx.org in the browser"
         onPress={() => openExternal(DEFAULT_REGISTRY).catch(() => {})}
       >
@@ -641,7 +657,7 @@ function Balloon({ at, width, rootWidth }: { at: Box; width: number; rootWidth: 
 
 const MUTED = '#9d9d9d';
 const MENU_W = 180;
-const SLOP = { top: 12, bottom: 12, left: 8, right: 8 };
+const SLOP = { top: 14, bottom: 14, left: 14, right: 14 };
 
 const styles = StyleSheet.create({
   box: { flex: 1, paddingHorizontal: 16, paddingTop: 8 },

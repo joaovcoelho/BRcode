@@ -11,7 +11,7 @@ export type ExtensionRequest = {
   extensionName: string;
   kind: 'pick' | 'text' | 'password' | 'signin' | 'message';
   reason: string;
-  severity?: 'warning' | 'error';
+  severity?: 'info' | 'warning' | 'error';
   /** The sidecar quick input this request opens, so the sidecar closing it can withdraw the request. */
   cardId?: number;
 };

@@ -47,6 +47,7 @@ export function DeviceCheck(props: {forceOpen: boolean; onClose: () => void}) {
           {issue.fix ? (
             <Pressable
               style={styles.btn}
+              accessibilityRole="button"
               accessibilityLabel={`Fix: ${issue.title}`}
               onPress={() => void openDeviceSetting(issue.fix!).catch(() => {})}
             >
@@ -58,6 +59,7 @@ export function DeviceCheck(props: {forceOpen: boolean; onClose: () => void}) {
       <View style={styles.row}>
         <Pressable
           style={styles.btnPlain}
+          accessibilityRole="button"
           accessibilityLabel="Do not show Device Check again"
           onPress={() => {
             void storageSet(HIDE_KEY, true, 'app');
@@ -66,7 +68,12 @@ export function DeviceCheck(props: {forceOpen: boolean; onClose: () => void}) {
         >
           <Text style={styles.plainText}>Don't show again</Text>
         </Pressable>
-        <Pressable style={styles.btn} accessibilityLabel="Close Device Check" onPress={close}>
+        <Pressable
+          style={styles.btn}
+          accessibilityRole="button"
+          accessibilityLabel="Close Device Check"
+          onPress={close}
+        >
           <Text style={styles.btnText}>Done</Text>
         </Pressable>
       </View>

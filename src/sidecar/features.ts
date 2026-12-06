@@ -26,8 +26,10 @@ import {ExtHostContext} from '../../vendor/vscode/src/vs/workbench/api/common/ex
 import type {RPCProtocol} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/rpcProtocol.js';
 
 type Json = Record<string, unknown>;
-type Kind = 'completion' | 'hover' | 'definition' | 'references';
-type Provider = {kind: Kind; selector: any};
+type PageKind = 'formatDocument' | 'formatRange' | 'formatOnType' | 'rename' | 'signatureHelp';
+type Kind = 'completion' | 'hover' | 'definition' | 'references' | PageKind;
+type Provider = {kind: Kind; selector: any; triggers?: string[]; retriggers?: string[]; resolves?: boolean};
+const PAGE_KINDS = new Set<Kind>(['formatDocument', 'formatRange', 'formatOnType', 'rename', 'signatureHelp']);
 type Doc = {text: string; versionId: number; languageId: string};
 
 // Under the Hermes RPC timeout (2 s), so a hanging provider cannot sink the others' answers.
@@ -45,6 +47,8 @@ const languageByExt = new Map<string, string>([
 const providers = new Map<number, Provider>();
 const symbolProviders = new Set<number>();
 const docs = new Map<string, Doc>();
+// The last signature help per provider: the next request passes it back as the active one and releases it.
+const signatureHelps = new Map<number, {id: number}>();
 const outputs = new Map<string, {name: string; file: string; offset: number; decoder: StringDecoder}>();
 
 export function learnLanguages(runnable: Json[]): void {
@@ -62,10 +66,34 @@ export function learnLanguages(runnable: Json[]): void {
 
 const SEVERITY: Record<number, string> = {1: 'hint', 2: 'info', 4: 'warning', 8: 'error'};
 
+/** Monaco language ids a selector covers; a filter without a language (pattern or scheme only) covers all. */
+function languagesOf(selector: any): string[] {
+  const filters = Array.isArray(selector) ? selector : [selector];
+  return [...new Set(filters.map(f => (typeof f === 'string' ? f : f?.language) ?? '*'))] as string[];
+}
+
 export function featureHandlers(emit: (msg: Json) => void): Record<string, (...args: any[]) => unknown> {
-  const register = (kind: Kind) => (handle: number, selector: unknown) => {
-    providers.set(handle, {kind, selector});
-  };
+  // The page mirrors these kinds as Monaco providers, so it gets the full list after each change.
+  const announce = () =>
+    emit({
+      type: 'providers',
+      items: [...providers]
+        .filter(([, p]) => PAGE_KINDS.has(p.kind))
+        .map(([handle, p]) => ({
+          handle,
+          kind: p.kind,
+          languages: languagesOf(p.selector),
+          ...(p.triggers ? {triggers: p.triggers} : {}),
+          ...(p.retriggers ? {retriggers: p.retriggers} : {}),
+        })),
+    });
+  const register = (kind: Kind, extra: (...rest: any[]) => Partial<Provider> = () => ({})) =>
+    (handle: number, selector: unknown, ...rest: any[]) => {
+      providers.set(handle, {kind, selector, ...extra(...rest)});
+      if (PAGE_KINDS.has(kind)) {
+        announce();
+      }
+    };
   const tail = (id: string) => {
     const ch = outputs.get(id);
     if (!ch) {
@@ -107,9 +135,25 @@ export function featureHandlers(emit: (msg: Json) => void): Record<string, (...a
     'MainThreadLanguageFeatures.$registerNavigateTypeSupport': (handle: number) => {
       symbolProviders.add(handle);
     },
+    'MainThreadLanguageFeatures.$registerDocumentFormattingSupport': register('formatDocument'),
+    'MainThreadLanguageFeatures.$registerRangeFormattingSupport': register('formatRange'),
+    'MainThreadLanguageFeatures.$registerOnTypeFormattingSupport': register('formatOnType', (triggers: string[]) => ({triggers})),
+    'MainThreadLanguageFeatures.$registerRenameSupport': register('rename', (resolves: boolean) => ({resolves})),
+    'MainThreadLanguageFeatures.$registerSignatureHelpProvider': register(
+      'signatureHelp',
+      (metadata: {triggerCharacters: string[]; retriggerCharacters: string[]}) => ({
+        triggers: [...metadata.triggerCharacters],
+        retriggers: [...metadata.retriggerCharacters],
+      }),
+    ),
     'MainThreadLanguageFeatures.$unregister': (handle: number) => {
+      const page = PAGE_KINDS.has(providers.get(handle)?.kind as Kind);
       providers.delete(handle);
       symbolProviders.delete(handle);
+      signatureHelps.delete(handle);
+      if (page) {
+        announce();
+      }
     },
     // ponytail: owners are not tracked; the last owner to report a uri wins its markers.
     'MainThreadDiagnostics.$changeMany': (_owner: string, entries: [UriComponents, any[] | undefined][]) => {
@@ -153,7 +197,7 @@ export function openLanguages(): string[] {
   return [...new Set([...docs.values()].map(d => d.languageId))];
 }
 
-export function syncDocument(rpc: RPCProtocol, raw: string, text: string, versionId?: number): void {
+export function syncDocument(rpc: RPCProtocol, raw: string, text: string, versionId?: number, language?: string): void {
   const uri = URI.parse(raw);
   const key = uri.toString();
   const old = docs.get(key);
@@ -162,7 +206,7 @@ export function syncDocument(rpc: RPCProtocol, raw: string, text: string, versio
   }
   const next = Math.max(versionId ?? 0, (old?.versionId ?? 0) + 1);
   if (!old) {
-    const languageId = languageOf(uri);
+    const languageId = language ?? languageOf(uri);
     docs.set(key, {text, versionId: next, languageId});
     rpc.getProxy(ExtHostContext.ExtHostDocumentsAndEditors).$acceptDocumentsAndEditorsDelta({
       addedDocuments: [{uri, versionId: next, lines: text.split(/\r?\n/), EOL: '\n', languageId, isDirty: false, encoding: 'utf8'}],
@@ -196,10 +240,23 @@ export function syncDocument(rpc: RPCProtocol, raw: string, text: string, versio
   old.versionId = next;
 }
 
-function withTimeout<T>(p: Promise<T>): Promise<T | undefined> {
+export function mirroredText(raw: string): string | undefined {
+  return docs.get(URI.parse(raw).toString())?.text;
+}
+
+export function isMirrored(raw: string): boolean {
+  return docs.has(URI.parse(raw).toString());
+}
+
+/** The extension host drops the document in the same delta the caller sends; this forgets the mirror. */
+export function forgetDocument(raw: string): void {
+  docs.delete(URI.parse(raw).toString());
+}
+
+function withTimeout<T>(p: Promise<T>, ms = PROVIDER_TIMEOUT_MS): Promise<T | undefined> {
   return Promise.race([
     p.catch(() => undefined),
-    new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), PROVIDER_TIMEOUT_MS).unref()),
+    new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), ms).unref()),
   ]);
 }
 
@@ -212,7 +269,7 @@ function ranked(kind: Kind, uri: URI, languageId: string): number[] {
     .map(([handle]) => handle);
 }
 
-function openDocument(rpc: RPCProtocol, raw: string, text?: string, versionId?: number): {uri: URI; doc: Doc} | undefined {
+export function openDocument(rpc: RPCProtocol, raw: string, text?: string, versionId?: number): {uri: URI; doc: Doc} | undefined {
   if (typeof text === 'string') {
     syncDocument(rpc, raw, text, versionId);
   }
@@ -229,16 +286,112 @@ function openDocument(rpc: RPCProtocol, raw: string, text?: string, versionId?: 
   return doc && {uri, doc};
 }
 
-const FEATURES = new Set(['provideCompletionItems', 'provideHover', 'provideDefinition']);
+const FEATURES = new Set([
+  'provideCompletionItems',
+  'provideHover',
+  'provideDefinition',
+  'provideDocumentFormattingEdits',
+  'provideDocumentRangeFormattingEdits',
+  'provideOnTypeFormattingEdits',
+  'provideRenameEdits',
+  'resolveRenameLocation',
+  'provideSignatureHelp',
+]);
 
 export function isFeatureRequest(name: string): boolean {
   return FEATURES.has(name);
 }
 
-type Request = {uri: string; line: number; column: number; text?: string; versionId?: number};
+type Request = {
+  uri: string;
+  line: number;
+  column: number;
+  text?: string;
+  versionId?: number;
+  /** The provider the page registered a Monaco provider for. */
+  handle?: number;
+  options?: {tabSize: number; insertSpaces: boolean};
+  range?: unknown;
+  ch?: string;
+  newName?: string;
+  context?: {triggerKind: number; triggerCharacter?: string; isRetrigger: boolean};
+};
+
+const DEFAULT_OPTIONS = {tabSize: 4, insertSpaces: true};
+// A rename provider may run a language server; the edits then land in the open buffers.
+const RENAME_PROVIDER_TIMEOUT_MS = 8000;
+
+/** Applies a WorkspaceEdit DTO through the bulk edit service; false when it was not applied. */
+export type ApplyWorkspaceEdit = (edit: unknown) => Promise<boolean>;
+
+async function providePageFeature(
+  lf: ReturnType<typeof proxy>,
+  name: string,
+  args: Request,
+  uri: URI,
+  applyEdit?: ApplyWorkspaceEdit,
+): Promise<unknown> {
+  const none = CancellationToken.None;
+  const handle = args.handle as number;
+  const pos = {lineNumber: args.line, column: args.column};
+  const options = args.options ?? DEFAULT_OPTIONS;
+  if (name === 'provideDocumentFormattingEdits') {
+    return (await withTimeout(lf.$provideDocumentFormattingEdits(handle, uri, options, none))) ?? null;
+  }
+  if (name === 'provideDocumentRangeFormattingEdits') {
+    return (await withTimeout(lf.$provideDocumentRangeFormattingEdits(handle, uri, args.range as never, options, none))) ?? null;
+  }
+  if (name === 'provideOnTypeFormattingEdits') {
+    return (await withTimeout(lf.$provideOnTypeFormattingEdits(handle, uri, pos, String(args.ch), options, none))) ?? null;
+  }
+  if (name === 'resolveRenameLocation') {
+    return providers.get(handle)?.resolves ? (await withTimeout(lf.$resolveRenameLocation(handle, uri, pos, none))) ?? null : null;
+  }
+  if (name === 'provideRenameEdits') {
+    const edit = await withTimeout(lf.$provideRenameEdits(handle, uri, pos, String(args.newName), none), RENAME_PROVIDER_TIMEOUT_MS);
+    if (!edit) {
+      return null;
+    }
+    if (edit.rejectReason) {
+      return {edits: [], rejectReason: edit.rejectReason};
+    }
+    // The page cannot edit other files, so every edit goes through the bulk edit service (the
+    // open tab keeps one undo step via the app) and Monaco gets nothing left to apply.
+    const applied = applyEdit ? await applyEdit(edit).catch(() => false) : false;
+    return applied ? {edits: []} : {edits: [], rejectReason: 'The rename could not be applied.'};
+  }
+  const previous = signatureHelps.get(handle) as ({id: number} & Json) | undefined;
+  const context = {
+    triggerKind: args.context?.triggerKind ?? 1,
+    triggerCharacter: args.context?.triggerCharacter,
+    isRetrigger: args.context?.isRetrigger === true,
+    activeSignatureHelp: args.context?.isRetrigger ? (previous as never) : undefined,
+  };
+  const help = await withTimeout(lf.$provideSignatureHelp(handle, uri, pos, context, none));
+  if (previous) {
+    lf.$releaseSignatureHelp(handle, previous.id);
+  }
+  if (!help) {
+    signatureHelps.delete(handle);
+    return null;
+  }
+  signatureHelps.set(handle, help);
+  const rest: Partial<typeof help> = {...help};
+  delete rest.id;
+  return rest;
+}
+
+const PAGE_FEATURES = new Map<string, PageKind>([
+  ['provideDocumentFormattingEdits', 'formatDocument'],
+  ['provideDocumentRangeFormattingEdits', 'formatRange'],
+  ['provideOnTypeFormattingEdits', 'formatOnType'],
+  ['provideRenameEdits', 'rename'],
+  ['resolveRenameLocation', 'rename'],
+  ['provideSignatureHelp', 'signatureHelp'],
+]);
 
 /** Answers a language feature request; never throws, a failing provider contributes nothing. */
-export async function provide(rpc: RPCProtocol, name: string, args: Request): Promise<unknown> {
+export async function provide(rpc: RPCProtocol, name: string, args: Request, applyEdit?: ApplyWorkspaceEdit): Promise<unknown> {
   if (typeof args?.uri !== 'string') {
     return null;
   }
@@ -250,6 +403,12 @@ export async function provide(rpc: RPCProtocol, name: string, args: Request): Pr
   const lf = rpc.getProxy(ExtHostContext.ExtHostLanguageFeatures);
   const pos = {lineNumber: args.line, column: args.column};
   const none = CancellationToken.None;
+  const pageKind = PAGE_FEATURES.get(name);
+  if (pageKind) {
+    return args.handle !== undefined && providers.get(args.handle)?.kind === pageKind
+      ? providePageFeature(lf, name, args, uri, applyEdit)
+      : null;
+  }
   if (name === 'provideCompletionItems') {
     const results = await Promise.all(
       ranked('completion', uri, doc.languageId).map(h =>

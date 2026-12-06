@@ -30,6 +30,7 @@ export function RestartExtHostAction() {
   return (
     <Pressable
       testID="restart-ext-host"
+      accessibilityRole="button"
       accessibilityLabel="Restart Extension Host"
       accessibilityState={{disabled}}
       disabled={disabled}
@@ -106,6 +107,7 @@ export function WebviewViewsPane() {
         <View style={styles.header}>
           <Pressable
             testID="webview-back"
+            accessibilityRole="button"
             accessibilityLabel="Back to extension views"
             style={styles.back}
             onPress={() => setHandle(null)}>
@@ -133,6 +135,7 @@ export function WebviewViewsPane() {
       <Pressable
         testID="webview-trust"
         accessibilityRole="button"
+        accessibilityLabel="Trust this folder"
         style={styles.trust}
         onPress={() => {
           setWorkspaceTrust(true).then(
@@ -166,6 +169,8 @@ export function WebviewViewsPane() {
         <Pressable
           key={p.viewType}
           testID={`${p.tree ? 'tree' : 'webview'}-provider-${p.viewType}`}
+          accessibilityRole="button"
+          accessibilityLabel={`Open view ${p.title}`}
           style={styles.row}
           onPress={() => {
             setError(null);

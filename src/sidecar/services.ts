@@ -17,6 +17,7 @@ import {URI} from '../../vendor/vscode/src/vs/base/common/uri.js';
 import {Schemas} from '../../vendor/vscode/src/vs/base/common/network.js';
 import {CommandService} from '../../vendor/vscode/src/vs/workbench/services/commands/common/commandService.js';
 import {ICommandService} from '../../vendor/vscode/src/vs/platform/commands/common/commands.js';
+import {IClipboardService} from '../../vendor/vscode/src/vs/platform/clipboard/common/clipboardService.js';
 import {IConfigurationService} from '../../vendor/vscode/src/vs/platform/configuration/common/configuration.js';
 import {IEnvironmentService} from '../../vendor/vscode/src/vs/platform/environment/common/environment.js';
 import {ExtensionStorageService, IExtensionStorageService} from '../../vendor/vscode/src/vs/platform/extensionManagement/common/extensionStorage.js';
@@ -69,6 +70,7 @@ import {LabelService} from '../../vendor/vscode/src/vs/workbench/services/label/
 import {ILifecycleService} from '../../vendor/vscode/src/vs/workbench/services/lifecycle/common/lifecycle.js';
 import {IPathService} from '../../vendor/vscode/src/vs/workbench/services/path/common/pathService.js';
 import {IRemoteAgentService} from '../../vendor/vscode/src/vs/workbench/services/remote/common/remoteAgentService.js';
+import {BulkEditAdapter} from './bulkEdits.js';
 import {callerOf} from './quickInput.js';
 import {SettingsConfigurationService} from './configuration.js';
 import {NodeJSRecursiveDiskFileSystemProvider} from './fileWatcher.js';
@@ -198,6 +200,9 @@ export interface ServiceOptions {
   extensionIds?: () => string[];
   /** Display name of an extension id, for the quick input card. */
   extensionName?: (id: string) => string | undefined;
+  /** A workspace edit wrote this file on disk: the mirrored document, if any, must follow. */
+  diskChanged?: (uri: string, text: string) => void;
+  mirroredText?: (uri: string) => string | undefined;
 }
 
 const ASK_TIMEOUT_MS = 10_000;
@@ -281,6 +286,46 @@ class HostServiceAdapter {
   }
 }
 
+/** Only MainThreadClipboard's two calls reach the app; the rest of IClipboardService has no caller in the sidecar. */
+class ClipboardAdapter {
+  declare readonly _serviceBrand: undefined;
+
+  constructor(private readonly ask: HostAsk) {}
+
+  async readText(): Promise<string> {
+    const text = await this.ask('clipboardRead', undefined, ASK_TIMEOUT_MS);
+    return typeof text === 'string' ? text : '';
+  }
+
+  async writeText(text: string): Promise<void> {
+    await this.ask('clipboardWrite', text, ASK_TIMEOUT_MS);
+  }
+
+  triggerPaste(): undefined {
+    return undefined;
+  }
+
+  async readFindText(): Promise<string> {
+    return '';
+  }
+
+  async writeFindText(): Promise<void> {}
+
+  async writeResources(): Promise<void> {}
+
+  async readResources(): Promise<URI[]> {
+    return [];
+  }
+
+  async hasResources(): Promise<boolean> {
+    return false;
+  }
+
+  async readImage(): Promise<Uint8Array> {
+    return new Uint8Array();
+  }
+}
+
 class UserActivityAdapter {
   declare readonly _serviceBrand: undefined;
   readonly isActive = true;
@@ -309,13 +354,13 @@ class OpenerAdapter {
 
   // Extensions pass their own callback uri (env.uriScheme) through it.
   async resolveExternalUri(uri: URI) {
-    remember(uri);
-    return {resolved: uri, dispose() {}};
+    const query = remember(uri);
+    return {resolved: query ? uri.with({query}) : uri, dispose() {}};
   }
 }
 
 /** The workspace key is a hash of the full root, so two folders with the same name keep separate state. */
-export function createServices({stateDir, posixRoot, ask, log, activateByEvent = () => Promise.resolve(), extensionIds = () => [], extensionName}: ServiceOptions) {
+export function createServices({stateDir, posixRoot, ask, log, activateByEvent = () => Promise.resolve(), extensionIds = () => [], extensionName, diskChanged = () => {}, mirroredText}: ServiceOptions) {
   const workspaceKey = crypto.createHash('sha256').update(posixRoot).digest('hex').slice(0, 16);
   const storage = new FileStorageService(
     path.join(stateDir, 'globalStorage', 'state.json'),
@@ -366,10 +411,11 @@ export function createServices({stateDir, posixRoot, ask, log, activateByEvent =
     [IHostService, new HostServiceAdapter()],
     [IUserActivityService, new UserActivityAdapter()],
     [IOpenerService, new OpenerAdapter(ask, log)],
+    [IClipboardService, new ClipboardAdapter(ask)],
     // MainThreadFileSystemEventService: file events and watchers. Its file operation participants run only for working copy operations, which the sidecar never starts.
     [IWorkingCopyService, new SyncDescriptor(WorkingCopyService)],
     [IWorkingCopyFileService, new SyncDescriptor(WorkingCopyFileService)],
-    [IBulkEditService, {}],
+    [IBulkEditService, new BulkEditAdapter(ask, posixRoot, diskChanged, log, mirroredText)],
     // MainThreadQuickOpen: the card is in the app; labels and icon classes come from the vendor services.
     [IQuickInputService, quickInput],
     [ICustomEditorLabelService, new SyncDescriptor(CustomEditorLabelService)],

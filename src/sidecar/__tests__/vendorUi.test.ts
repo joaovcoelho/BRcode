@@ -6,7 +6,7 @@
 
 /// <reference types="node" />
 
-// Vendor MainThreadCommands, MainThreadMessageService and MainThreadProgress on the shared
+// Vendor MainThreadCommands, MainThreadMessageService, MainThreadProgress and MainThreadClipboard on the shared
 // services, with a fake app behind `ask`. Bundled like services.test.ts.
 
 import {execFileSync} from 'child_process';
@@ -53,6 +53,7 @@ export {ICommandService} from ${v('platform/commands/common/commands.js')};
 export {MainThreadCommands} from ${v('workbench/api/browser/mainThreadCommands.js')};
 export {MainThreadMessageService} from ${v('workbench/api/browser/mainThreadMessageService.js')};
 export {MainThreadProgress} from ${v('workbench/api/browser/mainThreadProgress.js')};
+export {MainThreadClipboard} from ${v('workbench/api/browser/mainThreadClipboard.js')};
 `);
     require(ESBUILD).buildSync({
       entryPoints: [entry],
@@ -126,5 +127,20 @@ console.log(JSON.stringify(asked.map(([n, a]) => [n, a.title, a.message, a.done]
       ['progress', null, 'half', null],
       ['progress', null, null, true],
     ]);
+  });
+
+  test('clipboard read and write ask the app; a bad answer reads as empty', () => {
+    const out = run('(name) => name === "clipboardRead" ? 5 : null', `const c = make(V.MainThreadClipboard);
+await c.$writeText('copy me');
+const text = await c.$readText();
+console.log(JSON.stringify({text, asked}));`);
+    expect(out.text).toBe('');
+    expect(out.asked).toEqual([['clipboardWrite', 'copy me'], ['clipboardRead', null]]);
+  });
+
+  test('clipboard read answers the text the app returns', () => {
+    const out = run('() => "from app"', `const text = await make(V.MainThreadClipboard).$readText();
+console.log(JSON.stringify({text}));`);
+    expect(out.text).toBe('from app');
   });
 });

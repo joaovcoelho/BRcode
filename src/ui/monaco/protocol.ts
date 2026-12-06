@@ -28,6 +28,37 @@ export type CompletionDTO = {
 /** The buffer and versionId a save reply was taken at; echoed in saveResult (#1). Never a save target. */
 export type SaveAck = {uri?: string; versionId?: number};
 
+/** 1-based range; the same shape as the A1 editor-model contract. */
+export type RangeDTO = {startLine: number; startColumn: number; endLine: number; endColumn: number};
+
+export type TextEditDTO = {range: RangeDTO; text: string};
+
+/** Language features the page asks the extension host for, besides completion. */
+export const FEATURE_NAMES = [
+  'provideDocumentFormattingEdits',
+  'provideDocumentRangeFormattingEdits',
+  'provideOnTypeFormattingEdits',
+  'provideRenameEdits',
+  'resolveRenameLocation',
+  'provideSignatureHelp',
+] as const;
+
+export type FeatureName = (typeof FEATURE_NAMES)[number];
+
+/** A request body: `handle` names the provider; `uri`, `text` and `versionId` flush the buffer first (KTD9). */
+export type FeatureArgs = {handle: number; uri?: string; text?: string; versionId?: number} & Record<string, unknown>;
+
+/** One provider the extension host registered; the page mirrors it as a Monaco provider for each language. */
+export type ProviderDTO = {
+  handle: number;
+  kind: 'formatDocument' | 'formatRange' | 'formatOnType' | 'rename' | 'signatureHelp';
+  /** Monaco language ids; '*' covers every language. */
+  languages: string[];
+  /** On-type formatting and signature help trigger characters. */
+  triggers?: string[];
+  retriggers?: string[];
+};
+
 export type HostToWeb =
   // `uri` names the buffer for `bufferText`; `dirty` restores a hot-exit buffer as unsaved.
   | {type: 'load'; text: string; language?: string; uri?: string; dirty?: boolean}
@@ -37,12 +68,16 @@ export type HostToWeb =
   // The active buffer was renamed (rename, untitled save-as): later bufferText uses this uri.
   | {type: 'bufferUri'; uri: string}
   | {type: 'find'}
+  | {type: 'action'; id: string}
   | {type: 'replace'}
   | {type: 'goto'; line: number}
   | {type: 'wrap'; enabled: boolean}
   | {type: 'font'; size: number}
   | {type: 'diagnostics'; items: MarkerDTO[]}
   | {type: 'completions'; items: CompletionDTO[]; requestId: number}
+  // The full provider list; the page replaces the Monaco providers it registered from the last one.
+  | {type: 'providers'; items: ProviderDTO[]}
+  | {type: 'featureResult'; requestId: number; result: unknown}
   | {type: 'breakpoints'; lines: number[]}
   // The soft keyboard was dismissed: drop editor focus so a scroll does not bring it back.
   | {type: 'blur'}
@@ -52,7 +87,10 @@ export type HostToWeb =
   | {type: 'key'; key: string}
   // SCM diff (U5): an inline read-only diff over the buffer; `diffClose` or the next `load` ends it.
   | {type: 'diff'; original: string; modified: string; language?: string}
-  | {type: 'diffClose'};
+  | {type: 'diffClose'}
+  // A1: the extension host edits the buffer (one undoable edit) or moves the selection.
+  | {type: 'applyEdits'; edits: TextEditDTO[]}
+  | {type: 'setSelection'; range: RangeDTO; reveal: boolean};
 
 export type CompletePosition = {line: number; column: number; uri?: string; text?: string; versionId?: number};
 
@@ -61,8 +99,10 @@ export type WebToHost =
   | {type: 'dirty'; dirty: boolean}
   | ({type: 'text'; text: string} & SaveAck)
   | {type: 'cursor'; line: number; column: number}
+  | {type: 'selection'; selection: RangeDTO; visibleRange?: RangeDTO}
   // The position carries the buffer (uri, text, versionId) so the request sees what was typed (U7).
   | {type: 'complete'; requestId: number; position: CompletePosition}
+  | {type: 'feature'; requestId: number; name: FeatureName; args: FeatureArgs}
   | {type: 'toggleBreakpoint'; line: number}
   // A tap in the editor while the WebView lacks Android focus (it cannot raise the keyboard).
   | {type: 'requestFocus'}
@@ -70,6 +110,15 @@ export type WebToHost =
   | {type: 'focus'; focused: boolean}
   // Debounced full text of a dirty model; versionId increases on every change (KTD9).
   | {type: 'bufferText'; uri: string; text: string; versionId: number};
+
+export function parseRange(raw: unknown): RangeDTO | null {
+  const r = raw as Partial<Record<keyof RangeDTO, unknown>> | null;
+  const keys = ['startLine', 'startColumn', 'endLine', 'endColumn'] as const;
+  if (!r || typeof r !== 'object' || !keys.every(k => Number.isInteger(r[k]) && (r[k] as number) > 0)) {
+    return null;
+  }
+  return {startLine: r.startLine as number, startColumn: r.startColumn as number, endLine: r.endLine as number, endColumn: r.endColumn as number};
+}
 
 export function parseWebMessage(raw: string): WebToHost | null {
   try {
@@ -106,6 +155,11 @@ export function parseWebMessage(raw: string): WebToHost | null {
     if (msg.type === 'cursor' && typeof msg.line === 'number' && typeof msg.column === 'number') {
       return {type: 'cursor', line: msg.line, column: msg.column};
     }
+    if (msg.type === 'selection') {
+      const selection = parseRange((msg as {selection?: unknown}).selection);
+      const visibleRange = parseRange((msg as {visibleRange?: unknown}).visibleRange);
+      return selection ? {type: 'selection', selection, ...(visibleRange ? {visibleRange} : {})} : null;
+    }
     if (
       msg.type === 'complete' &&
       typeof msg.requestId === 'number' &&
@@ -124,6 +178,17 @@ export function parseWebMessage(raw: string): WebToHost | null {
           ...(Number.isInteger(msg.position.versionId) ? {versionId: msg.position.versionId as number} : {}),
         },
       };
+    }
+    const {name, args} = msg as {name?: unknown; args?: Partial<FeatureArgs>};
+    if (
+      msg.type === 'feature' &&
+      typeof msg.requestId === 'number' &&
+      FEATURE_NAMES.includes(name as FeatureName) &&
+      args &&
+      typeof args === 'object' &&
+      Number.isInteger(args.handle)
+    ) {
+      return {type: 'feature', requestId: msg.requestId, name: name as FeatureName, args: args as FeatureArgs};
     }
     if (msg.type === 'toggleBreakpoint' && typeof msg.line === 'number') {
       return {type: 'toggleBreakpoint', line: msg.line};

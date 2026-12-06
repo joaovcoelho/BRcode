@@ -71,6 +71,27 @@ test('key() sends the additive C-EDITOR key message (U7)', async () => {
   expect(injected.at(-1)).toContain(JSON.stringify(JSON.stringify({type: 'key', key: 'ArrowLeft'})));
 });
 
+test('a page feature request is answered with the host result, and provider changes reach the page', async () => {
+  injected.length = 0;
+  await ReactTestRenderer.act(() => {
+    ReactTestRenderer.create(<MonacoEditor saveArmed={false} />);
+  });
+  await ReactTestRenderer.act(() => {
+    webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'ready'})}});
+  });
+  injected.length = 0;
+  const {setProviders} = require('../../host/languageFeatures') as typeof import('../../host/languageFeatures');
+  const items = [{handle: 1, kind: 'rename' as const, languages: ['*']}];
+  await ReactTestRenderer.act(() => {
+    setProviders(items);
+  });
+  expect(injected.at(-1)).toContain(JSON.stringify(JSON.stringify({type: 'providers', items})));
+  await ReactTestRenderer.act(async () => {
+    webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'feature', requestId: 9, name: 'provideRenameEdits', args: {handle: 1}})}});
+  });
+  expect(injected.at(-1)).toContain(JSON.stringify(JSON.stringify({type: 'featureResult', requestId: 9, result: null})));
+});
+
 test('editor text focus changes from the page reach onFocusChange', async () => {
   const onFocusChange = jest.fn();
   await ReactTestRenderer.act(() => {

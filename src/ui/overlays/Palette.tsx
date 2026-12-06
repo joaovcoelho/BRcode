@@ -21,8 +21,8 @@ export function Palette(props: {
   const mark = visible && isMark(query);
   return (
     <SafeModal visible={visible} onRequestClose={onClose}>
-      <Pressable style={styles.scrim} onPress={onClose}>
-        <Pressable style={styles.card} onPress={() => undefined}>
+      <Pressable style={styles.scrim} onPress={onClose} accessibilityRole="button" accessibilityLabel="Dismiss command palette">
+        <Pressable style={styles.card} onPress={() => undefined} accessible={false} accessibilityLabel="Command palette">
           <Text style={styles.title}>{mark ? 'Origin' : 'Command Palette'}</Text>
           <TextInput
             value={query}
@@ -43,13 +43,19 @@ export function Palette(props: {
             {mark ? (
               <>
                 <Text style={styles.mark}>{markText()}</Text>
-                <Pressable style={styles.row} onPress={onClose} accessibilityLabel="Close">
+                <Pressable style={styles.row} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close">
                   <Text style={styles.label}>Close</Text>
                 </Pressable>
               </>
             ) : visible
               ? filterCommands(query, paletteCommands()).map((cmd) => (
-                  <Pressable key={cmd.id} style={styles.row} onPress={() => onRun(cmd.id)}>
+                  <Pressable
+                    key={cmd.id}
+                    style={styles.row}
+                    onPress={() => onRun(cmd.id)}
+                    accessibilityRole="button"
+                    accessibilityLabel={cmd.title}
+                  >
                     <Text style={styles.label}>{cmd.title}</Text>
                   </Pressable>
                 ))

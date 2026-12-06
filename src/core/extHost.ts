@@ -8,6 +8,7 @@ import {createDecorator, getServices} from './instantiation';
 import {contributeCommand, hasCommand, removeCommand} from './commands';
 import {asFileUri, toAbs} from './files';
 import type {MarkerDTO} from './markers';
+import type {ProviderDTO} from '../ui/monaco/protocol';
 import type {Spec as ProcSpec} from '../../specs/NativeBRCoreProc';
 import {getPublishedIdentity} from './workspace';
 import {userActed} from '../services/panels';
@@ -55,10 +56,14 @@ export type ExtHostSpawnAdapter = (
 export type SidecarHooks = {
   onDiagnostics?: (uri: string, items: MarkerDTO[]) => void;
   onOutput?: (name: string, text: string) => void;
+  /** The full list of formatting, rename and signature help providers; empty when the sidecar is gone. */
+  onProviders?: (items: ProviderDTO[]) => void;
   /** Every sidecar `webview*` event as sent (src/sidecar/webviews.ts); the UI renders from these. */
   onWebview?: (event: {type: string; [key: string]: unknown}) => void;
   /** Every sidecar `treeView*` event as sent (src/sidecar/treeViews.ts). */
   onTreeView?: (event: {type: string; [key: string]: unknown}) => void;
+  /** Every sidecar `statusEntry` and `statusEntryDispose` event (src/sidecar/statusBar.ts). */
+  onStatusEntry?: (event: {type: string; [key: string]: unknown}) => void;
 };
 
 const LANG_METHODS = new Set([
@@ -66,6 +71,11 @@ const LANG_METHODS = new Set([
   'provideHover',
   'provideDefinition',
   'provideDocumentFormattingEdits',
+  'provideDocumentRangeFormattingEdits',
+  'provideOnTypeFormattingEdits',
+  'provideRenameEdits',
+  'resolveRenameLocation',
+  'provideSignatureHelp',
 ]);
 
 const RPC_METHODS = new Set([
@@ -84,9 +94,12 @@ const RPC_METHODS = new Set([
   'treeSetVisible',
   'fallbackInventory',
   'terminalEnv',
+  'handleExternalUri',
 ]);
 
 const RPC_TIMEOUT_MS = 2000;
+/** A rename waits for the provider and then for the edits to land in the open buffers and on disk. */
+const RENAME_TIMEOUT_MS = 20000;
 /** Resolving a view (webview or tree) may activate its extension first (onView:<id>). */
 const RESOLVE_VIEW_TIMEOUT_MS = 30000;
 /** Spawn to Initialized, counted after the KTD25 extraction. Measured on the API 34 emulator: see U6 receipt. */
@@ -102,6 +115,8 @@ export interface IExtHostService {
   invokeMainThread(name: string, args?: unknown): Promise<unknown>;
   /** Pushes a buffer to the sidecar's document mirror (KTD9); dropped while not ready. */
   syncDocument(uri: string, text: string, versionId: number): void;
+  /** Pushes one editor-model event (A1: editor, documentClosed, documentDirty, documentSaved); dropped while not ready. */
+  sendEditorEvent(event: {type: string} & Record<string, unknown>): void;
   setSpawn(spawn: ExtHostSpawnAdapter | undefined): void;
   setHooks(hooks: SidecarHooks | undefined): void;
   setHostRequestHandler(name: string, handler: HostRequestHandler | undefined): void;
@@ -210,6 +225,12 @@ class ExtHostSupervisor implements IExtHostService {
   syncDocument(uri: string, text: string, versionId: number): void {
     if (this.state === 'ready') {
       this.child?.write?.(JSON.stringify({type: 'document', uri, text, versionId}) + '\n');
+    }
+  }
+
+  sendEditorEvent(event: {type: string} & Record<string, unknown>): void {
+    if (this.state === 'ready') {
+      this.child?.write?.(JSON.stringify(event) + '\n');
     }
   }
 
@@ -447,6 +468,10 @@ class ExtHostSupervisor implements IExtHostService {
       this.hooks?.onDiagnostics?.(msg.uri, msg.items as MarkerDTO[]);
       return;
     }
+    if (msg.type === 'providers' && Array.isArray(msg.items)) {
+      this.hooks?.onProviders?.(msg.items as ProviderDTO[]);
+      return;
+    }
     if (msg.type === 'output' && typeof msg.name === 'string' && typeof msg.text === 'string') {
       this.hooks?.onOutput?.(msg.name, msg.text);
       return;
@@ -457,6 +482,10 @@ class ExtHostSupervisor implements IExtHostService {
     }
     if (typeof msg.type === 'string' && msg.type.startsWith('treeView')) {
       this.hooks?.onTreeView?.(msg as {type: string});
+      return;
+    }
+    if (msg.type === 'statusEntry' || msg.type === 'statusEntryDispose') {
+      this.hooks?.onStatusEntry?.(msg as {type: string});
       return;
     }
     if (msg.type === 'hostRequest' && typeof msg.id === 'number' && typeof msg.name === 'string') {
@@ -499,7 +528,7 @@ class ExtHostSupervisor implements IExtHostService {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         resolve(rpcClosed(name));
-      }, name === 'resolveWebviewView' || name === 'treeChildren' ? RESOLVE_VIEW_TIMEOUT_MS : RPC_TIMEOUT_MS);
+      }, name === 'resolveWebviewView' || name === 'treeChildren' ? RESOLVE_VIEW_TIMEOUT_MS : name === 'provideRenameEdits' ? RENAME_TIMEOUT_MS : RPC_TIMEOUT_MS);
       this.pending.set(id, {
         resolve: value => {
           clearTimeout(timer);
@@ -550,6 +579,7 @@ class ExtHostSupervisor implements IExtHostService {
   private clearDiagnostics(): void {
     this.diagnosed.forEach(uri => this.hooks?.onDiagnostics?.(uri, []));
     this.diagnosed.clear();
+    this.hooks?.onProviders?.([]);
   }
 
   private markCrashed(code: number, error?: string): void {

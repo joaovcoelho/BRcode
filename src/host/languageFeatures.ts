@@ -6,7 +6,7 @@
 
 import {asFileUri, toAbs} from '../core/files';
 import {getPublishedIdentity} from '../core/workspace';
-import type {CompletionDTO} from '../ui/monaco/protocol';
+import type {CompletionDTO, FeatureArgs, FeatureName, ProviderDTO} from '../ui/monaco/protocol';
 import {invokeMainThread} from './extHost';
 
 export type DefinitionHit = {line: number; uri?: string};
@@ -15,7 +15,7 @@ export type DefinitionHit = {line: number; uri?: string};
 export type FeaturePosition = {line: number; column: number; uri?: string; text?: string; versionId?: number};
 
 // The extension host only sees the POSIX mirror: SAF uris map to their file:// twin.
-function forHost(position?: FeaturePosition): FeaturePosition | undefined {
+function forHost<T extends {uri?: string}>(position?: T): T | undefined {
   if (!position?.uri) {
     return position;
   }
@@ -25,6 +25,31 @@ function forHost(position?: FeaturePosition): FeaturePosition | undefined {
 
 export function registerLanguageFeatures(): void {
   // providers live on the Node sidecar (src/sidecar/features.ts)
+}
+
+let providers: ProviderDTO[] = [];
+const providerListeners = new Set<(items: ProviderDTO[]) => void>();
+
+export function setProviders(items: ProviderDTO[]): void {
+  providers = items;
+  providerListeners.forEach(listener => listener(items));
+}
+
+export const getProviders = (): ProviderDTO[] => providers;
+
+/** Told the full provider list on every change; returns the unsubscribe. */
+export function onProvidersChanged(listener: (items: ProviderDTO[]) => void): () => void {
+  providerListeners.add(listener);
+  return () => void providerListeners.delete(listener);
+}
+
+/** Formatting, rename and signature help requests from the page; null when nothing answers. */
+export async function requestFeature(name: FeatureName, args: FeatureArgs): Promise<unknown> {
+  try {
+    return (await invokeMainThread(name, forHost(args))) ?? null;
+  } catch {
+    return null;
+  }
 }
 
 export async function completeItems(position?: FeaturePosition): Promise<CompletionDTO[]> {
@@ -53,14 +78,6 @@ export async function definitionAt(position?: FeaturePosition): Promise<Definiti
     // A hit in the asked file keeps the editor's own uri, so it reveals instead of reopening.
     // ponytail: hits in other files stay file:// mirror uris.
     return hit?.uri && hit.uri === asked?.uri ? {...hit, uri: position?.uri} : hit;
-  } catch {
-    return undefined;
-  }
-}
-
-export async function formatText(text?: string): Promise<string | undefined> {
-  try {
-    return mapFormat(await invokeMainThread('provideDocumentFormattingEdits', {text}));
   } catch {
     return undefined;
   }
@@ -172,13 +189,3 @@ function mapDefinition(raw: unknown): DefinitionHit | undefined {
   return uri ? {line, uri} : {line};
 }
 
-function mapFormat(raw: unknown): string | undefined {
-  if (typeof raw === 'string') {
-    return raw;
-  }
-  if (Array.isArray(raw) && raw[0] && typeof raw[0] === 'object') {
-    const text = (raw[0] as {newText?: unknown}).newText;
-    return typeof text === 'string' ? text : undefined;
-  }
-  return undefined;
-}

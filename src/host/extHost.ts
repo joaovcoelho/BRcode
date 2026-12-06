@@ -17,6 +17,7 @@ import {
 } from '../core/extHost';
 import {openExternal} from './app';
 import {authConsent, authContinue, authDeviceCode} from './auth';
+import {clipboardRead, clipboardWrite} from './clipboard';
 import {storageGet, storageSet} from './configuration';
 import {handleWebviewEvent, resetExtWebviews} from './extWebviews';
 import {handleTreeViewEvent, resetTreeViews} from './extTreeViews';
@@ -25,6 +26,7 @@ import {appendOutput} from './output';
 import {secretDelete, secretGet, secretKeys, secretSet} from './secrets';
 import {clearProgress, clearPrompts, inputBox, progress, quickPick, type QuickInputEvent} from './quickInput';
 import {showMessage} from './messages';
+import {handleStatusEvent, resetStatusEntries} from './statusEntries';
 import {setContextRequest, workbenchCommand} from './workbench';
 
 export type {
@@ -69,7 +71,15 @@ export async function setWorkspaceTrust(trusted: boolean): Promise<ExtHostStatus
   return restartExtHost();
 }
 
-export function startExtHost(dto?: Partial<ExtHostStartDTO>): Promise<ExtHostStatusDTO> {
+const readyListeners = new Set<() => void>();
+
+/** Runs each time a start finishes with a ready host (first boot and every restart). */
+export function onExtHostReady(fn: () => void): () => void {
+  readyListeners.add(fn);
+  return () => readyListeners.delete(fn);
+}
+
+export async function startExtHost(dto?: Partial<ExtHostStartDTO>): Promise<ExtHostStatusDTO> {
   let disabled = dto?.disabledExtensionIds;
   if (!disabled) {
     try {
@@ -80,7 +90,11 @@ export function startExtHost(dto?: Partial<ExtHostStartDTO>): Promise<ExtHostSta
   }
   const posixRoot = dto?.posixRoot ?? getPublishedIdentity()?.posixRoot;
   const trusted = dto?.trusted ?? (posixRoot ? isWorkspaceTrusted(posixRoot) : false);
-  return getServices().get(IExtHostService).start({...dto, disabledExtensionIds: disabled, trusted});
+  const status = await getServices().get(IExtHostService).start({...dto, disabledExtensionIds: disabled, trusted});
+  if (status?.state === 'ready') {
+    readyListeners.forEach(fn => fn());
+  }
+  return status;
 }
 
 /** R31 Restart action: also resets the auto-restart budget. Webviews of the old host are dead, so they go too. */
@@ -88,6 +102,7 @@ export async function restartExtHost(): Promise<ExtHostStatusDTO> {
   await stopExtHost();
   resetExtWebviews();
   resetTreeViews();
+  resetStatusEntries();
   clearProgress();
   clearPrompts();
   return startExtHost();
@@ -130,6 +145,10 @@ export function syncExtHostDocument(uri: string, text: string, versionId: number
   getServices().get(IExtHostService).syncDocument(uri, text, versionId);
 }
 
+export function sendEditorEvent(event: {type: string} & Record<string, unknown>): void {
+  getServices().get(IExtHostService).sendEditorEvent(event);
+}
+
 export function setExtHostSpawn(spawn: ExtHostSpawnAdapter | undefined): void {
   getServices().get(IExtHostService).setSpawn(spawn);
 }
@@ -138,13 +157,20 @@ export function isNoopActivated(): boolean {
   return getServices().get(IExtHostService).isNoopActivated();
 }
 
+// Lazy: editors pulls the file and workspace TurboModules, which a plain extHost import must not need.
+const editors = () => require('./editors') as typeof import('./editors');
+// Lazy: languageFeatures imports this module for invokeMainThread.
+const languageFeatures = () => require('./languageFeatures') as typeof import('./languageFeatures');
+
 /** Route sidecar diagnostics/output onto Host marker and output services. */
 export function wireExtHostSidecar(): void {
   const hooks: SidecarHooks = {
     onDiagnostics: (uri, items) => setMarkers(uri, items),
     onOutput: (name, text) => appendOutput(name, text),
+    onProviders: items => languageFeatures().setProviders(items),
     onWebview: event => handleWebviewEvent(event),
     onTreeView: event => handleTreeViewEvent(event),
+    onStatusEntry: event => handleStatusEvent(event),
   };
   const service = getServices().get(IExtHostService);
   service.setHooks(hooks);
@@ -156,12 +182,18 @@ export function wireExtHostSidecar(): void {
   service.setHostRequestHandler('secretSet', args => secretSet(args));
   service.setHostRequestHandler('secretDelete', args => secretDelete(args));
   service.setHostRequestHandler('secretKeys', args => secretKeys(args));
+  service.setHostRequestHandler('clipboardRead', () => clipboardRead());
+  service.setHostRequestHandler('clipboardWrite', args => clipboardWrite(args));
   service.setHostRequestHandler('quickPick', args => void quickPick(args, sendQuickInputEvent));
   service.setHostRequestHandler('inputBox', args => void inputBox(args, sendQuickInputEvent));
   service.setHostRequestHandler('progress', args => progress(args));
   service.setHostRequestHandler('showMessage', args => showMessage(args));
   service.setHostRequestHandler('workbenchCommand', args => workbenchCommand(args));
   service.setHostRequestHandler('setContext', args => setContextRequest(args));
+  service.setHostRequestHandler('showDocument', args => editors().showDocumentRequest(args));
+  service.setHostRequestHandler('applyEdits', args => editors().applyEditsRequest(args));
+  service.setHostRequestHandler('setSelection', args => editors().setSelectionRequest(args));
+  service.setHostRequestHandler('saveDocument', args => editors().saveDocumentRequest(args));
 }
 
 /** KTD27: rescan in the running host through $deltaExtensions; false when it is not ready. */

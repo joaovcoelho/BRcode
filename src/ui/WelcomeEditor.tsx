@@ -23,7 +23,7 @@ export function WelcomeEditor({onOpenFile, onQuickOpen, onNewFile}: Props) {
     <View testID="welcome-editor" style={styles.box}>
       <Text style={styles.title}>No file open</Text>
       {actions.map(([label, onPress]) => (
-        <Pressable key={label} onPress={onPress} accessibilityRole="button" style={styles.action}>
+        <Pressable key={label} onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={styles.action}>
           <Text style={styles.label}>{label}</Text>
         </Pressable>
       ))}

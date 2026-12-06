@@ -20,6 +20,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createFileService } from '../services/HeadlessHost';
 import { SyncConflictToast, SyncStatus } from './SyncStatus';
+import { StatusEntries } from './StatusEntries';
 import { useWorkspaceStore } from '../services/workspaceStore';
 import type { FileEntry } from '../services/vscode-types';
 import {
@@ -65,6 +66,7 @@ import {
   subscribeDebug,
   toggleBreakpoint,
 } from '../host/debug';
+import { openInBrowser } from '../host/browserLink';
 import {
   EXT_HOST_STATUS_COMMAND_ID,
   RESTART_EXT_HOST_COMMAND_ID,
@@ -78,8 +80,10 @@ import {
   stopExtHost,
   syncExtHostDocument,
 } from '../host/extHost';
+import { publishDirty, publishEditor, publishSaved, watchEditorTabs } from '../host/editors';
+import { setEditorBridge } from '../services/editorBridge';
 import { OPEN_FILE_COMMAND_ID, SHOW_EXTENSION_VIEWS_COMMAND_ID, SHOW_PALETTE_COMMAND_ID } from '../host/workbench';
-import { completeItems, definitionAt, formatText, hoverAt } from '../host/languageFeatures';
+import { completeItems, definitionAt, hoverAt } from '../host/languageFeatures';
 import {
   listMarkers,
   markersAvailable,
@@ -156,12 +160,12 @@ import {
   clampPanelHeight,
   dismissSidebarAfterPick,
   openExplorer,
-  orientationOf,
   titleFor,
   toLayoutDTO,
   useKeyboardInset,
   STATUS_BAR_HEIGHT,
 } from './layout';
+import { useLayoutMode } from './layout/policy';
 import { Drawer } from './overlays/Drawer';
 import { Palette } from './overlays/Palette';
 import { useExtensionFocus } from '../services/extensionFocus';
@@ -270,6 +274,8 @@ export function EditorShell() {
     useExtensionFocus.setState({ drawerOpen: sidebarOpen, extensionsOpen: sidebarOpen && activeActivity === 'extensions' });
   }, [sidebarOpen, activeActivity]);
   const { width, height } = useWindowDimensions();
+  const layoutMode = useLayoutMode();
+  const orientation = layoutMode === 'code' ? 'landscape' : 'portrait';
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardInset();
   const usableHeight = height - insets.top - insets.bottom;
@@ -308,7 +314,7 @@ export function EditorShell() {
   const onCommandEnd = useRef(commandEndSync());
   const runAfterSave = useRef<string | null>(null);
   const appendTerm = useCallback((text: string) => {
-    feedScreen(termScreen.current, text, onCommandEnd.current);
+    feedScreen(termScreen.current, text, onCommandEnd.current, url => void openInBrowser(url).catch(() => {}));
     setTermLog(screenText(termScreen.current));
   }, []);
   const [termFocused, setTermFocused] = useState(false);
@@ -412,6 +418,12 @@ export function EditorShell() {
   colRef.current = col;
   selectedUriRef.current = selectedUri;
   langRef.current = lang;
+  // The tab Monaco shows; the extension host sees no editor for the welcome page, a webview or a diff.
+  const activeTextUri = selectedUri && !activeWebview && !extPanelHandle && !diffName ? selectedUri : null;
+  const activeTextRef = useRef(activeTextUri);
+  activeTextRef.current = activeTextUri;
+  const saveWaiter = useRef<((ok: boolean) => void) | null>(null);
+  const onSaveRef = useRef<() => boolean>(() => false);
   const selectedName =
     entries.concat(Object.values(childrenByUri).flat()).find((e) => e.uri === selectedUri)?.name ??
     tabs.find((t) => t.uri === selectedUri)?.name;
@@ -689,7 +701,7 @@ export function EditorShell() {
         setSelectedUri(entry.uri);
         setDirty(false);
         setSidebarOpen((open) =>
-          dismissSidebarAfterPick(orientationOf(width, height), open),
+          dismissSidebarAfterPick(orientation, open),
         );
         setQuickOpen(false);
         editorTabs().open(editorTab(entry));
@@ -710,7 +722,7 @@ export function EditorShell() {
       setBreakLines(lines);
       setDirty(!!buffered);
       setSidebarOpen((open) =>
-        dismissSidebarAfterPick(orientationOf(width, height), open),
+        dismissSidebarAfterPick(orientation, open),
       );
       setQuickOpen(false);
       editorTabs().open(editorTab(entry));
@@ -733,7 +745,7 @@ export function EditorShell() {
       setActiveWebview(null);
       withEditor((m) => m.diff(d.original, d.modified, contributedLanguage(name) ?? languageOf(name)));
       setDiffName(`${name} (Diff)`);
-      setSidebarOpen((open) => dismissSidebarAfterPick(orientationOf(width, height), open));
+      setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
       setError(null);
     } catch (err) {
       setError(formatFileError(err));
@@ -779,39 +791,51 @@ export function EditorShell() {
     }
   };
 
+  /** True when a save was started (its result comes to onText). */
   const onSave = () => {
     if (selectedUri && stale[selectedUri]) {
       setStatus('Changed on disk: pick "Keep my edits" or "Reload from disk" first');
-      return;
+      return false;
     }
     if (selectedUri && isUntitled(selectedUri)) {
       setNameKind('new');
       setNameValue('untitled.txt');
-      return;
+      return false;
     }
     if (!dirty) {
-      return;
+      return false;
     }
     setSaveArmed(true);
     monaco.current?.requestSave();
+    return true;
   };
+  onSaveRef.current = onSave;
 
   const onText = async (text: string, ack: SaveAck) => {
+    const ok = await saveBuffer(text, ack);
+    const waiter = saveWaiter.current;
+    saveWaiter.current = null;
+    waiter?.(ok);
+  };
+
+  /** True when the file was written without a sync conflict. */
+  const saveBuffer = async (text: string, ack: SaveAck): Promise<boolean> => {
     setSaveArmed(false);
     if (!selectedUri) {
-      return;
+      return false;
     }
     const uri = selectedUri;
     // A bufferText newer than this (typed during the save) keeps the tab dirty.
     const before = editorTabs().dirty[uri];
     const runNext = runAfterSave.current === uri;
     runAfterSave.current = null;
+    let saved = false;
     try {
       const result = await saveActive({ uri, text });
       if ('untitled' in result && result.untitled) {
         setNameKind('new');
         setNameValue('untitled.txt');
-        return;
+        return false;
       }
       if ('conflict' in result && result.conflict) {
         // The SAF copy was kept and the user's text went to the conflict file (SyncConflictToast
@@ -825,10 +849,12 @@ export function EditorShell() {
       } else {
         editorTabs().saveDone(uri, text, before, await baseStat(uri));
         monaco.current?.saved(ack);
+        publishSaved(uri);
         setStatus('Saved');
         if (runNext) {
           void onRunActive(uri);
         }
+        saved = true;
       }
       if (workspaceUri) {
         await refresh(workspaceUri);
@@ -837,6 +863,7 @@ export function EditorShell() {
     } catch (err) {
       setError(formatFileError(err));
     }
+    return saved;
   };
 
   const confirmIfDirty = (action: () => void, isDirty = dirty) => {
@@ -1232,24 +1259,6 @@ export function EditorShell() {
     monaco.current?.goto(loc.line);
   };
 
-  const formatDocument = async (): Promise<string | undefined> => {
-    const text = await formatText();
-    if (text == null) {
-      setStatus('Format unavailable');
-      return undefined;
-    }
-    // Keep the buffer named (hot-exit streaming) and dirty: the formatted text is not on disk.
-    const uri = selectedUriRef.current;
-    setDiffName(null);
-    monaco.current?.load(text, langRef.current, uri ? { uri, dirty: true } : undefined);
-    // ponytail: a bufferText still pending from before the format lands after this and keeps the
-    // unformatted text for hot exit until the next edit; have the page re-stream dirty loads if it matters.
-    if (uri) {
-      editorTabs().setText(uri, text);
-    }
-    return text;
-  };
-
   const startDebug = async () => {
     const identity = getWorkspaceIdentity();
     setPanelOpen(true);
@@ -1324,8 +1333,8 @@ export function EditorShell() {
       return showHover();
     } else if (id === 'editor.action.revealDefinition') {
       return revealDefinition();
-    } else if (id === 'editor.action.formatDocument') {
-      return formatDocument();
+    } else if (id === 'editor.action.formatDocument' || id === 'editor.action.rename') {
+      monaco.current?.action(id);
     } else if (id === 'workbench.action.closeFolder') {
       closeFolder();
     } else if (id === 'workbench.action.closeActiveEditor') {
@@ -1442,6 +1451,44 @@ export function EditorShell() {
     };
   }, []);
 
+  useEffect(() => watchEditorTabs(), []);
+  useEffect(() => publishEditor({ uri: activeTextUri }, true), [activeTextUri]);
+  useEffect(() => {
+    if (activeTextUri) {
+      publishDirty(activeTextUri, dirty);
+    }
+  }, [activeTextUri, dirty]);
+  useEffect(() => {
+    // After a tab load the page may not exist yet (welcome view); work waits for it, behind the load.
+    const afterEditorReady = (fn: (m: MonacoHandle) => void) => {
+      const queued = pendingEditor.current;
+      if (monaco.current) {
+        fn(monaco.current);
+      } else {
+        pendingEditor.current = (m) => {
+          queued?.(m);
+          fn(m);
+        };
+      }
+    };
+    setEditorBridge({
+      activeTextUri: () => activeTextRef.current,
+      applyEdits: (edits) => monaco.current?.applyEdits(edits),
+      select: (range, reveal) => afterEditorReady((m) => m.setSelection(range, reveal)),
+      saveActive: () =>
+        new Promise<boolean>((resolve) => {
+          if (!useWorkspaceStore.getState().dirty) {
+            resolve(true);
+          } else if (onSaveRef.current()) {
+            saveWaiter.current = resolve;
+          } else {
+            resolve(false);
+          }
+        }),
+    });
+    return () => setEditorBridge(null);
+  }, []);
+
   const runCommand = (id: string) => {
     closePalette();
     void executeCommand(id);
@@ -1506,6 +1553,7 @@ export function EditorShell() {
     panelOpen,
     panelHeight: DEFAULT_PANEL_HEIGHT,
     activeActivity,
+    mode: layoutMode,
   });
   const landscape = layout.orientation === 'landscape';
   const panelSize = layout.panelOpen ? { height: panelHeight } : styles.panelShut;
@@ -1683,6 +1731,9 @@ export function EditorShell() {
               setLine(nextLine);
               setCol(nextCol);
             }}
+            onSelection={(selection, visibleRange) =>
+              publishEditor({ uri: activeTextRef.current, selection, visibleRange })
+            }
             onComplete={(requestId, position) => {
               void completeItems(position).then((items) => {
                 monaco.current?.completions(items, requestId);
@@ -1781,6 +1832,8 @@ export function EditorShell() {
           <Text style={styles.statusText}>{dirty ? 'Modified' : 'Saved'}</Text>
         </>
       ) : null}
+      <StatusEntries alignLeft />
+      <StatusEntries alignLeft={false} />
       <Text style={styles.statusText}>{wrapOn ? 'Wrap' : 'No wrap'}</Text>
       <Text style={styles.statusText}>{fontSize}px</Text>
       {selectedUri ? <Text style={styles.statusText}>{languageLabel(lang)}</Text> : null}
@@ -2287,6 +2340,7 @@ const styles = StyleSheet.create({
   statusBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    gap: 10,
     paddingHorizontal: 12,
     minHeight: STATUS_BAR_HEIGHT,
     alignItems: 'center',

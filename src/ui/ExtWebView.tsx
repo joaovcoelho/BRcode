@@ -8,6 +8,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {StyleSheet} from 'react-native';
 import {WebView} from 'react-native-webview';
 import NativeBRCoreApp from '../../specs/NativeBRCoreApp';
+import {openExternal} from '../host/app';
 import {
   getExtWebview,
   postToExtWebview,
@@ -122,6 +123,17 @@ export function ExtHostWebView({handle}: {handle: string}) {
   const [reloads, setReloads] = useState(0);
   const shownHtml = useRef<string | undefined>(undefined);
   const url = `${WEBVIEW_ORIGIN}/${handle}/index.html`;
+  // Only the initial page loads in the view. A clicked web link opens in the phone's browser; a subframe
+  // (Antigravity frames http://127.0.0.1:<port>) is not touched. Any other navigation is dropped.
+  const navigate = (req: {url: string; isTopFrame?: boolean}) => {
+    if (req.isTopFrame === false || req.url === url || req.url === 'about:blank') {
+      return true;
+    }
+    if (/^https?:\/\//i.test(req.url)) {
+      openExternal(req.url).catch(() => {});
+    }
+    return false;
+  };
 
   useEffect(() => subscribeExtWebviews(() => setDto(getExtWebview(handle))), [handle]);
   const html = dto?.html;
@@ -153,7 +165,8 @@ export function ExtHostWebView({handle}: {handle: string}) {
       ref={ref}
       testID={`ext-webview-${handle}`}
       style={styles.web}
-      originWhitelist={[WEBVIEW_ORIGIN]}
+      // '*' so every navigation reaches onShouldStartLoadWithRequest; a whitelist miss would hand the url to Linking.openURL, any scheme.
+      originWhitelist={['*']}
       mixedContentMode="never"
       javaScriptEnabled={(dto.options as {enableScripts?: boolean} | undefined)?.enableScripts === true}
       source={{uri: url}}
@@ -169,8 +182,7 @@ export function ExtHostWebView({handle}: {handle: string}) {
       injectedJavaScriptBeforeContentLoaded={VSCODE_API}
       injectedJavaScriptBeforeContentLoadedForMainFrameOnly={false}
       setSupportMultipleWindows={false}
-      // Only the initial page load; a link or script cannot navigate the view away.
-      onShouldStartLoadWithRequest={(req: {url: string}) => req.url === url || req.url === 'about:blank'}
+      onShouldStartLoadWithRequest={(req: {url: string; isTopFrame?: boolean}) => navigate(req)}
       onMessage={(e: {nativeEvent: {data: string; url?: string | null}}) => {
         // A nested frame (any origin) can call ReactNativeWebView.postMessage; only the top page is the webview.
         if (!fromWebviewOrigin(e.nativeEvent.url, handle)) {

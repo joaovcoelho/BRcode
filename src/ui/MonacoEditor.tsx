@@ -8,8 +8,9 @@ import React, {forwardRef, useEffect, useImperativeHandle, useRef, useState} fro
 import {Keyboard, StyleSheet} from 'react-native';
 import {WebView} from 'react-native-webview';
 import type {WebViewMessageEvent} from 'react-native-webview';
+import {getProviders, onProvidersChanged, requestFeature} from '../host/languageFeatures';
 import {acceptBufferVersion, encodeHostMessage, parseWebMessage} from './monaco/protocol';
-import type {CompletePosition, CompletionDTO, MarkerDTO, SaveAck} from './monaco/protocol';
+import type {CompletePosition, CompletionDTO, MarkerDTO, RangeDTO, SaveAck, TextEditDTO} from './monaco/protocol';
 
 const AnyWebView = WebView as unknown as React.ComponentType<Record<string, unknown>>;
 
@@ -21,6 +22,8 @@ export type MonacoHandle = {
   /** The active buffer was renamed: keep hot-exit streaming under the new uri. */
   bufferUri: (uri: string) => void;
   find: () => void;
+  /** Runs a Monaco editor action (format, rename) with the providers the page has. */
+  action: (id: string) => void;
   replace: () => void;
   goto: (line: number) => void;
   wrap: (enabled: boolean) => void;
@@ -31,6 +34,9 @@ export type MonacoHandle = {
   key: (key: string) => void;
   diff: (original: string, modified: string, language?: string) => void;
   closeDiff: () => void;
+  /** All edits in one undoable step, against the current text. */
+  applyEdits: (edits: TextEditDTO[]) => void;
+  setSelection: (range: RangeDTO, reveal: boolean) => void;
 };
 
 type Props = {
@@ -39,6 +45,7 @@ type Props = {
   onText?: (text: string, ack: SaveAck) => void;
   onBufferText?: (uri: string, text: string, versionId: number) => void;
   onCursor?: (line: number, column: number) => void;
+  onSelection?: (selection: RangeDTO, visibleRange?: RangeDTO) => void;
   onComplete?: (requestId: number, position: CompletePosition) => void;
   onToggleBreakpoint?: (line: number) => void;
   onFocusChange?: (focused: boolean) => void;
@@ -52,6 +59,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     onText,
     onBufferText,
     onCursor,
+    onSelection,
     onComplete,
     onToggleBreakpoint,
     onFocusChange,
@@ -87,6 +95,11 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     saved: (ack?: SaveAck) => send({type: 'saveResult', ok: true, ...ack}),
     bufferUri: (uri: string) => send({type: 'bufferUri', uri}),
     find: () => send({type: 'find'}),
+    action: (id: string) => {
+      // The rename box needs the soft keyboard, which needs Android focus on the WebView.
+      web.current?.requestFocus?.();
+      send({type: 'action', id});
+    },
     replace: () => send({type: 'replace'}),
     goto: (line: number) => send({type: 'goto', line}),
     wrap: (enabled: boolean) => send({type: 'wrap', enabled}),
@@ -99,6 +112,8 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     diff: (original: string, modified: string, language?: string) =>
       send({type: 'diff', original, modified, language}),
     closeDiff: () => send({type: 'diffClose'}),
+    applyEdits: (edits: TextEditDTO[]) => send({type: 'applyEdits', edits}),
+    setSelection: (range: RangeDTO, reveal: boolean) => send({type: 'setSelection', range, reveal}),
   }));
 
   // Callers pass an inline onReady: a ref keeps this to one call per ready transition.
@@ -109,6 +124,12 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
       onReadyRef.current?.();
     }
   }, [ready]);
+
+  useEffect(
+    () => onProvidersChanged(items => send({type: 'providers', items})),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- send only reads refs
+    [],
+  );
 
   useEffect(() => {
     const sub = Keyboard.addListener('keyboardDidHide', () => send({type: 'blur'}));
@@ -126,6 +147,9 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
       const pending = queued.current ?? [];
       queued.current = null;
       pending.forEach(inject);
+      if (getProviders().length) {
+        send({type: 'providers', items: getProviders()});
+      }
       setReady(true);
       return;
     }
@@ -145,8 +169,15 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     if (msg.type === 'cursor') {
       onCursor?.(msg.line, msg.column);
     }
+    if (msg.type === 'selection') {
+      onSelection?.(msg.selection, msg.visibleRange);
+    }
     if (msg.type === 'complete') {
       onComplete?.(msg.requestId, msg.position);
+    }
+    if (msg.type === 'feature') {
+      const {requestId} = msg;
+      void requestFeature(msg.name, msg.args).then(result => send({type: 'featureResult', requestId, result}));
     }
     if (msg.type === 'focus') {
       onFocusChange?.(msg.focused);
