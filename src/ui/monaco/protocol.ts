@@ -56,6 +56,8 @@ export const FEATURE_NAMES = [
   'provideCodeActions',
   'applyCodeAction',
   'releaseCodeActions',
+  'provideReferences',
+  'provideDocumentHighlights',
 ] as const;
 
 export type FeatureName = (typeof FEATURE_NAMES)[number];
@@ -66,7 +68,7 @@ export type FeatureArgs = {handle: number; uri?: string; text?: string; versionI
 /** One provider the extension host registered; the page mirrors it as a Monaco provider for each language. */
 export type ProviderDTO = {
   handle: number;
-  kind: 'formatDocument' | 'formatRange' | 'formatOnType' | 'rename' | 'signatureHelp' | 'codeAction';
+  kind: 'formatDocument' | 'formatRange' | 'formatOnType' | 'rename' | 'signatureHelp' | 'codeAction' | 'references' | 'documentHighlight';
   /** Monaco language ids; '*' covers every language. */
   languages: string[];
   /** On-type formatting and signature help trigger characters. */

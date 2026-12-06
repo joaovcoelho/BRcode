@@ -26,10 +26,10 @@ import {ExtHostContext, type ICodeActionDto} from '../../vendor/vscode/src/vs/wo
 import type {RPCProtocol} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/rpcProtocol.js';
 
 type Json = Record<string, unknown>;
-type PageKind = 'formatDocument' | 'formatRange' | 'formatOnType' | 'rename' | 'signatureHelp' | 'codeAction';
-type Kind = 'completion' | 'hover' | 'definition' | 'references' | PageKind;
+type PageKind = 'formatDocument' | 'formatRange' | 'formatOnType' | 'rename' | 'signatureHelp' | 'codeAction' | 'references' | 'documentHighlight';
+type Kind = 'completion' | 'hover' | 'definition' | PageKind;
 type Provider = {kind: Kind; selector: any; triggers?: string[]; retriggers?: string[]; kinds?: string[]; resolves?: boolean};
-const PAGE_KINDS = new Set<Kind>(['formatDocument', 'formatRange', 'formatOnType', 'rename', 'signatureHelp', 'codeAction']);
+const PAGE_KINDS = new Set<Kind>(['formatDocument', 'formatRange', 'formatOnType', 'rename', 'signatureHelp', 'codeAction', 'references', 'documentHighlight']);
 type Doc = {text: string; versionId: number; languageId: string};
 
 // Under the Hermes RPC timeout (2 s), so a hanging provider cannot sink the others' answers.
@@ -136,6 +136,7 @@ export function featureHandlers(emit: (msg: Json) => void): Record<string, (...a
     'MainThreadLanguageFeatures.$registerHoverProvider': register('hover'),
     'MainThreadLanguageFeatures.$registerDefinitionSupport': register('definition'),
     'MainThreadLanguageFeatures.$registerReferenceSupport': register('references'),
+    'MainThreadLanguageFeatures.$registerDocumentHighlightProvider': register('documentHighlight'),
     'MainThreadLanguageFeatures.$registerNavigateTypeSupport': (handle: number) => {
       symbolProviders.add(handle);
     },
@@ -311,6 +312,8 @@ const FEATURES = new Set([
   'provideCodeActions',
   'applyCodeAction',
   'releaseCodeActions',
+  'provideReferences',
+  'provideDocumentHighlights',
 ]);
 
 export function isFeatureRequest(name: string): boolean {
@@ -331,6 +334,7 @@ type Request = {
   newName?: string;
   context?: {triggerKind: number; triggerCharacter?: string; isRetrigger: boolean};
   codeContext?: {only?: string; trigger: number};
+  includeDeclaration?: boolean;
   /** Code actions: the list the page was given, and the action's place in it. */
   cacheId?: number;
   index?: number;
@@ -396,6 +400,14 @@ async function providePageFeature(
     lf.$releaseCodeActions(handle, args.cacheId as number);
     return null;
   }
+  if (name === 'provideReferences') {
+    const found = await withTimeout(lf.$provideReferences(handle, uri, pos, {includeDeclaration: args.includeDeclaration !== false}, none));
+    // shortcut: references in other files are dropped, upgrade when models for unopened files exist
+    return (found ?? []).filter(l => URI.revive(l.uri).toString() === uri.toString()).map(l => ({range: l.range}));
+  }
+  if (name === 'provideDocumentHighlights') {
+    return ((await withTimeout(lf.$provideDocumentHighlights(handle, uri, pos, none))) ?? []).map(h => ({range: h.range, kind: h.kind}));
+  }
   if (name === 'applyCodeAction') {
     const action = codeActionLists.get(listKey(handle, args.cacheId))?.[args.index as number];
     if (!action) {
@@ -444,6 +456,8 @@ const PAGE_FEATURES = new Map<string, PageKind>([
   ['provideCodeActions', 'codeAction'],
   ['applyCodeAction', 'codeAction'],
   ['releaseCodeActions', 'codeAction'],
+  ['provideReferences', 'references'],
+  ['provideDocumentHighlights', 'documentHighlight'],
 ]);
 
 /** Answers a language feature request; never throws, a failing provider contributes nothing. */

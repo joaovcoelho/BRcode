@@ -33,6 +33,9 @@ type Features = {
 const P = 'MainThreadLanguageFeatures.';
 const TS = [{language: 'typescript', scheme: 'file'}];
 const range = {startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 4};
+// The faked URI.revive returns its argument, so a location uri carries its own toString.
+const here = {toString: () => 'file:///w/a.ts'};
+const elsewhere = {toString: () => 'file:///w/b.ts'};
 
 function setup() {
   let features!: Features;
@@ -59,6 +62,11 @@ function setup() {
     })),
     $resolveCodeAction: jest.fn(async () => ({edit: {edits: ['resolved']}, command: {id: 'ext.after', title: 'After'}})),
     $releaseCodeActions: jest.fn(),
+    $provideReferences: jest.fn(async () => [
+      {uri: here, range},
+      {uri: elsewhere, range},
+    ]),
+    $provideDocumentHighlights: jest.fn(async () => [{range, kind: 2}]),
   };
   const stub = new Proxy({}, {get: () => jest.fn()});
   const rpc = {getProxy: (id: string) => (id === 'lf' ? lf : stub)};
@@ -106,7 +114,7 @@ describe('provider registration', () => {
 
   test('the new requests are feature requests', () => {
     const {features} = setup();
-    for (const name of ['provideDocumentFormattingEdits', 'provideDocumentRangeFormattingEdits', 'provideOnTypeFormattingEdits', 'provideRenameEdits', 'resolveRenameLocation', 'provideSignatureHelp', 'provideCodeActions', 'applyCodeAction', 'releaseCodeActions']) {
+    for (const name of ['provideDocumentFormattingEdits', 'provideDocumentRangeFormattingEdits', 'provideOnTypeFormattingEdits', 'provideRenameEdits', 'resolveRenameLocation', 'provideSignatureHelp', 'provideCodeActions', 'applyCodeAction', 'releaseCodeActions', 'provideReferences', 'provideDocumentHighlights']) {
       expect(features.isFeatureRequest(name)).toBe(true);
     }
   });
@@ -322,5 +330,46 @@ describe('code actions', () => {
     await expect(ask('releaseCodeActions', {handle: 6, cacheId: 3})).resolves.toBeNull();
     expect(lf.$releaseCodeActions).toHaveBeenCalledWith(6, 3);
     await expect(ask('applyCodeAction', {handle: 6, cacheId: 3, index: 0})).resolves.toBe(false);
+  });
+});
+
+describe('references and document highlights', () => {
+  test('registering announces both kinds with their languages', () => {
+    const {handlers, emit} = setup();
+    handlers[`${P}$registerReferenceSupport`](8, TS);
+    handlers[`${P}$registerDocumentHighlightProvider`](9, TS);
+    expect(lastProviders(emit).items).toEqual([
+      {handle: 8, kind: 'references', languages: ['typescript']},
+      {handle: 9, kind: 'documentHighlight', languages: ['typescript']},
+    ]);
+  });
+
+  test('references pass the position and declaration flag and keep only locations in the document', async () => {
+    const {handlers, lf, ask} = setup();
+    handlers[`${P}$registerReferenceSupport`](8, TS);
+    await expect(ask('provideReferences', {handle: 8, includeDeclaration: false})).resolves.toEqual([{range}]);
+    expect(lf.$provideReferences.mock.calls[0].slice(2, 4)).toEqual([{lineNumber: 1, column: 2}, {includeDeclaration: false}]);
+    await ask('provideReferences', {handle: 8});
+    expect(lf.$provideReferences.mock.calls[1][3]).toEqual({includeDeclaration: true});
+  });
+
+  test('highlights answer ranges and kinds', async () => {
+    const {handlers, lf, ask} = setup();
+    handlers[`${P}$registerDocumentHighlightProvider`](9, TS);
+    await expect(ask('provideDocumentHighlights', {handle: 9})).resolves.toEqual([{range, kind: 2}]);
+    expect(lf.$provideDocumentHighlights.mock.calls[0][2]).toEqual({lineNumber: 1, column: 2});
+  });
+
+  test('a failing, empty or other-kind provider answers nothing', async () => {
+    const {handlers, lf, ask} = setup();
+    handlers[`${P}$registerReferenceSupport`](8, TS);
+    handlers[`${P}$registerDocumentHighlightProvider`](9, TS);
+    lf.$provideReferences.mockRejectedValueOnce(new Error('boom'));
+    await expect(ask('provideReferences', {handle: 8})).resolves.toEqual([]);
+    lf.$provideDocumentHighlights.mockResolvedValueOnce(undefined);
+    await expect(ask('provideDocumentHighlights', {handle: 9})).resolves.toEqual([]);
+    await expect(ask('provideReferences', {handle: 9})).resolves.toBeNull();
+    await expect(ask('provideDocumentHighlights', {handle: 8})).resolves.toBeNull();
+    await expect(ask('provideReferences', {})).resolves.toBeNull();
   });
 });

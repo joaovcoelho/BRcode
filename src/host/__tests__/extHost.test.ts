@@ -154,6 +154,12 @@ describe('G-EH', () => {
     }
   });
 
+  test('invokeMainThread routes reference and document highlight requests to the sidecar', async () => {
+    for (const name of ['provideReferences', 'provideDocumentHighlights']) {
+      await invokeMainThread(name, {uri: 'file:///a.ts'});
+    }
+  });
+
   test('invokeMainThread MainThreadDebugService rejects NotImplemented', async () => {
     await expect(invokeMainThread('MainThreadDebugService')).rejects.toMatchObject({
       name: 'NotImplemented',
