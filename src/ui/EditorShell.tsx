@@ -360,6 +360,13 @@ export function EditorShell() {
   restoreRef.current = restoreSession;
 
   const loadFile = async (entry: { uri: string; name: string }, line?: number) => {
+    // Going to a line in the shown file must not reload it: the live buffer holds unsaved text.
+    if (line && line > 0 && entry.uri === activeTextUri) {
+      withEditor((m) => m.goto(line));
+      setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
+      setQuickOpen(false);
+      return;
+    }
     setExtPanelHandle(null);
     setDiffName(null); // the page drops its diff on the next load
     try {
