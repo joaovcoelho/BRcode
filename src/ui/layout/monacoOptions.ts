@@ -1,0 +1,57 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file in the project root for details.
+ */
+
+import {getConfiguration} from '../../host/configuration';
+import type {LayoutMode} from './policy';
+
+type MonacoOptions = Record<string, unknown>;
+
+// Code mode lists Monaco's own defaults so a switch back from agent mode restores them.
+const MODE_OPTIONS: Record<LayoutMode, MonacoOptions> = {
+  code: {
+    minimap: {enabled: false},
+    lineNumbersMinChars: 5,
+    glyphMargin: true,
+    folding: true,
+    scrollBeyondLastLine: true,
+    lineDecorationsWidth: 10,
+  },
+  agent: {
+    minimap: {enabled: false},
+    lineNumbersMinChars: 3,
+    // Breakpoints are set by tapping this margin.
+    glyphMargin: true,
+    folding: true,
+    scrollBeyondLastLine: false,
+    lineDecorationsWidth: 4,
+  },
+};
+
+const OVERRIDABLE = ['glyphMargin', 'folding', 'scrollBeyondLastLine', 'lineNumbersMinChars', 'lineDecorationsWidth'];
+
+function readConfig(key: string): unknown {
+  try {
+    return getConfiguration(key);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The mode defaults, with each `editor.*` setting the user set replacing its default. */
+export function monacoOptionsFor(mode: LayoutMode, read: (key: string) => unknown = readConfig): MonacoOptions {
+  const options = {...MODE_OPTIONS[mode]};
+  for (const key of OVERRIDABLE) {
+    const value = read(`editor.${key}`);
+    if (typeof value === typeof options[key]) {
+      options[key] = value;
+    }
+  }
+  const minimap = read('editor.minimap.enabled');
+  if (typeof minimap === 'boolean') {
+    options.minimap = {enabled: minimap};
+  }
+  return options;
+}

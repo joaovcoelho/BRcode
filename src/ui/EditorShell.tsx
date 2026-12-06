@@ -73,6 +73,8 @@ import {
   toLayoutDTO,
   useKeyboardInset,
 } from './layout';
+import { onConfigurationChange } from '../host/configuration';
+import { monacoOptionsFor } from './layout/monacoOptions';
 import { useLayoutMode } from './layout/policy';
 import { Drawer } from './overlays/Drawer';
 import { Palette } from './overlays/Palette';
@@ -304,6 +306,12 @@ export function EditorShell() {
   useEffect(() => {
     monaco.current?.font(fontSize);
   }, [fontSize]);
+
+  useEffect(() => {
+    const send = () => monaco.current?.options(monacoOptionsFor(layoutMode));
+    send();
+    return onConfigurationChange(send);
+  }, [layoutMode]);
 
   const openFolder = async () => {
     try {
@@ -992,6 +1000,7 @@ export function EditorShell() {
           onReady={() => {
             monaco.current?.wrap(wrapOn);
             monaco.current?.font(fontSize);
+            monaco.current?.options(monacoOptionsFor(layoutMode));
             const pending = pendingEditor.current;
             pendingEditor.current = null;
             if (pending && monaco.current) {

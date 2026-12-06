@@ -506,6 +506,8 @@ require(['vs/editor/editor.main'], function () {
       editor.focus();
     } else if (msg.type === 'wrap') {
       editor.updateOptions({ wordWrap: msg.enabled ? 'on' : 'off' });
+    } else if (msg.type === 'options' && msg.options && typeof msg.options === 'object') {
+      editor.updateOptions(msg.options);
     } else if (msg.type === 'font' && msg.size) {
       editor.updateOptions({ fontSize: msg.size, lineHeight: Math.round(msg.size * 1.5) });
     } else if (msg.type === 'diagnostics' && Array.isArray(msg.items)) {

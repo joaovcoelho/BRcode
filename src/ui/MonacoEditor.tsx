@@ -39,6 +39,7 @@ export type MonacoHandle = {
   goto: (line: number) => void;
   wrap: (enabled: boolean) => void;
   font: (size: number) => void;
+  options: (options: Record<string, unknown>) => void;
   diagnostics: (items: MarkerDTO[]) => void;
   completions: (items: CompletionDTO[], requestId: number) => void;
   breakpoints: (lines: number[]) => void;
@@ -123,6 +124,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     goto: (line: number) => send({type: 'goto', line}),
     wrap: (enabled: boolean) => send({type: 'wrap', enabled}),
     font: (size: number) => send({type: 'font', size}),
+    options: (options: Record<string, unknown>) => send({type: 'options', options}),
     diagnostics: (items: MarkerDTO[]) => send({type: 'diagnostics', items}),
     completions: (items: CompletionDTO[], requestId: number) =>
       send({type: 'completions', items, requestId}),
