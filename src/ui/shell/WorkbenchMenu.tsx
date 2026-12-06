@@ -4,8 +4,9 @@
  * See LICENSE file in the project root for details.
  */
 
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeModal } from '../overlays/SafeModal';
+import { useSheet } from '../overlays/sheet';
 import { shared } from './styles';
 
 type Props = {
@@ -55,10 +56,12 @@ export function WorkbenchMenu({
     ['Go to Line', onGoToLine],
     ['Close folder', onCloseFolder],
   ];
+  const sheet = useSheet();
+  const Body = sheet.agent ? ScrollView : View;
   return (
     <SafeModal visible={visible} onRequestClose={onClose}>
-      <Pressable style={styles.menuScrim} onPress={onClose}>
-        <View style={styles.menu}>
+      <Pressable style={sheet.scrim ?? styles.menuScrim} onPress={onClose} accessibilityRole="button" accessibilityLabel="Dismiss menu">
+        <Body style={[styles.menu, sheet.card]}>
           {items.map(([label, action]) => (
             <Pressable
               key={label}
@@ -67,11 +70,13 @@ export function WorkbenchMenu({
                 onClose();
                 action();
               }}
+              accessibilityRole="button"
+              accessibilityLabel={label}
             >
               <Text style={shared.menuLabel}>{label}</Text>
             </Pressable>
           ))}
-        </View>
+        </Body>
       </Pressable>
     </SafeModal>
   );
