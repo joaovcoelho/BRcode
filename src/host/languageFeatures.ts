@@ -6,7 +6,7 @@
 
 import {asFileUri, toAbs} from '../core/files';
 import {getPublishedIdentity} from '../core/workspace';
-import type {CompletionDTO} from '../ui/monaco/protocol';
+import type {CompletionDTO, FeatureArgs, FeatureName, ProviderDTO} from '../ui/monaco/protocol';
 import {invokeMainThread} from './extHost';
 
 export type DefinitionHit = {line: number; uri?: string};
@@ -15,7 +15,7 @@ export type DefinitionHit = {line: number; uri?: string};
 export type FeaturePosition = {line: number; column: number; uri?: string; text?: string; versionId?: number};
 
 // The extension host only sees the POSIX mirror: SAF uris map to their file:// twin.
-function forHost(position?: FeaturePosition): FeaturePosition | undefined {
+function forHost<T extends {uri?: string}>(position?: T): T | undefined {
   if (!position?.uri) {
     return position;
   }
@@ -25,6 +25,31 @@ function forHost(position?: FeaturePosition): FeaturePosition | undefined {
 
 export function registerLanguageFeatures(): void {
   // providers live on the Node sidecar (src/sidecar/features.ts)
+}
+
+let providers: ProviderDTO[] = [];
+const providerListeners = new Set<(items: ProviderDTO[]) => void>();
+
+export function setProviders(items: ProviderDTO[]): void {
+  providers = items;
+  providerListeners.forEach(listener => listener(items));
+}
+
+export const getProviders = (): ProviderDTO[] => providers;
+
+/** Told the full provider list on every change; returns the unsubscribe. */
+export function onProvidersChanged(listener: (items: ProviderDTO[]) => void): () => void {
+  providerListeners.add(listener);
+  return () => void providerListeners.delete(listener);
+}
+
+/** Formatting, rename and signature help requests from the page; null when nothing answers. */
+export async function requestFeature(name: FeatureName, args: FeatureArgs): Promise<unknown> {
+  try {
+    return (await invokeMainThread(name, forHost(args))) ?? null;
+  } catch {
+    return null;
+  }
 }
 
 export async function completeItems(position?: FeaturePosition): Promise<CompletionDTO[]> {

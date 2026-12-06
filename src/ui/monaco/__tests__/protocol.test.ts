@@ -281,6 +281,31 @@ describe('monaco protocol', () => {
       expect(parseWebMessage(JSON.stringify({type: 'selection'}))).toBeNull();
     });
 
+    test('feature requests parse for the known names with an integer handle; the rest is dropped', () => {
+      const args = {handle: 3, uri: 'brcode-saf:/w/a.ts', line: 1, column: 2, options: {tabSize: 2, insertSpaces: true}};
+      expect(parseWebMessage(JSON.stringify({type: 'feature', requestId: 5, name: 'provideDocumentFormattingEdits', args}))).toEqual({
+        type: 'feature',
+        requestId: 5,
+        name: 'provideDocumentFormattingEdits',
+        args,
+      });
+      expect(parseWebMessage(JSON.stringify({type: 'feature', requestId: 5, name: 'executeContributedCommand', args}))).toBeNull();
+      expect(parseWebMessage(JSON.stringify({type: 'feature', requestId: 5, name: 'provideRenameEdits', args: {handle: 'x'}}))).toBeNull();
+      expect(parseWebMessage(JSON.stringify({type: 'feature', name: 'provideRenameEdits', args}))).toBeNull();
+    });
+
+    test('providers and featureResult encode for the page, which registers and answers from them', () => {
+      const items = [{handle: 1, kind: 'signatureHelp' as const, languages: ['typescript'], triggers: ['('], retriggers: [',']}];
+      expect(JSON.parse(encodeHostMessage({type: 'providers', items}))).toEqual({type: 'providers', items});
+      expect(JSON.parse(encodeHostMessage({type: 'featureResult', requestId: 5, result: null}))).toEqual({type: 'featureResult', requestId: 5, result: null});
+      const {html} = require('../../../../scripts/copy-monaco') as {html: string};
+      for (const register of ['registerDocumentFormattingEditProvider', 'registerDocumentRangeFormattingEditProvider', 'registerOnTypeFormattingEditProvider', 'registerRenameProvider', 'registerSignatureHelpProvider']) {
+        expect(html).toContain(`monaco.languages.${register}`);
+      }
+      expect(html).toContain("msg.type === 'providers'");
+      expect(html).toContain("msg.type === 'featureResult'");
+    });
+
     test('the page handles applyEdits as one undoable edit and setSelection with reveal', () => {
       const {html} = require('../../../../scripts/copy-monaco') as {html: string};
       expect(JSON.parse(encodeHostMessage({type: 'applyEdits', edits: [{range: sel, text: 'x'}]})).edits).toHaveLength(1);

@@ -8,6 +8,7 @@ import React, {forwardRef, useEffect, useImperativeHandle, useRef, useState} fro
 import {Keyboard, StyleSheet} from 'react-native';
 import {WebView} from 'react-native-webview';
 import type {WebViewMessageEvent} from 'react-native-webview';
+import {getProviders, onProvidersChanged, requestFeature} from '../host/languageFeatures';
 import {acceptBufferVersion, encodeHostMessage, parseWebMessage} from './monaco/protocol';
 import type {CompletePosition, CompletionDTO, MarkerDTO, RangeDTO, SaveAck, TextEditDTO} from './monaco/protocol';
 
@@ -117,6 +118,12 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     }
   }, [ready]);
 
+  useEffect(
+    () => onProvidersChanged(items => send({type: 'providers', items})),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- send only reads refs
+    [],
+  );
+
   useEffect(() => {
     const sub = Keyboard.addListener('keyboardDidHide', () => send({type: 'blur'}));
     return () => sub.remove();
@@ -133,6 +140,9 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
       const pending = queued.current ?? [];
       queued.current = null;
       pending.forEach(inject);
+      if (getProviders().length) {
+        send({type: 'providers', items: getProviders()});
+      }
       setReady(true);
       return;
     }
@@ -157,6 +167,10 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     }
     if (msg.type === 'complete') {
       onComplete?.(msg.requestId, msg.position);
+    }
+    if (msg.type === 'feature') {
+      const {requestId} = msg;
+      void requestFeature(msg.name, msg.args).then(result => send({type: 'featureResult', requestId, result}));
     }
     if (msg.type === 'focus') {
       onFocusChange?.(msg.focused);
