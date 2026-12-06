@@ -74,6 +74,9 @@ const LANG_METHODS = new Set([
   'provideRenameEdits',
   'resolveRenameLocation',
   'provideSignatureHelp',
+  'provideCodeActions',
+  'applyCodeAction',
+  'releaseCodeActions',
 ]);
 
 const RPC_METHODS = new Set([
@@ -93,7 +96,7 @@ const RPC_METHODS = new Set([
 ]);
 
 const RPC_TIMEOUT_MS = 2000;
-/** A rename waits for the provider and then for the edits to land in the open buffers and on disk. */
+/** A rename or code action waits for the provider and then for the edits to land in the open buffers and on disk. */
 const RENAME_TIMEOUT_MS = 20000;
 /** Resolving a webview view may activate its extension first (onView:<id>). */
 const RESOLVE_VIEW_TIMEOUT_MS = 30000;
@@ -519,7 +522,7 @@ class ExtHostSupervisor implements IExtHostService {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         resolve(rpcClosed(name));
-      }, name === 'resolveWebviewView' ? RESOLVE_VIEW_TIMEOUT_MS : name === 'provideRenameEdits' ? RENAME_TIMEOUT_MS : RPC_TIMEOUT_MS);
+      }, name === 'resolveWebviewView' ? RESOLVE_VIEW_TIMEOUT_MS : name === 'provideRenameEdits' || name === 'applyCodeAction' ? RENAME_TIMEOUT_MS : RPC_TIMEOUT_MS);
       this.pending.set(id, {
         resolve: value => {
           clearTimeout(timer);

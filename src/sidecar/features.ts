@@ -22,14 +22,14 @@ import {CancellationToken} from '../../vendor/vscode/src/vs/base/common/cancella
 import type {IPosition} from '../../vendor/vscode/src/vs/editor/common/core/position.js';
 import {URI, type UriComponents} from '../../vendor/vscode/src/vs/base/common/uri.js';
 import {score} from '../../vendor/vscode/src/vs/editor/common/languageSelector.js';
-import {ExtHostContext} from '../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol.js';
+import {ExtHostContext, type ICodeActionDto} from '../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol.js';
 import type {RPCProtocol} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/rpcProtocol.js';
 
 type Json = Record<string, unknown>;
-type PageKind = 'formatDocument' | 'formatRange' | 'formatOnType' | 'rename' | 'signatureHelp';
+type PageKind = 'formatDocument' | 'formatRange' | 'formatOnType' | 'rename' | 'signatureHelp' | 'codeAction';
 type Kind = 'completion' | 'hover' | 'definition' | 'references' | PageKind;
-type Provider = {kind: Kind; selector: any; triggers?: string[]; retriggers?: string[]; resolves?: boolean};
-const PAGE_KINDS = new Set<Kind>(['formatDocument', 'formatRange', 'formatOnType', 'rename', 'signatureHelp']);
+type Provider = {kind: Kind; selector: any; triggers?: string[]; retriggers?: string[]; kinds?: string[]; resolves?: boolean};
+const PAGE_KINDS = new Set<Kind>(['formatDocument', 'formatRange', 'formatOnType', 'rename', 'signatureHelp', 'codeAction']);
 type Doc = {text: string; versionId: number; languageId: string};
 
 // Under the Hermes RPC timeout (2 s), so a hanging provider cannot sink the others' answers.
@@ -49,6 +49,9 @@ const symbolProviders = new Set<number>();
 const docs = new Map<string, Doc>();
 // The last signature help per provider: the next request passes it back as the active one and releases it.
 const signatureHelps = new Map<number, {id: number}>();
+// The last code action lists by `handle:cacheId`: the page gets titles only, and applies by list and index.
+const codeActionLists = new Map<string, ICodeActionDto[]>();
+const listKey = (handle: number, cacheId: unknown) => `${handle}:${cacheId}`;
 const outputs = new Map<string, {name: string; file: string; offset: number; decoder: StringDecoder}>();
 
 export function learnLanguages(runnable: Json[]): void {
@@ -85,6 +88,7 @@ export function featureHandlers(emit: (msg: Json) => void): Record<string, (...a
           languages: languagesOf(p.selector),
           ...(p.triggers ? {triggers: p.triggers} : {}),
           ...(p.retriggers ? {retriggers: p.retriggers} : {}),
+          ...(p.kinds ? {kinds: p.kinds} : {}),
         })),
     });
   const register = (kind: Kind, extra: (...rest: any[]) => Partial<Provider> = () => ({})) =>
@@ -146,11 +150,19 @@ export function featureHandlers(emit: (msg: Json) => void): Record<string, (...a
         retriggers: [...metadata.retriggerCharacters],
       }),
     ),
+    'MainThreadLanguageFeatures.$registerCodeActionSupport': register(
+      'codeAction',
+      (metadata: {providedKinds?: readonly string[]}, _displayName: string, _extensionId: string, resolves: boolean) => ({
+        resolves,
+        ...(metadata.providedKinds ? {kinds: [...metadata.providedKinds]} : {}),
+      }),
+    ),
     'MainThreadLanguageFeatures.$unregister': (handle: number) => {
       const page = PAGE_KINDS.has(providers.get(handle)?.kind as Kind);
       providers.delete(handle);
       symbolProviders.delete(handle);
       signatureHelps.delete(handle);
+      codeActionLists.forEach((_list, key) => key.startsWith(`${handle}:`) && codeActionLists.delete(key));
       if (page) {
         announce();
       }
@@ -296,6 +308,9 @@ const FEATURES = new Set([
   'provideRenameEdits',
   'resolveRenameLocation',
   'provideSignatureHelp',
+  'provideCodeActions',
+  'applyCodeAction',
+  'releaseCodeActions',
 ]);
 
 export function isFeatureRequest(name: string): boolean {
@@ -315,6 +330,10 @@ type Request = {
   ch?: string;
   newName?: string;
   context?: {triggerKind: number; triggerCharacter?: string; isRetrigger: boolean};
+  codeContext?: {only?: string; trigger: number};
+  /** Code actions: the list the page was given, and the action's place in it. */
+  cacheId?: number;
+  index?: number;
 };
 
 const DEFAULT_OPTIONS = {tabSize: 4, insertSpaces: true};
@@ -323,6 +342,8 @@ const RENAME_PROVIDER_TIMEOUT_MS = 8000;
 
 /** Applies a WorkspaceEdit DTO through the bulk edit service; false when it was not applied. */
 export type ApplyWorkspaceEdit = (edit: unknown) => Promise<boolean>;
+/** Runs an extension command by id through the extension host. */
+export type RunCommand = (id: string, args: unknown[]) => Promise<unknown>;
 
 async function providePageFeature(
   lf: ReturnType<typeof proxy>,
@@ -330,6 +351,7 @@ async function providePageFeature(
   args: Request,
   uri: URI,
   applyEdit?: ApplyWorkspaceEdit,
+  runCommand?: RunCommand,
 ): Promise<unknown> {
   const none = CancellationToken.None;
   const handle = args.handle as number;
@@ -360,6 +382,37 @@ async function providePageFeature(
     const applied = applyEdit ? await applyEdit(edit).catch(() => false) : false;
     return applied ? {edits: []} : {edits: [], rejectReason: 'The rename could not be applied.'};
   }
+  if (name === 'provideCodeActions') {
+    const list = await withTimeout(lf.$provideCodeActions(handle, uri, args.range as never, args.codeContext as never, none));
+    if (!list) {
+      return null;
+    }
+    codeActionLists.set(listKey(handle, list.cacheId), [...list.actions]);
+    // The page never sees an edit or command: it only reports which action to run.
+    return {cacheId: list.cacheId, actions: list.actions.map(({edit: _edit, command: _command, ...shown}) => shown)};
+  }
+  if (name === 'releaseCodeActions') {
+    codeActionLists.delete(listKey(handle, args.cacheId));
+    lf.$releaseCodeActions(handle, args.cacheId as number);
+    return null;
+  }
+  if (name === 'applyCodeAction') {
+    const action = codeActionLists.get(listKey(handle, args.cacheId))?.[args.index as number];
+    if (!action) {
+      return false;
+    }
+    let {edit, command} = action;
+    if (providers.get(handle)?.resolves && action.cacheId && !edit) {
+      const resolved = await withTimeout(lf.$resolveCodeAction(handle, action.cacheId, none), RENAME_PROVIDER_TIMEOUT_MS);
+      edit = resolved?.edit ?? edit;
+      command = resolved?.command ?? command;
+    }
+    if (edit && !(applyEdit && (await applyEdit(edit).catch(() => false)))) {
+      return false;
+    }
+    // shortcut: only extension commands run, an editor or workbench command id fails, wire the app command bus if a provider returns one.
+    return command && runCommand ? runCommand(command.id, command.arguments ?? []).then(() => true, () => false) : true;
+  }
   const previous = signatureHelps.get(handle) as ({id: number} & Json) | undefined;
   const context = {
     triggerKind: args.context?.triggerKind ?? 1,
@@ -388,10 +441,19 @@ const PAGE_FEATURES = new Map<string, PageKind>([
   ['provideRenameEdits', 'rename'],
   ['resolveRenameLocation', 'rename'],
   ['provideSignatureHelp', 'signatureHelp'],
+  ['provideCodeActions', 'codeAction'],
+  ['applyCodeAction', 'codeAction'],
+  ['releaseCodeActions', 'codeAction'],
 ]);
 
 /** Answers a language feature request; never throws, a failing provider contributes nothing. */
-export async function provide(rpc: RPCProtocol, name: string, args: Request, applyEdit?: ApplyWorkspaceEdit): Promise<unknown> {
+export async function provide(
+  rpc: RPCProtocol,
+  name: string,
+  args: Request,
+  applyEdit?: ApplyWorkspaceEdit,
+  runCommand?: RunCommand,
+): Promise<unknown> {
   if (typeof args?.uri !== 'string') {
     return null;
   }
@@ -406,7 +468,7 @@ export async function provide(rpc: RPCProtocol, name: string, args: Request, app
   const pageKind = PAGE_FEATURES.get(name);
   if (pageKind) {
     return args.handle !== undefined && providers.get(args.handle)?.kind === pageKind
-      ? providePageFeature(lf, name, args, uri, applyEdit)
+      ? providePageFeature(lf, name, args, uri, applyEdit, runCommand)
       : null;
   }
   if (name === 'provideCompletionItems') {

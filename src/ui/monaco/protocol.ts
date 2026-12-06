@@ -33,6 +33,18 @@ export type RangeDTO = {startLine: number; startColumn: number; endLine: number;
 
 export type TextEditDTO = {range: RangeDTO; text: string};
 
+/** One code action for the app's pick list: `handle`, `cacheId` and `index` name it for applyCodeAction. */
+export type CodeActionDTO = {
+  title: string;
+  kind?: string;
+  isPreferred?: boolean;
+  handle: number;
+  cacheId: number;
+  index: number;
+};
+
+export type CodeActionKind = 'quickfix' | 'refactor';
+
 /** Language features the page asks the extension host for, besides completion. */
 export const FEATURE_NAMES = [
   'provideDocumentFormattingEdits',
@@ -41,6 +53,9 @@ export const FEATURE_NAMES = [
   'provideRenameEdits',
   'resolveRenameLocation',
   'provideSignatureHelp',
+  'provideCodeActions',
+  'applyCodeAction',
+  'releaseCodeActions',
 ] as const;
 
 export type FeatureName = (typeof FEATURE_NAMES)[number];
@@ -51,12 +66,14 @@ export type FeatureArgs = {handle: number; uri?: string; text?: string; versionI
 /** One provider the extension host registered; the page mirrors it as a Monaco provider for each language. */
 export type ProviderDTO = {
   handle: number;
-  kind: 'formatDocument' | 'formatRange' | 'formatOnType' | 'rename' | 'signatureHelp';
+  kind: 'formatDocument' | 'formatRange' | 'formatOnType' | 'rename' | 'signatureHelp' | 'codeAction';
   /** Monaco language ids; '*' covers every language. */
   languages: string[];
   /** On-type formatting and signature help trigger characters. */
   triggers?: string[];
   retriggers?: string[];
+  /** Code action kinds the provider may return. */
+  kinds?: string[];
 };
 
 export type HostToWeb =
@@ -69,6 +86,8 @@ export type HostToWeb =
   | {type: 'bufferUri'; uri: string}
   | {type: 'find'}
   | {type: 'action'; id: string}
+  // Quick Fix / Refactor in the app's pick list: the page answers with a `codeActions` message.
+  | {type: 'codeActions'; only: CodeActionKind; requestId: number}
   | {type: 'replace'}
   | {type: 'goto'; line: number}
   | {type: 'wrap'; enabled: boolean}
@@ -104,6 +123,7 @@ export type WebToHost =
   | {type: 'complete'; requestId: number; position: CompletePosition}
   | {type: 'feature'; requestId: number; name: FeatureName; args: FeatureArgs}
   | {type: 'toggleBreakpoint'; line: number}
+  | {type: 'codeActions'; requestId: number; items: CodeActionDTO[]}
   // A tap in the editor while the WebView lacks Android focus (it cannot raise the keyboard).
   | {type: 'requestFocus'}
   // Monaco's text input gained or lost focus; the extra-keys row shows only while focused (U7).
@@ -189,6 +209,14 @@ export function parseWebMessage(raw: string): WebToHost | null {
       Number.isInteger(args.handle)
     ) {
       return {type: 'feature', requestId: msg.requestId, name: name as FeatureName, args: args as FeatureArgs};
+    }
+    const {items} = msg as {items?: unknown};
+    if (msg.type === 'codeActions' && typeof msg.requestId === 'number' && Array.isArray(items)) {
+      const valid = items.filter(
+        (i): i is CodeActionDTO =>
+          !!i && typeof i.title === 'string' && Number.isInteger(i.handle) && Number.isInteger(i.cacheId) && Number.isInteger(i.index),
+      );
+      return {type: 'codeActions', requestId: msg.requestId, items: valid};
     }
     if (msg.type === 'toggleBreakpoint' && typeof msg.line === 'number') {
       return {type: 'toggleBreakpoint', line: msg.line};

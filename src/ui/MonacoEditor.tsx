@@ -10,7 +10,16 @@ import {WebView} from 'react-native-webview';
 import type {WebViewMessageEvent} from 'react-native-webview';
 import {getProviders, onProvidersChanged, requestFeature} from '../host/languageFeatures';
 import {acceptBufferVersion, encodeHostMessage, parseWebMessage} from './monaco/protocol';
-import type {CompletePosition, CompletionDTO, MarkerDTO, RangeDTO, SaveAck, TextEditDTO} from './monaco/protocol';
+import type {
+  CodeActionDTO,
+  CodeActionKind,
+  CompletePosition,
+  CompletionDTO,
+  MarkerDTO,
+  RangeDTO,
+  SaveAck,
+  TextEditDTO,
+} from './monaco/protocol';
 
 const AnyWebView = WebView as unknown as React.ComponentType<Record<string, unknown>>;
 
@@ -24,6 +33,8 @@ export type MonacoHandle = {
   find: () => void;
   /** Runs a Monaco editor action (format, rename) with the providers the page has. */
   action: (id: string) => void;
+  /** The code actions the page's providers offer at the selection; the host lists stay open until released. */
+  codeActions: (only: CodeActionKind) => Promise<CodeActionDTO[]>;
   replace: () => void;
   goto: (line: number) => void;
   wrap: (enabled: boolean) => void;
@@ -74,6 +85,8 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
   const versions = useRef<Record<string, number>>({});
   // Messages sent before the page posts `ready` (a fresh mount after the welcome view) would be lost.
   const queued = useRef<string[] | null>([]);
+  const codeActionRequests = useRef<Record<number, (items: CodeActionDTO[]) => void>>({});
+  const codeActionId = useRef(0);
   const inject = (payload: string) =>
     web.current?.injectJavaScript(
       `window.dispatchEvent(new MessageEvent('message',{data:${JSON.stringify(payload)}})); true;`,
@@ -100,6 +113,12 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
       web.current?.requestFocus?.();
       send({type: 'action', id});
     },
+    codeActions: (only: CodeActionKind) =>
+      new Promise<CodeActionDTO[]>(resolve => {
+        const requestId = ++codeActionId.current;
+        codeActionRequests.current[requestId] = resolve;
+        send({type: 'codeActions', only, requestId});
+      }),
     replace: () => send({type: 'replace'}),
     goto: (line: number) => send({type: 'goto', line}),
     wrap: (enabled: boolean) => send({type: 'wrap', enabled}),
@@ -178,6 +197,10 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     if (msg.type === 'feature') {
       const {requestId} = msg;
       void requestFeature(msg.name, msg.args).then(result => send({type: 'featureResult', requestId, result}));
+    }
+    if (msg.type === 'codeActions') {
+      codeActionRequests.current[msg.requestId]?.(msg.items);
+      delete codeActionRequests.current[msg.requestId];
     }
     if (msg.type === 'focus') {
       onFocusChange?.(msg.focused);
