@@ -170,7 +170,10 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
     ...webviewHandlers(emit),
     ...terminalEnvHandlers(),
     ...urlHandlers(),
-    ...searchHandlers(dto.posixRoot, () => r.getProxy(ExtHostContext.ExtHostWorkspace) as never, log),
+    ...searchHandlers(dto.posixRoot, () => r.getProxy(ExtHostContext.ExtHostWorkspace) as never, log, () => state.instantiation.invokeFunction(a => {
+      const config = a.get(IConfigurationService);
+      return {files: config.getValue<Record<string, unknown>>('files.exclude'), search: config.getValue<Record<string, unknown>>('search.exclude')};
+    })),
     ...authHandlers(hostRequest, () => r.getProxy(ExtHostContext.ExtHostAuthentication) as never, event => r.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(event, 1 /* ActivationKind.Immediate */), path.join(dto.stateDir, 'auth-allowed.json'), log),
   }});
   for (const id of Object.values(MainContext)) {

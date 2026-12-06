@@ -34,15 +34,18 @@ type PatternInfo = {pattern: string; isRegExp?: boolean; isWordMatch?: boolean; 
 type RgText = {text?: string; bytes?: string};
 type RgMatch = {path: RgText; lines: RgText; line_number: number; submatches: {start: number; end: number}[]};
 type SearchProxy = {$handleTextSearchResult(result: unknown, requestId: number): void};
+export type ExcludeSettings = () => {files?: Record<string, unknown>; search?: Record<string, unknown>};
 
-// shortcut: the user's files.exclude and search.exclude settings are not read, only the vendor
-// defaults; upgrade when the sidecar can read the settings service.
+// Used when a setting is missing: the vendor defaults.
 const FILES_EXCLUDE = ['**/.git', '**/.svn', '**/.hg', '**/CVS', '**/.DS_Store', '**/Thumbs.db'];
 const SEARCH_EXCLUDE = ['**/node_modules', '**/bower_components', '**/*.code-search'];
 
 let warned = false;
 
 const list = (glob: Glob) => ([] as string[]).concat(glob ?? []).filter(Boolean);
+// shortcut: an exclude with a `when` sibling clause is skipped, upgrade if an extension depends on it.
+const enabledGlobs = (map: Record<string, unknown> | undefined, fallback: string[]) =>
+  map ? Object.entries(map).filter(([, on]) => on === true).map(([glob]) => glob) : fallback;
 const bytesOf = (value: RgText) => (value.text !== undefined ? Buffer.from(value.text) : Buffer.from(value.bytes ?? '', 'base64'));
 const fileUri = (p: string) => ({$mid: 1, scheme: 'file', authority: '', path: p, query: '', fragment: ''});
 
@@ -51,7 +54,7 @@ function folderPath(root: string, folder: UriComponents | null): string | undefi
 }
 
 // An include glob from an extension outranks ignore files in rg, as in the vendor's own rg calls.
-function commonArgs(o: QueryOptions): string[] {
+function commonArgs(o: QueryOptions, settings: ReturnType<ExcludeSettings>): string[] {
   const args = ['--hidden', '--no-messages', '--no-config', '--no-require-git'];
   if (o.disregardIgnoreFiles) {
     args.push('--no-ignore');
@@ -69,8 +72,8 @@ function commonArgs(o: QueryOptions): string[] {
     args.push('--glob-case-insensitive');
   }
   const excludes = [
-    ...(o.disregardExcludeSettings ? [] : FILES_EXCLUDE),
-    ...(o.disregardSearchExcludeSettings ? [] : SEARCH_EXCLUDE),
+    ...(o.disregardExcludeSettings ? [] : enabledGlobs(settings.files, FILES_EXCLUDE)),
+    ...(o.disregardSearchExcludeSettings ? [] : enabledGlobs(settings.search, SEARCH_EXCLUDE)),
     ...(o.excludePattern ?? []).flatMap(e => list(e.pattern)),
   ];
   return [
@@ -142,7 +145,7 @@ function matchOf(data: RgMatch, remaining: number) {
   };
 }
 
-export function searchHandlers(root: string, getProxy: () => SearchProxy, log: (text: string) => void) {
+export function searchHandlers(root: string, getProxy: () => SearchProxy, log: (text: string) => void, excludeSettings: ExcludeSettings = () => ({})) {
   return {
     'MainThreadWorkspace.$startFileSearch': async (folder: UriComponents | null, options: QueryOptions, token?: Token) => {
       const cwd = folderPath(root, folder);
@@ -151,7 +154,7 @@ export function searchHandlers(root: string, getProxy: () => SearchProxy, log: (
       }
       const max = options.maxResults ?? Infinity;
       const found: unknown[] = [];
-      await runRg(['--files', ...commonArgs(options), cwd], cwd, token, line => {
+      await runRg(['--files', ...commonArgs(options, excludeSettings()), cwd], cwd, token, line => {
         found.push(fileUri(line));
         return found.length >= max;
       }, log);
@@ -164,7 +167,7 @@ export function searchHandlers(root: string, getProxy: () => SearchProxy, log: (
       if (!cwd || token?.isCancellationRequested) {
         return null;
       }
-      const args = ['--json', ...commonArgs(options), `--regexp=${pattern.pattern}`];
+      const args = ['--json', ...commonArgs(options, excludeSettings()), `--regexp=${pattern.pattern}`];
       if (!pattern.isRegExp) {
         args.push('--fixed-strings');
       }

@@ -18,7 +18,7 @@ jest.mock('child_process', () => ({...jest.requireActual('child_process'), spawn
 
 type Handler = (...args: any[]) => Promise<any>;
 
-function load(): (root: string, proxy: () => unknown, log: (text: string) => void) => Record<string, Handler> {
+function load(): (root: string, proxy: () => unknown, log: (text: string) => void, settings?: () => Record<string, unknown>) => Record<string, Handler> {
   let mod: any;
   jest.isolateModules(() => {
     mod = require('../search');
@@ -87,6 +87,32 @@ describe('file search', () => {
     expect(args).not.toContain('--follow');
     expect(args).not.toContain('--glob=!**/.git');
     expect(args).not.toContain('--glob=!**/node_modules');
+  });
+
+  test('enabled files.exclude and search.exclude entries become globs, disabled ones do not', async () => {
+    const {spawn} = setup();
+    const h = load()('/ws', () => ({}), jest.fn(), () => ({files: {'**/dist': true, '**/.git': false}}));
+    await h['MainThreadWorkspace.$startFileSearch'](null, {});
+    const args: string[] = spawn.mock.calls[0][1];
+    expect(args).toContain('--glob=!**/dist');
+    expect(args).not.toContain('--glob=!**/.git');
+  });
+
+  test('a files.exclude entry with a when clause is skipped', async () => {
+    const {spawn} = setup();
+    const h = load()('/ws', () => ({}), jest.fn(), () => ({files: {'**/*.js': {when: '$(basename).ts'}}}));
+    await h['MainThreadWorkspace.$startFileSearch'](null, {});
+    const args: string[] = spawn.mock.calls[0][1];
+    expect(args).not.toContain('--glob=!**/*.js');
+  });
+
+  test('disregardExcludeSettings drops the files.exclude globs', async () => {
+    const {spawn} = setup();
+    const h = load()('/ws', () => ({}), jest.fn(), () => ({files: {'**/dist': true}}));
+    await h['MainThreadWorkspace.$startFileSearch'](null, {disregardExcludeSettings: true});
+    const args: string[] = spawn.mock.calls[0][1];
+    expect(args).not.toContain('--glob=!**/dist');
+    expect(args).not.toContain('--glob=!**/.git');
   });
 
   test('a folder in a non-file scheme and an already cancelled token answer null without spawning', async () => {
