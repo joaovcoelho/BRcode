@@ -289,7 +289,7 @@ describe('monaco protocol', () => {
         name: 'provideDocumentFormattingEdits',
         args,
       });
-      for (const name of ['provideCodeActions', 'applyCodeAction', 'releaseCodeActions']) {
+      for (const name of ['provideCodeActions', 'applyCodeAction', 'releaseCodeActions', 'provideReferences', 'provideDocumentHighlights', 'provideDocumentSymbols', 'provideFoldingRanges', 'provideDocumentLinks']) {
         expect(parseWebMessage(JSON.stringify({type: 'feature', requestId: 5, name, args}))).toMatchObject({type: 'feature', name});
       }
       expect(parseWebMessage(JSON.stringify({type: 'feature', requestId: 5, name: 'executeContributedCommand', args}))).toBeNull();
@@ -302,7 +302,7 @@ describe('monaco protocol', () => {
       expect(JSON.parse(encodeHostMessage({type: 'providers', items}))).toEqual({type: 'providers', items});
       expect(JSON.parse(encodeHostMessage({type: 'featureResult', requestId: 5, result: null}))).toEqual({type: 'featureResult', requestId: 5, result: null});
       const {html} = require('../../../../scripts/copy-monaco') as {html: string};
-      for (const register of ['registerDocumentFormattingEditProvider', 'registerDocumentRangeFormattingEditProvider', 'registerOnTypeFormattingEditProvider', 'registerRenameProvider', 'registerSignatureHelpProvider', 'registerCodeActionProvider']) {
+      for (const register of ['registerDocumentFormattingEditProvider', 'registerDocumentRangeFormattingEditProvider', 'registerOnTypeFormattingEditProvider', 'registerRenameProvider', 'registerSignatureHelpProvider', 'registerCodeActionProvider', 'registerReferenceProvider', 'registerDocumentHighlightProvider', 'registerDocumentSymbolProvider', 'registerFoldingRangeProvider', 'registerLinkProvider']) {
         expect(html).toContain(`monaco.languages.${register}`);
       }
       // A code action only names itself: the host applies its edit and runs its command.

@@ -234,6 +234,51 @@ require(['vs/editor/editor.main'], function () {
         }
       }, { providedCodeActionKinds: p.kinds }];
     }
+    if (p.kind === 'references') {
+      return [monaco.languages.registerReferenceProvider, {
+        provideReferences: function (m, position, context) {
+          if (m !== model) { return undefined; }
+          return hostFeature('provideReferences', atPosition(h, position, { includeDeclaration: context.includeDeclaration })).then(function (list) {
+            // The host sends only locations in this buffer, so each one lives in the current model.
+            return (list || []).map(function (l) { return { uri: model.uri, range: l.range }; });
+          });
+        }
+      }];
+    }
+    if (p.kind === 'documentHighlight') {
+      return [monaco.languages.registerDocumentHighlightProvider, {
+        provideDocumentHighlights: function (m, position) {
+          return m === model ? hostFeature('provideDocumentHighlights', atPosition(h, position)).then(function (list) { return list || undefined; }) : undefined;
+        }
+      }];
+    }
+    if (p.kind === 'documentSymbol') {
+      return [monaco.languages.registerDocumentSymbolProvider, {
+        displayName: 'Extension',
+        provideDocumentSymbols: function (m) {
+          return m === model ? hostFeature('provideDocumentSymbols', { handle: h }).then(function (list) { return list || undefined; }) : undefined;
+        }
+      }];
+    }
+    if (p.kind === 'foldingRange') {
+      return [monaco.languages.registerFoldingRangeProvider, {
+        provideFoldingRanges: function (m) {
+          if (m !== model) { return undefined; }
+          return hostFeature('provideFoldingRanges', { handle: h }).then(function (list) {
+            return list ? list.map(function (r) {
+              return { start: r.start, end: r.end, kind: r.kind ? monaco.languages.FoldingRangeKind.fromValue(r.kind) : undefined };
+            }) : undefined;
+          });
+        }
+      }];
+    }
+    if (p.kind === 'documentLink') {
+      return [monaco.languages.registerLinkProvider, {
+        provideLinks: function (m) {
+          return m === model ? hostFeature('provideDocumentLinks', { handle: h }).then(function (list) { return { links: list || [] }; }) : undefined;
+        }
+      }];
+    }
     return [monaco.languages.registerSignatureHelpProvider, {
       signatureHelpTriggerCharacters: p.triggers || [],
       signatureHelpRetriggerCharacters: p.retriggers || [],
