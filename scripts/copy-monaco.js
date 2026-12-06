@@ -279,6 +279,48 @@ require(['vs/editor/editor.main'], function () {
         }
       }];
     }
+    if (p.kind === 'inlayHint') {
+      return [monaco.languages.registerInlayHintsProvider, {
+        provideInlayHints: function (m, range) {
+          if (m !== model) { return undefined; }
+          return hostFeature('provideInlayHints', { handle: h, range: range }).then(function (hints) {
+            return { hints: hints || [], dispose: function () {} };
+          });
+        }
+      }];
+    }
+    if (p.kind === 'codeLens') {
+      return [monaco.languages.registerCodeLensProvider, {
+        provideCodeLenses: function (m) {
+          if (m !== model) { return undefined; }
+          return hostFeature('provideCodeLenses', { handle: h }).then(function (list) {
+            if (!list) { return undefined; }
+            return {
+              lenses: list.lenses.map(function (lens) {
+                // The host runs the command itself, so a lens only names its place in the list.
+                var command = lens.title === undefined ? undefined : lensCommand(h, list.cacheId, lens.index, lens.title);
+                return { range: lens.range, command: command, cacheId: list.cacheId, index: lens.index };
+              }),
+              dispose: function () { hostFeature('releaseCodeLenses', { handle: h, cacheId: list.cacheId }); }
+            };
+          });
+        },
+        resolveCodeLens: function (m, lens) {
+          return hostFeature('resolveCodeLens', { handle: h, cacheId: lens.cacheId, index: lens.index }).then(function (resolved) {
+            return resolved ? { range: lens.range, command: lensCommand(h, lens.cacheId, lens.index, resolved.title) } : lens;
+          });
+        }
+      }];
+    }
+    if (p.kind === 'selectionRange') {
+      return [monaco.languages.registerSelectionRangeProvider, {
+        provideSelectionRanges: function (m, positions) {
+          if (m !== model) { return undefined; }
+          var asked = positions.map(function (pos) { return { lineNumber: pos.lineNumber, column: pos.column }; });
+          return hostFeature('provideSelectionRanges', { handle: h, positions: asked }).then(function (list) { return list || undefined; });
+        }
+      }];
+    }
     return [monaco.languages.registerSignatureHelpProvider, {
       signatureHelpTriggerCharacters: p.triggers || [],
       signatureHelpRetriggerCharacters: p.retriggers || [],
@@ -294,6 +336,13 @@ require(['vs/editor/editor.main'], function () {
   // Monaco runs this when the user picks a code action; its promise keeps the list alive until the host is done.
   monaco.editor.registerCommand('brcode.codeAction', function (_accessor, handle, cacheId, index) {
     return hostFeature('applyCodeAction', { handle: handle, cacheId: cacheId, index: index }, 25000);
+  });
+  function lensCommand(handle, cacheId, index, title) {
+    return { id: 'brcode.codeLens', title: title, arguments: [handle, cacheId, index] };
+  }
+  // Monaco runs this when a lens is tapped; the host runs the extension command behind it.
+  monaco.editor.registerCommand('brcode.codeLens', function (_accessor, handle, cacheId, index) {
+    return hostFeature('runCodeLens', { handle: handle, cacheId: cacheId, index: index }, 25000);
   });
   // Monaco's own menu closes on touch before a pick lands, so Quick Fix and Refactor list the
   // actions in the app's pick list: the app asks here, then applies a pick with applyCodeAction.
