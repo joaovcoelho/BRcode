@@ -15,21 +15,18 @@
  * musl applies it to every path it passes to the kernel.
  *
  * brcode_vproc_path: Android blocks /proc/stat, /proc/uptime, /proc/loadavg and /proc/version, so top,
- * os.cpus() and os.uptime() fail. Those four paths are swapped for a memfd holding fresh synthetic content.
+ * os.cpus() and os.uptime() fail. Those four paths are swapped for a file under <files>/run/vproc holding fresh synthetic content.
  */
 
-#ifndef _GNU_SOURCE
-#define _GNU_SOURCE /* memfd_create, F_GET_SEALS */
-#endif
 #include <fcntl.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/utsname.h>
 #include <unistd.h>
 #ifdef __linux__
-#include <sys/mman.h>
 #include <sys/sysinfo.h>
 #include <time.h>
 #endif
@@ -155,21 +152,46 @@ static size_t brcode_vproc_content(size_t which, char *buf, size_t size) {
   }
 }
 
-/* Out of line, so the common path (any other file) keeps a small stack frame. */
+/* filesDir: musl knows it at build time (the Alpine root is <files>/alpine), bionic gets it from the environment. */
+static const char *brcode_vproc_files_dir(char *out, size_t size) {
+#ifdef BRCODE_ALPINE_ROOT
+  size_t len = sizeof(BRCODE_ALPINE_ROOT) - sizeof("/alpine");
+  if (len >= size) return 0;
+  memcpy(out, BRCODE_ALPINE_ROOT, len);
+  out[len] = 0;
+  return out;
+#else
+  (void)out;
+  (void)size;
+  return getenv("BRCODE_FILES");
+#endif
+}
+
+/* The kernel refuses to reopen a memfd (/proc/self/fd) for the app, so the content goes to a real file.
+ * Written beside the target and renamed over it: readers never see half a file, and every process shares it.
+ * Out of line, so the common path (any other file) keeps a small stack frame. */
 __attribute__((noinline)) static const char *brcode_vproc_open(size_t which, const char *path, char *buf, size_t size) {
-  static int fds[BRCODE_VPROC_COUNT] = {-1, -1, -1, -1};
-  char content[8192];
+  char content[8192], files[PATH_MAX], dir[PATH_MAX], tmp[PATH_MAX];
+  const char *root = brcode_vproc_files_dir(files, sizeof files);
+  const char *name = path + sizeof("/proc/") - 1;
   size_t len = brcode_vproc_content(which, content, sizeof content);
-  int fd = fds[which];
-  /* A program may have closed the cached fd, and the number may be a file now: only a memfd is rewritten. */
-  if (fd < 0 || fcntl(fd, F_GET_SEALS) < 0) {
-    fd = memfd_create("brcode-vproc", MFD_CLOEXEC);
-    if (fd < 0) return path;
-    fds[which] = fd;
-  }
-  if (!len || pwrite(fd, content, len, 0) != (ssize_t)len || ftruncate(fd, (off_t)len) != 0) return path;
-  int n = snprintf(buf, size, "/proc/self/fd/%d", fd);
-  return n > 0 && (size_t)n < size ? buf : path;
+  if (!root || !*root || !len) return path;
+  int n = snprintf(dir, sizeof dir, "%s/run", root);
+  if (n <= 0 || (size_t)n >= sizeof dir) return path;
+  mkdir(dir, 0700);
+  n = snprintf(dir, sizeof dir, "%s/run/vproc", root);
+  if (n <= 0 || (size_t)n >= sizeof dir) return path;
+  mkdir(dir, 0700);
+  n = snprintf(buf, size, "%s/%s", dir, name);
+  if (n <= 0 || (size_t)n >= size) return path;
+  n = snprintf(tmp, sizeof tmp, "%s.%d.tmp", buf, (int)getpid());
+  if (n <= 0 || (size_t)n >= sizeof tmp) return path;
+  int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+  if (fd < 0) return path;
+  int ok = write(fd, content, len) == (ssize_t)len;
+  ok = close(fd) == 0 && ok && rename(tmp, buf) == 0;
+  if (!ok) unlink(tmp);
+  return ok ? buf : path;
 }
 #endif
 
