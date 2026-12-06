@@ -2358,6 +2358,7 @@ const styles = StyleSheet.create({
   statusBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    gap: 10,
     paddingHorizontal: 12,
     minHeight: STATUS_BAR_HEIGHT,
     alignItems: 'center',
