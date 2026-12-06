@@ -20,6 +20,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createFileService } from '../services/HeadlessHost';
 import { SyncConflictToast, SyncStatus } from './SyncStatus';
+import { StatusEntries } from './StatusEntries';
 import { useWorkspaceStore } from '../services/workspaceStore';
 import type { FileEntry } from '../services/vscode-types';
 import {
@@ -1781,6 +1782,8 @@ export function EditorShell() {
           <Text style={styles.statusText}>{dirty ? 'Modified' : 'Saved'}</Text>
         </>
       ) : null}
+      <StatusEntries alignLeft />
+      <StatusEntries alignLeft={false} />
       <Text style={styles.statusText}>{wrapOn ? 'Wrap' : 'No wrap'}</Text>
       <Text style={styles.statusText}>{fontSize}px</Text>
       {selectedUri ? <Text style={styles.statusText}>{languageLabel(lang)}</Text> : null}
