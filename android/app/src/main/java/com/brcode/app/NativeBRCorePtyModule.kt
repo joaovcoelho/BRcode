@@ -234,6 +234,7 @@ class NativeBRCorePtyModule(reactContext: ReactApplicationContext) :
           val buf = ByteArray(4096)
           val utf8 = Utf8Stream()
           val marks = CommandEndScanner()
+          val links = BrowserLinkScanner()
           try {
             while (true) {
               val n = input.read(buf)
@@ -242,10 +243,15 @@ class NativeBRCorePtyModule(reactContext: ReactApplicationContext) :
               }
               val text = utf8.decode(buf, n)
               val hits = marks.scan(buf, n)
+              val requests = links.scan(text)
               val term =
                 synchronized(lock) {
-                  // JS still polls read(): it keeps getting the OSC 633;D markers (mirror sync).
-                  terminal?.also { repeat(hits) { out.append(COMMAND_END) } } ?: run {
+                  // JS still polls read(): it keeps getting the OSC 633;D markers (mirror sync) and the
+                  // browser-open requests (the app asks the user, then opens them).
+                  terminal?.also {
+                    repeat(hits) { out.append(COMMAND_END) }
+                    requests.forEach { out.append(BrowserLinkScanner.sequence(it)) }
+                  } ?: run {
                     out.append(text)
                     keepForReplay(buf, n)
                     null
@@ -350,5 +356,28 @@ class CommandEndScanner {
     val PREFIX = "\u001b]633;D".toByteArray(StandardCharsets.US_ASCII)
     const val ESC: Byte = 0x1b
     const val BEL: Byte = 0x07
+  }
+}
+
+/** Finds `ESC ] 7777 ; open ; <url> BEL` (written by the xdg-open shim) in PTY text, across read boundaries. */
+class BrowserLinkScanner {
+  private var tail = ""
+
+  fun scan(text: String): List<String> {
+    val all = tail + text
+    var end = 0
+    val urls = PATTERN.findAll(all).map { end = it.range.last + 1; it.groupValues[1] }.toList()
+    val rest = all.substring(end)
+    // An unfinished request starts at the last ESC: the url holds no ESC and only BEL ends it.
+    val start = rest.lastIndexOf('\u001b')
+    tail = if (start >= 0 && rest.length - start <= MAX_TAIL) rest.substring(start) else ""
+    return urls
+  }
+
+  companion object {
+    private val PATTERN = Regex("\u001b\\]7777;open;([^\u0007\u001b]*)\u0007")
+    private const val MAX_TAIL = 4096
+
+    fun sequence(url: String) = "\u001b]7777;open;$url\u0007"
   }
 }
