@@ -164,6 +164,7 @@ sleep 3
 [ -z "$(ui_center "content-desc=\"Update $MKT_ID to")" ] || die "the same version offered an update"
 shot u8b-reopened
 
+tap_ui 'content-desc="More actions for Prettier - Code formatter"'
 tap_ui "content-desc=\"Uninstall $MKT_ID\""
 ui_wait 'content-desc="Uninstalled Prettier - Code formatter"'
 [ "$activated" = 0 ] || log_wait_more '\[eh\] ready in' "$n"

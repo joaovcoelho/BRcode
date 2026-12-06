@@ -85,6 +85,7 @@ adb shell input keyevent 111
 # Disable the snippets extension (never activated: no restart) and its snippets are gone.
 n=$(log_count '\[eh\] ready in')
 tap_ui 'content-desc="Extensions"'
+tap_ui 'content-desc="More actions for BRcode Snippets"'
 tap_ui 'content-desc="Disable brcode.brcode-snippets"'
 ui_wait 'content-desc="Disabled BRcode Snippets"'
 [ "$(log_count '\[eh\] ready in')" = "$n" ] || die "disabling a never-activated extension restarted the host"
@@ -94,9 +95,11 @@ ROWS=$(cdp_eval "$ROWS_JS")
 printf '%s\n' "$ROWS" | grep -q 'ifmain' && die "disabled snippets still complete (rows: $ROWS)"
 adb shell input keyevent 111
 tap_ui 'content-desc="Extensions"'
+tap_ui 'content-desc="More actions for BRcode Snippets"'
 tap_ui 'content-desc="Uninstall brcode.brcode-snippets"'
 ui_wait 'content-desc="Uninstalled BRcode Snippets"'
 # prettier activated: uninstall restarts the host (KTD27).
+tap_ui 'content-desc="More actions for Prettier - Code formatter"'
 tap_ui 'content-desc="Uninstall esbenp.prettier-vscode"'
 ui_wait 'content-desc="Uninstalled Prettier - Code formatter"'
 log_wait_more '\[eh\] ready in' "$n"

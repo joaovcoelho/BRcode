@@ -10,7 +10,7 @@ jest.mock('../../../specs/NativeBRCoreFS', () => ({
   default: {posixReadText: async (p: string) => files[p] ?? null},
 }));
 
-import {readInstalledInfo} from '../extensions';
+import {readInstalledInfo, readRowInfo} from '../extensions';
 
 test('an installed README is found whatever its case, as VS Code matches it', async () => {
   files['/ext/a/package.json'] = JSON.stringify({description: 'A tool'});
@@ -24,4 +24,12 @@ test('README.md wins over other spellings, and a missing README is empty', async
   files['/ext/b/readme.md'] = '# lower';
   expect((await readInstalledInfo({location: 'file:///ext/b'} as never)).readme).toBe('# upper');
   expect((await readInstalledInfo({location: 'file:///ext/c'} as never)).readme).toBe('');
+});
+
+test('a row shows the manifest description and the icon as a file URI; a path with .. gives no icon', async () => {
+  files['/ext/d/package.json'] = JSON.stringify({description: 'D tool', icon: './images/icon.png'});
+  expect(await readRowInfo({location: 'file:///ext/d'} as never)).toEqual({description: 'D tool', icon: 'file:///ext/d/images/icon.png'});
+  files['/ext/e/package.json'] = JSON.stringify({description: '%desc%', icon: '../x.png'});
+  expect(await readRowInfo({location: 'file:///ext/e'} as never)).toEqual({description: '', icon: ''});
+  expect(await readRowInfo({location: 'file:///ext/none'} as never)).toEqual({description: '', icon: ''});
 });
