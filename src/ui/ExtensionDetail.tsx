@@ -53,8 +53,10 @@ const KIND_LABEL: Record<Exclude<ExtensionRequest['kind'], 'message'>, string> =
   signin: 'Sign in',
 };
 
+const MESSAGE_LABEL = {info: 'Message', warning: 'Warning', error: 'Error'};
+
 function kindLabel(r: ExtensionRequest): string {
-  return r.kind === 'message' ? (r.severity === 'error' ? 'Error' : 'Warning') : KIND_LABEL[r.kind];
+  return r.kind === 'message' ? MESSAGE_LABEL[r.severity ?? 'warning'] : KIND_LABEL[r.kind];
 }
 
 export function hasRequests(extensionId: string, waiting: {request: ExtensionRequest}[]): boolean {

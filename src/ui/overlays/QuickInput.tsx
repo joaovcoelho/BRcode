@@ -285,7 +285,7 @@ export function ExtensionRequests() {
       : undefined;
   const shortened = shortName(extensionName) !== safeName(extensionName);
   const shownName = expanded ? safeName(extensionName) : shortName(extensionName);
-  const suffix = kind === 'message' ? 'reported a problem' : 'needs your attention';
+  const suffix = kind === 'message' ? (first.request.severity === 'info' ? 'has a message' : 'reported a problem') : 'needs your attention';
   const open = () => (extensionId ? useExtensionFocus.getState().focus(extensionId) : showRequest(first.id));
   // The app root already lifts the shell above the keyboard, so only the bars below the chip count.
   // The extra-keys row (Esc, Tab, arrows) shows above the keyboard while it is open.

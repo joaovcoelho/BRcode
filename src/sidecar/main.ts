@@ -42,6 +42,7 @@ import {CommandsRegistry} from '../../vendor/vscode/src/vs/platform/commands/com
 import {IConfigurationService} from '../../vendor/vscode/src/vs/platform/configuration/common/configuration.js';
 import {MainThreadConfiguration} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadConfiguration.js';
 import {MainThreadSecretState} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadSecretState.js';
+import {MainThreadClipboard} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadClipboard.js';
 import {MainThreadWindow} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadWindow.js';
 import {ExtHostContext, MainContext} from '../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol.js';
 import {isMessageOfType, MessageType} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/extensionHostProtocol.js';
@@ -63,6 +64,7 @@ import {createStorage, type ExtensionStorage} from './state.js';
 import {handleInboundUri, urlHandlers} from './uris.js';
 import {workbenchCommands} from './workbenchCommands.js';
 import {applyTerminalEnv, clearTerminalEnv, terminalEnvHandlers} from './terminalEnv.js';
+import {statusBarHandlers} from './statusBar.js';
 import {isWebviewRequest, webviewHandlers, webviewRequest} from './webviews.js';
 
 export type StartDTO = {
@@ -167,6 +169,7 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
   const actor = createActors({log, inventory, onActivated: id => emit({type: 'activated', id}), extra: {
     ...featureHandlers(emit),
     ...webviewHandlers(emit),
+    ...statusBarHandlers(emit),
     ...terminalEnvHandlers(),
     ...urlHandlers(),
     ...authHandlers(hostRequest, () => r.getProxy(ExtHostContext.ExtHostAuthentication) as never, event => r.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(event, 1 /* ActivationKind.Immediate */), path.join(dto.stateDir, 'auth-allowed.json'), log),
@@ -178,6 +181,7 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
   const adopt = (id: {sid: string}, instance: object) => r.set(id as never, adoptedStore.add(instance as never));
   adopt(MainContext.MainThreadStorage, state.createMainThread(r as never));
   adopt(MainContext.MainThreadWindow, state.instantiation.createInstance(MainThreadWindow, r as never));
+  adopt(MainContext.MainThreadClipboard, state.instantiation.createInstance(MainThreadClipboard, r as never));
   adopt(MainContext.MainThreadSecretState, state.instantiation.createInstance(MainThreadSecretState, r as never));
   adopt(MainContext.MainThreadCommands, state.instantiation.createInstance(MainThreadCommands, r as never));
   adopt(MainContext.MainThreadMessageService, state.instantiation.createInstance(MainThreadMessageService, r as never));
@@ -385,8 +389,9 @@ async function handleRpc(msg: {id: number; name: string; args?: unknown}): Promi
       return;
     }
     const id = typeof msg.args === 'string' ? msg.args : String((msg.args as {id?: unknown})?.id);
+    const args = (msg.args as {args?: unknown})?.args;
     await rpc.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(`onCommand:${id}`, 0 /* ActivationKind.Normal */);
-    const result = await rpc.getProxy(ExtHostContext.ExtHostCommands).$executeContributedCommand(id);
+    const result = await rpc.getProxy(ExtHostContext.ExtHostCommands).$executeContributedCommand(id, ...(Array.isArray(args) ? args : []));
     emit({type: 'rpcResult', id: msg.id, result: result === undefined ? null : result});
   } catch (err) {
     emit({type: 'rpcError', id: msg.id, error: err instanceof Error ? err.message : String(err)});

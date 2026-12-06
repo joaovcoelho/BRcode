@@ -17,6 +17,7 @@ import {
 } from '../core/extHost';
 import {openExternal} from './app';
 import {authConsent, authContinue, authDeviceCode} from './auth';
+import {clipboardRead, clipboardWrite} from './clipboard';
 import {storageGet, storageSet} from './configuration';
 import {handleWebviewEvent, resetExtWebviews} from './extWebviews';
 import {setMarkers} from './markers';
@@ -24,6 +25,7 @@ import {appendOutput} from './output';
 import {secretDelete, secretGet, secretKeys, secretSet} from './secrets';
 import {clearProgress, clearPrompts, inputBox, progress, quickPick, type QuickInputEvent} from './quickInput';
 import {showMessage} from './messages';
+import {handleStatusEvent, resetStatusEntries} from './statusEntries';
 import {setContextRequest, workbenchCommand} from './workbench';
 
 export type {
@@ -86,6 +88,7 @@ export function startExtHost(dto?: Partial<ExtHostStartDTO>): Promise<ExtHostSta
 export async function restartExtHost(): Promise<ExtHostStatusDTO> {
   await stopExtHost();
   resetExtWebviews();
+  resetStatusEntries();
   clearProgress();
   clearPrompts();
   return startExtHost();
@@ -142,6 +145,7 @@ export function wireExtHostSidecar(): void {
     onDiagnostics: (uri, items) => setMarkers(uri, items),
     onOutput: (name, text) => appendOutput(name, text),
     onWebview: event => handleWebviewEvent(event),
+    onStatusEntry: event => handleStatusEvent(event),
   };
   const service = getServices().get(IExtHostService);
   service.setHooks(hooks);
@@ -153,6 +157,8 @@ export function wireExtHostSidecar(): void {
   service.setHostRequestHandler('secretSet', args => secretSet(args));
   service.setHostRequestHandler('secretDelete', args => secretDelete(args));
   service.setHostRequestHandler('secretKeys', args => secretKeys(args));
+  service.setHostRequestHandler('clipboardRead', () => clipboardRead());
+  service.setHostRequestHandler('clipboardWrite', args => clipboardWrite(args));
   service.setHostRequestHandler('quickPick', args => void quickPick(args, sendQuickInputEvent));
   service.setHostRequestHandler('inputBox', args => void inputBox(args, sendQuickInputEvent));
   service.setHostRequestHandler('progress', args => progress(args));
