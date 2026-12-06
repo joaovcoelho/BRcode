@@ -5,6 +5,7 @@
  */
 
 import React from 'react';
+import {StyleSheet} from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 
 jest.mock('react-native-webview', () => {
@@ -34,6 +35,7 @@ jest.mock('../../host/extensions', () => ({
 jest.mock('../../core/workspace', () => ({getPublishedIdentity: jest.fn(() => null)}));
 jest.mock('../../host/commands', () => ({executeCommand: jest.fn(async () => undefined)}));
 
+import {handleTreeViewEvent, resetTreeViews} from '../../host/extTreeViews';
 import {getExtWebview, handleWebviewEvent, resetExtWebviews} from '../../host/extWebviews';
 import {RestartExtHostAction, WebviewViewsPane} from '../WebviewViewsPane';
 
@@ -55,9 +57,17 @@ function find(testID: string) {
   return root.root.findAll(n => n.props.testID === testID);
 }
 
+afterEach(async () => {
+  await ReactTestRenderer.act(() => {
+    root?.unmount();
+  });
+});
+
 beforeEach(() => {
   resetExtWebviews();
+  resetTreeViews();
   jest.clearAllMocks();
+  invokeMainThread.mockImplementation(async () => null);
   contributedViews.mockReturnValue([]);
   isWorkspaceTrusted.mockReturnValue(true);
   getPublishedIdentity.mockReturnValue(null);
@@ -129,6 +139,7 @@ test("lists a webview view from an installed extension's manifest before it acti
   await render();
   expect(find('webview-provider-m.view').length).toBeGreaterThan(0);
   expect(find('webview-provider-m.tree')).toHaveLength(0);
+  expect(find('tree-provider-m.tree').length).toBeGreaterThan(0);
   expect(JSON.stringify(root.toJSON())).toContain('Manifest View');
   expect(JSON.stringify(root.toJSON())).toContain('pub.man · m.view');
 });
@@ -215,4 +226,117 @@ test('the open view shows the extension name and the view name above the webview
   expect(text).toContain('Man Ext');
   expect(text).toContain('Manifest View');
   expect(find('webview-back')[0].props.accessibilityLabel).toBe('Back to extension views');
+});
+
+describe('tree views', () => {
+  const ROOTS = [
+    {handle: 'r1', label: 'Folder', description: 'dir', collapsible: true, hasCommand: false},
+    {handle: 'r2', label: 'Leaf', collapsible: false, hasCommand: true},
+  ];
+  const CHILDREN = [{handle: 'c1', label: 'Child', collapsible: false, hasCommand: false}];
+
+  function answer(roots = ROOTS) {
+    invokeMainThread.mockImplementation(async (name: string, args: {handle?: string}) =>
+      name === 'treeChildren' ? (args.handle ? CHILDREN : roots) : null,
+    );
+  }
+
+  async function openTree() {
+    contributedViews.mockReturnValue([{id: 'm.tree', name: 'Tree View', type: 'tree', extensionId: 'pub.man'}]);
+    await render();
+    await ReactTestRenderer.act(async () => {
+      find('tree-provider-m.tree')[0].props.onPress();
+    });
+  }
+
+  test('a runtime tree provider is listed even without a manifest entry', async () => {
+    await render();
+    await ReactTestRenderer.act(() => {
+      handleTreeViewEvent({type: 'treeViewProvider', viewId: 'x.tree'});
+    });
+    expect(find('tree-provider-x.tree').length).toBeGreaterThan(0);
+  });
+
+  test('opening a tree loads the roots, sets it visible and Back hides it', async () => {
+    answer();
+    await openTree();
+    expect(invokeMainThread).toHaveBeenCalledWith('treeChildren', {viewId: 'm.tree', handle: undefined});
+    expect(invokeMainThread).toHaveBeenCalledWith('treeSetVisible', {viewId: 'm.tree', visible: true});
+    expect(find('tree-title')[0].props.children).toBe('Tree View');
+    const row = find('tree-row-r1')[0];
+    expect(row.props.accessibilityLabel).toBe('Folder');
+    expect(JSON.stringify(root.toJSON())).toContain('dir');
+    await ReactTestRenderer.act(async () => {
+      find('tree-back')[0].props.onPress();
+    });
+    expect(invokeMainThread).toHaveBeenLastCalledWith('treeSetVisible', {viewId: 'm.tree', visible: false});
+    expect(find('tree-provider-m.tree').length).toBeGreaterThan(0);
+  });
+
+  test('tapping a collapsible row loads its children once, tapping again collapses it', async () => {
+    answer();
+    await openTree();
+    expect(find('tree-row-r1')[0].props.accessibilityState).toEqual({expanded: false});
+    await ReactTestRenderer.act(async () => {
+      find('tree-row-r1')[0].props.onPress();
+    });
+    expect(invokeMainThread).toHaveBeenCalledWith('treeChildren', {viewId: 'm.tree', handle: 'r1'});
+    expect(find('tree-row-c1').length).toBeGreaterThan(0);
+    expect(find('tree-row-r1')[0].props.accessibilityState).toEqual({expanded: true});
+    await ReactTestRenderer.act(async () => {
+      find('tree-row-r1')[0].props.onPress();
+    });
+    expect(find('tree-row-c1')).toHaveLength(0);
+    await ReactTestRenderer.act(async () => {
+      find('tree-row-r1')[0].props.onPress();
+    });
+    expect(invokeMainThread.mock.calls.filter((c: any[]) => c[0] === 'treeChildren' && c[1].handle === 'r1')).toHaveLength(1);
+    expect(find('tree-row-c1').length).toBeGreaterThan(0);
+  });
+
+  test('tapping a row with a command sends treeItemClick; every row is at least 44 high', async () => {
+    answer();
+    await openTree();
+    await ReactTestRenderer.act(async () => {
+      find('tree-row-r2')[0].props.onPress();
+    });
+    expect(invokeMainThread).toHaveBeenCalledWith('treeItemClick', {viewId: 'm.tree', handle: 'r2'});
+    const style = StyleSheet.flatten(find('tree-row-r2')[0].props.style);
+    expect(style.minHeight).toBeGreaterThanOrEqual(44);
+  });
+
+  test('a refresh event reloads the roots and the open nodes; message and title show', async () => {
+    answer();
+    await openTree();
+    await ReactTestRenderer.act(() => {
+      handleTreeViewEvent({type: 'treeViewProvider', viewId: 'm.tree'});
+    });
+    await ReactTestRenderer.act(async () => {
+      find('tree-row-r1')[0].props.onPress();
+    });
+    answer([{handle: 'r3', label: 'New', collapsible: false, hasCommand: false}]);
+    await ReactTestRenderer.act(async () => {
+      handleTreeViewEvent({type: 'treeViewRefresh', viewId: 'm.tree'});
+      handleTreeViewEvent({type: 'treeViewMessage', viewId: 'm.tree', message: 'Nothing here'});
+      handleTreeViewEvent({type: 'treeViewTitle', viewId: 'm.tree', title: 'Renamed'});
+      handleTreeViewEvent({type: 'treeViewBadge', viewId: 'm.tree', badge: 2});
+    });
+    expect(find('tree-row-r3').length).toBeGreaterThan(0);
+    expect(find('tree-row-r1')).toHaveLength(0);
+    expect(find('tree-message')[0].props.children).toBe('Nothing here');
+    expect(find('tree-title')[0].props.children).toBe('Renamed (2)');
+    const asked = invokeMainThread.mock.calls.filter((c: any[]) => c[0] === 'treeChildren' && c[1].handle === 'r1');
+    expect(asked.length).toBeGreaterThanOrEqual(2);
+  });
+
+  test('a failed load shows the error', async () => {
+    invokeMainThread.mockImplementation(async (name: string) => {
+      if (name === 'treeChildren') {
+        throw new Error('no tree');
+      }
+      return null;
+    });
+    await openTree();
+    expect(find('tree-error')[0].props.children).toBe('no tree');
+  });
 });

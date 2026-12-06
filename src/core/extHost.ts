@@ -57,6 +57,8 @@ export type SidecarHooks = {
   onOutput?: (name: string, text: string) => void;
   /** Every sidecar `webview*` event as sent (src/sidecar/webviews.ts); the UI renders from these. */
   onWebview?: (event: {type: string; [key: string]: unknown}) => void;
+  /** Every sidecar `treeView*` event as sent (src/sidecar/treeViews.ts). */
+  onTreeView?: (event: {type: string; [key: string]: unknown}) => void;
 };
 
 const LANG_METHODS = new Set([
@@ -77,12 +79,15 @@ const RPC_METHODS = new Set([
   'resolveWebviewView',
   'postMessageToWebview',
   'disposeWebviewPanel',
+  'treeChildren',
+  'treeItemClick',
+  'treeSetVisible',
   'fallbackInventory',
   'terminalEnv',
 ]);
 
 const RPC_TIMEOUT_MS = 2000;
-/** Resolving a webview view may activate its extension first (onView:<id>). */
+/** Resolving a view (webview or tree) may activate its extension first (onView:<id>). */
 const RESOLVE_VIEW_TIMEOUT_MS = 30000;
 /** Spawn to Initialized, counted after the KTD25 extraction. Measured on the API 34 emulator: see U6 receipt. */
 export const START_TIMEOUT_MS = 15000;
@@ -450,6 +455,10 @@ class ExtHostSupervisor implements IExtHostService {
       this.hooks?.onWebview?.(msg as {type: string});
       return;
     }
+    if (typeof msg.type === 'string' && msg.type.startsWith('treeView')) {
+      this.hooks?.onTreeView?.(msg as {type: string});
+      return;
+    }
     if (msg.type === 'hostRequest' && typeof msg.id === 'number' && typeof msg.name === 'string') {
       void this.answerHostRequest(msg.id, msg.name, msg.args);
       return;
@@ -490,7 +499,7 @@ class ExtHostSupervisor implements IExtHostService {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         resolve(rpcClosed(name));
-      }, name === 'resolveWebviewView' ? RESOLVE_VIEW_TIMEOUT_MS : RPC_TIMEOUT_MS);
+      }, name === 'resolveWebviewView' || name === 'treeChildren' ? RESOLVE_VIEW_TIMEOUT_MS : RPC_TIMEOUT_MS);
       this.pending.set(id, {
         resolve: value => {
           clearTimeout(timer);

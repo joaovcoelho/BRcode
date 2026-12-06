@@ -19,6 +19,7 @@ import {openExternal} from './app';
 import {authConsent, authContinue, authDeviceCode} from './auth';
 import {storageGet, storageSet} from './configuration';
 import {handleWebviewEvent, resetExtWebviews} from './extWebviews';
+import {handleTreeViewEvent, resetTreeViews} from './extTreeViews';
 import {setMarkers} from './markers';
 import {appendOutput} from './output';
 import {secretDelete, secretGet, secretKeys, secretSet} from './secrets';
@@ -86,6 +87,7 @@ export function startExtHost(dto?: Partial<ExtHostStartDTO>): Promise<ExtHostSta
 export async function restartExtHost(): Promise<ExtHostStatusDTO> {
   await stopExtHost();
   resetExtWebviews();
+  resetTreeViews();
   clearProgress();
   clearPrompts();
   return startExtHost();
@@ -142,6 +144,7 @@ export function wireExtHostSidecar(): void {
     onDiagnostics: (uri, items) => setMarkers(uri, items),
     onOutput: (name, text) => appendOutput(name, text),
     onWebview: event => handleWebviewEvent(event),
+    onTreeView: event => handleTreeViewEvent(event),
   };
   const service = getServices().get(IExtHostService);
   service.setHooks(hooks);
