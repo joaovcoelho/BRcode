@@ -156,7 +156,6 @@ export function onEditorMessage(rpc: RPCProtocol, msg: EditorMessage): void {
     showEditor(rpc, msg.uri, key, msg);
     activateTab(rpc, key);
   } else if (msg.type === 'documentClosed') {
-    closeTab(rpc, key);
     if (editor?.uri === key) {
       removeEditor(rpc);
     }
@@ -164,6 +163,7 @@ export function onEditorMessage(rpc: RPCProtocol, msg: EditorMessage): void {
       rpc.getProxy(ExtHostContext.ExtHostDocumentsAndEditors).$acceptDocumentsAndEditorsDelta({removedDocuments: [URI.parse(msg.uri)]});
       forgetDocument(msg.uri);
     }
+    closeTab(rpc, key);
   } else {
     if (msg.type === 'documentDirty') {
       setDirty(rpc, key, msg.dirty === true);
