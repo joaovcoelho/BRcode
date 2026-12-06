@@ -45,7 +45,8 @@ const GROUP_ID = 1;
 /** The shown document, as the uri key the extension host knows it by. */
 let editor: {uri: string} | undefined;
 // shortcut: tabs are the files the app showed, in first-shown order; tabs never shown (restored, untitled) and
-// the app's tab order are unknown here, upgrade when the app sends its tab list.
+// the app's tab order are unknown here, and a restarted sidecar starts empty until the app shows or dirties a
+// file again; upgrade when the app sends its tab list.
 const tabs: string[] = [];
 const dirty = new Set<string>();
 let activeTab: string | undefined;
@@ -76,7 +77,7 @@ function removeEditor(rpc: RPCProtocol): void {
 
 const tabDto = (key: string) => {
   const uri = URI.parse(key);
-  return {id: key, label: uri.path.slice(uri.path.lastIndexOf('/') + 1), input: {kind: TEXT_INPUT, uri}, isActive: key === activeTab, isPinned: true, isPreview: false, isDirty: dirty.has(key)};
+  return {id: key, label: uri.path.slice(uri.path.lastIndexOf('/') + 1), input: {kind: TEXT_INPUT, uri}, isActive: key === activeTab, isPinned: false, isPreview: false, isDirty: dirty.has(key)};
 };
 
 function tabOperation(rpc: RPCProtocol, kind: number, key: string, index: number): void {
@@ -138,10 +139,11 @@ function setDirty(rpc: RPCProtocol, key: string, isDirty: boolean): void {
 export function onEditorMessage(rpc: RPCProtocol, msg: EditorMessage): void {
   startTabs(rpc);
   if (msg.type === 'editor' && msg.uri === null) {
-    activateTab(rpc, undefined);
+    // Editors before tabs, so a tab listener already sees the new activeTextEditor.
     if (editor) {
       removeEditor(rpc);
     }
+    activateTab(rpc, undefined);
     return;
   }
   if (typeof msg.uri !== 'string') {
@@ -149,8 +151,8 @@ export function onEditorMessage(rpc: RPCProtocol, msg: EditorMessage): void {
   }
   const key = URI.parse(msg.uri).toString();
   if (msg.type === 'editor') {
-    activateTab(rpc, key);
     showEditor(rpc, msg.uri, key, msg);
+    activateTab(rpc, key);
   } else if (msg.type === 'documentClosed') {
     closeTab(rpc, key);
     if (editor?.uri === key) {
