@@ -7,6 +7,7 @@
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { FileEntry } from '../../services/vscode-types';
 import type { TaskDTO } from '../../host/tasks';
+import type { CodeActionDTO } from '../monaco/protocol';
 import { COLOR_THEME_IDS } from '../../host/themes';
 import { filterFiles } from '../commands';
 import { LicensesView } from '../LicensesView';
@@ -221,6 +222,23 @@ export function TaskDialog(props: {
           accessibilityLabel={task.label}
         >
           <Text style={shared.menuLabel}>{task.label}</Text>
+        </Pressable>
+      ))}
+    </CardModal>
+  );
+}
+
+export function CodeActionsDialog(props: { actions: CodeActionDTO[]; onClose: (picked?: CodeActionDTO) => void }) {
+  return (
+    <CardModal visible={props.actions.length > 0} onClose={() => props.onClose()} title="Code Actions">
+      {props.actions.map((action) => (
+        <Pressable
+          key={`${action.handle}:${action.cacheId}:${action.index}`}
+          style={shared.menuRow}
+          onPress={() => props.onClose(action)}
+          accessibilityLabel={action.title}
+        >
+          <Text style={shared.menuLabel}>{action.title}</Text>
         </Pressable>
       ))}
     </CardModal>

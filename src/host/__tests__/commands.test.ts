@@ -87,6 +87,8 @@ describe('G-CMD', () => {
       'editor.action.revealDefinition',
       'editor.action.formatDocument',
       'editor.action.rename',
+      'editor.action.quickFix',
+      'editor.action.refactor',
       'workbench.actions.view.problems',
       'workbench.action.output.show',
       'workbench.action.output.clear',

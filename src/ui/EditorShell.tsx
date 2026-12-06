@@ -85,6 +85,7 @@ import { useEditorTabs, useHotExit } from './useEditorTabs';
 import { toggleTerminalPanel, type PanelTabId } from './panelHost';
 import { EditorArea } from './shell/EditorArea';
 import {
+  CodeActionsDialog,
   LicensesDialog,
   NameDialog,
   QuickOpenDialog,
@@ -1140,6 +1141,7 @@ export function EditorShell() {
       <LicensesDialog {...settings.licensesProps} />
       <VsixDialog {...commands.vsixProps} />
       <TaskDialog {...commands.taskProps} />
+      <CodeActionsDialog {...commands.codeActionProps} />
 
       <HoverOverlay {...commands.hoverProps} />
     </View>
