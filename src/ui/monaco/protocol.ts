@@ -81,6 +81,13 @@ export type ProviderDTO = {
   kinds?: string[];
 };
 
+/** One extension decoration type with the ranges it marks; `options` is the vendor IDecorationRenderOptions. */
+export type DecorationDTO = {
+  key: string;
+  options: Record<string, unknown>;
+  ranges: {range: RangeDTO; renderOptions?: Record<string, unknown>}[];
+};
+
 export type HostToWeb =
   // `uri` names the buffer for `bufferText`; `dirty` restores a hot-exit buffer as unsaved.
   | {type: 'load'; text: string; language?: string; uri?: string; dirty?: boolean}
@@ -116,7 +123,9 @@ export type HostToWeb =
   | {type: 'diffClose'}
   // A1: the extension host edits the buffer (one undoable edit) or moves the selection.
   | {type: 'applyEdits'; edits: TextEditDTO[]}
-  | {type: 'setSelection'; range: RangeDTO; reveal: boolean};
+  | {type: 'setSelection'; range: RangeDTO; reveal: boolean}
+  // The full decoration set of the shown document; the page replaces what it drew.
+  | {type: 'decorations'; items: DecorationDTO[]};
 
 export type CompletePosition = {line: number; column: number; uri?: string; text?: string; versionId?: number};
 

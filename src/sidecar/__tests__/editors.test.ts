@@ -61,9 +61,12 @@ const range = (startLine: number, startColumn: number, endLine: number, endColum
 function setup() {
   mockMirrored.clear();
   let mod: any;
+  let decorations: any;
   jest.isolateModules(() => {
     mod = require('../editors');
+    decorations = require('../decorations');
   });
+  const emitted: any[] = [];
   const calls: Call[] = [];
   const tabCalls: Call[] = [];
   const rpc = {
@@ -71,12 +74,15 @@ function setup() {
   };
   const ask = jest.fn(async (..._args: unknown[]): Promise<unknown> => true);
   const log = jest.fn();
-  const h = mod.editorHandlers(ask, () => rpc, log) as Record<string, (...args: any[]) => any>;
+  const h = {
+    ...mod.editorHandlers(ask, () => rpc, log),
+    ...decorations.decorationHandlers((msg: unknown) => emitted.push(msg), mod.isShownEditor),
+  } as Record<string, (...args: any[]) => any>;
   const send = (msg: Record<string, unknown>) => mod.onEditorMessage(rpc, msg);
   const deltas = () => calls.filter(c => c.method === '$acceptDocumentsAndEditorsDelta').map(c => c.args[0]);
   // What the extension host sees: the group model, then one operation per change.
   const tabOps = () => tabCalls.filter(c => c.method === '$acceptTabOperation').map(c => c.args[0]);
-  return {h, send, calls, tabCalls, tabOps, deltas, ask, log};
+  return {h, send, calls, tabCalls, tabOps, deltas, ask, log, emitted};
 }
 
 test('a new active tab adds the editor with its selection', () => {
@@ -309,9 +315,67 @@ describe('MainThreadTextEditors', () => {
     }
   });
 
-  test('decorations and options answer undefined', () => {
+  test('options answer undefined', () => {
     const {h} = setup();
-    expect(h['MainThreadTextEditors.$trySetDecorations']('brcode-editor-1', 'k', [])).toBeUndefined();
     expect(h['MainThreadTextEditors.$trySetOptions']('brcode-editor-1', {})).toBeUndefined();
+  });
+});
+
+describe('text editor decorations', () => {
+  const ID = 'brcode-editor-1';
+  const options = {backgroundColor: 'red', after: {contentText: 'x'}};
+  const decorated = (h: Record<string, (...args: any[]) => any>, send: (m: Record<string, unknown>) => void) => {
+    send({type: 'editor', uri: 'file:///w/a.ts'});
+    h['MainThreadTextEditors.$registerTextEditorDecorationType']('ext', 'k1', options);
+  };
+  const first = {range: {startLineNumber: 1, startColumn: 2, endLineNumber: 1, endColumn: 4}, renderOptions: {after: {contentText: 'e'}}};
+  const set = {items: [{key: 'k1', options, ranges: [{range: range(1, 2, 1, 4), renderOptions: {after: {contentText: 'e'}}}]}]};
+
+  test('registering a type and setting ranges sends the set for the shown document', () => {
+    const {h, send, emitted} = setup();
+    decorated(h, send);
+    h['MainThreadTextEditors.$trySetDecorations'](ID, 'k1', [first]);
+    expect(emitted).toEqual([{type: 'decorations', ...set}]);
+  });
+
+  test('fast ranges decode to the same set', () => {
+    const {h, send, emitted} = setup();
+    decorated(h, send);
+    h['MainThreadTextEditors.$trySetDecorationsFast'](ID, 'k1', [1, 2, 1, 4, 3, 1, 3, 9]);
+    expect(emitted[0].items[0].ranges).toEqual([{range: range(1, 2, 1, 4)}, {range: range(3, 1, 3, 9)}]);
+  });
+
+  test('removing the type clears its ranges, and empty ranges clear a set', () => {
+    const {h, send, emitted} = setup();
+    decorated(h, send);
+    h['MainThreadTextEditors.$trySetDecorations'](ID, 'k1', [first]);
+    h['MainThreadTextEditors.$trySetDecorations'](ID, 'k1', []);
+    h['MainThreadTextEditors.$trySetDecorations'](ID, 'k1', [first]);
+    h['MainThreadTextEditors.$removeTextEditorDecorationType']('k1');
+    expect(emitted.map(m => m.items.length)).toEqual([1, 0, 1, 0]);
+    h['MainThreadTextEditors.$trySetDecorations'](ID, 'k1', [first]);
+    expect(emitted).toHaveLength(4);
+  });
+
+  test('another editor id or no shown editor is ignored', () => {
+    const {h, send, emitted} = setup();
+    h['MainThreadTextEditors.$registerTextEditorDecorationType']('ext', 'k1', options);
+    h['MainThreadTextEditors.$trySetDecorations'](ID, 'k1', [first]);
+    send({type: 'editor', uri: 'file:///w/a.ts'});
+    h['MainThreadTextEditors.$trySetDecorations']('other', 'k1', [first]);
+    expect(emitted).toEqual([]);
+  });
+
+  test('showing another document or none drops the decorations of the old one', () => {
+    const {h, send, emitted} = setup();
+    decorated(h, send);
+    h['MainThreadTextEditors.$trySetDecorations'](ID, 'k1', [first]);
+    send({type: 'editor', uri: 'file:///w/a.ts', selection: range(1, 1, 1, 2)});
+    expect(emitted).toHaveLength(1);
+    send({type: 'editor', uri: 'file:///w/b.ts'});
+    expect(emitted[1]).toEqual({type: 'decorations', items: []});
+    h['MainThreadTextEditors.$trySetDecorations'](ID, 'k1', [first]);
+    send({type: 'editor', uri: null});
+    expect(emitted.map(m => m.items.length)).toEqual([1, 0, 1, 0]);
   });
 });

@@ -442,6 +442,77 @@ require(['vs/editor/editor.main'], function () {
       };
     }));
   }
+  // Extension decorations: one CSS class per distinct style, injected once. Values are checked so a
+  // style cannot close its rule or load a resource.
+  var decorationSheet = document.createElement('style');
+  document.head.appendChild(decorationSheet);
+  var decorationClasses = {};
+  var decorationCollection = editor.createDecorationsCollection([]);
+  // shortcut: a few fixed dark-theme colors stand in for ThemeColor ids and other ids are skipped; upgrade with a theme service.
+  var themeColors = {
+    'editorError.foreground': '#f14c4c',
+    'editorWarning.foreground': '#cca700',
+    'editorInfo.foreground': '#3794ff',
+    'editorHint.foreground': '#eeeeee',
+    'editorCodeLens.foreground': '#999999',
+    'editorLineNumber.foreground': '#858585',
+    'editor.findMatchHighlightBackground': 'rgba(234,92,0,0.33)',
+    'editor.wordHighlightBackground': 'rgba(87,87,87,0.72)',
+    'editor.selectionHighlightBackground': 'rgba(173,214,255,0.15)'
+  };
+  var BOX_STYLE = [['backgroundColor', 'background-color'], ['border', 'border'], ['borderColor', 'border-color'], ['borderRadius', 'border-radius'], ['borderStyle', 'border-style'], ['borderWidth', 'border-width'], ['outline', 'outline'], ['outlineColor', 'outline-color'], ['outlineStyle', 'outline-style'], ['outlineWidth', 'outline-width']];
+  var TEXT_STYLE = [['color', 'color'], ['fontStyle', 'font-style'], ['fontWeight', 'font-weight'], ['textDecoration', 'text-decoration'], ['opacity', 'opacity'], ['letterSpacing', 'letter-spacing'], ['cursor', 'cursor']];
+  var CONTENT_STYLE = BOX_STYLE.concat(TEXT_STYLE, [['margin', 'margin'], ['padding', 'padding']]);
+  function cssValue(v) {
+    if (v && typeof v === 'object') { v = themeColors[v.id]; }
+    if (typeof v !== 'string' || v.length > 200 || /[;{}<>"'@*]/.test(v) || v.indexOf(String.fromCharCode(92)) !== -1) { return null; }
+    var lower = v.toLowerCase();
+    return lower.indexOf('url') !== -1 || lower.indexOf('expression') !== -1 || lower.indexOf('import') !== -1 ? null : v;
+  }
+  function declarations(o, props) {
+    return props.map(function (p) {
+      var v = cssValue(o[p[0]]);
+      return v ? p[1] + ':' + v + ';' : '';
+    }).join('');
+  }
+  function styleClass(css) {
+    if (!css) { return undefined; }
+    if (!decorationClasses[css]) {
+      decorationClasses[css] = 'brcode-d' + Object.keys(decorationClasses).length;
+      decorationSheet.appendChild(document.createTextNode('.' + decorationClasses[css] + '{' + css + '}'));
+    }
+    return decorationClasses[css];
+  }
+  function sideOf(o, side) {
+    return Object.assign({}, o[side], o.dark && o.dark[side]);
+  }
+  // shortcut: before and after text is Monaco injected text at the range start or end, not a CSS pseudo-element; gutter icons, the overview ruler and hover messages are not drawn.
+  function injectedText(c) {
+    return typeof c.contentText === 'string' ? { content: c.contentText, inlineClassName: styleClass(declarations(c, CONTENT_STYLE)) } : undefined;
+  }
+  function updateExtensionDecorations(items) {
+    var all = [];
+    items.forEach(function (item) {
+      if (!item || !item.options || !Array.isArray(item.ranges)) { return; }
+      var o = Object.assign({}, item.options, item.options.dark);
+      var box = styleClass(declarations(o, BOX_STYLE));
+      var text = styleClass(declarations(o, TEXT_STYLE));
+      item.ranges.forEach(function (entry) {
+        var own = entry.renderOptions || {};
+        all.push({
+          range: monacoRange(entry.range),
+          options: {
+            isWholeLine: o.isWholeLine === true,
+            className: box,
+            inlineClassName: text,
+            before: injectedText(Object.assign({}, sideOf(item.options, 'before'), sideOf(own, 'before'))),
+            after: injectedText(Object.assign({}, sideOf(item.options, 'after'), sideOf(own, 'after')))
+          }
+        });
+      });
+    });
+    decorationCollection.set(all);
+  }
   // SCM diff (U5): inline, read-only, shown over the hidden buffer editor so its model survives.
   var diffEditor = null;
   // The diff editor is created once and never disposed: Monaco binds its shared hover delegate
@@ -586,6 +657,8 @@ require(['vs/editor/editor.main'], function () {
       var target = monacoRange(msg.range);
       editor.setSelection(target);
       if (msg.reveal) { editor.revealRangeInCenterIfOutsideViewport(target); }
+    } else if (msg.type === 'decorations' && Array.isArray(msg.items)) {
+      updateExtensionDecorations(msg.items);
     } else if (msg.type === 'breakpoints' && Array.isArray(msg.lines)) {
       updateBreakpointDecorations(msg.lines.filter(function (line) { return typeof line === 'number'; }));
     }

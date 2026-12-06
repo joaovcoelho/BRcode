@@ -8,7 +8,7 @@ import {createDecorator, getServices} from './instantiation';
 import {contributeCommand, hasCommand, removeCommand} from './commands';
 import {asFileUri, toAbs} from './files';
 import type {MarkerDTO} from './markers';
-import type {ProviderDTO} from '../ui/monaco/protocol';
+import type {DecorationDTO, ProviderDTO} from '../ui/monaco/protocol';
 import type {Spec as ProcSpec} from '../../specs/NativeBRCoreProc';
 import {getPublishedIdentity} from './workspace';
 import {userActed} from '../services/panels';
@@ -58,6 +58,8 @@ export type SidecarHooks = {
   onOutput?: (name: string, text: string) => void;
   /** The full list of formatting, rename and signature help providers; empty when the sidecar is gone. */
   onProviders?: (items: ProviderDTO[]) => void;
+  /** The full decoration set of the shown document; empty when the sidecar is gone (src/sidecar/decorations.ts). */
+  onDecorations?: (items: DecorationDTO[]) => void;
   /** Every sidecar `webview*` event as sent (src/sidecar/webviews.ts); the UI renders from these. */
   onWebview?: (event: {type: string; [key: string]: unknown}) => void;
   /** Every sidecar `treeView*` event as sent (src/sidecar/treeViews.ts). */
@@ -480,6 +482,10 @@ class ExtHostSupervisor implements IExtHostService {
       this.hooks?.onProviders?.(msg.items as ProviderDTO[]);
       return;
     }
+    if (msg.type === 'decorations' && Array.isArray(msg.items)) {
+      this.hooks?.onDecorations?.(msg.items as DecorationDTO[]);
+      return;
+    }
     if (msg.type === 'output' && typeof msg.name === 'string' && typeof msg.text === 'string') {
       this.hooks?.onOutput?.(msg.name, msg.text);
       return;
@@ -588,6 +594,7 @@ class ExtHostSupervisor implements IExtHostService {
     this.diagnosed.forEach(uri => this.hooks?.onDiagnostics?.(uri, []));
     this.diagnosed.clear();
     this.hooks?.onProviders?.([]);
+    this.hooks?.onDecorations?.([]);
   }
 
   private markCrashed(code: number, error?: string): void {

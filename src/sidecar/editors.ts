@@ -17,6 +17,7 @@ import {URI, type UriComponents} from '../../vendor/vscode/src/vs/base/common/ur
 import {ExtHostContext} from '../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol.js';
 import type {RPCProtocol} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/rpcProtocol.js';
 import {applyTextEdits} from './bulkEdits.js';
+import {clearDecorations} from './decorations.js';
 import {forgetDocument, isMirrored, mirroredText, openDocument, syncDocument} from './features.js';
 
 type Ask = (name: string, args: unknown, timeoutMs: number) => Promise<unknown>;
@@ -70,8 +71,12 @@ export function isEditorMessage(type: unknown): boolean {
   return typeof type === 'string' && MESSAGES.has(type);
 }
 
+/** True when id is the editor shown now. */
+export const isShownEditor = (id: string): boolean => id === EDITOR_ID && editor !== undefined;
+
 function removeEditor(rpc: RPCProtocol): void {
   editor = undefined;
+  clearDecorations();
   rpc.getProxy(ExtHostContext.ExtHostDocumentsAndEditors).$acceptDocumentsAndEditorsDelta({removedEditors: [EDITOR_ID], newActiveEditor: null});
 }
 
@@ -188,6 +193,7 @@ function showEditor(rpc: RPCProtocol, raw: string, key: string, msg: EditorMessa
   if (!openDocument(rpc, raw)) {
     return;
   }
+  clearDecorations();
   rpc.getProxy(ExtHostContext.ExtHostDocumentsAndEditors).$acceptDocumentsAndEditorsDelta({
     ...(editor ? {removedEditors: [EDITOR_ID]} : {}),
     addedEditors: [{
@@ -309,11 +315,7 @@ export function editorHandlers(ask: Ask, getRpc: () => RPCProtocol | undefined, 
     'MainThreadTextEditors.$tryRevealRange': (id: string, range: IRange) => select(id, fromIRange(range), true),
     'MainThreadTextEditors.$tryInsertSnippet': (id: string, _version: number, template: string, ranges: readonly IRange[]) =>
       applyEdits(id, ranges.map(range => ({range, text: stripPlaceholders(template)}))),
-    // Decorations and options are a later unit.
+    // Options are a later unit.
     'MainThreadTextEditors.$trySetOptions': none,
-    'MainThreadTextEditors.$trySetDecorations': none,
-    'MainThreadTextEditors.$trySetDecorationsFast': none,
-    'MainThreadTextEditors.$registerTextEditorDecorationType': none,
-    'MainThreadTextEditors.$removeTextEditorDecorationType': none,
   };
 }
