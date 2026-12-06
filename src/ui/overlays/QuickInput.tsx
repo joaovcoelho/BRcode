@@ -29,8 +29,8 @@ function answer<T>(resolve: (v: T | undefined) => void, value: T | undefined): v
 function Card(props: {extensionName: string; reason: string; onDismiss: () => void; header?: React.ReactNode; children: React.ReactNode}) {
   return (
     <SafeModal visible onRequestClose={props.onDismiss}>
-      <Pressable style={styles.scrim} onPress={props.onDismiss}>
-        <Pressable style={styles.card} onPress={() => undefined}>
+      <Pressable style={styles.scrim} onPress={props.onDismiss} accessibilityRole="button" accessibilityLabel={`Dismiss ${props.extensionName}`}>
+        <Pressable style={styles.card} onPress={() => undefined} accessible={false} accessibilityLabel={props.extensionName}>
           {props.header}
           <ExtensionName>{props.extensionName}</ExtensionName>
           <Text style={styles.reason}>{props.reason}</Text>
@@ -92,7 +92,9 @@ function Row(props: {label: string; onPress: () => void; detail?: string; checke
       style={styles.row}
       onPress={props.onPress}
       accessibilityLabel={props.label}
-      {...(props.checked === undefined ? {} : {accessibilityRole: 'checkbox' as const, accessibilityState: {checked: props.checked}})}>
+      {...(props.checked === undefined
+        ? {accessibilityRole: 'button' as const}
+        : {accessibilityRole: 'checkbox' as const, accessibilityState: {checked: props.checked}})}>
       {props.checked === undefined ? null : <View style={[styles.box, props.checked && styles.boxChecked]} />}
       <View style={styles.rowText}>
         <Text style={styles.label}>{props.label}</Text>

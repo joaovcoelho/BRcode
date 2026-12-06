@@ -5,16 +5,17 @@
  */
 
 import React from 'react';
-import {Dimensions, StyleSheet, View} from 'react-native';
+import {StyleSheet, useWindowDimensions, View} from 'react-native';
 import {WebView} from 'react-native-webview';
 
 const AnyWebView = WebView as unknown as React.ComponentType<Record<string, unknown>>;
 
 export function LicensesView() {
+  const {height} = useWindowDimensions();
   // A fixed-height box with a flex WebView: the WebView scrolls the license pages itself, and this
   // pattern mounts reliably inside the card (a bare height on the WebView did not render on Android).
   return (
-    <View style={styles.box}>
+    <View style={{height: Math.round(height * 0.7)}}>
       <AnyWebView
         testID="licenses-webview"
         style={styles.web}
@@ -28,6 +29,5 @@ export function LicensesView() {
 }
 
 const styles = StyleSheet.create({
-  box: {height: Math.round(Dimensions.get('window').height * 0.7)},
   web: {flex: 1, backgroundColor: '#1e1e1e'},
 });

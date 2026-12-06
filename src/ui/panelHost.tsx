@@ -100,6 +100,7 @@ export function PanelHost(props: {
               testID={`panel-tab-${id}`}
               onPress={() => onSelectTab(id)}
               style={[styles.tab, activeTab === id && styles.tabOn]}
+              accessibilityRole="tab"
               accessibilityLabel={PANEL_TAB_LABEL[id]}
               accessibilityState={{selected: activeTab === id}}
             >
@@ -107,7 +108,7 @@ export function PanelHost(props: {
             </Pressable>
           ))}
         </ScrollView>
-        <Pressable onPress={onClose} style={styles.iconBtn} accessibilityLabel="Close panel">
+        <Pressable onPress={onClose} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel="Close panel">
           <Icon name="close" size={18} />
         </Pressable>
       </View>
@@ -143,7 +144,12 @@ export function PanelHost(props: {
                   placeholder="echo hi"
                   placeholderTextColor="#777"
                 />
-                <Pressable onPress={onRun} style={styles.run}>
+                <Pressable
+                  onPress={onRun}
+                  style={styles.run}
+                  accessibilityRole="button"
+                  accessibilityLabel="Run terminal command"
+                >
                   <Text style={styles.runLabel}>Run</Text>
                 </Pressable>
               </>
@@ -153,6 +159,7 @@ export function PanelHost(props: {
                 testID="panel-terminal-restart"
                 onPress={onRestart}
                 style={styles.restart}
+                accessibilityRole="button"
                 accessibilityLabel="Restart terminal"
               >
                 <Text style={styles.runLabel}>Restart</Text>
@@ -173,6 +180,7 @@ export function PanelHost(props: {
                 testID={`panel-problem-${i}`}
                 onPress={() => onProblemPress?.(marker)}
                 style={styles.row}
+                accessibilityRole="button"
                 accessibilityLabel={`${marker.severity} line ${marker.line} ${marker.message}`}
               >
                 <Text style={styles.rowText}>
@@ -216,6 +224,7 @@ export function PanelHost(props: {
                   testID={`panel-test-${item.id}`}
                   onPress={() => onTestPress?.(item)}
                   style={styles.testHit}
+                  accessibilityRole="button"
                   accessibilityLabel={item.label}
                 >
                   <Text style={styles.rowText}>
@@ -227,6 +236,7 @@ export function PanelHost(props: {
                   testID={`panel-test-run-${item.id}`}
                   onPress={() => onRunTest?.(item.id)}
                   style={styles.run}
+                  accessibilityRole="button"
                   accessibilityLabel={`Run ${item.label}`}
                 >
                   <Text style={styles.runLabel}>Run</Text>
