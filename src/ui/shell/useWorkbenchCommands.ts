@@ -30,7 +30,7 @@ import { syncWorkspace } from '../../host/mirror';
 import { clearOutput, getOutput } from '../../host/output';
 import { initScm, refreshScm } from '../../host/scm';
 import { lastTaskError, listTasks, runTask, type TaskDTO } from '../../host/tasks';
-import { getWorkspaceIdentity } from '../../host/workspace';
+import { getWorkspaceIdentity, toFileUri } from '../../host/workspace';
 import { OPEN_FILE_COMMAND_ID, SHOW_EXTENSION_VIEWS_COMMAND_ID, SHOW_PALETTE_COMMAND_ID } from '../../host/workbench';
 import { confirmCode } from '../ExtensionsView';
 import { finishCodeActions, presentCodeActions } from '../codeActions';
@@ -204,6 +204,12 @@ export function useWorkbenchCommands(ctx: Context) {
   // shortcut: a hit in another file keeps the sidecar's file:// mirror uri, as Go to Definition does; map it back when SAF-only workspaces matter.
   const pickSymbol = async (hit: WorkspaceSymbolHit) => {
     setSymbolOpen(false);
+    const current = selectedUriRef.current;
+    // The sidecar names the open file by its file:// mirror; reloading it would replace the unsaved buffer.
+    if (current && toFileUri(current) === hit.uri) {
+      monaco.current?.goto(hit.line);
+      return;
+    }
     await loadFile({uri: hit.uri, name: decodeURIComponent(hit.uri.split('/').pop() ?? '')}, hit.line);
   };
 
