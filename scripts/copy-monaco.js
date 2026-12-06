@@ -215,6 +215,25 @@ require(['vs/editor/editor.main'], function () {
         }
       }];
     }
+    if (p.kind === 'codeAction') {
+      return [monaco.languages.registerCodeActionProvider, {
+        provideCodeActions: function (m, range, context) {
+          if (m !== model) { return undefined; }
+          // The host runs the edit and command itself, so each action only names its place in the list.
+          var ctx = { only: context.only, trigger: context.trigger };
+          return hostFeature('provideCodeActions', { handle: h, range: range, codeContext: ctx }).then(function (list) {
+            if (!list) { return undefined; }
+            return {
+              actions: list.actions.map(function (action, index) {
+                action.command = { id: 'brcode.codeAction', title: action.title, arguments: [h, list.cacheId, index] };
+                return action;
+              }),
+              dispose: function () { hostFeature('releaseCodeActions', { handle: h, cacheId: list.cacheId }); }
+            };
+          });
+        }
+      }, { providedCodeActionKinds: p.kinds }];
+    }
     return [monaco.languages.registerSignatureHelpProvider, {
       signatureHelpTriggerCharacters: p.triggers || [],
       signatureHelpRetriggerCharacters: p.retriggers || [],
@@ -227,13 +246,41 @@ require(['vs/editor/editor.main'], function () {
       }
     }];
   }
+  // Monaco runs this when the user picks a code action; its promise keeps the list alive until the host is done.
+  monaco.editor.registerCommand('brcode.codeAction', function (_accessor, handle, cacheId, index) {
+    return hostFeature('applyCodeAction', { handle: handle, cacheId: cacheId, index: index }, 25000);
+  });
+  // Monaco's own menu closes on touch before a pick lands, so Quick Fix and Refactor list the
+  // actions in the app's pick list: the app asks here, then applies a pick with applyCodeAction.
+  var codeActionProviders = [];
+  function collectCodeActions(only) {
+    var lang = model.getLanguageId();
+    var range = editor.getSelection();
+    var asking = codeActionProviders.filter(function (p) {
+      return p.languages.indexOf(lang) >= 0 || p.languages.indexOf('*') >= 0;
+    }).map(function (p) {
+      return hostFeature('provideCodeActions', { handle: p.handle, range: range, codeContext: { only: only, trigger: 1 } }).then(function (list) {
+        var shown = [];
+        (list ? list.actions : []).forEach(function (a, index) {
+          // As VS Code: a provider may ignore the requested kind, so its other kinds are dropped here.
+          var kind = a.kind || '';
+          if (!a.disabled && (kind === only || kind.indexOf(only + '.') === 0)) {
+            shown.push({ title: a.title, kind: a.kind, isPreferred: a.isPreferred, handle: p.handle, cacheId: list.cacheId, index: index });
+          }
+        });
+        return shown;
+      });
+    });
+    return Promise.all(asking).then(function (lists) { return [].concat.apply([], lists); });
+  }
   function registerProviders(items) {
     hostProviders.forEach(function (d) { d.dispose(); });
     hostProviders = [];
+    codeActionProviders = items.filter(function (p) { return p.kind === 'codeAction'; });
     items.forEach(function (p) {
       var entry = hostProvider(p);
       (p.languages || []).forEach(function (lang) {
-        hostProviders.push(entry[0].call(monaco.languages, lang, entry[1]));
+        hostProviders.push(entry[0].call(monaco.languages, lang, entry[1], entry[2]));
       });
     });
   }
@@ -430,6 +477,8 @@ require(['vs/editor/editor.main'], function () {
     } else if (msg.type === 'action' && typeof msg.id === 'string') {
       var editorAction = editor.getAction(msg.id);
       if (editorAction) { editor.focus(); editorAction.run(); }
+    } else if (msg.type === 'codeActions' && typeof msg.requestId === 'number') {
+      collectCodeActions(msg.only).then(function (items) { post({ type: 'codeActions', requestId: msg.requestId, items: items }); });
     } else if (msg.type === 'replace') {
       var replace = editor.getAction('editor.action.startFindReplaceAction');
       if (replace) { replace.run(); }

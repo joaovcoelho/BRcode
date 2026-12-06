@@ -25,6 +25,8 @@ const LANGUAGE_COMMANDS: Array<CommandDTO> = [
   {id: 'editor.action.revealDefinition', title: 'Go to Definition'},
   {id: 'editor.action.formatDocument', title: 'Format Document'},
   {id: 'editor.action.rename', title: 'Rename Symbol'},
+  {id: 'editor.action.quickFix', title: 'Quick Fix...'},
+  {id: 'editor.action.refactor', title: 'Refactor...'},
 ];
 
 const PANEL_COMMANDS: Array<CommandDTO> = [

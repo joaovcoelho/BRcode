@@ -21,7 +21,13 @@ jest.mock('../../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol',
 type Features = {
   featureHandlers: (emit: (msg: Record<string, unknown>) => void) => Record<string, (...args: any[]) => unknown>;
   isFeatureRequest: (name: string) => boolean;
-  provide: (rpc: unknown, name: string, args: Record<string, unknown>, applyEdit?: (edit: unknown) => Promise<boolean>) => Promise<unknown>;
+  provide: (
+    rpc: unknown,
+    name: string,
+    args: Record<string, unknown>,
+    applyEdit?: (edit: unknown) => Promise<boolean>,
+    runCommand?: (id: string, args: unknown[]) => Promise<unknown>,
+  ) => Promise<unknown>;
 };
 
 const P = 'MainThreadLanguageFeatures.';
@@ -43,11 +49,25 @@ function setup() {
     $resolveRenameLocation: jest.fn(async () => ({range, text: 'old'})),
     $provideSignatureHelp: jest.fn(async () => ({id: 7, signatures: [{label: 'f(a)', parameters: []}], activeSignature: 0, activeParameter: 0})),
     $releaseSignatureHelp: jest.fn(),
+    $provideCodeActions: jest.fn(async () => ({
+      cacheId: 3,
+      actions: [
+        {cacheId: [3, 0], title: 'Fix it', kind: 'quickfix', isPreferred: true, diagnostics: [{message: 'bad'}], edit: {edits: [{resource: {path: 'a.ts'}}]}},
+        {cacheId: [3, 1], title: 'Extract', kind: 'refactor.extract', disabled: 'nothing selected'},
+        {title: 'Old command', command: {id: 'ext.old', title: 'Old command', arguments: ['x']}},
+      ],
+    })),
+    $resolveCodeAction: jest.fn(async () => ({edit: {edits: ['resolved']}, command: {id: 'ext.after', title: 'After'}})),
+    $releaseCodeActions: jest.fn(),
   };
   const stub = new Proxy({}, {get: () => jest.fn()});
   const rpc = {getProxy: (id: string) => (id === 'lf' ? lf : stub)};
-  const ask = (name: string, args: Record<string, unknown> = {}, applyEdit?: (edit: unknown) => Promise<boolean>) =>
-    features.provide(rpc, name, {uri: 'file:///w/a.ts', line: 1, column: 2, text: 'abc', versionId: 1, ...args}, applyEdit);
+  const ask = (
+    name: string,
+    args: Record<string, unknown> = {},
+    applyEdit?: (edit: unknown) => Promise<boolean>,
+    runCommand?: (id: string, args: unknown[]) => Promise<unknown>,
+  ) => features.provide(rpc, name, {uri: 'file:///w/a.ts', line: 1, column: 2, text: 'abc', versionId: 1, ...args}, applyEdit, runCommand);
   return {features, handlers, emit, lf, ask};
 }
 
@@ -86,7 +106,7 @@ describe('provider registration', () => {
 
   test('the new requests are feature requests', () => {
     const {features} = setup();
-    for (const name of ['provideDocumentFormattingEdits', 'provideDocumentRangeFormattingEdits', 'provideOnTypeFormattingEdits', 'provideRenameEdits', 'resolveRenameLocation', 'provideSignatureHelp']) {
+    for (const name of ['provideDocumentFormattingEdits', 'provideDocumentRangeFormattingEdits', 'provideOnTypeFormattingEdits', 'provideRenameEdits', 'resolveRenameLocation', 'provideSignatureHelp', 'provideCodeActions', 'applyCodeAction', 'releaseCodeActions']) {
       expect(features.isFeatureRequest(name)).toBe(true);
     }
   });
@@ -208,5 +228,99 @@ describe('signature help', () => {
     expect(lf.$releaseSignatureHelp).toHaveBeenCalledWith(5, 7);
     await expect(ask('provideSignatureHelp', {handle: 4, context: invoke})).resolves.toBeNull();
     expect(lf.$provideSignatureHelp).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('code actions', () => {
+  const META = {providedKinds: ['quickfix', 'refactor']};
+  const codeContext = {only: 'quickfix', trigger: 1};
+
+  test('registering announces the provider with the kinds it provides', () => {
+    const {handlers, emit} = setup();
+    handlers[`${P}$registerCodeActionSupport`](6, TS, META, 'Ext', 'pub.ext', true);
+    handlers[`${P}$registerCodeActionSupport`](7, TS, {}, 'Ext', 'pub.ext', false);
+    expect(lastProviders(emit).items).toEqual([
+      {handle: 6, kind: 'codeAction', languages: ['typescript'], kinds: ['quickfix', 'refactor']},
+      {handle: 7, kind: 'codeAction', languages: ['typescript']},
+    ]);
+  });
+
+  test('providing passes the range and context and answers Monaco-shaped actions without edits or commands', async () => {
+    const {handlers, lf, ask} = setup();
+    handlers[`${P}$registerCodeActionSupport`](6, TS, META, 'Ext', 'pub.ext', true);
+    const result = (await ask('provideCodeActions', {handle: 6, range, codeContext})) as {cacheId: number; actions: Record<string, unknown>[]};
+    expect(lf.$provideCodeActions.mock.calls[0].slice(0, 5)).toEqual([6, expect.anything(), range, codeContext, expect.anything()]);
+    expect(result).toEqual({
+      cacheId: 3,
+      actions: [
+        {cacheId: [3, 0], title: 'Fix it', kind: 'quickfix', isPreferred: true, diagnostics: [{message: 'bad'}]},
+        {cacheId: [3, 1], title: 'Extract', kind: 'refactor.extract', disabled: 'nothing selected'},
+        {title: 'Old command'},
+      ],
+    });
+  });
+
+  test('a failing, empty or other-kind provider answers null', async () => {
+    const {handlers, lf, ask} = setup();
+    handlers[`${P}$registerCodeActionSupport`](6, TS, META, 'Ext', 'pub.ext', false);
+    handlers[`${P}$registerRenameSupport`](4, TS, false);
+    lf.$provideCodeActions.mockRejectedValueOnce(new Error('boom'));
+    await expect(ask('provideCodeActions', {handle: 6, range, codeContext})).resolves.toBeNull();
+    lf.$provideCodeActions.mockResolvedValueOnce(undefined);
+    await expect(ask('provideCodeActions', {handle: 6, range, codeContext})).resolves.toBeNull();
+    await expect(ask('provideCodeActions', {handle: 4, range, codeContext})).resolves.toBeNull();
+    expect(lf.$provideCodeActions).toHaveBeenCalledTimes(2);
+  });
+
+  test('applying resolves an action without an edit, then applies the edit, then runs the command', async () => {
+    const {handlers, lf, ask} = setup();
+    const order: string[] = [];
+    lf.$resolveCodeAction.mockImplementation(async () => {
+      order.push('resolve');
+      return {edit: {edits: ['resolved']}, command: {id: 'ext.after', title: 'After', arguments: [1]}};
+    });
+    const applyEdit = jest.fn(async () => (order.push('edit'), true));
+    const runCommand = jest.fn(async () => order.push('command'));
+    handlers[`${P}$registerCodeActionSupport`](6, TS, META, 'Ext', 'pub.ext', true);
+    await ask('provideCodeActions', {handle: 6, range, codeContext});
+    await expect(ask('applyCodeAction', {handle: 6, cacheId: 3, index: 1}, applyEdit, runCommand)).resolves.toBe(true);
+    expect(order).toEqual(['resolve', 'edit', 'command']);
+    expect(lf.$resolveCodeAction.mock.calls[0].slice(0, 2)).toEqual([6, [3, 1]]);
+    expect(applyEdit).toHaveBeenCalledWith({edits: ['resolved']});
+    expect(runCommand).toHaveBeenCalledWith('ext.after', [1]);
+  });
+
+  test('an action that already has its edit is not resolved; an old-style command runs with its arguments', async () => {
+    const {handlers, lf, ask} = setup();
+    const applyEdit = jest.fn(async () => true);
+    const runCommand = jest.fn(async () => undefined);
+    handlers[`${P}$registerCodeActionSupport`](6, TS, META, 'Ext', 'pub.ext', true);
+    await ask('provideCodeActions', {handle: 6, range, codeContext});
+    await expect(ask('applyCodeAction', {handle: 6, cacheId: 3, index: 0}, applyEdit, runCommand)).resolves.toBe(true);
+    expect(applyEdit).toHaveBeenCalledWith({edits: [{resource: {path: 'a.ts'}}]});
+    expect(runCommand).not.toHaveBeenCalled();
+    await expect(ask('applyCodeAction', {handle: 6, cacheId: 3, index: 2}, applyEdit, runCommand)).resolves.toBe(true);
+    expect(runCommand).toHaveBeenCalledWith('ext.old', ['x']);
+    expect(lf.$resolveCodeAction).not.toHaveBeenCalled();
+  });
+
+  test('a failed edit skips the command; a failed command or an unknown action answers false', async () => {
+    const {handlers, ask} = setup();
+    const runCommand = jest.fn(async () => Promise.reject(new Error('boom')));
+    handlers[`${P}$registerCodeActionSupport`](6, TS, META, 'Ext', 'pub.ext', false);
+    await ask('provideCodeActions', {handle: 6, range, codeContext});
+    await expect(ask('applyCodeAction', {handle: 6, cacheId: 3, index: 0}, jest.fn(async () => false), runCommand)).resolves.toBe(false);
+    await expect(ask('applyCodeAction', {handle: 6, cacheId: 3, index: 2}, undefined, runCommand)).resolves.toBe(false);
+    expect(runCommand).toHaveBeenCalledTimes(1);
+    await expect(ask('applyCodeAction', {handle: 6, cacheId: 3, index: 9})).resolves.toBe(false);
+  });
+
+  test('releasing frees the host cache and forgets the list', async () => {
+    const {handlers, lf, ask} = setup();
+    handlers[`${P}$registerCodeActionSupport`](6, TS, META, 'Ext', 'pub.ext', false);
+    await ask('provideCodeActions', {handle: 6, range, codeContext});
+    await expect(ask('releaseCodeActions', {handle: 6, cacheId: 3})).resolves.toBeNull();
+    expect(lf.$releaseCodeActions).toHaveBeenCalledWith(6, 3);
+    await expect(ask('applyCodeAction', {handle: 6, cacheId: 3, index: 0})).resolves.toBe(false);
   });
 });

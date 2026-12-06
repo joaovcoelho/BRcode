@@ -362,13 +362,18 @@ async function applyDelta(msg: {disabledExtensionIds?: unknown}): Promise<void> 
   }
 }
 
-/** A provider's WorkspaceEdit DTO (a rename) goes through the same service as workspace.applyEdit. */
+/** A provider's WorkspaceEdit DTO (a rename or code action) goes through the same service as workspace.applyEdit. */
 function applyWorkspaceEdit(dto: unknown): Promise<boolean> {
   return storage!.instantiation.invokeFunction(accessor => {
     const bulkEdits = accessor.get(IBulkEditService);
     const edit = reviveWorkspaceEditDto(dto as never, accessor.get(IUriIdentityService));
     return bulkEdits.apply(edit).then(result => result.isApplied);
   });
+}
+
+async function executeCommand(id: string, args: unknown[] = []): Promise<unknown> {
+  await rpc!.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(`onCommand:${id}`, 0 /* ActivationKind.Normal */);
+  return rpc!.getProxy(ExtHostContext.ExtHostCommands).$executeContributedCommand(id, ...args);
 }
 
 async function handleRpc(msg: {id: number; name: string; args?: unknown}): Promise<void> {
@@ -381,7 +386,7 @@ async function handleRpc(msg: {id: number; name: string; args?: unknown}): Promi
       throw new Error('extension host not ready');
     }
     if (isFeatureRequest(msg.name)) {
-      emit({type: 'rpcResult', id: msg.id, result: (await provide(rpc, msg.name, msg.args as never, applyWorkspaceEdit)) ?? null});
+      emit({type: 'rpcResult', id: msg.id, result: (await provide(rpc, msg.name, msg.args as never, applyWorkspaceEdit, executeCommand)) ?? null});
       return;
     }
     if (msg.name === 'quickInputEvent') {
@@ -423,8 +428,7 @@ async function handleRpc(msg: {id: number; name: string; args?: unknown}): Promi
     }
     const id = typeof msg.args === 'string' ? msg.args : String((msg.args as {id?: unknown})?.id);
     const args = (msg.args as {args?: unknown})?.args;
-    await rpc.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(`onCommand:${id}`, 0 /* ActivationKind.Normal */);
-    const result = await rpc.getProxy(ExtHostContext.ExtHostCommands).$executeContributedCommand(id, ...(Array.isArray(args) ? args : []));
+    const result = await executeCommand(id, Array.isArray(args) ? args : []);
     emit({type: 'rpcResult', id: msg.id, result: result === undefined ? null : result});
   } catch (err) {
     emit({type: 'rpcError', id: msg.id, error: err instanceof Error ? err.message : String(err)});
