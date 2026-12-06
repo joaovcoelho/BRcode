@@ -26,10 +26,10 @@ import {ExtHostContext, type ICodeActionDto} from '../../vendor/vscode/src/vs/wo
 import type {RPCProtocol} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/rpcProtocol.js';
 
 type Json = Record<string, unknown>;
-type PageKind = 'formatDocument' | 'formatRange' | 'formatOnType' | 'rename' | 'signatureHelp' | 'codeAction' | 'references' | 'documentHighlight';
+type PageKind = 'formatDocument' | 'formatRange' | 'formatOnType' | 'rename' | 'signatureHelp' | 'codeAction' | 'references' | 'documentHighlight' | 'documentSymbol' | 'foldingRange' | 'documentLink';
 type Kind = 'completion' | 'hover' | 'definition' | PageKind;
 type Provider = {kind: Kind; selector: any; triggers?: string[]; retriggers?: string[]; kinds?: string[]; resolves?: boolean};
-const PAGE_KINDS = new Set<Kind>(['formatDocument', 'formatRange', 'formatOnType', 'rename', 'signatureHelp', 'codeAction', 'references', 'documentHighlight']);
+const PAGE_KINDS = new Set<Kind>(['formatDocument', 'formatRange', 'formatOnType', 'rename', 'signatureHelp', 'codeAction', 'references', 'documentHighlight', 'documentSymbol', 'foldingRange', 'documentLink']);
 type Doc = {text: string; versionId: number; languageId: string};
 
 // Under the Hermes RPC timeout (2 s), so a hanging provider cannot sink the others' answers.
@@ -137,6 +137,9 @@ export function featureHandlers(emit: (msg: Json) => void): Record<string, (...a
     'MainThreadLanguageFeatures.$registerDefinitionSupport': register('definition'),
     'MainThreadLanguageFeatures.$registerReferenceSupport': register('references'),
     'MainThreadLanguageFeatures.$registerDocumentHighlightProvider': register('documentHighlight'),
+    'MainThreadLanguageFeatures.$registerDocumentSymbolProvider': register('documentSymbol'),
+    'MainThreadLanguageFeatures.$registerFoldingRangeProvider': register('foldingRange'),
+    'MainThreadLanguageFeatures.$registerDocumentLinkProvider': register('documentLink'),
     'MainThreadLanguageFeatures.$registerNavigateTypeSupport': (handle: number) => {
       symbolProviders.add(handle);
     },
@@ -314,6 +317,9 @@ const FEATURES = new Set([
   'releaseCodeActions',
   'provideReferences',
   'provideDocumentHighlights',
+  'provideDocumentSymbols',
+  'provideFoldingRanges',
+  'provideDocumentLinks',
 ]);
 
 export function isFeatureRequest(name: string): boolean {
@@ -408,6 +414,22 @@ async function providePageFeature(
   if (name === 'provideDocumentHighlights') {
     return ((await withTimeout(lf.$provideDocumentHighlights(handle, uri, pos, none))) ?? []).map(h => ({range: h.range, kind: h.kind}));
   }
+  if (name === 'provideDocumentSymbols') {
+    return (await withTimeout(lf.$provideDocumentSymbols(handle, uri, none))) ?? [];
+  }
+  if (name === 'provideFoldingRanges') {
+    // The extension host already made the lines 1-based, as Monaco wants them.
+    const ranges = (await withTimeout(lf.$provideFoldingRanges(handle, uri, {}, none))) ?? [];
+    return ranges.map(r => ({start: r.start, end: r.end, ...(r.kind ? {kind: r.kind.value} : {})}));
+  }
+  if (name === 'provideDocumentLinks') {
+    const list = await withTimeout(lf.$provideDocumentLinks(handle, uri, none));
+    if (list?.cacheId !== undefined) {
+      lf.$releaseDocumentLinks(handle, list.cacheId);
+    }
+    // shortcut: links are not resolved, so one without a url is dropped, add resolve when a provider needs it.
+    return (list?.links ?? []).flatMap(l => (l.url ? [{range: l.range, url: typeof l.url === 'string' ? l.url : URI.revive(l.url).toString()}] : []));
+  }
   if (name === 'applyCodeAction') {
     const action = codeActionLists.get(listKey(handle, args.cacheId))?.[args.index as number];
     if (!action) {
@@ -458,6 +480,9 @@ const PAGE_FEATURES = new Map<string, PageKind>([
   ['releaseCodeActions', 'codeAction'],
   ['provideReferences', 'references'],
   ['provideDocumentHighlights', 'documentHighlight'],
+  ['provideDocumentSymbols', 'documentSymbol'],
+  ['provideFoldingRanges', 'foldingRange'],
+  ['provideDocumentLinks', 'documentLink'],
 ]);
 
 /** Answers a language feature request; never throws, a failing provider contributes nothing. */

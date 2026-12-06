@@ -67,6 +67,15 @@ function setup() {
       {uri: elsewhere, range},
     ]),
     $provideDocumentHighlights: jest.fn(async () => [{range, kind: 2}]),
+    $provideDocumentSymbols: jest.fn(async () => [
+      {name: 'Outer', detail: '', kind: 4, tags: [], range, selectionRange: range, children: [{name: 'inner', detail: 'x', kind: 5, tags: [1], range, selectionRange: range}]},
+    ]),
+    $provideFoldingRanges: jest.fn(async () => [{start: 3, end: 7, kind: {value: 'comment'}}, {start: 9, end: 12}]),
+    $provideDocumentLinks: jest.fn(async () => ({
+      cacheId: 4,
+      links: [{range, url: {toString: (): string => 'https://example.com'}}, {range, url: 'https://plain.example'}, {range}],
+    })),
+    $releaseDocumentLinks: jest.fn(),
   };
   const stub = new Proxy({}, {get: () => jest.fn()});
   const rpc = {getProxy: (id: string) => (id === 'lf' ? lf : stub)};
@@ -114,7 +123,7 @@ describe('provider registration', () => {
 
   test('the new requests are feature requests', () => {
     const {features} = setup();
-    for (const name of ['provideDocumentFormattingEdits', 'provideDocumentRangeFormattingEdits', 'provideOnTypeFormattingEdits', 'provideRenameEdits', 'resolveRenameLocation', 'provideSignatureHelp', 'provideCodeActions', 'applyCodeAction', 'releaseCodeActions', 'provideReferences', 'provideDocumentHighlights']) {
+    for (const name of ['provideDocumentFormattingEdits', 'provideDocumentRangeFormattingEdits', 'provideOnTypeFormattingEdits', 'provideRenameEdits', 'resolveRenameLocation', 'provideSignatureHelp', 'provideCodeActions', 'applyCodeAction', 'releaseCodeActions', 'provideReferences', 'provideDocumentHighlights', 'provideDocumentSymbols', 'provideFoldingRanges', 'provideDocumentLinks']) {
       expect(features.isFeatureRequest(name)).toBe(true);
     }
   });
@@ -371,5 +380,92 @@ describe('references and document highlights', () => {
     await expect(ask('provideReferences', {handle: 9})).resolves.toBeNull();
     await expect(ask('provideDocumentHighlights', {handle: 8})).resolves.toBeNull();
     await expect(ask('provideReferences', {})).resolves.toBeNull();
+  });
+});
+
+describe('document symbols', () => {
+  test('registering announces the kind with its languages', () => {
+    const {handlers, emit} = setup();
+    handlers[`${P}$registerDocumentSymbolProvider`](10, TS, 'Ext');
+    expect(lastProviders(emit).items).toEqual([{handle: 10, kind: 'documentSymbol', languages: ['typescript']}]);
+  });
+
+  test('the symbol tree is answered as the extension host built it', async () => {
+    const {handlers, lf, ask} = setup();
+    handlers[`${P}$registerDocumentSymbolProvider`](10, TS, 'Ext');
+    const tree = (await ask('provideDocumentSymbols', {handle: 10})) as {name: string; children: {name: string; tags: number[]}[]}[];
+    expect(tree).toHaveLength(1);
+    expect(tree[0]).toMatchObject({name: 'Outer', kind: 4, range, selectionRange: range});
+    expect(tree[0].children[0]).toMatchObject({name: 'inner', detail: 'x', tags: [1]});
+    expect(lf.$provideDocumentSymbols.mock.calls[0][0]).toBe(10);
+  });
+
+  test('a failing, empty or other-kind provider answers nothing', async () => {
+    const {handlers, lf, ask} = setup();
+    handlers[`${P}$registerDocumentSymbolProvider`](10, TS, 'Ext');
+    handlers[`${P}$registerFoldingRangeProvider`](11, TS, 'x.y', undefined);
+    lf.$provideDocumentSymbols.mockRejectedValueOnce(new Error('boom'));
+    await expect(ask('provideDocumentSymbols', {handle: 10})).resolves.toEqual([]);
+    lf.$provideDocumentSymbols.mockResolvedValueOnce(undefined);
+    await expect(ask('provideDocumentSymbols', {handle: 10})).resolves.toEqual([]);
+    await expect(ask('provideDocumentSymbols', {handle: 11})).resolves.toBeNull();
+  });
+});
+
+describe('folding ranges', () => {
+  test('registering announces the kind, ignoring the extension id and event handle', () => {
+    const {handlers, emit} = setup();
+    handlers[`${P}$registerFoldingRangeProvider`](11, TS, 'x.y', 5);
+    expect(lastProviders(emit).items).toEqual([{handle: 11, kind: 'foldingRange', languages: ['typescript']}]);
+  });
+
+  test('the extension host lines are already 1-based and pass through unchanged, with the kind as its value', async () => {
+    const {handlers, lf, ask} = setup();
+    handlers[`${P}$registerFoldingRangeProvider`](11, TS, 'x.y', undefined);
+    await expect(ask('provideFoldingRanges', {handle: 11})).resolves.toEqual([{start: 3, end: 7, kind: 'comment'}, {start: 9, end: 12}]);
+    expect(lf.$provideFoldingRanges.mock.calls[0][2]).toEqual({});
+  });
+
+  test('a failing, empty or other-kind provider answers nothing', async () => {
+    const {handlers, lf, ask} = setup();
+    handlers[`${P}$registerFoldingRangeProvider`](11, TS, 'x.y', undefined);
+    handlers[`${P}$registerDocumentSymbolProvider`](10, TS, 'Ext');
+    lf.$provideFoldingRanges.mockRejectedValueOnce(new Error('boom'));
+    await expect(ask('provideFoldingRanges', {handle: 11})).resolves.toEqual([]);
+    lf.$provideFoldingRanges.mockResolvedValueOnce(undefined);
+    await expect(ask('provideFoldingRanges', {handle: 11})).resolves.toEqual([]);
+    await expect(ask('provideFoldingRanges', {handle: 10})).resolves.toBeNull();
+  });
+});
+
+describe('document links', () => {
+  test('registering announces the kind, ignoring the resolve flag', () => {
+    const {handlers, emit} = setup();
+    handlers[`${P}$registerDocumentLinkProvider`](12, TS, true);
+    expect(lastProviders(emit).items).toEqual([{handle: 12, kind: 'documentLink', languages: ['typescript']}]);
+  });
+
+  test('links answer range and url string, drop links without a url and release the cache', async () => {
+    const {handlers, lf, ask} = setup();
+    handlers[`${P}$registerDocumentLinkProvider`](12, TS, true);
+    await expect(ask('provideDocumentLinks', {handle: 12})).resolves.toEqual([
+      {range, url: 'https://example.com'},
+      {range, url: 'https://plain.example'},
+    ]);
+    expect(lf.$releaseDocumentLinks).toHaveBeenCalledWith(12, 4);
+  });
+
+  test('a list without a cache id releases nothing; a failing, empty or other-kind provider answers nothing', async () => {
+    const {handlers, lf, ask} = setup();
+    handlers[`${P}$registerDocumentLinkProvider`](12, TS, false);
+    handlers[`${P}$registerFoldingRangeProvider`](11, TS, 'x.y', undefined);
+    lf.$provideDocumentLinks.mockResolvedValueOnce({links: [{range, url: 'https://a.example'}]});
+    await expect(ask('provideDocumentLinks', {handle: 12})).resolves.toEqual([{range, url: 'https://a.example'}]);
+    expect(lf.$releaseDocumentLinks).not.toHaveBeenCalled();
+    lf.$provideDocumentLinks.mockRejectedValueOnce(new Error('boom'));
+    await expect(ask('provideDocumentLinks', {handle: 12})).resolves.toEqual([]);
+    lf.$provideDocumentLinks.mockResolvedValueOnce(undefined);
+    await expect(ask('provideDocumentLinks', {handle: 12})).resolves.toEqual([]);
+    await expect(ask('provideDocumentLinks', {handle: 11})).resolves.toBeNull();
   });
 });

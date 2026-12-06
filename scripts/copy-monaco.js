@@ -252,6 +252,33 @@ require(['vs/editor/editor.main'], function () {
         }
       }];
     }
+    if (p.kind === 'documentSymbol') {
+      return [monaco.languages.registerDocumentSymbolProvider, {
+        displayName: 'Extension',
+        provideDocumentSymbols: function (m) {
+          return m === model ? hostFeature('provideDocumentSymbols', { handle: h }).then(function (list) { return list || undefined; }) : undefined;
+        }
+      }];
+    }
+    if (p.kind === 'foldingRange') {
+      return [monaco.languages.registerFoldingRangeProvider, {
+        provideFoldingRanges: function (m) {
+          if (m !== model) { return undefined; }
+          return hostFeature('provideFoldingRanges', { handle: h }).then(function (list) {
+            return (list || []).map(function (r) {
+              return { start: r.start, end: r.end, kind: r.kind ? monaco.languages.FoldingRangeKind.fromValue(r.kind) : undefined };
+            });
+          });
+        }
+      }];
+    }
+    if (p.kind === 'documentLink') {
+      return [monaco.languages.registerLinkProvider, {
+        provideLinks: function (m) {
+          return m === model ? hostFeature('provideDocumentLinks', { handle: h }).then(function (list) { return { links: list || [] }; }) : undefined;
+        }
+      }];
+    }
     return [monaco.languages.registerSignatureHelpProvider, {
       signatureHelpTriggerCharacters: p.triggers || [],
       signatureHelpRetriggerCharacters: p.retriggers || [],

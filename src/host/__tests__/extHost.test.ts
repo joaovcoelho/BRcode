@@ -160,6 +160,12 @@ describe('G-EH', () => {
     }
   });
 
+  test('invokeMainThread routes symbol, folding and link requests to the sidecar', async () => {
+    for (const name of ['provideDocumentSymbols', 'provideFoldingRanges', 'provideDocumentLinks']) {
+      await invokeMainThread(name, {uri: 'file:///a.ts'});
+    }
+  });
+
   test('invokeMainThread MainThreadDebugService rejects NotImplemented', async () => {
     await expect(invokeMainThread('MainThreadDebugService')).rejects.toMatchObject({
       name: 'NotImplemented',
