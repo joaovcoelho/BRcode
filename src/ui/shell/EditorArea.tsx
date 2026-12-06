@@ -20,6 +20,7 @@ import { SyncConflictToast } from '../SyncStatus';
 import type { Tab } from '../useEditorTabs';
 import { WelcomeEditor } from '../WelcomeEditor';
 import { shared } from './styles';
+import { ToastStack } from './ToastStack';
 
 type Props = {
   tokens: ChromeTokens;
@@ -33,7 +34,8 @@ type Props = {
   dirtyBuffers: Record<string, HotExitDirty>;
   stale: Record<string, true>;
   error: string | null;
-  status: string;
+  toasts: string[];
+  onDismissToast: (text: string) => void;
   activeWebview: WebviewDTO | null;
   saveArmed: boolean;
   onCloseDiff: () => void;
@@ -68,7 +70,8 @@ export function EditorArea({
   dirtyBuffers,
   stale,
   error,
-  status,
+  toasts,
+  onDismissToast,
   activeWebview,
   saveArmed,
   onCloseDiff,
@@ -191,11 +194,7 @@ export function EditorArea({
           />
         )}
       </View>
-      {status ? (
-        <Text testID="status-toast" style={styles.toast} numberOfLines={3}>
-          {status}
-        </Text>
-      ) : null}
+      <ToastStack toasts={toasts} onDismiss={onDismissToast} />
       <SyncConflictToast onOpen={onOpenConflict} />
     </View>
   );
@@ -203,20 +202,6 @@ export function EditorArea({
 
 const styles = StyleSheet.create({
   editorCol: { flex: 1, minWidth: 0 },
-  toast: {
-    position: 'absolute',
-    top: 8,
-    left: 12,
-    right: 12,
-    color: '#fff',
-    backgroundColor: '#252526',
-    borderLeftWidth: 3,
-    borderLeftColor: '#007acc',
-    borderRadius: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    elevation: 6,
-  },
   banner: {
     flexDirection: 'row',
     flexWrap: 'wrap',
