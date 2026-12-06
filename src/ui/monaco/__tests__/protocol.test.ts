@@ -311,6 +311,8 @@ describe('monaco protocol', () => {
       expect(html).toContain("hostFeature('releaseCodeActions'");
       // A code lens only names itself: the host runs its command.
       expect(html).toContain("monaco.editor.registerCommand('brcode.codeLens'");
+      // A finger tap on a lens is replayed as the mouse press Monaco runs lenses on.
+      expect(html).toContain("lens.closest('.codelens-decoration a')");
       expect(html).toContain("hostFeature('runCodeLens'");
       expect(html).toContain("hostFeature('resolveCodeLens'");
       expect(html).toContain("hostFeature('releaseCodeLenses'");
