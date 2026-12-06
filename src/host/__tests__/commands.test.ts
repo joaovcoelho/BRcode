@@ -85,6 +85,8 @@ describe('G-CMD', () => {
       'brcode.marketplace.stayOffline',
       'editor.action.showHover',
       'editor.action.revealDefinition',
+      'editor.action.goToReferences',
+      'editor.action.quickOutline',
       'editor.action.formatDocument',
       'editor.action.rename',
       'editor.action.quickFix',
@@ -110,6 +112,15 @@ describe('G-CMD', () => {
       'brcode.syncWorkspace',
       'brcode.deviceCheck',
     ]);
+  });
+
+  test('listCommands titles the navigation actions for the palette', () => {
+    expect(listCommands()).toEqual(
+      expect.arrayContaining([
+        {id: 'editor.action.goToReferences', title: 'Go to References'},
+        {id: 'editor.action.quickOutline', title: 'Go to Symbol in Editor'},
+      ]),
+    );
   });
 
   test('executeCommand save invokes the AndroidFileService write bridge', async () => {
