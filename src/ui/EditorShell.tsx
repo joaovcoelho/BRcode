@@ -9,30 +9,18 @@ import {
   Alert,
   BackHandler,
   PanResponder,
-  Pressable,
-  ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createFileService } from '../services/HeadlessHost';
-import { SyncConflictToast, SyncStatus } from './SyncStatus';
-import { StatusEntries } from './StatusEntries';
 import { useWorkspaceStore } from '../services/workspaceStore';
 import type { FileEntry } from '../services/vscode-types';
-import {
-  SAVE_FILE_COMMAND_ID,
-  bindCommand,
-  executeCommand,
-  listCommands,
-  setSaveBridge,
-} from '../host/commands';
+import { SAVE_FILE_COMMAND_ID, executeCommand } from '../host/commands';
 import { list, read, type FileEntryDTO } from '../host/files';
 import { getMirrorStatus, subscribeMirror, syncWorkspace } from '../host/mirror';
-import { searchFiles } from '../host/search';
 import {
   closeFolder as unpublishFolder,
   getWorkspaceIdentity,
@@ -41,15 +29,7 @@ import {
   toFileUri,
 } from '../host/workspace';
 import { isUntitled, openUntitled, saveActive } from '../host/workingCopy';
-import { getConfiguration, updateConfiguration } from '../host/configuration';
-import {
-  contributedLanguage,
-  installExtension,
-  customEditorPatterns,
-} from '../host/extensions';
-import { setMarketplaceConsent } from '../host/marketplace';
-import { ExtensionsView, confirmCode } from './ExtensionsView';
-import { RestartExtHostAction, WebviewViewsPane } from './WebviewViewsPane';
+import { contributedLanguage, customEditorPatterns } from '../host/extensions';
 import {
   createWebview,
   customEditorHtml,
@@ -57,86 +37,20 @@ import {
   matchesCustomEditor,
   type WebviewDTO,
 } from '../host/webview';
-import {
-  continueDebug,
-  getBreakpoints,
-  getStopped,
-  launch as launchDebug,
-  stopDebug,
-  subscribeDebug,
-  toggleBreakpoint,
-} from '../host/debug';
-import { openInBrowser } from '../host/browserLink';
-import {
-  EXT_HOST_STATUS_COMMAND_ID,
-  RESTART_EXT_HOST_COMMAND_ID,
-  RESTRICT_WORKSPACE_COMMAND_ID,
-  TRUST_WORKSPACE_COMMAND_ID,
-  describeExtHostStatus,
-  getExtHostStatus,
-  restartExtHost,
-  setWorkspaceTrust,
-  startExtHost,
-  stopExtHost,
-  syncExtHostDocument,
-} from '../host/extHost';
+import { continueDebug, getBreakpoints, stopDebug } from '../host/debug';
+import { startExtHost, stopExtHost, syncExtHostDocument } from '../host/extHost';
 import { publishDirty, publishEditor, publishSaved, watchEditorTabs } from '../host/editors';
 import { setEditorBridge } from '../services/editorBridge';
-import { OPEN_FILE_COMMAND_ID, SHOW_EXTENSION_VIEWS_COMMAND_ID, SHOW_PALETTE_COMMAND_ID } from '../host/workbench';
-import { completeItems, definitionAt, formatText, hoverAt } from '../host/languageFeatures';
-import {
-  listMarkers,
-  markersAvailable,
-  subscribeMarkers,
-} from '../host/markers';
-import {
-  diff as scmDiff,
-  getScmState,
-  initScm,
-  refreshScm,
-  subscribeScm,
-  type ScmChangeDTO,
-  type ScmStateDTO,
-} from '../host/scm';
+import { diff as scmDiff, refreshScm, type ScmChangeDTO } from '../host/scm';
 import { lastRunError, runActive } from '../host/run';
-import {
-  lastTaskError,
-  listTasks,
-  runTask,
-  type TaskDTO,
-} from '../host/tasks';
-import {
-  lastTestingError,
-  listTests,
-  runTest,
-  type TestItemDTO,
-} from '../host/testing';
-import { clipboard, moveTaskToBack } from '../host/app';
+import { moveTaskToBack } from '../host/app';
 import { DeviceCheck, deviceCheckWillAutoOpen } from './DeviceCheck';
 import { UpdateDialog } from './UpdateDialog';
 import { checkForUpdates } from '../host/updates';
-import { LicensesView } from './LicensesView';
 import { baseStat, flushHotExit, loadHotExit, scheduleHotExit, staleUris } from '../host/hotExit';
-import {
-  chordFromNativeEvent,
-  commandIdForKey,
-  DEFAULT_KEYBINDINGS,
-  mergeKeybindings,
-  parseKeybindings,
-  type Keybinding,
-} from '../host/keybindings';
-import { chromeTokens, COLOR_THEME_IDS, DEFAULT_COLOR_THEME } from '../host/themes';
-import {
-  clearOutput,
-  getOutput,
-  outputAvailable,
-  subscribeOutput,
-} from '../host/output';
-import type { MarkerDTO, SaveAck } from './monaco/protocol';
-import { filterFiles } from './commands';
+import { chromeTokens } from '../host/themes';
+import type { SaveAck } from './monaco/protocol';
 import { HoverOverlay } from './hover';
-import { ExtHostWebView, ExtWebView } from './ExtWebView';
-import { disposeExtWebviewPanel, listWebviewPanels, subscribeExtWebviews } from '../host/extWebviews';
 import { EmptyWorkspace } from './EmptyWorkspace';
 import {
   createNamed,
@@ -146,98 +60,56 @@ import {
   listExplorerRoot,
 } from './explorer';
 import { ActivityBar } from './ActivityBar';
-import { ExplorerActions, FileTree } from './FileTree';
-import { Icon } from './Icon';
-import { languageLabel, languageOf } from './languageOf';
+import { languageOf } from './languageOf';
 import {
-  ACTIVITY_LABEL,
   DEFAULT_PANEL_FRACTION,
   DEFAULT_PANEL_HEIGHT,
-  TERM_CHROME_HEIGHT,
   WRAP_DEFAULT_ON,
   type ActivityId,
   backTarget,
   clampPanelHeight,
   dismissSidebarAfterPick,
   openExplorer,
-  titleFor,
   toLayoutDTO,
   useKeyboardInset,
-  STATUS_BAR_HEIGHT,
 } from './layout';
 import { useLayoutMode } from './layout/policy';
 import { Drawer } from './overlays/Drawer';
 import { Palette } from './overlays/Palette';
 import { useExtensionFocus } from '../services/extensionFocus';
 import { ExtensionProgress, ExtensionRequests, QuickInput } from './overlays/QuickInput';
-import { CardModal, onEscapeKey } from './overlays/CardModal';
-import { SafeModal } from './overlays/SafeModal';
-import { MonacoEditor, type MonacoHandle } from './MonacoEditor';
-import { WelcomeEditor } from './WelcomeEditor';
-import { ScmView, nameOf } from './ScmView';
-import { ExtraKeys, terminalKeyBytes } from './ExtraKeys';
+import type { MonacoHandle } from './MonacoEditor';
+import { nameOf } from './ScmView';
+import { ExtraKeys } from './ExtraKeys';
 import { useEditorTabs, useHotExit } from './useEditorTabs';
-import { PanelHost, toggleTerminalPanel, type PanelTabId } from './panelHost';
-import { MAX_SEARCH_HITS, type SearchHit } from './searchHits';
+import { toggleTerminalPanel, type PanelTabId } from './panelHost';
+import { EditorArea } from './shell/EditorArea';
 import {
-  PROBE_LABEL,
-  createTermBind,
-  formatPtyEvent,
-  nativeTerminal,
-  onPanelMetrics,
-  openTerm,
-  ptySize,
-  restartTerm,
-  startPump,
-  submitTerm,
-  attachTerm,
-  commandEndSync,
-  createScreen,
-  feedScreen,
-  screenText,
-  type TermMode,
-} from './terminal';
-import { write as ptyWrite } from '../host/pty';
+  LicensesDialog,
+  NameDialog,
+  QuickOpenDialog,
+  SettingsDialog,
+  TaskDialog,
+  VsixDialog,
+  type NameKind,
+} from './shell/Dialogs';
+import { PanelArea, PanelHandle } from './shell/PanelArea';
+import { SidebarPane } from './shell/SidebarPane';
+import { StatusBar } from './shell/StatusBar';
+import { shared } from './shell/styles';
+import { TitleBar } from './shell/TitleBar';
+import { WorkbenchMenu } from './shell/WorkbenchMenu';
+import { useKeybindings } from './shell/useKeybindings';
+import { useSettings } from './shell/useSettings';
+import { useWorkbenchFeeds } from './shell/useWorkbenchFeeds';
+import { useTerminal } from './shell/useTerminal';
+import { useWorkbenchCommands } from './shell/useWorkbenchCommands';
+import { useWorkspaceSearch } from './shell/useWorkspaceSearch';
 
-type NameKind = 'new' | 'file' | 'folder' | 'rename' | 'copy' | 'goto' | null;
-const NAME_TITLE: Record<Exclude<NameKind, null>, string> = {
-  new: 'New file',
-  file: 'New file',
-  folder: 'New folder',
-  rename: 'Rename',
-  copy: 'Copy as',
-  goto: 'Go to Line',
-};
-const DEBUG_UNAVAILABLE = 'Debug unavailable · no session';
 const STATUS_TOAST_MS = 4000;
-const MIN_FONT = 10;
-const MAX_FONT = 22;
-
-function editorFontFromConfig(): number {
-  try {
-    const size = getConfiguration('editor.fontSize');
-    if (typeof size !== 'number' || !Number.isFinite(size)) {
-      return 14;
-    }
-    return Math.min(MAX_FONT, Math.max(MIN_FONT, Math.round(size)));
-  } catch {
-    return 14;
-  }
-}
-
-function themeFromConfig(): string {
-  try {
-    const id = getConfiguration('workbench.colorTheme');
-    return typeof id === 'string' && id ? id : DEFAULT_COLOR_THEME;
-  } catch {
-    return DEFAULT_COLOR_THEME;
-  }
-}
 
 export function EditorShell() {
   const monaco = useRef<MonacoHandle>(null);
-  const dispatchRef = useRef<(id: string) => unknown>(() => {});
-  const loadFileRef = useRef<(entry: { uri: string; name: string }, line?: number) => Promise<void>>(async () => {});
   const filesRef = useRef<ReturnType<typeof createFileService> | null>(null);
   const files = () => {
     if (!filesRef.current) {
@@ -288,15 +160,6 @@ export function EditorShell() {
   );
   const [menuOpen, setMenuOpen] = useState(false);
   const [panelTab, setPanelTab] = useState<PanelTabId>('terminal');
-  const [markers, setMarkers] = useState<MarkerDTO[]>([]);
-  const [markersOk, setMarkersOk] = useState(true);
-  const [outputName, setOutputName] = useState('');
-  const [outputText, setOutputText] = useState('');
-  const [outputOk, setOutputOk] = useState(true);
-  const [termCmd, setTermCmd] = useState('');
-  const [termLog, setTermLog] = useState('');
-  const [termMode, setTermMode] = useState<TermMode>('idle');
-  const [termSessionId, setTermSessionId] = useState<string | null>(null);
   const panelDrag = useRef({ start: 0, height: 0 });
   panelDrag.current.height = panelHeight;
   const panelResponder = useRef(
@@ -309,29 +172,18 @@ export function EditorShell() {
     }),
   ).current;
 
-  const term = useRef(createTermBind());
-  const termScreen = useRef(createScreen());
-  const onCommandEnd = useRef(commandEndSync());
+  const terminal = useTerminal({
+    width,
+    panelHeight,
+    panelHeightRef: panelDrag,
+    panelOpen,
+    panelTab,
+    workspaceUri,
+    probe: (command) => files().runCommand(command),
+    setStatus,
+    setError,
+  });
   const runAfterSave = useRef<string | null>(null);
-  const appendTerm = useCallback((text: string) => {
-    feedScreen(termScreen.current, text, onCommandEnd.current, url => void openInBrowser(url).catch(() => {}));
-    setTermLog(screenText(termScreen.current));
-  }, []);
-  const [termFocused, setTermFocused] = useState(false);
-  const [ctrlArmed, setCtrlArmed] = useState(false);
-  const termBytes = (bytes: string) => {
-    const session = term.current.session;
-    if (term.current.mode === 'pty' && session) {
-      void ptyWrite(session.id, bytes).catch(() => {});
-    }
-  };
-  const syncTermChrome = () => {
-    setTermMode(term.current.mode);
-    setTermSessionId(term.current.session?.id ?? null);
-    if (term.current.mode === 'probe') {
-      setStatus(PROBE_LABEL);
-    }
-  };
   const [nameKind, setNameKind] = useState<NameKind>(null);
   const [nameValue, setNameValue] = useState('');
   const [lang, setLang] = useState('plaintext');
@@ -359,57 +211,20 @@ export function EditorShell() {
   const [quickOpen, setQuickOpen] = useState(false);
   const [quickQuery, setQuickQuery] = useState('');
   const [quickFiles, setQuickFiles] = useState<Array<FileEntry>>([]);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchRegex, setSearchRegex] = useState(false);
-  const [searchCase, setSearchCase] = useState(false);
-  const [searchHits, setSearchHits] = useState<Array<SearchHit>>([]);
-  const [searchNote, setSearchNote] = useState('');
-  const [vsixOpen, setVsixOpen] = useState(false);
-  const [vsixPath, setVsixPath] = useState('');
-  const [vsixError, setVsixError] = useState('');
-  const [bindings, setBindings] = useState<Keybinding[]>(DEFAULT_KEYBINDINGS);
-  const bindingsRef = useRef(bindings);
-  bindingsRef.current = bindings;
+  const search = useWorkspaceSearch(workspaceUri, setError);
+  const onHardwareKey = useKeybindings(workspaceUri);
   const [wrapOn, setWrapOn] = useState(WRAP_DEFAULT_ON);
   const [selectedDirUri, setSelectedDirUri] = useState<string | null>(null);
-  const [fontSize, setFontSize] = useState(editorFontFromConfig);
-  const [themeId, setThemeId] = useState(themeFromConfig);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settings = useSettings(monaco);
+  const {fontSize, bumpFont} = settings;
   const [deviceCheckOpen, setDeviceCheckOpen] = useState(false);
   const [launchCardsDone, setLaunchCardsDone] = useState(() => !deviceCheckWillAutoOpen());
   useEffect(() => {
     void checkForUpdates({manual: false});
   }, []);
-  const [licensesOpen, setLicensesOpen] = useState(false);
-  const [settingsError, setSettingsError] = useState('');
-  const [taskOpen, setTaskOpen] = useState(false);
-  const [taskChoices, setTaskChoices] = useState<TaskDTO[]>([]);
-  const [tests, setTests] = useState<TestItemDTO[]>([]);
-  const [testError, setTestError] = useState<string | undefined>();
-  const [testOutcomes, setTestOutcomes] = useState<{[id: string]: string}>({});
-  const [hover, setHover] = useState<string | null>(null);
-  const [scm, setScm] = useState<ScmStateDTO>(getScmState());
   // Transient "<file> (Diff)" tab over the buffer editor (U5); Back closes it.
   const [diffName, setDiffName] = useState<string | null>(null);
-  const [debugStopped, setDebugStopped] = useState(getStopped());
-  const [debugNote, setDebugNote] = useState(DEBUG_UNAVAILABLE);
-  const [breakLines, setBreakLines] = useState<number[]>([]);
   const [activeWebview, setActiveWebview] = useState<WebviewDTO | null>(null);
-  const [webviewPanels, setWebviewPanels] = useState(listWebviewPanels);
-  const [extPanelHandle, setExtPanelHandle] = useState<string | null>(null);
-  const knownPanels = useRef(new Set<string>());
-  useEffect(
-    () =>
-      subscribeExtWebviews(() => {
-        const next = listWebviewPanels();
-        setWebviewPanels(next);
-        // A new panel takes focus, as reveal does on desktop; a closed one gives it back.
-        const fresh = next.find(p => !knownPanels.current.has(p.handle));
-        knownPanels.current = new Set(next.map(p => p.handle));
-        setExtPanelHandle(cur => (fresh ? fresh.handle : cur && knownPanels.current.has(cur) ? cur : null));
-      }),
-    [],
-  );
   const lineRef = useRef(1);
   const colRef = useRef(1);
   const selectedUriRef = useRef(selectedUri);
@@ -418,6 +233,9 @@ export function EditorShell() {
   colRef.current = col;
   selectedUriRef.current = selectedUri;
   langRef.current = lang;
+  const feeds = useWorkbenchFeeds({ activeActivity, workspaceUri, selectedUri, monaco, selectedUriRef });
+  const { scm, debugStopped, breakLines, setBreakLines } = feeds;
+  const { webviewPanels, extPanelHandle, setExtPanelHandle } = feeds;
   // The tab Monaco shows; the extension host sees no editor for the welcome page, a webview or a diff.
   const activeTextUri = selectedUri && !activeWebview && !extPanelHandle && !diffName ? selectedUri : null;
   const activeTextRef = useRef(activeTextUri);
@@ -495,149 +313,8 @@ export function EditorShell() {
   }, [refresh, setWorkspaceUri]);
 
   useEffect(() => {
-    if (!workspaceUri) {
-      setBindings(DEFAULT_KEYBINDINGS);
-      return;
-    }
-    const identity = getWorkspaceIdentity();
-    const root = identity?.posixRoot?.replace(/\/$/, '');
-    if (!root) {
-      return;
-    }
-    void read(`${root}/.vscode/keybindings.json`)
-      .then(({text}) => {
-        setBindings(mergeKeybindings(DEFAULT_KEYBINDINGS, parseKeybindings(text)));
-      })
-      .catch(() => {
-        setBindings(DEFAULT_KEYBINDINGS);
-      });
-  }, [workspaceUri]);
-
-  const overlayOpen =
-    paletteOpen || quickOpen || menuOpen || !!nameKind || settingsOpen || vsixOpen || taskOpen || !!hover || licensesOpen;
-  useEffect(() => {
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      // Overlays are Modals: Android routes Back to their onRequestClose. The drawer is a plain view.
-      switch (backTarget({ overlay: overlayOpen, drawer: sidebarOpen, diff: diffName !== null, panel: panelOpen })) {
-        case 'drawer':
-          setSidebarOpen(false);
-          break;
-        case 'diff':
-          closeDiff();
-          break;
-        case 'panel':
-          setPanelOpen(false);
-          break;
-        case 'background':
-          // Buffers are already in hot exit; never finish the activity.
-          void flushHotExit();
-          moveTaskToBack();
-          break;
-      }
-      return true;
-    });
-    return () => sub.remove();
-  }, [overlayOpen, sidebarOpen, panelOpen, diffName]);
-
-  useEffect(() => {
-    if (!panelOpen || panelTab !== 'terminal' || term.current.mode !== 'idle') {
-      return;
-    }
-    void (async () => {
-      try {
-        // Latest height via the ref: a drag must not re-run this effect and race a second spawn.
-        const rows = panelDrag.current.height - TERM_CHROME_HEIGHT;
-        const note = await openTerm(term.current, ptySize(width, rows));
-        if (note) {
-          appendTerm(note);
-        }
-        syncTermChrome();
-      } catch (err) {
-        appendTerm(`${err instanceof Error ? err.message : String(err)}\n${PROBE_LABEL}\n`);
-        syncTermChrome();
-      }
-    })();
-  }, [panelOpen, panelTab, workspaceUri, width, appendTerm]);
-
-  useEffect(() => {
-    if (!panelOpen || panelTab !== 'terminal' || termMode !== 'pty' || !termSessionId) {
-      return;
-    }
-    return startPump(term.current, (event) => {
-      appendTerm(formatPtyEvent(event));
-      if (event.type === 'exit') {
-        onCommandEnd.current();
-      }
-      setTermMode(term.current.mode);
-      setTermSessionId(term.current.session?.id ?? null);
-    });
-  }, [panelOpen, panelTab, termMode, termSessionId, appendTerm]);
-
-  useEffect(() => {
-    if (!panelOpen || panelTab !== 'terminal') {
-      return;
-    }
-    // Debounced: a drag fires many heights and the native resizes can land out of order.
-    const timer = setTimeout(() => {
-      void onPanelMetrics(term.current, width, panelHeight - TERM_CHROME_HEIGHT);
-    }, 150);
-    return () => clearTimeout(timer);
-  }, [panelOpen, panelTab, width, panelHeight]);
-
-  const pullMarkers = useCallback(() => {
-    setMarkersOk(markersAvailable());
-    setMarkers(listMarkers());
-  }, []);
-
-  const pullOutput = useCallback(() => {
-    setOutputOk(outputAvailable());
-    const next = getOutput();
-    setOutputName(next.name);
-    setOutputText(next.text);
-  }, []);
-
-  useEffect(() => {
-    pullMarkers();
-    return subscribeMarkers(pullMarkers);
-  }, [pullMarkers]);
-
-  useEffect(() => {
-    pullOutput();
-    return subscribeOutput(pullOutput);
-  }, [pullOutput]);
-
-  const pullScm = useCallback(() => {
-    setScm(getScmState());
-  }, []);
-
-  useEffect(() => subscribeScm(pullScm), [pullScm]);
-
-  useEffect(() => {
-    if (activeActivity === 'scm' && workspaceUri) {
-      void refreshScm();
-    }
-  }, [activeActivity, workspaceUri]);
-
-  const pullDebug = useCallback(() => {
-    setDebugStopped(getStopped());
-    if (selectedUriRef.current) {
-      const lines = getBreakpoints(selectedUriRef.current);
-      setBreakLines(lines);
-      monaco.current?.breakpoints(lines);
-    }
-  }, []);
-
-  useEffect(() => subscribeDebug(pullDebug), [pullDebug]);
-
-  useEffect(() => {
     monaco.current?.font(fontSize);
   }, [fontSize]);
-
-  // Only the open file's markers: Problems lists them all. Extension hosts report file:// mirror uris.
-  // ponytail: toFileUri does not percent-encode, so names needing it (spaces) miss their markers.
-  useEffect(() => {
-    monaco.current?.diagnostics(selectedUri ? listMarkers(toFileUri(selectedUri)) : []);
-  }, [markers, selectedUri]);
 
   const openFolder = async () => {
     try {
@@ -1018,72 +695,6 @@ export function EditorShell() {
     ]);
   };
 
-  const runTerm = async () => {
-    const cmd = termCmd;
-    setTermCmd('');
-    try {
-      const extra = await submitTerm(term.current, cmd, {
-        size: ptySize(width, panelHeight - TERM_CHROME_HEIGHT),
-        probe: (probeCmd) => files().runCommand(probeCmd),
-      });
-      if (extra) {
-        appendTerm(extra);
-      }
-      syncTermChrome();
-      setError(null);
-    } catch (err) {
-      appendTerm(`${err instanceof Error ? err.message : String(err)}\n`);
-      syncTermChrome();
-    }
-  };
-
-  // Sticky Ctrl: the next letter typed into the terminal input becomes a control byte.
-  const onTermCmd = (next: string) => {
-    if (ctrlArmed && next.length === termCmd.length + 1 && next.startsWith(termCmd)) {
-      setCtrlArmed(false);
-      termBytes(terminalKeyBytes(next.slice(-1), true));
-      return;
-    }
-    setTermCmd(next);
-  };
-
-  const onTermKey = (key: string) => {
-    if (key === 'Ctrl') {
-      setCtrlArmed((on) => !on);
-    } else if (key === 'Tab') {
-      // ponytail: line-mode input; Tab hands the typed prefix to the shell for completion.
-      termBytes(`${termCmd}\t`);
-      setTermCmd('');
-    } else if (key.length === 1) {
-      setTermCmd((cmd) => cmd + key);
-    } else {
-      termBytes(terminalKeyBytes(key));
-    }
-  };
-
-  // Native view: keys go straight to the PTY; sticky Ctrl is applied by the view (ctrlArmed).
-  const onNativeTermKey = (key: string) => {
-    if (key === 'Ctrl') {
-      setCtrlArmed((on) => !on);
-    } else {
-      termBytes(terminalKeyBytes(key));
-    }
-  };
-  const termNativeId = termSessionId && nativeTerminal() ? termSessionId : null;
-
-  const onRestartTerm = async () => {
-    try {
-      const note = await restartTerm(term.current, ptySize(width, panelHeight - TERM_CHROME_HEIGHT));
-      termScreen.current = createScreen();
-      appendTerm(note);
-      syncTermChrome();
-    } catch (err) {
-      termScreen.current = createScreen();
-      appendTerm(err instanceof Error ? err.message : String(err));
-      syncTermChrome();
-    }
-  };
-
   const openQuickOpen = async () => {
     if (!workspaceUri) {
       return;
@@ -1095,79 +706,6 @@ export function EditorShell() {
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
-  };
-
-  const runSearch = async () => {
-    if (!workspaceUri) {
-      return;
-    }
-    const q = searchQuery.trim();
-    if (!q) {
-      setSearchHits([]);
-      setSearchNote('');
-      return;
-    }
-    try {
-      const hits = await searchFiles({
-        pattern: q,
-        isRegex: searchRegex,
-        isCaseSensitive: searchCase,
-        maxResults: MAX_SEARCH_HITS,
-      });
-      setSearchHits(
-        hits.map((hit) => ({
-          uri: hit.uri,
-          name: hit.name,
-          line: hit.line,
-          preview: hit.preview,
-        })),
-      );
-      setSearchNote(hits.length ? `${hits.length} hits` : 'No hits');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const bumpFont = (delta: number) => {
-    const next = Math.min(MAX_FONT, Math.max(MIN_FONT, fontSize + delta));
-    setFontSize(next);
-    monaco.current?.font(next);
-    void updateConfiguration('editor.fontSize', next, 'user').catch((err: unknown) => {
-      setSettingsError(err instanceof Error ? err.message : String(err));
-    });
-  };
-
-  const startWorkspaceTask = async (id: string) => {
-    setTaskOpen(false);
-    const session = await runTask(id);
-    if (!session) {
-      setError(lastTaskError() || 'No tasks');
-      return;
-    }
-    attachTerm(term.current, session);
-    syncTermChrome();
-    setPanelOpen(true);
-    setPanelTab('terminal');
-    void onPanelMetrics(term.current, width, panelHeight - TERM_CHROME_HEIGHT);
-  };
-
-  const onRunTask = async () => {
-    const rows = await listTasks();
-    const err = lastTaskError();
-    if (err) {
-      setError(err);
-      return;
-    }
-    if (rows.length === 0) {
-      setStatus('No tasks');
-      return;
-    }
-    if (rows.length === 1) {
-      await startWorkspaceTask(rows[0].id);
-      return;
-    }
-    setTaskChoices(rows);
-    setTaskOpen(true);
   };
 
   /** `savedUri`: called from onText after the pre-run save of exactly that file. */
@@ -1192,37 +730,10 @@ export function EditorShell() {
       setStatus(lastRunError() || 'nothing to run');
       return;
     }
-    attachTerm(term.current, session);
-    syncTermChrome();
+    terminal.attach(session);
     setPanelOpen(true);
     setPanelTab('terminal');
-    void onPanelMetrics(term.current, width, panelHeight - TERM_CHROME_HEIGHT);
-  };
-
-  const refreshTests = async () => {
-    const items = await listTests();
-    setTests(items);
-    setTestError(lastTestingError());
-    return items;
-  };
-
-  const onRunOneTest = async (id: string) => {
-    const outcome = await runTest(id);
-    if (outcome) {
-      setTestOutcomes((prev) => ({...prev, [id]: outcome}));
-    } else {
-      setTestError(lastTestingError());
-    }
-  };
-
-  const applyTheme = async (id: string) => {
-    try {
-      await updateConfiguration('workbench.colorTheme', id, 'user');
-      setThemeId(id);
-      setSettingsError('');
-    } catch (err) {
-      setSettingsError(err instanceof Error ? err.message : String(err));
-    }
+    terminal.resize();
   };
 
   const closePalette = () => {
@@ -1234,240 +745,67 @@ export function EditorShell() {
     setQuickQuery('');
   };
 
-  const showHover = async (): Promise<string> => {
-    const text = await hoverAt({line: lineRef.current, column: colRef.current, uri: selectedUriRef.current ?? undefined});
-    if (text) {
-      setHover(text);
-    } else {
-      setStatus('No hover');
-    }
-    return text;
-  };
+  const commands = useWorkbenchCommands({
+    monaco,
+    lineRef,
+    colRef,
+    selectedUriRef,
+    langRef,
+    line,
+    wrapOn,
+    setWrapOn,
+    panelOpen,
+    panelTab,
+    setPanelOpen,
+    setPanelTab,
+    terminal,
+    feeds,
+    setStatus,
+    setError,
+    setActiveActivity,
+    setSidebarOpen,
+    setNameKind,
+    setNameValue,
+    setDiffName,
+    setPaletteOpen,
+    setPaletteQuery,
+    setDeviceCheckOpen,
+    onSave,
+    onNewUntitled,
+    openQuickOpen,
+    closeFolder,
+    closeTab,
+    loadFile,
+    onRunActive,
+    bumpFont,
+    openSettings: settings.openSettings,
+  });
 
-  const revealDefinition = async (): Promise<void> => {
-    const loc = await definitionAt({line: lineRef.current, column: colRef.current, uri: selectedUriRef.current ?? undefined});
-    if (!loc) {
-      setStatus('No definition');
-      return;
-    }
-    const uri = loc.uri;
-    if (uri && uri !== selectedUriRef.current) {
-      const name = uri.split('/').pop() ?? uri;
-      await loadFile({uri, name}, loc.line);
-      return;
-    }
-    monaco.current?.goto(loc.line);
-  };
-
-  const formatDocument = async (): Promise<string | undefined> => {
-    const text = await formatText();
-    if (text == null) {
-      setStatus('Format unavailable');
-      return undefined;
-    }
-    // Keep the buffer named (hot-exit streaming) and dirty: the formatted text is not on disk.
-    const uri = selectedUriRef.current;
-    setDiffName(null);
-    monaco.current?.load(text, langRef.current, uri ? { uri, dirty: true } : undefined);
-    // ponytail: a bufferText still pending from before the format lands after this and keeps the
-    // unformatted text for hot exit until the next edit; have the page re-stream dirty loads if it matters.
-    if (uri) {
-      editorTabs().setText(uri, text);
-    }
-    return text;
-  };
-
-  const startDebug = async () => {
-    const identity = getWorkspaceIdentity();
-    setPanelOpen(true);
-    setPanelTab('debug');
-    if (!identity) {
-      setDebugNote('Debug unavailable · no workspace');
-      setStatus('Debug unavailable');
-      return undefined;
-    }
-    const program = selectedUriRef.current ?? undefined;
-    const result = await launchDebug({
-      type: 'fixture',
-      request: 'launch',
-      program,
-      cwd: identity.posixRoot,
-    });
-    if (!result) {
-      setDebugNote('Debug unavailable · launch failed');
-      setStatus('Launch failed');
-      return undefined;
-    }
-    setDebugNote(DEBUG_UNAVAILABLE);
-    if (result.uri && result.uri !== selectedUriRef.current) {
-      const name = result.uri.split('/').pop() ?? result.uri;
-      await loadFile({uri: result.uri, name}, result.line);
-    } else {
-      monaco.current?.goto(result.line);
-    }
-    return result;
-  };
-
-  const onToggleBreakpoint = (nextLine: number) => {
-    const uri = selectedUriRef.current;
-    if (!uri) {
-      return;
-    }
-    const lines = toggleBreakpoint(uri, nextLine);
-    setBreakLines(lines);
-    monaco.current?.breakpoints(lines);
-  };
-
-  const dispatchCommand = (id: string) => {
-    if (id === SAVE_FILE_COMMAND_ID) {
-      onSave();
-    } else if (id === 'workbench.action.files.newFile') {
-      onNewUntitled();
-    } else if (id === 'actions.find') {
-      monaco.current?.find();
-    } else if (id === 'editor.action.startFindReplaceAction') {
-      monaco.current?.replace();
-    } else if (id === 'workbench.action.gotoLine') {
-      setNameKind('goto');
-      setNameValue(String(line));
-    } else if (id === 'workbench.action.findInFiles') {
-      setActiveActivity('search');
-      setSidebarOpen(true);
-    } else if (id === 'workbench.action.quickOpen') {
-      void openQuickOpen();
-    } else if (id === 'editor.action.toggleWordWrap') {
-      const next = !wrapOn;
-      setWrapOn(next);
-      monaco.current?.wrap(next);
-    } else if (id === 'editor.action.fontZoomIn') {
-      bumpFont(1);
-    } else if (id === 'editor.action.fontZoomOut') {
-      bumpFont(-1);
-    } else if (id === 'workbench.action.terminal.toggleTerminal') {
-      const next = toggleTerminalPanel(panelOpen, panelTab);
-      setPanelOpen(next.open);
-      setPanelTab(next.tab);
-    } else if (id === 'editor.action.showHover') {
-      return showHover();
-    } else if (id === 'editor.action.revealDefinition') {
-      return revealDefinition();
-    } else if (id === 'editor.action.formatDocument') {
-      return formatDocument();
-    } else if (id === 'workbench.action.closeFolder') {
-      closeFolder();
-    } else if (id === 'workbench.action.closeActiveEditor') {
-      if (selectedUriRef.current) {
-        closeTab(selectedUriRef.current);
-      }
-    } else if (id === 'workbench.actions.view.problems') {
-      setPanelOpen(true);
-      setPanelTab('problems');
-    } else if (id === 'workbench.action.output.show') {
-      setPanelOpen(true);
-      setPanelTab('output');
-      pullOutput();
-      return Promise.resolve(getOutput().text);
-    } else if (id === 'workbench.action.output.clear') {
-      clearOutput();
-      pullOutput();
-      return Promise.resolve('');
-    } else if (id === 'git.refresh') {
-      return refreshScm();
-    } else if (id === 'git.init') {
-      return initScm();
-    } else if (id === 'workbench.action.debug.run') {
-      return onRunActive();
-    } else if (id === 'workbench.action.debug.start') {
-      return startDebug();
-    } else if (id === 'workbench.action.debug.continue') {
-      continueDebug();
-    } else if (id === 'workbench.action.debug.stop') {
-      stopDebug();
-    } else if (id === 'workbench.extensions.action.installVSIX') {
-      setVsixError('');
-      setVsixPath('');
-      setVsixOpen(true);
-    } else if (id === 'brcode.syncWorkspace') {
-      void syncWorkspace();
-    } else if (id === 'brcode.deviceCheck') {
-      setDeviceCheckOpen(true);
-    } else if (id === 'copyFilePath') {
-      const uri = selectedUriRef.current;
-      if (uri) {
-        clipboard(uri);
-      }
-    } else if (id === 'workbench.action.tasks.runTask') {
-      return onRunTask();
-    } else if (id === 'workbench.view.testing') {
-      setPanelOpen(true);
-      setPanelTab('testing');
-      return refreshTests();
-    } else if (id === 'testing.refreshTests') {
-      setPanelOpen(true);
-      setPanelTab('testing');
-      return refreshTests();
-    } else if (id === 'testing.runAll') {
-      setPanelOpen(true);
-      setPanelTab('testing');
-      return refreshTests().then(async (items) => {
-        const first = items[0];
-        if (first) {
-          await onRunOneTest(first.id);
-        }
-      });
-    } else if (id === RESTART_EXT_HOST_COMMAND_ID) {
-      setStatus('Restarting extension host');
-      return restartExtHost().then(
-        (s) => setStatus(describeExtHostStatus(s)),
-        (err) => setStatus(err instanceof Error ? err.message : String(err)),
-      );
-    } else if (id === EXT_HOST_STATUS_COMMAND_ID) {
-      setStatus(describeExtHostStatus(getExtHostStatus()));
-    } else if (id === TRUST_WORKSPACE_COMMAND_ID || id === RESTRICT_WORKSPACE_COMMAND_ID) {
-      return setWorkspaceTrust(id === TRUST_WORKSPACE_COMMAND_ID).then(
-        (s) => setStatus(describeExtHostStatus(s)),
-        (err) => setStatus(err instanceof Error ? err.message : String(err)),
-      );
-    } else if (id === 'brcode.marketplace.allowNetwork' || id === 'brcode.marketplace.stayOffline') {
-      // The effect below re-binds every listed command to dispatchCommand, replacing the host handler.
-      return setMarketplaceConsent(id === 'brcode.marketplace.allowNetwork' ? 'allow' : 'deny');
-    } else if (id === 'workbench.action.openSettings' || id === 'workbench.action.selectTheme') {
-      setSettingsError('');
-      setSettingsOpen(true);
-    }
-  };
-  dispatchRef.current = dispatchCommand;
-  loadFileRef.current = loadFile;
-
+  const overlayOpen =
+    paletteOpen || quickOpen || menuOpen || !!nameKind || settings.settingsOpen || settings.licensesOpen || commands.overlayOpen;
   useEffect(() => {
-    setSaveBridge(async () => {
-      dispatchRef.current(SAVE_FILE_COMMAND_ID);
-    });
-    for (const cmd of listCommands()) {
-      if (cmd.id === SAVE_FILE_COMMAND_ID) {
-        continue;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      // Overlays are Modals: Android routes Back to their onRequestClose. The drawer is a plain view.
+      switch (backTarget({ overlay: overlayOpen, drawer: sidebarOpen, diff: diffName !== null, panel: panelOpen })) {
+        case 'drawer':
+          setSidebarOpen(false);
+          break;
+        case 'diff':
+          closeDiff();
+          break;
+        case 'panel':
+          setPanelOpen(false);
+          break;
+        case 'background':
+          // Buffers are already in hot exit; never finish the activity.
+          void flushHotExit();
+          moveTaskToBack();
+          break;
       }
-      bindCommand(cmd.id, async () => {
-        return dispatchRef.current(cmd.id);
-      });
-    }
-    // Not in the palette: only the extension host calls these (src/host/workbench.ts).
-    bindCommand(OPEN_FILE_COMMAND_ID, async ([uri, line]) => {
-      const name = decodeURIComponent(String(uri).split('/').pop() ?? '');
-      await loadFileRef.current({ uri: String(uri), name }, Number(line) || undefined);
+      return true;
     });
-    bindCommand(SHOW_EXTENSION_VIEWS_COMMAND_ID, async () => {
-      setActiveActivity('webviews');
-      setSidebarOpen(true);
-    });
-    bindCommand(SHOW_PALETTE_COMMAND_ID, async () => {
-      setPaletteQuery('');
-      setPaletteOpen(true);
-    });
-    return () => {
-      setSaveBridge(null);
-    };
-  }, []);
+    return () => sub.remove();
+  }, [overlayOpen, sidebarOpen, panelOpen, diffName]);
 
   useEffect(() => watchEditorTabs(), []);
   useEffect(() => publishEditor({ uri: activeTextUri }, true), [activeTextUri]);
@@ -1512,41 +850,7 @@ export function EditorShell() {
     void executeCommand(id);
   };
 
-  const onHardwareKey = (event: {
-    nativeEvent: {
-      key?: string;
-      ctrlKey?: boolean;
-      metaKey?: boolean;
-      altKey?: boolean;
-      shiftKey?: boolean;
-    };
-  }) => {
-    const chord = chordFromNativeEvent(event.nativeEvent);
-    if (!chord) {
-      return;
-    }
-    const id = commandIdForKey(chord, bindingsRef.current);
-    if (id) {
-      void executeCommand(id);
-    }
-  };
-
-  const installVsixFromOverlay = async () => {
-    const path = vsixPath.trim();
-    if (!path) {
-      setVsixError('path required');
-      return;
-    }
-    try {
-      await installExtension(path, confirmCode);
-      setVsixOpen(false);
-      setVsixError('');
-    } catch (err) {
-      setVsixError(err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const tokens = chromeTokens(themeId);
+  const tokens = chromeTokens(settings.themeId);
 
   if (!bootDone) {
     return <View style={[styles.root, {backgroundColor: tokens.bg}]} />;
@@ -1555,7 +859,7 @@ export function EditorShell() {
   if (!workspaceUri) {
     return (
       <View style={[styles.root, {backgroundColor: tokens.bg}]}>
-        {error ? <Text style={styles.err}>{error}</Text> : null}
+        {error ? <Text style={shared.err}>{error}</Text> : null}
         <EmptyWorkspace
           onCreateFolder={() => void openFolder()}
           onOpenFolder={() => void openFolder()}
@@ -1574,291 +878,6 @@ export function EditorShell() {
     mode: layoutMode,
   });
   const landscape = layout.orientation === 'landscape';
-  const panelSize = layout.panelOpen ? { height: panelHeight } : styles.panelShut;
-
-  const titlePart = (
-    <View testID="part-title" style={[styles.toolbar, {backgroundColor: tokens.bg}]}>
-      <Pressable
-        onPress={() => {
-          const next = openExplorer(layout);
-          setActiveActivity(next.activeActivity);
-          setSidebarOpen(next.sidebarOpen);
-        }}
-        style={styles.iconBtn}
-        accessibilityLabel="Files"
-      >
-        <Icon name="menu" />
-      </Pressable>
-      <Text testID="title-text" style={styles.title} numberOfLines={1} ellipsizeMode="head">
-        {titleFor(
-          getWorkspaceIdentity()?.folders[0]?.name,
-          selectedUri && selectedName ? { name: selectedName, dirty } : null,
-        )}
-      </Text>
-      <Pressable
-        onPress={() => {
-          setPaletteQuery('');
-          setPaletteOpen(true);
-        }}
-        style={styles.iconBtn}
-        accessibilityLabel="Command palette"
-      >
-        <Icon name="keyboard" />
-      </Pressable>
-      <Pressable
-        testID="run-active"
-        onPress={() => void onRunActive()}
-        style={styles.iconBtn}
-        accessibilityLabel="Run"
-      >
-        <Icon name="play" />
-      </Pressable>
-      {debugStopped ? (
-        <>
-          <Pressable
-            onPress={() => continueDebug()}
-            style={styles.iconBtn}
-            accessibilityLabel="Continue"
-          >
-            <Icon name="debug-continue" />
-          </Pressable>
-          <Pressable
-            onPress={() => stopDebug()}
-            style={styles.iconBtn}
-            accessibilityLabel="Stop"
-          >
-            <Icon name="debug-stop" />
-          </Pressable>
-        </>
-      ) : null}
-      <Pressable
-        onPress={() => {
-          const next = toggleTerminalPanel(panelOpen, panelTab);
-          setPanelOpen(next.open);
-          setPanelTab(next.tab);
-        }}
-        style={styles.iconBtn}
-        accessibilityLabel="Terminal"
-      >
-        <Icon name="terminal" />
-      </Pressable>
-      <Pressable onPress={() => setMenuOpen(true)} style={styles.iconBtn} accessibilityLabel="Menu">
-        <Icon name="kebab-vertical" />
-      </Pressable>
-    </View>
-  );
-
-  const editorPart = (
-    <View testID="part-editor" style={styles.editorCol}>
-      {tabs.length || diffName || webviewPanels.length ? (
-        <ScrollView horizontal style={[styles.tabBar, {backgroundColor: tokens.sidebar}]} contentContainerStyle={styles.tabRow}>
-          {/* First, so the transient tab is on screen however many tabs are open. */}
-          {diffName ? (
-            <View style={[styles.tab, styles.tabActive]}>
-              <Text style={[styles.tabLabel, styles.tabHit]} numberOfLines={1}>
-                {diffName}
-              </Text>
-              <Pressable onPress={closeDiff} accessibilityLabel={`Close ${diffName}`} style={styles.tabClose}>
-                <Icon name="close" size={16} color="#888888" />
-              </Pressable>
-            </View>
-          ) : null}
-          {webviewPanels.map((p) => (
-            <View key={p.handle} style={[styles.tab, p.handle === extPanelHandle && styles.tabActive]}>
-              <Pressable onPress={() => setExtPanelHandle(p.handle)} style={styles.tabHit}>
-                <Text style={styles.tabLabel} numberOfLines={1}>
-                  {p.title}
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => disposeExtWebviewPanel(p.handle)}
-                accessibilityLabel={`Close ${p.title}`}
-                style={styles.tabClose}
-              >
-                <Icon name="close" size={16} color="#888888" />
-              </Pressable>
-            </View>
-          ))}
-          {tabs.map((tab) => (
-            <View key={tab.uri} style={[styles.tab, !diffName && !extPanelHandle && tab.uri === selectedUri && styles.tabActive]}>
-              <Pressable
-                onPress={() => {
-                  setExtPanelHandle(null);
-                  onOpenFile({ ...tab, type: 'file' });
-                }}
-                style={styles.tabHit}
-              >
-                <Text style={styles.tabLabel} numberOfLines={1}>
-                  {tab.name}
-                  {(tab.uri === selectedUri ? dirty : !!dirtyBuffers[tab.uri]) ? ' •' : ''}
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() =>
-                  confirmIfDirty(
-                    () => closeTab(tab.uri),
-                    tab.uri === selectedUri ? dirty : !!dirtyBuffers[tab.uri],
-                  )
-                }
-                accessibilityLabel={`Close ${tab.name}`}
-                style={styles.tabClose}
-              >
-                <Icon name="close" size={16} color="#888888" />
-              </Pressable>
-            </View>
-          ))}
-        </ScrollView>
-      ) : null}
-      {error ? <Text style={styles.err}>{error}</Text> : null}
-      {selectedUri && stale[selectedUri] ? (
-        <View testID="stale-banner" style={styles.banner}>
-          <Text style={styles.bannerText}>This file changed on disk since your unsaved edits.</Text>
-          <Pressable style={styles.bannerBtn} onPress={() => void onKeepEdits(selectedUri)}>
-            <Text style={styles.bannerBtnLabel}>Keep my edits</Text>
-          </Pressable>
-          <Pressable style={styles.bannerBtn} onPress={() => onReloadFromDisk(selectedUri)}>
-            <Text style={styles.bannerBtnLabel}>Reload from disk</Text>
-          </Pressable>
-        </View>
-      ) : null}
-      <View style={styles.editor}>
-        {extPanelHandle ? (
-          <ExtHostWebView handle={extPanelHandle} />
-        ) : activeWebview ? (
-          <ExtWebView dto={activeWebview} />
-        ) : !selectedUri && !diffName ? (
-          <WelcomeEditor
-            onOpenFile={() => {
-              setActiveActivity('explorer');
-              setSidebarOpen(true);
-            }}
-            onQuickOpen={() => void openQuickOpen()}
-            onNewFile={onNewUntitled}
-          />
-        ) : (
-          <MonacoEditor
-            ref={monaco}
-            saveArmed={saveArmed}
-            onDirty={setDirty}
-            onText={(text, ack) => void onText(text, ack)}
-            onBufferText={(uri, text, versionId) => {
-              editorTabs().setText(uri, text);
-              syncExtHostDocument(toFileUri(uri), text, versionId);
-            }}
-            onCursor={(nextLine, nextCol) => {
-              setLine(nextLine);
-              setCol(nextCol);
-            }}
-            onSelection={(selection, visibleRange) =>
-              publishEditor({ uri: activeTextRef.current, selection, visibleRange })
-            }
-            onComplete={(requestId, position) => {
-              void completeItems(position).then((items) => {
-                monaco.current?.completions(items, requestId);
-              });
-            }}
-            onToggleBreakpoint={onToggleBreakpoint}
-            onFocusChange={setEditorFocused}
-            onReady={() => {
-              monaco.current?.wrap(wrapOn);
-              monaco.current?.font(fontSize);
-              const pending = pendingEditor.current;
-              pendingEditor.current = null;
-              if (pending && monaco.current) {
-                pending(monaco.current);
-              }
-            }}
-          />
-        )}
-      </View>
-      {status ? (
-        <Text testID="status-toast" style={styles.toast} numberOfLines={3}>
-          {status}
-        </Text>
-      ) : null}
-      <SyncConflictToast onOpen={(entry) => void loadFile(entry)} />
-    </View>
-  );
-
-  const panelHandle = layout.panelOpen ? (
-    <View
-      testID="panel-resize"
-      accessibilityLabel="Resize panel"
-      hitSlop={{ top: 15, bottom: 15 }}
-      style={styles.panelHandle}
-      {...panelResponder.panHandlers}
-    >
-      <View style={styles.panelGrip} />
-    </View>
-  ) : null;
-
-  const panelPart = (
-    <View
-      testID="part-panel"
-      style={[styles.panel, panelSize, {backgroundColor: tokens.bg}]}
-      pointerEvents={layout.panelOpen ? 'auto' : 'none'}
-    >
-      <PanelHost
-        // The portrait drawer covers the panel: the terminal must give up the keyboard under it.
-        open={layout.panelOpen && (landscape || !layout.sidebarOpen)}
-        activeTab={panelTab}
-        onSelectTab={setPanelTab}
-        onClose={() => setPanelOpen(false)}
-        termCmd={termCmd}
-        termLog={termLog}
-        onTermCmd={onTermCmd}
-        onTermFocus={setTermFocused}
-        onRun={() => void runTerm()}
-        termPlaceholder={termMode === 'probe' ? PROBE_LABEL : ''}
-        termNativeId={termNativeId}
-        termCtrlArmed={ctrlArmed}
-        onTermCtrlUsed={() => setCtrlArmed(false)}
-        termCwd={term.current.session?.cwd ?? getWorkspaceIdentity()?.posixRoot ?? ''}
-        showRestart={termMode === 'exited'}
-        onRestart={() => void onRestartTerm()}
-        markers={markers}
-        markersAvailable={markersOk}
-        onProblemPress={(marker) => monaco.current?.goto(marker.line)}
-        outputName={outputName}
-        outputText={outputText}
-        outputAvailable={outputOk}
-        debugText={
-          debugStopped
-            ? `${debugStopped.reason} · ${debugStopped.line}`
-            : debugNote
-        }
-        tests={tests}
-        testError={testError}
-        testOutcomes={testOutcomes}
-        onRunTest={(id) => void onRunOneTest(id)}
-        onTestPress={(item) => {
-          if (item.range?.line) {
-            monaco.current?.goto(item.range.line);
-          }
-        }}
-      />
-    </View>
-  );
-
-  const statusPart = (
-    <View testID="part-status" style={[styles.statusBar, {backgroundColor: tokens.status}]}>
-      {selectedUri ? (
-        <>
-          <Text style={styles.statusText}>
-            Ln {line}, Col {col}
-          </Text>
-          <Text style={styles.statusText}>{dirty ? 'Modified' : 'Saved'}</Text>
-        </>
-      ) : null}
-      <StatusEntries alignLeft />
-      <StatusEntries alignLeft={false} />
-      <Text style={styles.statusText}>{wrapOn ? 'Wrap' : 'No wrap'}</Text>
-      <Text style={styles.statusText}>{fontSize}px</Text>
-      {selectedUri ? <Text style={styles.statusText}>{languageLabel(lang)}</Text> : null}
-      {scm.branch ? <Text style={styles.statusText}>{scm.branch}</Text> : null}
-      <SyncStatus />
-    </View>
-  );
 
   const activityPart = (
     <ActivityBar
@@ -1881,141 +900,140 @@ export function EditorShell() {
   );
 
   const sidebarInner = (
-    <View
-      testID="part-sidebar"
-      pointerEvents={landscape && !layout.sidebarOpen ? 'none' : 'auto'}
-      style={[
-        styles.sidebarPane,
-        {backgroundColor: tokens.sidebar},
-        landscape
-          ? layout.sidebarOpen
-            ? styles.sidebarLandscape
-            : styles.sidebarShut
-          : styles.sidebarPortrait,
-      ]}
-    >
-      <View style={styles.drawerHead}>
-        <Text style={styles.drawerTitle} numberOfLines={1}>
-          {activeActivity === 'explorer'
-            ? getWorkspaceIdentity()?.folders[0]?.name ?? ACTIVITY_LABEL.explorer
-            : ACTIVITY_LABEL[activeActivity]}
-        </Text>
-        {activeActivity === 'explorer' ? (
-          <ExplorerActions
-            onNew={(kind) => {
-              setNameKind(kind);
-              setNameValue('');
-            }}
-            onRefresh={() => void reloadTree()}
-            onCollapse={() => collapseExpanded()}
-          />
-        ) : activeActivity === 'webviews' || activeActivity === 'extensions' ? (
-          <RestartExtHostAction />
-        ) : null}
-        <Pressable
-          onPress={() => setSidebarOpen(false)}
-          style={styles.iconBtn}
-          accessibilityLabel="Close sidebar"
-        >
-          <Icon name="close" />
-        </Pressable>
-      </View>
-      {activeActivity === 'explorer' ? (
-        <ScrollView>
-          <FileTree
-            entries={entries}
-            expanded={expanded}
-            childrenByUri={childrenByUri}
-            onOpenFile={onOpenFile}
-            onOpenDir={(entry) => void onOpenDir(entry)}
-          />
-        </ScrollView>
-      ) : activeActivity === 'scm' ? (
-        <ScmView scm={scm} onOpenDiff={(change) => void openDiff(change)} onStatus={setStatus} />
-      ) : activeActivity === 'search' ? (
-        <View testID="activity-search" style={styles.placeholderBox}>
-          <TextInput
-            testID="search-query"
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            onSubmitEditing={() => void runSearch()}
-            autoCapitalize="none"
-            autoCorrect={false}
-            placeholder="Search"
-            placeholderTextColor="#777"
-            style={styles.input}
-          />
-          <View style={styles.cardRow}>
-            <Pressable
-              onPress={() => setSearchCase((on) => !on)}
-              style={styles.cardBtn}
-              accessibilityLabel="Match Case"
-              accessibilityState={{selected: searchCase}}
-            >
-              <Text style={styles.menuLabel}>{searchCase ? 'Aa · on' : 'Aa'}</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => setSearchRegex((on) => !on)}
-              style={styles.cardBtn}
-              accessibilityLabel="Use Regular Expression"
-              accessibilityState={{selected: searchRegex}}
-            >
-              <Text style={styles.menuLabel}>{searchRegex ? '.* · on' : '.*'}</Text>
-            </Pressable>
-            <Pressable onPress={() => void runSearch()} style={styles.cardBtn}>
-              <Text style={styles.menuLabel}>Search</Text>
-            </Pressable>
-          </View>
-          {searchNote ? <Text style={styles.searchNote}>{searchNote}</Text> : null}
-          <ScrollView testID="search-hits" keyboardShouldPersistTaps="handled">
-            {searchHits.map((hit) => (
-              <Pressable
-                key={`${hit.uri}:${hit.line}:${hit.preview}`}
-                style={styles.menuRow}
-                onPress={() => {
-                  const entry = {uri: hit.uri, name: hit.name, type: 'file' as const};
-                  void loadFile(entry, hit.line);
-                }}
-              >
-                <Text style={styles.menuLabel}>
-                  {hit.name}:{hit.line}
-                </Text>
-                <Text style={styles.hitPreview} numberOfLines={1}>
-                  {hit.preview}
-                </Text>
-              </Pressable>
-            ))}
-          </ScrollView>
-        </View>
-      ) : activeActivity === 'debug' ? (
-        <ScrollView testID="activity-debug" style={styles.placeholderBox}>
-          <Text style={styles.placeholderText}>
-            {debugStopped
-              ? `${debugStopped.reason} · line ${debugStopped.line}`
-              : 'Use Run in the title bar. Continue/Stop appear while stopped.'}
-          </Text>
-          {breakLines.map((bp) => (
-            <Text key={bp} style={styles.placeholderText}>
-              ● {bp}
-            </Text>
-          ))}
-        </ScrollView>
-      ) : activeActivity === 'webviews' ? (
-        <WebviewViewsPane />
-      ) : (
-        <ExtensionsView />
-      )}
-    </View>
+    <SidebarPane
+      tokens={tokens}
+      landscape={landscape}
+      sidebarOpen={layout.sidebarOpen}
+      activeActivity={activeActivity}
+      workspaceName={getWorkspaceIdentity()?.folders[0]?.name}
+      entries={entries}
+      expanded={expanded}
+      childrenByUri={childrenByUri}
+      scm={scm}
+      search={{
+        ...search,
+        onOpenHit: (hit) => void loadFile({uri: hit.uri, name: hit.name}, hit.line),
+      }}
+      debugStopped={debugStopped}
+      breakLines={breakLines}
+      onNew={(kind) => {
+        setNameKind(kind);
+        setNameValue('');
+      }}
+      onRefresh={() => void reloadTree()}
+      onCollapse={() => collapseExpanded()}
+      onClose={() => setSidebarOpen(false)}
+      onOpenFile={onOpenFile}
+      onOpenDir={(entry) => void onOpenDir(entry)}
+      onOpenDiff={(change) => void openDiff(change)}
+      onStatus={setStatus}
+    />
   );
 
   const mainColumn = (
     <View style={styles.mainCol}>
       <View style={styles.mainCol}>
-        {titlePart}
-        {editorPart}
-        {panelHandle}
-        {panelPart}
-        {statusPart}
+        <TitleBar
+          tokens={tokens}
+          workspaceName={getWorkspaceIdentity()?.folders[0]?.name}
+          openFile={selectedUri && selectedName ? { name: selectedName, dirty } : null}
+          debugStopped={!!debugStopped}
+          onFiles={() => {
+            const next = openExplorer(layout);
+            setActiveActivity(next.activeActivity);
+            setSidebarOpen(next.sidebarOpen);
+          }}
+          onPalette={() => {
+            setPaletteQuery('');
+            setPaletteOpen(true);
+          }}
+          onRun={() => void onRunActive()}
+          onContinueDebug={() => continueDebug()}
+          onStopDebug={() => stopDebug()}
+          onTerminal={() => {
+            const next = toggleTerminalPanel(panelOpen, panelTab);
+            setPanelOpen(next.open);
+            setPanelTab(next.tab);
+          }}
+          onMenu={() => setMenuOpen(true)}
+        />
+        <EditorArea
+          tokens={tokens}
+          monacoRef={monaco}
+          tabs={tabs}
+          diffName={diffName}
+          webviewPanels={webviewPanels}
+          extPanelHandle={extPanelHandle}
+          selectedUri={selectedUri}
+          dirty={dirty}
+          dirtyBuffers={dirtyBuffers}
+          stale={stale}
+          error={error}
+          status={status}
+          activeWebview={activeWebview}
+          saveArmed={saveArmed}
+          onCloseDiff={closeDiff}
+          onSelectPanel={setExtPanelHandle}
+          onOpenTab={(tab) => onOpenFile({ ...tab, type: 'file' })}
+          onCloseTab={(uri, isDirty) => confirmIfDirty(() => closeTab(uri), isDirty)}
+          onKeepEdits={(uri) => void onKeepEdits(uri)}
+          onReloadFromDisk={onReloadFromDisk}
+          onWelcomeOpenFile={() => {
+            setActiveActivity('explorer');
+            setSidebarOpen(true);
+          }}
+          onQuickOpen={() => void openQuickOpen()}
+          onNewFile={onNewUntitled}
+          onDirty={setDirty}
+          onText={(text, ack) => void onText(text, ack)}
+          onBufferText={(uri, text, versionId) => {
+            editorTabs().setText(uri, text);
+            syncExtHostDocument(toFileUri(uri), text, versionId);
+          }}
+          onCursor={(nextLine, nextCol) => {
+            setLine(nextLine);
+            setCol(nextCol);
+          }}
+          onSelection={(selection, visibleRange) =>
+            publishEditor({ uri: activeTextRef.current, selection, visibleRange })
+          }
+          onToggleBreakpoint={commands.onToggleBreakpoint}
+          onFocusChange={setEditorFocused}
+          onReady={() => {
+            monaco.current?.wrap(wrapOn);
+            monaco.current?.font(fontSize);
+            const pending = pendingEditor.current;
+            pendingEditor.current = null;
+            if (pending && monaco.current) {
+              pending(monaco.current);
+            }
+          }}
+          onOpenConflict={(entry) => void loadFile(entry)}
+        />
+        {layout.panelOpen ? <PanelHandle panHandlers={panelResponder.panHandlers} /> : null}
+        <PanelArea
+          tokens={tokens}
+          panelOpen={layout.panelOpen}
+          panelHeight={panelHeight}
+          // The portrait drawer covers the panel: the terminal must give up the keyboard under it.
+          hostOpen={layout.panelOpen && (landscape || !layout.sidebarOpen)}
+          activeTab={panelTab}
+          onSelectTab={setPanelTab}
+          onClose={() => setPanelOpen(false)}
+          {...terminal.panelProps}
+          {...feeds.panelProps}
+        />
+        <StatusBar
+          tokens={tokens}
+          hasFile={!!selectedUri}
+          line={line}
+          col={col}
+          dirty={dirty}
+          wrapOn={wrapOn}
+          fontSize={fontSize}
+          lang={lang}
+          branch={scm.branch}
+        />
         {landscape ? null : (
           <Drawer open={layout.sidebarOpen} onClose={() => setSidebarOpen(false)}>
             {sidebarInner}
@@ -2041,13 +1059,13 @@ export function EditorShell() {
       ) : (
         mainColumn
       )}
-      {(termFocused || termNativeId) && layout.panelOpen && panelTab === 'terminal' ? (
+      {(terminal.termFocused || terminal.termNativeId) && layout.panelOpen && panelTab === 'terminal' ? (
         <ExtraKeys
           mode="terminal"
           keyboardHeight={keyboard}
           focused
-          ctrlActive={ctrlArmed}
-          onKey={termNativeId ? onNativeTermKey : onTermKey}
+          ctrlActive={terminal.ctrlArmed}
+          onKey={terminal.onExtraKey}
         />
       ) : (
         <ExtraKeys
@@ -2058,60 +1076,33 @@ export function EditorShell() {
         />
       )}
 
-      <SafeModal visible={menuOpen} onRequestClose={() => setMenuOpen(false)}>
-        <Pressable style={styles.menuScrim} onPress={() => setMenuOpen(false)}>
-          <View style={styles.menu}>
-            {[
-              ['Save', () => void executeCommand(SAVE_FILE_COMMAND_ID)],
-              ['New file', () => onNewUntitled()],
-              [
-                'Rename',
-                () => {
-                  setNameKind('rename');
-                  setNameValue(selectedName ?? '');
-                },
-              ],
-              [
-                'Copy',
-                () => {
-                  setNameKind('copy');
-                  setNameValue(selectedName ? `copy-${selectedName}` : 'copy.txt');
-                },
-              ],
-              ['Delete', () => deleteSelected()],
-              ['Find', () => monaco.current?.find()],
-              ['Replace', () => monaco.current?.replace()],
-              [
-                'Search in Files',
-                () => {
-                  void executeCommand('workbench.action.findInFiles');
-                },
-              ],
-              ['Go to File', () => void openQuickOpen()],
-              ['Settings', () => setSettingsOpen(true)],
-              [
-                'Go to Line',
-                () => {
-                  setNameKind('goto');
-                  setNameValue(String(line));
-                },
-              ],
-              ['Close folder', () => closeFolder()],
-            ].map(([label, action]) => (
-              <Pressable
-                key={label as string}
-                style={styles.menuRow}
-                onPress={() => {
-                  setMenuOpen(false);
-                  (action as () => void)();
-                }}
-              >
-                <Text style={styles.menuLabel}>{label as string}</Text>
-              </Pressable>
-            ))}
-          </View>
-        </Pressable>
-      </SafeModal>
+      <WorkbenchMenu
+        visible={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        onSave={() => void executeCommand(SAVE_FILE_COMMAND_ID)}
+        onNewFile={() => onNewUntitled()}
+        onRename={() => {
+          setNameKind('rename');
+          setNameValue(selectedName ?? '');
+        }}
+        onCopy={() => {
+          setNameKind('copy');
+          setNameValue(selectedName ? `copy-${selectedName}` : 'copy.txt');
+        }}
+        onDelete={() => deleteSelected()}
+        onFind={() => monaco.current?.find()}
+        onReplace={() => monaco.current?.replace()}
+        onSearchInFiles={() => {
+          void executeCommand('workbench.action.findInFiles');
+        }}
+        onGoToFile={() => void openQuickOpen()}
+        onSettings={() => settings.openSettings()}
+        onGoToLine={() => {
+          setNameKind('goto');
+          setNameValue(String(line));
+        }}
+        onCloseFolder={() => closeFolder()}
+      />
 
       <Palette
         visible={paletteOpen}
@@ -2124,45 +1115,21 @@ export function EditorShell() {
       <ExtensionProgress />
       <ExtensionRequests />
 
-      <CardModal visible={quickOpen} onClose={closeQuickOpen} title="Go to File">
-        <TextInput
-          value={quickQuery}
-          onChangeText={setQuickQuery}
-          onKeyPress={onEscapeKey(closeQuickOpen)}
-          autoFocus
-          autoCapitalize="none"
-          autoCorrect={false}
-          placeholder="Filename"
-          placeholderTextColor="#777"
-          style={styles.input}
-        />
-        <ScrollView style={styles.quickList} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
-          {filterFiles(quickQuery, quickFiles).map((file) => (
-            <Pressable key={file.uri} style={styles.menuRow} onPress={() => onOpenFile(file)}>
-              <Text style={styles.menuLabel}>{file.name}</Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-      </CardModal>
-
-      <CardModal visible={nameKind !== null} onClose={() => setNameKind(null)} title={nameKind ? NAME_TITLE[nameKind] : undefined}>
-        <TextInput
-          value={nameValue}
-          onChangeText={setNameValue}
-          onKeyPress={onEscapeKey(() => setNameKind(null))}
-          autoFocus
-          style={styles.input}
-          placeholderTextColor="#777"
-        />
-        <View style={styles.cardRow}>
-          <Pressable onPress={() => setNameKind(null)} style={styles.cardBtn}>
-            <Text style={styles.menuLabel}>Cancel</Text>
-          </Pressable>
-          <Pressable onPress={() => void runNamed()} style={[styles.cardBtn, styles.cardOk]}>
-            <Text style={styles.primaryLabel}>OK</Text>
-          </Pressable>
-        </View>
-      </CardModal>
+      <QuickOpenDialog
+        visible={quickOpen}
+        query={quickQuery}
+        onQuery={setQuickQuery}
+        files={quickFiles}
+        onClose={closeQuickOpen}
+        onOpenFile={onOpenFile}
+      />
+      <NameDialog
+        kind={nameKind}
+        value={nameValue}
+        onValue={setNameValue}
+        onClose={() => setNameKind(null)}
+        onOk={() => void runNamed()}
+      />
 
       <DeviceCheck
         forceOpen={deviceCheckOpen}
@@ -2172,107 +1139,12 @@ export function EditorShell() {
         }}
       />
       <UpdateDialog autoReady={launchCardsDone} />
-      <CardModal visible={settingsOpen} onClose={() => setSettingsOpen(false)} title="Settings">
-        {settingsError ? <Text style={styles.err}>{settingsError}</Text> : null}
-        <Text style={[styles.menuLabel, styles.settingSection]}>editor.fontSize · {fontSize}px</Text>
-        <View style={styles.cardRow}>
-          <Pressable
-            onPress={() => bumpFont(-1)}
-            style={styles.settingBtn}
-            accessibilityLabel="Decrease Font Size"
-          >
-            <Text style={styles.menuLabel}>−</Text>
-          </Pressable>
-          <Pressable
-            onPress={() => bumpFont(1)}
-            style={styles.settingBtn}
-            accessibilityLabel="Increase Font Size"
-          >
-            <Text style={styles.menuLabel}>+</Text>
-          </Pressable>
-        </View>
-        <Text style={[styles.menuLabel, styles.settingSection]}>Color Theme</Text>
-        {COLOR_THEME_IDS.map(id => (
-          <Pressable
-            key={id}
-            onPress={() => void applyTheme(id)}
-            style={styles.settingRow}
-            accessibilityLabel={id}
-          >
-            <Text style={styles.menuLabel}>
-              {id}
-              {themeId === id ? ' · on' : ''}
-            </Text>
-          </Pressable>
-        ))}
-        <Pressable
-          style={styles.settingRow}
-          accessibilityLabel="Open-source licenses"
-          testID="settings-licenses"
-          onPress={() => {
-            setSettingsOpen(false);
-            setLicensesOpen(true);
-          }}
-        >
-          <Text style={styles.menuLabel}>Open-source licenses</Text>
-        </Pressable>
-        <Pressable
-          style={styles.settingRow}
-          accessibilityLabel="Check for updates"
-          testID="settings-check-updates"
-          onPress={() => {
-            setSettingsOpen(false);
-            void checkForUpdates({manual: true});
-          }}
-        >
-          <Text style={styles.menuLabel}>Check for updates</Text>
-        </Pressable>
-      </CardModal>
-      <CardModal
-        visible={licensesOpen}
-        onClose={() => setLicensesOpen(false)}
-        title="Open-Source Licenses"
-        scroll={false}>
-        <LicensesView />
-      </CardModal>
+      <SettingsDialog {...settings.settingsProps} />
+      <LicensesDialog {...settings.licensesProps} />
+      <VsixDialog {...commands.vsixProps} />
+      <TaskDialog {...commands.taskProps} />
 
-      <CardModal visible={vsixOpen} onClose={() => setVsixOpen(false)} title="Install from VSIX">
-        {vsixError ? <Text style={styles.err}>{vsixError}</Text> : null}
-        <TextInput
-          value={vsixPath}
-          onChangeText={setVsixPath}
-          onKeyPress={onEscapeKey(() => setVsixOpen(false))}
-          autoFocus
-          autoCapitalize="none"
-          autoCorrect={false}
-          placeholder="file:// path under workspace"
-          placeholderTextColor="#777"
-          style={styles.input}
-        />
-        <View style={styles.cardRow}>
-          <Pressable onPress={() => setVsixOpen(false)} style={styles.cardBtn}>
-            <Text style={styles.menuLabel}>Cancel</Text>
-          </Pressable>
-          <Pressable onPress={() => void installVsixFromOverlay()} style={[styles.cardBtn, styles.cardOk]}>
-            <Text style={styles.primaryLabel}>Install</Text>
-          </Pressable>
-        </View>
-      </CardModal>
-
-      <CardModal visible={taskOpen} onClose={() => setTaskOpen(false)} title="Run Task">
-        {taskChoices.map((task) => (
-          <Pressable
-            key={task.id}
-            style={styles.menuRow}
-            onPress={() => void startWorkspaceTask(task.id)}
-            accessibilityLabel={task.label}
-          >
-            <Text style={styles.menuLabel}>{task.label}</Text>
-          </Pressable>
-        ))}
-      </CardModal>
-
-      <HoverOverlay text={hover} onClose={() => setHover(null)} />
+      <HoverOverlay {...commands.hoverProps} />
     </View>
   );
 }
@@ -2281,155 +1153,4 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#1e1e1e' },
   landscapeRow: { flex: 1, flexDirection: 'row' },
   mainCol: { flex: 1, minWidth: 0 },
-  editorCol: { flex: 1, minWidth: 0 },
-  toolbar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: 48,
-    paddingHorizontal: 4,
-    backgroundColor: '#2d2d2d',
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#111',
-    gap: 4,
-  },
-  iconBtn: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  title: { color: '#fff', fontSize: 15, fontWeight: '600', flex: 1 },
-  err: { color: '#f66', paddingHorizontal: 12, paddingVertical: 4 },
-  toast: {
-    position: 'absolute',
-    top: 8,
-    left: 12,
-    right: 12,
-    color: '#fff',
-    backgroundColor: '#252526',
-    borderLeftWidth: 3,
-    borderLeftColor: '#007acc',
-    borderRadius: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    elevation: 6,
-  },
-  banner: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    backgroundColor: '#5a3e00',
-  },
-  bannerText: { color: '#fff', flexBasis: '100%' },
-  bannerBtn: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, backgroundColor: '#007acc' },
-  bannerBtnLabel: { color: '#fff', fontWeight: '600' },
-  editor: { flex: 1, minWidth: 0 },
-  tabBar: {
-    maxHeight: 40,
-    backgroundColor: '#252526',
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#111',
-  },
-  tabRow: { alignItems: 'center', paddingHorizontal: 4 },
-  tab: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: 36,
-    paddingLeft: 10,
-    marginRight: 4,
-    backgroundColor: '#2d2d2d',
-    borderRadius: 4,
-  },
-  tabActive: {
-    backgroundColor: '#1e1e1e',
-    borderColor: '#007acc',
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  tabHit: { maxWidth: 140, minHeight: 36, justifyContent: 'center' },
-  tabLabel: { color: '#ccc', fontSize: 13 },
-  tabClose: { minWidth: 32, minHeight: 36, alignItems: 'center', justifyContent: 'center' },
-  panel: {
-    backgroundColor: '#1e1e1e',
-    overflow: 'hidden',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#111',
-  },
-  panelShut: { height: 0 },
-  panelHandle: { height: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: '#252526' },
-  panelGrip: { width: 36, height: 4, borderRadius: 2, backgroundColor: '#5a5a5a' },
-  statusBar: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: 10,
-    paddingHorizontal: 12,
-    minHeight: STATUS_BAR_HEIGHT,
-    alignItems: 'center',
-    backgroundColor: '#007acc',
-  },
-  statusText: { color: '#fff', fontSize: 12 },
-  sidebarPane: { backgroundColor: '#252526', paddingTop: 12, overflow: 'hidden' },
-  sidebarPortrait: { width: '78%' },
-  sidebarLandscape: { width: '36%' },
-  sidebarShut: { width: 0 },
-  drawerHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  drawerTitle: {
-    color: '#fff',
-    fontWeight: '700',
-    paddingHorizontal: 16,
-    marginBottom: 8,
-    flex: 1,
-  },
-  placeholderBox: {flex: 1, paddingHorizontal: 16, paddingTop: 8},
-  placeholderText: {color: '#888', fontSize: 15},
-  menuScrim: {
-    flex: 1,
-    justifyContent: 'flex-start',
-    alignItems: 'flex-end',
-    paddingTop: 48,
-    paddingRight: 8,
-  },
-  menu: { backgroundColor: '#3c3c3c', minWidth: 200, borderRadius: 4, paddingVertical: 4 },
-  menuRow: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 16 },
-  menuLabel: { color: '#eee', fontSize: 16 },
-  settingRow: {
-    minHeight: 44,
-    justifyContent: 'center',
-    paddingHorizontal: 12,
-    marginTop: 8,
-    borderWidth: 1,
-    borderColor: '#3c3c3c',
-    borderRadius: 4,
-    backgroundColor: '#2d2d2d',
-  },
-  settingBtn: {
-    minHeight: 44,
-    minWidth: 56,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 16,
-    borderWidth: 1,
-    borderColor: '#3c3c3c',
-    borderRadius: 4,
-    backgroundColor: '#2d2d2d',
-  },
-  settingSection: { color: '#9d9d9d', fontSize: 13, marginTop: 16 },
-  input: {
-    backgroundColor: '#1e1e1e',
-    color: '#fff',
-    minHeight: 44,
-    paddingHorizontal: 10,
-    borderRadius: 4,
-    marginBottom: 8,
-  },
-  quickList: { maxHeight: 280 },
-  searchNote: { color: '#9cdcfe', marginBottom: 8 },
-  hitPreview: { color: '#888', fontSize: 13 },
-  cardRow: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 12 },
-  cardBtn: { minHeight: 44, paddingHorizontal: 16, justifyContent: 'center' },
-  cardOk: {
-    backgroundColor: '#007acc',
-    borderRadius: 4,
-    minHeight: 44,
-    paddingHorizontal: 16,
-    justifyContent: 'center',
-  },
-  primaryLabel: { color: '#fff', fontWeight: '700' },
 });
