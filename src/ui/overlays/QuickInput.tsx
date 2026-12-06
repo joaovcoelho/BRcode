@@ -14,6 +14,7 @@ import {ExtensionName} from '../ExtensionName';
 import {ACTIVITY_BAR_SIZE, EXTRA_KEYS_HEIGHT, STATUS_BAR_HEIGHT, useKeyboardInset} from '../layout';
 import {useLayoutMode} from '../layout/policy';
 import {SafeModal} from './SafeModal';
+import {useSheet} from './sheet';
 
 type Pick = Extract<Prompt, {kind: 'pick'}>;
 type Input = Extract<Prompt, {kind: 'input'}>;
@@ -28,10 +29,11 @@ function answer<T>(resolve: (v: T | undefined) => void, value: T | undefined): v
 }
 
 function Card(props: {extensionName: string; reason: string; onDismiss: () => void; header?: React.ReactNode; children: React.ReactNode}) {
+  const sheet = useSheet();
   return (
     <SafeModal visible onRequestClose={props.onDismiss}>
-      <Pressable style={styles.scrim} onPress={props.onDismiss} accessibilityRole="button" accessibilityLabel={`Dismiss ${props.extensionName}`}>
-        <Pressable style={styles.card} onPress={() => undefined} accessible={false} accessibilityLabel={props.extensionName}>
+      <Pressable style={[styles.scrim, sheet.scrim]} onPress={props.onDismiss} accessibilityRole="button" accessibilityLabel={`Dismiss ${props.extensionName}`}>
+        <Pressable style={[styles.card, sheet.card]} onPress={() => undefined} accessible={false} accessibilityLabel={props.extensionName}>
           {props.header}
           <ExtensionName>{props.extensionName}</ExtensionName>
           <Text style={styles.reason}>{props.reason}</Text>

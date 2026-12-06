@@ -8,6 +8,7 @@ import {Pressable, ScrollView, StyleSheet, Text, TextInput} from 'react-native';
 import {filterCommands, paletteCommands} from '../commands';
 import {SafeModal} from './SafeModal';
 import {isMark, markText} from './marks';
+import {useSheet} from './sheet';
 
 /** Command palette: the filtered list scrolls inside the card, like Quick Open (R10). */
 export function Palette(props: {
@@ -19,10 +20,11 @@ export function Palette(props: {
 }) {
   const {visible, query, onQuery, onClose, onRun} = props;
   const mark = visible && isMark(query);
+  const sheet = useSheet();
   return (
     <SafeModal visible={visible} onRequestClose={onClose}>
-      <Pressable style={styles.scrim} onPress={onClose} accessibilityRole="button" accessibilityLabel="Dismiss command palette">
-        <Pressable style={styles.card} onPress={() => undefined} accessible={false} accessibilityLabel="Command palette">
+      <Pressable style={[styles.scrim, sheet.scrim]} onPress={onClose} accessibilityRole="button" accessibilityLabel="Dismiss command palette">
+        <Pressable style={[styles.card, sheet.card]} onPress={() => undefined} accessible={false} accessibilityLabel="Command palette">
           <Text style={styles.title}>{mark ? 'Origin' : 'Command Palette'}</Text>
           <TextInput
             value={query}
