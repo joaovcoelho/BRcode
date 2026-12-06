@@ -637,7 +637,7 @@ const PAGE_FEATURES = new Map<string, PageKind>([
 ]);
 
 /** Requests that act on a list the sidecar already holds, not on the document. */
-const LIST_CALLS = new Set(['releaseCodeActions', 'resolveCodeLens', 'runCodeLens', 'releaseCodeLenses']);
+const LIST_CALLS = new Set(['releaseCodeActions', 'resolveCodeLens', 'runCodeLens', 'releaseCodeLenses', 'runInlineCompletion', 'releaseInlineCompletions']);
 
 /** Answers a language feature request; never throws, a failing provider contributes nothing. */
 export async function provide(

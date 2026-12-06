@@ -652,12 +652,17 @@ describe('inline completions', () => {
   });
 
   test('release forgets the list and tells the extension host why; a failing or other-kind provider answers nothing', async () => {
-    const {handlers, lf, ask} = setup();
+    const {features, handlers, lf, ask} = setup();
     handlers[`${P}$registerInlineCompletionsSupport`](16, TS, true, 'pub.ext', '1.0.0', undefined, [], 'Ext', undefined, []);
     handlers[`${P}$registerDocumentLinkProvider`](12, TS, false);
     await ask('provideInlineCompletions', {handle: 16});
     await expect(ask('releaseInlineCompletions', {handle: 16, pid: 8, reason: {kind: 'notTaken'}})).resolves.toBeNull();
     expect(lf.$freeInlineCompletionsList).toHaveBeenCalledWith(16, 8, {kind: 'notTaken'});
+    // Monaco drops the list while it loads the next file: that file's buffer is not synced, and no buffer is needed.
+    await ask('releaseInlineCompletions', {handle: 16, pid: 9, reason: {kind: 'notTaken'}, uri: 'file:///w/next.ts', text: 'next'});
+    expect(features.isMirrored('file:///w/next.ts')).toBe(false);
+    await ask('releaseInlineCompletions', {handle: 16, pid: 10, reason: {kind: 'notTaken'}, uri: undefined});
+    expect(lf.$freeInlineCompletionsList).toHaveBeenLastCalledWith(16, 10, {kind: 'notTaken'});
     await expect(ask('runInlineCompletion', {handle: 16, pid: 8, index: 0}, undefined, jest.fn())).resolves.toBe(false);
     lf.$provideInlineCompletions.mockRejectedValueOnce(new Error('boom'));
     await expect(ask('provideInlineCompletions', {handle: 16})).resolves.toBeNull();
