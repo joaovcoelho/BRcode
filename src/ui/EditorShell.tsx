@@ -101,13 +101,12 @@ import { shared } from './shell/styles';
 import { TitleBar } from './shell/TitleBar';
 import { WorkbenchMenu } from './shell/WorkbenchMenu';
 import { useKeybindings } from './shell/useKeybindings';
+import { useToasts } from './shell/useToasts';
 import { useSettings } from './shell/useSettings';
 import { useWorkbenchFeeds } from './shell/useWorkbenchFeeds';
 import { useTerminal } from './shell/useTerminal';
 import { useWorkbenchCommands } from './shell/useWorkbenchCommands';
 import { useWorkspaceSearch } from './shell/useWorkspaceSearch';
-
-const STATUS_TOAST_MS = 4000;
 
 export function EditorShell() {
   const monaco = useRef<MonacoHandle>(null);
@@ -132,7 +131,7 @@ export function EditorShell() {
   const [childrenByUri, setChildrenByUri] = useState<Record<string, Array<FileEntryDTO>>>({});
   const [error, setError] = useState<string | null>(null);
   const [saveArmed, setSaveArmed] = useState(false);
-  const [status, setStatus] = useState('');
+  const { toasts, setStatus, dismiss: dismissToast } = useToasts();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
   const [activeActivity, setActiveActivity] = useState<ActivityId>('explorer');
@@ -278,15 +277,6 @@ export function EditorShell() {
       wasSyncing = syncing;
     });
   }, [reloadTree]);
-
-  // Status messages are transient toasts under the title bar.
-  useEffect(() => {
-    if (!status) {
-      return;
-    }
-    const timer = setTimeout(() => setStatus(''), STATUS_TOAST_MS);
-    return () => clearTimeout(timer);
-  }, [status]);
 
   useEffect(() => {
     void (async () => {
@@ -968,7 +958,8 @@ export function EditorShell() {
           dirtyBuffers={dirtyBuffers}
           stale={stale}
           error={error}
-          status={status}
+          toasts={toasts}
+          onDismissToast={dismissToast}
           activeWebview={activeWebview}
           saveArmed={saveArmed}
           onCloseDiff={closeDiff}
