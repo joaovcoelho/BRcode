@@ -17,11 +17,11 @@ import {
 } from 'react-native';
 import {
   EXTENSION_CODE_WARNING,
-  contributedViews,
   installExtension,
   listExtensions,
   pickVsix,
   readInstalledInfo,
+  readRowInfo,
   setEnablement,
   subscribeExtensions,
   uninstallExtension,
@@ -104,8 +104,12 @@ export function ExtensionsView(): React.JSX.Element {
   const [detail, setDetail] = useState<MarketplaceDetail | null>(null);
   const [localDetail, setLocalDetail] = useState<MarketplaceDetail | null>(null);
   // Anchored popups (sort menu, Open VSX balloon): anchor box in rootRef coordinates.
-  const [popup, setPopup] = useState<null | { kind: 'sort' | 'about'; at: Box }>(null);
+  const [popup, setPopup] = useState<null | { kind: 'sort' | 'about' | 'ext'; id?: string; at: Box }>(
+    null,
+  );
+  const [filter, setFilter] = useState('');
   const [rootWidth, setRootWidth] = useState(320);
+  const [rootHeight, setRootHeight] = useState(0);
   const rootRef = useRef<ViewRef>(null);
   const sortRef = useRef<ViewRef>(null);
   const infoRef = useRef<ViewRef>(null);
@@ -268,15 +272,41 @@ export function ExtensionsView(): React.JSX.Element {
       return `Uninstalled ${ext.name}`;
     });
 
+  const toggle = (ext: ExtensionDTO) => {
+    const enabled = ext.enablement === 'enabled';
+    return run(enabled ? 'Disabling' : 'Enabling', async () => {
+      await setEnablement(ext.id, enabled ? 'disabled' : 'enabled');
+      return `${enabled ? 'Disabled' : 'Enabled'} ${ext.name}`;
+    });
+  };
+
   /** Opens at once (measuring is async), then moves next to the anchor. */
-  const openPopup = (kind: 'sort' | 'about', anchor: React.RefObject<ViewRef | null>) => {
-    setPopup({ kind, at: { x: 0, y: 0, w: 0, h: 0 } });
+  const openPopup = (
+    kind: 'sort' | 'about' | 'ext',
+    anchor: React.RefObject<ViewRef | null>,
+    id?: string,
+  ) => {
+    setPopup({ kind, id, at: { x: 0, y: 0, w: 0, h: 0 } });
     rootRef.current?.measureInWindow((rx, ry) =>
       anchor.current?.measureInWindow((x, y, w, h) =>
-        setPopup((p) => (p && p.kind === kind ? { kind, at: { x: x - rx, y: y - ry, w, h } } : p)),
+        setPopup((p) =>
+          p && p.kind === kind && p.id === id ? { ...p, at: { x: x - rx, y: y - ry, w, h } } : p,
+        ),
       ),
     );
   };
+
+  /** Under the anchor, kept inside the view so the last rows do not push the menu off screen. */
+  const menuAt = (at: Box, items: number) => ({
+    top: Math.max(8, Math.min(at.y + at.h + 4, rootHeight - items * MENU_ITEM_H - 16)),
+    left: Math.max(8, at.x + at.w - MENU_W),
+  });
+
+  const needle = filter.trim().toLowerCase();
+  const visible = extensions.filter(
+    (e) => e.name.toLowerCase().includes(needle) || e.id.toLowerCase().includes(needle),
+  );
+  const menuExt = popup?.kind === 'ext' ? extensions.find((e) => e.id === popup.id) : undefined;
 
   const sortLabel = SORTS.find((s) => s.id === shown.sortBy)?.label ?? 'Relevance';
 
@@ -321,7 +351,10 @@ export function ExtensionsView(): React.JSX.Element {
     <View
       ref={rootRef}
       style={styles.root}
-      onLayout={(e) => setRootWidth(e.nativeEvent.layout.width)}
+      onLayout={(e) => {
+        setRootWidth(e.nativeEvent.layout.width);
+        setRootHeight(e.nativeEvent.layout.height);
+      }}
     >
       <ScrollView
         testID="activity-extensions"
@@ -494,15 +527,28 @@ export function ExtensionsView(): React.JSX.Element {
         ) : (
           <View>
             <AttentionCard />
-            <Pressable
-              testID="install-vsix"
-              style={styles.row}
-              onPress={install}
-              accessibilityRole="button"
-              accessibilityLabel="Install from VSIX"
-            >
-              <Text style={styles.label}>Install from VSIX...</Text>
-            </Pressable>
+            <View style={styles.rowHead}>
+              <TextInput
+                testID="installed-filter"
+                accessibilityLabel="Filter installed extensions"
+                style={[styles.input, styles.grow]}
+                value={filter}
+                onChangeText={setFilter}
+                placeholder="Filter installed extensions"
+                placeholderTextColor="#888"
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+              <Pressable
+                testID="install-vsix"
+                style={styles.iconButton}
+                onPress={install}
+                accessibilityRole="button"
+                accessibilityLabel="Install from VSIX"
+              >
+                <Icon name="add" size={20} color={MUTED} />
+              </Pressable>
+            </View>
             {consent === 'deny' ? (
               <Pressable
                 style={styles.row}
@@ -513,69 +559,22 @@ export function ExtensionsView(): React.JSX.Element {
                 <Text style={styles.link}>Allow online search (Open VSX)</Text>
               </Pressable>
             ) : null}
-            {extensions.length === 0 ? <Text style={styles.muted}>No extensions</Text> : null}
-            {extensions.map((ext) => {
-              const enabled = ext.enablement === 'enabled';
-              return (
-                <View key={ext.id} testID={`extension-${ext.id}`} style={styles.item}>
-                  <Pressable
-                    style={styles.row}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Details ${ext.id}`}
-                    onPress={() => openInstalled(ext)}
-                  >
-                    <Text style={styles.label}>
-                      {ext.name} {ext.version}
-                    </Text>
-                    <Text style={styles.muted}>
-                      {ext.id} · {ext.enablement}
-                    </Text>
-                  </Pressable>
-                  {hasRequests(ext.id, waiting) ? (
-                    <Text style={styles.notice}>Needs attention</Text>
-                  ) : null}
-                  <View style={styles.actions}>
-                    {updates[ext.id] ? (
-                      <Pressable
-                        style={styles.action}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Update ${ext.id} to ${updates[ext.id]}`}
-                        disabled={busyIds.includes(ext.id)}
-                        accessibilityState={{ disabled: busyIds.includes(ext.id) }}
-                        onPress={() => installMarket(ext.id)}
-                      >
-                        <Text style={styles.actionText}>Update</Text>
-                      </Pressable>
-                    ) : null}
-                    <Pressable
-                      style={styles.action}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${enabled ? 'Disable' : 'Enable'} ${ext.id}`}
-                      onPress={() =>
-                        run(enabled ? 'Disabling' : 'Enabling', async () => {
-                          await setEnablement(ext.id, enabled ? 'disabled' : 'enabled');
-                          return `${enabled ? 'Disabled' : 'Enabled'} ${ext.name}`;
-                        })
-                      }
-                    >
-                      <Text style={styles.actionText}>{enabled ? 'Disable' : 'Enable'}</Text>
-                    </Pressable>
-                    <Pressable
-                      style={styles.action}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Uninstall ${ext.id}`}
-                      onPress={() => uninstall(ext)}
-                    >
-                      <Text style={styles.actionText}>Uninstall</Text>
-                    </Pressable>
-                  </View>
-                </View>
-              );
-            })}
-            {contributedViews().map((view) => (
-              <Text key={view.id} style={styles.muted}>
-                {view.name}
+            {visible.length === 0 ? (
+              <Text style={styles.muted}>
+                {extensions.length === 0 ? 'No extensions' : 'No matching extensions'}
               </Text>
+            ) : null}
+            {visible.map((ext) => (
+              <InstalledRow
+                key={ext.id}
+                ext={ext}
+                updateTo={updates[ext.id]}
+                busy={busyIds.includes(ext.id)}
+                attention={hasRequests(ext.id, waiting)}
+                onOpen={() => openInstalled(ext)}
+                onUpdate={() => installMarket(ext.id)}
+                onMore={(anchor) => openPopup('ext', anchor, ext.id)}
+              />
             ))}
           </View>
         )}
@@ -588,17 +587,41 @@ export function ExtensionsView(): React.JSX.Element {
           accessibilityLabel="Close popup"
           onPress={() => setPopup(null)}
         >
-          {popup.kind === 'sort' ? (
+          {popup.kind === 'ext' ? (
+            menuExt ? (
+              <View
+                testID="extension-menu"
+                onStartShouldSetResponder={() => true}
+                style={[styles.menu, menuAt(popup.at, 2)]}
+              >
+                {[
+                  menuExt.enablement === 'enabled' ? 'Disable' : 'Enable',
+                  'Uninstall',
+                ].map((action) => (
+                  <Pressable
+                    key={action}
+                    style={styles.menuItem}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${action} ${menuExt.id}`}
+                    onPress={() => {
+                      setPopup(null);
+                      if (action === 'Uninstall') {
+                        uninstall(menuExt);
+                      } else {
+                        toggle(menuExt);
+                      }
+                    }}
+                  >
+                    <Text style={styles.menuText}>{action}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null
+          ) : popup.kind === 'sort' ? (
             <View
               testID="sort-menu"
               onStartShouldSetResponder={() => true}
-              style={[
-                styles.menu,
-                {
-                  top: popup.at.y + popup.at.h + 4,
-                  left: Math.max(8, popup.at.x + popup.at.w - MENU_W),
-                },
-              ]}
+              style={[styles.menu, menuAt(popup.at, SORTS.length)]}
             >
               {SORTS.map((sort) => (
                 <Pressable
@@ -655,8 +678,103 @@ function Balloon({ at, width, rootWidth }: { at: Box; width: number; rootWidth: 
   );
 }
 
+/** One Installed row: icon, name, description, publisher and version; Update pill and a menu button. */
+function InstalledRow(props: {
+  ext: ExtensionDTO;
+  updateTo?: string;
+  busy: boolean;
+  attention: boolean;
+  onOpen: () => void;
+  onUpdate: () => void;
+  onMore: (anchor: React.RefObject<ViewRef | null>) => void;
+}) {
+  const { ext, updateTo, busy } = props;
+  const [info, setInfo] = useState({ description: '', icon: '' });
+  const [iconFailed, setIconFailed] = useState(false);
+  const moreRef = useRef<ViewRef>(null);
+  const enabled = ext.enablement === 'enabled';
+
+  useEffect(() => {
+    let live = true;
+    setIconFailed(false);
+    readRowInfo(ext).then(
+      (next) => live && setInfo(next),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [ext]);
+
+  return (
+    <View
+      testID={`extension-${ext.id}`}
+      style={[styles.extRow, enabled ? null : styles.extOff]}
+    >
+      <Pressable
+        style={styles.extMain}
+        accessibilityRole="button"
+        accessibilityLabel={ext.name}
+        onPress={props.onOpen}
+      >
+        {info.icon && !iconFailed ? (
+          <Image
+            source={{ uri: info.icon }}
+            style={styles.extIcon}
+            onError={() => setIconFailed(true)}
+          />
+        ) : (
+          <View style={[styles.extIcon, styles.extPlaceholder]}>
+            <Text style={styles.label}>{ext.name.charAt(0).toUpperCase()}</Text>
+          </View>
+        )}
+        <View style={styles.grow}>
+          <Text numberOfLines={1} style={styles.extName}>
+            {ext.name}
+          </Text>
+          {info.description ? (
+            <Text numberOfLines={1} style={styles.desc}>
+              {info.description}
+            </Text>
+          ) : null}
+          <View style={styles.rowHead}>
+            <Text numberOfLines={1} style={[styles.desc, styles.shrink]}>
+              {ext.id.split('.')[0]} · v{ext.version}
+            </Text>
+            {enabled ? null : <Text style={styles.tag}>Disabled</Text>}
+            {props.attention ? <Text style={styles.tagWarn}>Needs attention</Text> : null}
+          </View>
+        </View>
+      </Pressable>
+      {updateTo ? (
+        <Pressable
+          hitSlop={SLOP}
+          style={styles.pill}
+          accessibilityRole="button"
+          accessibilityLabel={`Update ${ext.id} to ${updateTo}`}
+          disabled={busy}
+          accessibilityState={{ disabled: busy }}
+          onPress={props.onUpdate}
+        >
+          <Text style={styles.pillText}>Update</Text>
+        </Pressable>
+      ) : null}
+      <Pressable
+        ref={moreRef}
+        style={styles.iconButton}
+        accessibilityRole="button"
+        accessibilityLabel={`More actions for ${ext.name}`}
+        onPress={() => props.onMore(moreRef)}
+      >
+        <Icon name="kebab-vertical" size={18} color={MUTED} />
+      </Pressable>
+    </View>
+  );
+}
+
 const MUTED = '#9d9d9d';
 const MENU_W = 180;
+const MENU_ITEM_H = 44;
 const SLOP = { top: 14, bottom: 14, left: 14, right: 14 };
 
 const styles = StyleSheet.create({
@@ -746,6 +864,29 @@ const styles = StyleSheet.create({
   },
   rowHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   icon: { width: 32, height: 32 },
+  shrink: { flexShrink: 1 },
+  extRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 64,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#333',
+  },
+  extOff: { opacity: 0.55 },
+  extMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64 },
+  extIcon: { width: 40, height: 40, borderRadius: 4 },
+  extPlaceholder: { backgroundColor: '#3a3d41', justifyContent: 'center', alignItems: 'center' },
+  extName: { color: '#eee', fontSize: 15, fontWeight: '600' },
+  tag: { color: '#ccc', fontSize: 11, backgroundColor: '#3a3d41', paddingHorizontal: 4 },
+  tagWarn: { color: '#cca700', fontSize: 11 },
+  pill: {
+    minHeight: 28,
+    paddingHorizontal: 12,
+    justifyContent: 'center',
+    backgroundColor: '#007acc',
+    borderRadius: 14,
+  },
+  pillText: { color: '#fff', fontSize: 13 },
 });
 
 function thousands(n: number): string {

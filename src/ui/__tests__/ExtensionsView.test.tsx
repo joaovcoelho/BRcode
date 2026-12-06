@@ -21,6 +21,7 @@ jest.mock('../../host/extensions', () => ({
   ]),
   pickVsix: jest.fn(),
   readInstalledInfo: jest.fn(async () => ({description: '', readme: ''})),
+  readRowInfo: jest.fn(async () => ({description: '', icon: ''})),
   setEnablement: jest.fn(async () => {}),
   subscribeExtensions: jest.fn(() => () => {}),
   uninstallExtension: jest.fn(),
@@ -145,8 +146,58 @@ test('a failed load shows an error banner and the Installed tab stays usable', a
   await press(tree, 'Marketplace tab');
   expect(tree.root.findByProps({testID: 'extensions-banner'}).props.accessibilityLabel).toContain('offline');
   await press(tree, 'Installed tab');
+  await press(tree, 'More actions for Snippets');
   await press(tree, 'Disable brcode.brcode-snippets');
   expect(ext.setEnablement).toHaveBeenCalledWith('brcode.brcode-snippets', 'disabled');
+  expect(has(tree, {testID: 'extension-menu'})).toBe(false);
+});
+
+const flat = (tree: ReactTestRenderer.ReactTestRenderer) => JSON.stringify(tree.toJSON());
+
+test('an Installed row shows name, description and publisher with version; Update only with an update', async () => {
+  mkt.marketplaceConsent.mockReturnValue('allow');
+  ext.readRowInfo.mockImplementation(async (e: {id: string}) =>
+    e.id === 'brcode.brcode-snippets' ? {description: 'Handy snippets', icon: ''} : {description: '', icon: ''},
+  );
+  const tree = await render();
+  const snippets = tree.root.findByProps({testID: 'extension-brcode.brcode-snippets'});
+  const texts = snippets.findAllByType(Text).map(t => [t.props.children].flat(2).join(''));
+  expect(texts).toEqual(expect.arrayContaining(['S', 'Snippets', 'Handy snippets', 'brcode · v0.0.1']));
+  expect(texts).not.toContain('Disabled');
+  expect(has(tree, {accessibilityLabel: 'Snippets'})).toBe(true);
+  expect(has(tree, {accessibilityLabel: 'Update esbenp.prettier-vscode to 12.4.0'})).toBe(true);
+  expect(has(tree, {accessibilityLabel: 'Update brcode.brcode-snippets to 12.4.0'})).toBe(false);
+  ext.readRowInfo.mockImplementation(async () => ({description: '', icon: ''}));
+});
+
+test('the row menu offers Enable for a disabled extension, with a Disabled tag, and Uninstall', async () => {
+  mkt.marketplaceConsent.mockReturnValue('deny');
+  ext.listExtensions.mockReturnValueOnce([
+    {id: 'brcode.brcode-snippets', version: '0.0.1', name: 'Snippets', enablement: 'disabled', location: ''},
+  ]);
+  const tree = await render();
+  expect(flat(tree)).toContain('Disabled');
+  await press(tree, 'More actions for Snippets');
+  expect(has(tree, {accessibilityLabel: 'Disable brcode.brcode-snippets'})).toBe(false);
+  await press(tree, 'Uninstall brcode.brcode-snippets');
+  expect(ext.uninstallExtension).toHaveBeenCalledWith('brcode.brcode-snippets');
+});
+
+test('the filter narrows the Installed list by name or id, ignoring case; the VSIX icon button installs', async () => {
+  const tree = await render();
+  const filter = (text: string) =>
+    ReactTestRenderer.act(async () => tree.root.findByProps({testID: 'installed-filter'}).props.onChangeText(text));
+  await filter('PRETT');
+  expect(has(tree, {testID: 'extension-esbenp.prettier-vscode'})).toBe(true);
+  expect(has(tree, {testID: 'extension-brcode.brcode-snippets'})).toBe(false);
+  await filter('brcode.');
+  expect(has(tree, {testID: 'extension-esbenp.prettier-vscode'})).toBe(false);
+  expect(has(tree, {testID: 'extension-brcode.brcode-snippets'})).toBe(true);
+  await filter('zzz');
+  expect(flat(tree)).toContain('No matching extensions');
+  ext.pickVsix.mockRejectedValueOnce(Object.assign(new Error('x'), {code: 'Cancelled'}));
+  await press(tree, 'Install from VSIX');
+  expect(ext.pickVsix).toHaveBeenCalled();
 });
 
 test('the detail shows the verified badge only when verified, else the unverified line', async () => {
@@ -328,7 +379,7 @@ test('an Installed row opens its detail from the installed manifest: README, no 
     waiting: [{id: 3, at: Date.now(), show, request: {extensionId: 'brcode.brcode-snippets', extensionName: 'Snippets', kind: 'text', reason: 'Token'}}],
   });
   const tree = await render();
-  await press(tree, 'Details brcode.brcode-snippets');
+  await press(tree, 'Snippets');
   expect(mkt.getMarketplaceDetail).not.toHaveBeenCalled();
   expect(has(tree, {testID: 'extension-detail-brcode.brcode-snippets'})).toBe(true);
   expect(has(tree, {testID: 'needs-attention'})).toBe(true);

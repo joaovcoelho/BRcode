@@ -247,15 +247,28 @@ export async function readInstalledInfo(ext: ExtensionDTO): Promise<{description
   const dir = toAbs(ext.location);
   const read = (name: string) => readText(`${dir}/${name}`).catch(() => null);
   const [pkg, readme] = await Promise.all([read('package.json'), firstOf(README_NAMES.map(read))]);
-  let description = '';
+  return {description: parseManifest(pkg, dir).description, readme: readme ?? ''};
+}
+
+function parseManifest(pkg: string | null, dir: string): {description: string; icon: string} {
+  let manifest: {description?: unknown; icon?: unknown} = {};
   try {
-    const d = JSON.parse(pkg ?? '').description;
-    // A %key% placeholder is localized in package.nls.json: not shown.
-    description = typeof d === 'string' && !d.startsWith('%') ? d : '';
+    manifest = JSON.parse(pkg ?? '');
   } catch {
-    // no readable manifest: no description
+    // no readable manifest: no description, no icon
   }
-  return {description, readme: readme ?? ''};
+  const {description: d, icon} = manifest;
+  return {
+    // A %key% placeholder is localized in package.nls.json: not shown.
+    description: typeof d === 'string' && !d.startsWith('%') ? d : '',
+    icon: typeof icon === 'string' && icon && !icon.includes('..') ? asFileUri(`${dir}/${icon.replace(/^\.?\//, '')}`) : '',
+  };
+}
+
+/** What an Installed row shows beyond the stored entry: manifest description and icon (a file URI, or ''). */
+export async function readRowInfo(ext: ExtensionDTO): Promise<{description: string; icon: string}> {
+  const dir = toAbs(ext.location);
+  return parseManifest(await readText(`${dir}/package.json`).catch(() => null), dir);
 }
 
 export async function discardDownload(path: string): Promise<void> {
