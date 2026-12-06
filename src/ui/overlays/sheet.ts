@@ -8,7 +8,7 @@ import {StyleSheet} from 'react-native';
 import {useLayoutMode} from '../layout/policy';
 
 const sheet = StyleSheet.create({
-  scrim: {justifyContent: 'flex-end', alignItems: 'stretch', padding: 0},
+  scrim: {flex: 1, justifyContent: 'flex-end', alignItems: 'stretch', padding: 0},
   card: {borderBottomLeftRadius: 0, borderBottomRightRadius: 0, maxHeight: '90%', flexGrow: 0},
 });
 

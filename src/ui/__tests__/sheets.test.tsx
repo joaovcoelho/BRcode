@@ -69,7 +69,7 @@ describe('agent mode hangs the overlay from the bottom edge', () => {
 
   test('menu is a scrollable sheet with a labelled row per action', () => {
     const tree = render(menu());
-    expect(style(tree, 'Dismiss menu')).toMatchObject({justifyContent: 'flex-end', padding: 0});
+    expect(style(tree, 'Dismiss menu')).toMatchObject({flex: 1, justifyContent: 'flex-end', padding: 0});
     expect(tree.root.findAllByType(ScrollView)).toHaveLength(1);
     expect(tree.root.findByProps({accessibilityLabel: 'Save'})).toBeTruthy();
   });
