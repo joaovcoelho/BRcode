@@ -598,7 +598,9 @@ require(['vs/editor/editor.main'], function () {
   function injectedText(c) {
     return typeof c.contentText === 'string' ? { content: c.contentText, inlineClassName: styleClass(declarations(c, CONTENT_STYLE)) } : undefined;
   }
+  var lastDecorationItems = [];
   function updateExtensionDecorations(items) {
+    lastDecorationItems = items;
     var all = [];
     items.forEach(function (item) {
       if (!item || !item.options || !Array.isArray(item.ranges)) { return; }
@@ -677,10 +679,13 @@ require(['vs/editor/editor.main'], function () {
       flushBuffer();
       var lang = msg.language || 'plaintext';
       monaco.editor.setModelLanguage(model, lang);
+      var sameDocument = msg.uri === bufferUri;
       loading = true;
       model.setValue(String(msg.text || ''));
       loading = false;
       bufferUri = typeof msg.uri === 'string' ? msg.uri : null;
+      // setValue drops every decoration, and the sidecar sends no new set when the document did not change.
+      if (sameDocument) { updateExtensionDecorations(lastDecorationItems); }
       bufferDirty = msg.dirty === true;
       editor.focus();
       post({ type: 'dirty', dirty: bufferDirty });

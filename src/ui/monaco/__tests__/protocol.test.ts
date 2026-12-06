@@ -356,5 +356,10 @@ describe('monaco protocol', () => {
       expect(html).toContain('inlineClassName');
       expect(html).toContain("lower.indexOf('url') !== -1");
     });
+
+    test('reloading the same document re-applies the decorations that setValue dropped', () => {
+      const {html} = require('../../../../scripts/copy-monaco') as {html: string};
+      expect(html).toMatch(/var sameDocument = msg\.uri === bufferUri;[^]*model\.setValue\([^]*if \(sameDocument\) \{ updateExtensionDecorations\(lastDecorationItems\); \}/);
+    });
   });
 });
