@@ -284,14 +284,21 @@ int main(void) {
     const char *swapped[] = {"/proc/stat", "/proc/uptime", "/proc/loadavg", "/proc/version"};
     for (size_t i = 0; i < sizeof(swapped) / sizeof(swapped[0]); i++) {
       const char *got = brcode_vproc_path(swapped[i], out, sizeof out);
+      snprintf(w, sizeof w, "%s/run/vproc/%s", files, swapped[i] + 6);
       FILE *f = got != swapped[i] ? fopen(got, "r") : NULL;
       char line[64] = "";
-      if (!f || !fgets(line, sizeof line, f) || strlen(line) < 4) {
-        fprintf(stderr, "FAIL vproc %s has no content\n", swapped[i]);
+      if (strcmp(got, w) != 0 || !f || !fgets(line, sizeof line, f) || strlen(line) < 4) {
+        fprintf(stderr, "FAIL vproc %s -> %s has no content\n", swapped[i], got);
         fails++;
       }
       if (f) fclose(f);
     }
+    unsetenv("BRCODE_FILES");
+    if (brcode_vproc_path(swapped[0], out, sizeof out) != swapped[0]) {
+      fprintf(stderr, "FAIL vproc without BRCODE_FILES must return the original path\n");
+      fails++;
+    }
+    setenv("BRCODE_FILES", files, 1);
 #endif
   }
   if (fails) return 1;

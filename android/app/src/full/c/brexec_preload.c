@@ -10,6 +10,7 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <spawn.h>
@@ -133,7 +134,7 @@ __attribute__((visibility("default"))) int posix_spawnp(pid_t *pid, const char *
     typedef int (*open_fn)(const char *, int, ...);                                                 \
     VPROC_REAL(open_fn, #fn);                                                                       \
     VPROC_MODE(flags, mode)                                                                         \
-    char buf[64];                                                                                   \
+    char buf[PATH_MAX];                                                                                   \
     return real(brcode_vproc_path(path, buf, sizeof buf), flags, mode);                             \
   }
 
@@ -142,7 +143,7 @@ __attribute__((visibility("default"))) int posix_spawnp(pid_t *pid, const char *
     typedef int (*openat_fn)(int, const char *, int, ...);                                          \
     VPROC_REAL(openat_fn, #fn);                                                                     \
     VPROC_MODE(flags, mode)                                                                         \
-    char buf[64];                                                                                   \
+    char buf[PATH_MAX];                                                                                   \
     return real(dirfd, brcode_vproc_path(path, buf, sizeof buf), flags, mode);                      \
   }
 
@@ -150,7 +151,7 @@ __attribute__((visibility("default"))) int posix_spawnp(pid_t *pid, const char *
   __attribute__((visibility("default"))) FILE *fn(const char *path, const char *mode) {            \
     typedef FILE *(*fopen_fn)(const char *, const char *);                                          \
     VPROC_REAL(fopen_fn, #fn);                                                                      \
-    char buf[64];                                                                                   \
+    char buf[PATH_MAX];                                                                                   \
     return real(brcode_vproc_path(path, buf, sizeof buf), mode);                                    \
   }
 
@@ -165,13 +166,13 @@ VPROC_FOPEN(fopen64)
 __attribute__((visibility("default"))) int __open_2(const char *path, int flags) {
   static int (*real)(const char *, int);
   if (!real) real = (int (*)(const char *, int))dlsym(RTLD_NEXT, "__open_2");
-  char buf[64];
+  char buf[PATH_MAX];
   return real(brcode_vproc_path(path, buf, sizeof buf), flags);
 }
 
 __attribute__((visibility("default"))) int __openat_2(int dirfd, const char *path, int flags) {
   static int (*real)(int, const char *, int);
   if (!real) real = (int (*)(int, const char *, int))dlsym(RTLD_NEXT, "__openat_2");
-  char buf[64];
+  char buf[PATH_MAX];
   return real(dirfd, brcode_vproc_path(path, buf, sizeof buf), flags);
 }
