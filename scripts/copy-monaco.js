@@ -427,6 +427,9 @@ require(['vs/editor/editor.main'], function () {
     } else if (msg.type === 'find') {
       var action = editor.getAction('actions.find');
       if (action) { action.run(); }
+    } else if (msg.type === 'action' && typeof msg.id === 'string') {
+      var editorAction = editor.getAction(msg.id);
+      if (editorAction) { editor.focus(); editorAction.run(); }
     } else if (msg.type === 'replace') {
       var replace = editor.getAction('editor.action.startFindReplaceAction');
       if (replace) { replace.run(); }

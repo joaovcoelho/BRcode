@@ -83,14 +83,6 @@ export async function definitionAt(position?: FeaturePosition): Promise<Definiti
   }
 }
 
-export async function formatText(text?: string): Promise<string | undefined> {
-  try {
-    return mapFormat(await invokeMainThread('provideDocumentFormattingEdits', {text}));
-  } catch {
-    return undefined;
-  }
-}
-
 function enabledExtensionSnippets(uri?: string): CompletionDTO[] {
   const {contributedLanguage, extensionSnippets} = require('./extensions') as typeof import('./extensions');
   const {languageOf} = require('../ui/languageOf') as typeof import('../ui/languageOf');
@@ -197,13 +189,3 @@ function mapDefinition(raw: unknown): DefinitionHit | undefined {
   return uri ? {line, uri} : {line};
 }
 
-function mapFormat(raw: unknown): string | undefined {
-  if (typeof raw === 'string') {
-    return raw;
-  }
-  if (Array.isArray(raw) && raw[0] && typeof raw[0] === 'object') {
-    const text = (raw[0] as {newText?: unknown}).newText;
-    return typeof text === 'string' ? text : undefined;
-  }
-  return undefined;
-}

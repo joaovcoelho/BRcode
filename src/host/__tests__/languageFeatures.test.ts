@@ -18,7 +18,6 @@ import {
 import {
   completeItems,
   definitionAt,
-  formatText,
   hoverAt,
   registerLanguageFeatures,
 } from '../languageFeatures';
@@ -127,7 +126,6 @@ describe('language features sidecar RPC', () => {
     await expect(completeItems({line: 1, column: 1})).resolves.toEqual([]);
     await expect(hoverAt({line: 1, column: 1})).resolves.toBe('');
     await expect(definitionAt({line: 1, column: 1})).resolves.toBeUndefined();
-    await expect(formatText()).resolves.toBeUndefined();
     await expect(invokeMainThread('MainThreadDebugService')).rejects.toMatchObject({
       name: 'NotImplemented',
       code: 'NotImplemented',
@@ -146,7 +144,6 @@ describe('language features sidecar RPC', () => {
     ]);
     await expect(hoverAt({line: 1, column: 1})).resolves.toBe('**hello** from fixture');
     await expect(definitionAt({line: 1, column: 1})).resolves.toEqual({line: 1});
-    await expect(formatText()).resolves.toBe('formatted\n');
     await expect(invokeMainThread('MainThreadDebugService')).rejects.toMatchObject({
       name: 'NotImplemented',
       code: 'NotImplemented',

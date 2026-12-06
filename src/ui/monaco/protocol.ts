@@ -68,6 +68,7 @@ export type HostToWeb =
   // The active buffer was renamed (rename, untitled save-as): later bufferText uses this uri.
   | {type: 'bufferUri'; uri: string}
   | {type: 'find'}
+  | {type: 'action'; id: string}
   | {type: 'replace'}
   | {type: 'goto'; line: number}
   | {type: 'wrap'; enabled: boolean}

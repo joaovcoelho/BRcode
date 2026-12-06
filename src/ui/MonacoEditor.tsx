@@ -22,6 +22,8 @@ export type MonacoHandle = {
   /** The active buffer was renamed: keep hot-exit streaming under the new uri. */
   bufferUri: (uri: string) => void;
   find: () => void;
+  /** Runs a Monaco editor action (format, rename) with the providers the page has. */
+  action: (id: string) => void;
   replace: () => void;
   goto: (line: number) => void;
   wrap: (enabled: boolean) => void;
@@ -93,6 +95,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     saved: (ack?: SaveAck) => send({type: 'saveResult', ok: true, ...ack}),
     bufferUri: (uri: string) => send({type: 'bufferUri', uri}),
     find: () => send({type: 'find'}),
+    action: (id: string) => send({type: 'action', id}),
     replace: () => send({type: 'replace'}),
     goto: (line: number) => send({type: 'goto', line}),
     wrap: (enabled: boolean) => send({type: 'wrap', enabled}),
