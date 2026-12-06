@@ -772,7 +772,8 @@ export function EditorShell() {
     onNewUntitled,
     openQuickOpen,
     closeFolder,
-    closeTab,
+    // Close Editor closes the active tab, so its dirty flag decides the prompt, as the tab's X does.
+    closeTab: (uri: string) => confirmIfDirty(() => closeTab(uri)),
     loadFile,
     onRunActive,
     bumpFont,
