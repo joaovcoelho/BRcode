@@ -13,13 +13,26 @@
  * brcode_map_path is BRcode's Linux file layout: the top-level directories Android does not have
  * (/usr, /lib, /etc, ...) live under BRCODE_FILES/alpine, where apk installs Alpine packages. BRcode's
  * musl applies it to every path it passes to the kernel.
+ *
+ * brcode_vproc_path: Android blocks /proc/stat, /proc/uptime, /proc/loadavg and /proc/version, so top,
+ * os.cpus() and os.uptime() fail. Those four paths are swapped for a memfd holding fresh synthetic content.
  */
 
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE /* memfd_create, F_GET_SEALS */
+#endif
 #include <fcntl.h>
 #include <limits.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/utsname.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <sys/mman.h>
+#include <sys/sysinfo.h>
+#include <time.h>
+#endif
 
 #define BRCODE_MAX_HOPS 4
 
@@ -84,6 +97,95 @@ static char **brcode_argv(char **head, size_t heads, const char *file, char *con
 #define brcode_alpine_parts(files) (files), "/alpine"
 #endif
 
+/* shortcut: CPU times are idle-only (Android hides real ones), so CPU usage shows 0%; upgrade if Android ever exposes per-cpu times. */
+#define BRCODE_USER_HZ 100
+/* Formatters take numbers and write a string, so the host test can check them. They return the length. */
+#define BRCODE_ADD(...) do { if (n < size) { int w = snprintf(buf + n, size - n, __VA_ARGS__); if (w > 0) n += (size_t)w; } } while (0)
+
+size_t brcode_vproc_stat(char *buf, size_t size, int ncpu, double up, long long now) {
+  size_t n = 0;
+  long long idle = (long long)(up * BRCODE_USER_HZ);
+  if (!size) return 0;
+  BRCODE_ADD("cpu  0 0 0 %lld 0 0 0 0 0 0\n", idle * ncpu);
+  for (int i = 0; i < ncpu; i++) BRCODE_ADD("cpu%d 0 0 0 %lld 0 0 0 0 0 0\n", i, idle);
+  BRCODE_ADD("intr 0\nctxt 0\nbtime %lld\nprocesses 0\nprocs_running 1\nprocs_blocked 0\n", now - (long long)up);
+  return n < size ? n : size - 1;
+}
+
+size_t brcode_vproc_uptime(char *buf, size_t size, int ncpu, double up) {
+  int n = snprintf(buf, size, "%.2f %.2f\n", up, up * ncpu);
+  return n < 0 ? 0 : (size_t)n < size ? (size_t)n : size - 1;
+}
+
+/* loads are sysinfo's fixed-point values (1 << 16 is 1.00). */
+size_t brcode_vproc_loadavg(char *buf, size_t size, const unsigned long loads[3], int pid) {
+  int n = snprintf(buf, size, "%.2f %.2f %.2f 1/1 %d\n", loads[0] / 65536.0, loads[1] / 65536.0, loads[2] / 65536.0, pid);
+  return n < 0 ? 0 : (size_t)n < size ? (size_t)n : size - 1;
+}
+
+size_t brcode_vproc_version(char *buf, size_t size, const char *release, const char *version) {
+  int n = snprintf(buf, size, "Linux version %s (brcode) %s\n", release, version);
+  return n < 0 ? 0 : (size_t)n < size ? (size_t)n : size - 1;
+}
+#undef BRCODE_ADD
+
+#ifdef __linux__
+static const char *const brcode_vproc_files[] = {"/proc/stat", "/proc/uptime", "/proc/loadavg", "/proc/version"};
+#define BRCODE_VPROC_COUNT (sizeof(brcode_vproc_files) / sizeof(brcode_vproc_files[0]))
+
+static size_t brcode_vproc_content(size_t which, char *buf, size_t size) {
+  struct timespec boot, real;
+  clock_gettime(CLOCK_BOOTTIME, &boot);
+  clock_gettime(CLOCK_REALTIME, &real);
+  double up = boot.tv_sec + boot.tv_nsec / 1e9;
+  long ncpu = sysconf(_SC_NPROCESSORS_CONF);
+  if (ncpu < 1) ncpu = 1;
+  struct sysinfo si;
+  unsigned long loads[3] = {0, 0, 0};
+  struct utsname un;
+  switch (which) {
+  case 0: return brcode_vproc_stat(buf, size, (int)ncpu, up, (long long)real.tv_sec);
+  case 1: return brcode_vproc_uptime(buf, size, (int)ncpu, up);
+  case 2:
+    if (sysinfo(&si) == 0) memcpy(loads, si.loads, sizeof loads);
+    return brcode_vproc_loadavg(buf, size, loads, (int)getpid());
+  default:
+    if (uname(&un) != 0) return 0;
+    return brcode_vproc_version(buf, size, un.release, un.version);
+  }
+}
+
+/* Out of line, so the common path (any other file) keeps a small stack frame. */
+__attribute__((noinline)) static const char *brcode_vproc_open(size_t which, const char *path, char *buf, size_t size) {
+  static int fds[BRCODE_VPROC_COUNT] = {-1, -1, -1, -1};
+  char content[8192];
+  size_t len = brcode_vproc_content(which, content, sizeof content);
+  int fd = fds[which];
+  /* A program may have closed the cached fd, and the number may be a file now: only a memfd is rewritten. */
+  if (fd < 0 || fcntl(fd, F_GET_SEALS) < 0) {
+    fd = memfd_create("brcode-vproc", MFD_CLOEXEC);
+    if (fd < 0) return path;
+    fds[which] = fd;
+  }
+  if (!len || pwrite(fd, content, len, 0) != (ssize_t)len || ftruncate(fd, (off_t)len) != 0) return path;
+  int n = snprintf(buf, size, "/proc/self/fd/%d", fd);
+  return n > 0 && (size_t)n < size ? buf : path;
+}
+#endif
+
+/* Only string calls run for other paths: musl's loader maps paths before it is relocated or has TLS. */
+const char *brcode_vproc_path(const char *path, char *buf, size_t size) {
+#ifdef __linux__
+  if (!path || strncmp(path, "/proc/", 6) != 0) return path;
+  for (size_t i = 0; i < BRCODE_VPROC_COUNT; i++)
+    if (strcmp(path, brcode_vproc_files[i]) == 0) return brcode_vproc_open(i, path, buf, size);
+#else
+  (void)buf;
+  (void)size;
+#endif
+  return path;
+}
+
 /* No libc beyond string calls: musl's loader maps paths before it is relocated or has TLS. */
 const char *brcode_map_path(const char *path, char *buf, size_t size) {
   static const char dirs[][5] = {"usr", "lib", "etc", "var", "opt", "tmp", "sbin", "run"
@@ -92,6 +194,10 @@ const char *brcode_map_path(const char *path, char *buf, size_t size) {
 #endif
   };
   if (!path || path[0] != '/') return path;
+#ifdef BRCODE_ALPINE_ROOT /* musl only: the bionic preload hooks open and fopen instead */
+  const char *vproc = brcode_vproc_path(path, buf, size);
+  if (vproc != path) return vproc;
+#endif
   for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++) {
     size_t len = strlen(dirs[i]);
     if (strncmp(path + 1, dirs[i], len) != 0 || (path[len + 1] != '/' && path[len + 1] != 0)) continue;
