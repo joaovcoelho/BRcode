@@ -11,7 +11,8 @@ import {useExtensionFocus} from '../../services/extensionFocus';
 import {safeName, shortName} from '../../services/extensionName';
 import {hideChip, showRequest, usePanels} from '../../services/panels';
 import {ExtensionName} from '../ExtensionName';
-import {ACTIVITY_BAR_SIZE, EXTRA_KEYS_HEIGHT, orientationOf, STATUS_BAR_HEIGHT, useKeyboardInset} from '../layout';
+import {ACTIVITY_BAR_SIZE, EXTRA_KEYS_HEIGHT, STATUS_BAR_HEIGHT, useKeyboardInset} from '../layout';
+import {useLayoutMode} from '../layout/policy';
 import {SafeModal} from './SafeModal';
 
 type Pick = Extract<Prompt, {kind: 'pick'}>;
@@ -29,8 +30,8 @@ function answer<T>(resolve: (v: T | undefined) => void, value: T | undefined): v
 function Card(props: {extensionName: string; reason: string; onDismiss: () => void; header?: React.ReactNode; children: React.ReactNode}) {
   return (
     <SafeModal visible onRequestClose={props.onDismiss}>
-      <Pressable style={styles.scrim} onPress={props.onDismiss}>
-        <Pressable style={styles.card} onPress={() => undefined}>
+      <Pressable style={styles.scrim} onPress={props.onDismiss} accessibilityRole="button" accessibilityLabel={`Dismiss ${props.extensionName}`}>
+        <Pressable style={styles.card} onPress={() => undefined} accessible={false} accessibilityLabel={props.extensionName}>
           {props.header}
           <ExtensionName>{props.extensionName}</ExtensionName>
           <Text style={styles.reason}>{props.reason}</Text>
@@ -92,7 +93,9 @@ function Row(props: {label: string; onPress: () => void; detail?: string; checke
       style={styles.row}
       onPress={props.onPress}
       accessibilityLabel={props.label}
-      {...(props.checked === undefined ? {} : {accessibilityRole: 'checkbox' as const, accessibilityState: {checked: props.checked}})}>
+      {...(props.checked === undefined
+        ? {accessibilityRole: 'button' as const}
+        : {accessibilityRole: 'checkbox' as const, accessibilityState: {checked: props.checked}})}>
       {props.checked === undefined ? null : <View style={[styles.box, props.checked && styles.boxChecked]} />}
       <View style={styles.rowText}>
         <Text style={styles.label}>{props.label}</Text>
@@ -272,6 +275,7 @@ export function ExtensionRequests() {
   const drawerOpen = useExtensionFocus(s => s.drawerOpen);
   const [expanded, setExpanded] = useState(false);
   const {width, height} = useWindowDimensions();
+  const layoutMode = useLayoutMode();
   const keyboard = useKeyboardInset();
   if (!first || hidden || drawerOpen) {
     return null;
@@ -285,12 +289,12 @@ export function ExtensionRequests() {
       : undefined;
   const shortened = shortName(extensionName) !== safeName(extensionName);
   const shownName = expanded ? safeName(extensionName) : shortName(extensionName);
-  const suffix = kind === 'message' ? 'reported a problem' : 'needs your attention';
+  const suffix = kind === 'message' ? (first.request.severity === 'info' ? 'has a message' : 'reported a problem') : 'needs your attention';
   const open = () => (extensionId ? useExtensionFocus.getState().focus(extensionId) : showRequest(first.id));
   // The app root already lifts the shell above the keyboard, so only the bars below the chip count.
   // The extra-keys row (Esc, Tab, arrows) shows above the keyboard while it is open.
   const bottom =
-    CHIP_GAP + STATUS_BAR_HEIGHT + (orientationOf(width, height) === 'portrait' ? ACTIVITY_BAR_SIZE : 0) + (keyboard > 0 ? EXTRA_KEYS_HEIGHT : 0);
+    CHIP_GAP + STATUS_BAR_HEIGHT + (layoutMode === 'agent' ? ACTIVITY_BAR_SIZE : 0) + (keyboard > 0 ? EXTRA_KEYS_HEIGHT : 0);
   const compact = keyboard > 0 && bottom + CHIP_SIZE > (height - keyboard) / 4;
   const background = color ? {backgroundColor: color} : null;
   if (compact) {

@@ -16,6 +16,7 @@ import {
   invokeMainThread,
   isNoopActivated,
   isWorkspaceTrusted,
+  onExtHostReady,
   RESTRICT_WORKSPACE_COMMAND_ID,
   registerExtHostCommands,
   setExtHostSpawn,
@@ -115,6 +116,18 @@ describe('G-EH', () => {
     jest.useRealTimers();
   });
 
+  test('ready listeners run when a start finishes ready, until removed', async () => {
+    const { spawn } = mockSpawn();
+    setExtHostSpawn(spawn);
+    const ready = jest.fn();
+    const off = onExtHostReady(ready);
+    await startExtHost({ posixRoot: POSIX, execPath: EXEC, extensionsDir: EXT_DIR });
+    expect(ready).toHaveBeenCalledTimes(1);
+    off();
+    await startExtHost({ posixRoot: POSIX, execPath: EXEC, extensionsDir: EXT_DIR });
+    expect(ready).toHaveBeenCalledTimes(1);
+  });
+
   test('start with mock spawn reaches ready and activates noop', async () => {
     const { spawn } = mockSpawn();
     setExtHostSpawn(spawn);
@@ -146,6 +159,11 @@ describe('G-EH', () => {
       name: 'NotImplemented',
       code: 'NotImplemented',
     });
+  });
+
+  test('invokeMainThread routes inbound app links to the sidecar', async () => {
+    // Rejected NotImplemented before, so every brcode:// sign-in callback was dropped.
+    await invokeMainThread('handleExternalUri', {uri: 'brcode://pub.ext/cb'});
   });
 
   test('spawn exit moves state to crashed, then auto-restarts at most 3 times', async () => {

@@ -20,6 +20,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createFileService } from '../services/HeadlessHost';
 import { SyncConflictToast, SyncStatus } from './SyncStatus';
+import { StatusEntries } from './StatusEntries';
 import { useWorkspaceStore } from '../services/workspaceStore';
 import type { FileEntry } from '../services/vscode-types';
 import {
@@ -65,6 +66,7 @@ import {
   subscribeDebug,
   toggleBreakpoint,
 } from '../host/debug';
+import { openInBrowser } from '../host/browserLink';
 import {
   EXT_HOST_STATUS_COMMAND_ID,
   RESTART_EXT_HOST_COMMAND_ID,
@@ -159,12 +161,12 @@ import {
   clampPanelHeight,
   dismissSidebarAfterPick,
   openExplorer,
-  orientationOf,
   titleFor,
   toLayoutDTO,
   useKeyboardInset,
   STATUS_BAR_HEIGHT,
 } from './layout';
+import { useLayoutMode } from './layout/policy';
 import { Drawer } from './overlays/Drawer';
 import { Palette } from './overlays/Palette';
 import { useExtensionFocus } from '../services/extensionFocus';
@@ -275,6 +277,8 @@ export function EditorShell() {
     useExtensionFocus.setState({ drawerOpen: sidebarOpen, extensionsOpen: sidebarOpen && activeActivity === 'extensions' });
   }, [sidebarOpen, activeActivity]);
   const { width, height } = useWindowDimensions();
+  const layoutMode = useLayoutMode();
+  const orientation = layoutMode === 'code' ? 'landscape' : 'portrait';
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardInset();
   const usableHeight = height - insets.top - insets.bottom;
@@ -313,7 +317,7 @@ export function EditorShell() {
   const onCommandEnd = useRef(commandEndSync());
   const runAfterSave = useRef<string | null>(null);
   const appendTerm = useCallback((text: string) => {
-    feedScreen(termScreen.current, text, onCommandEnd.current);
+    feedScreen(termScreen.current, text, onCommandEnd.current, url => void openInBrowser(url).catch(() => {}));
     setTermLog(screenText(termScreen.current));
   }, []);
   const [termFocused, setTermFocused] = useState(false);
@@ -701,7 +705,7 @@ export function EditorShell() {
         setSelectedUri(entry.uri);
         setDirty(false);
         setSidebarOpen((open) =>
-          dismissSidebarAfterPick(orientationOf(width, height), open),
+          dismissSidebarAfterPick(orientation, open),
         );
         setQuickOpen(false);
         editorTabs().open(editorTab(entry));
@@ -722,7 +726,7 @@ export function EditorShell() {
       setBreakLines(lines);
       setDirty(!!buffered);
       setSidebarOpen((open) =>
-        dismissSidebarAfterPick(orientationOf(width, height), open),
+        dismissSidebarAfterPick(orientation, open),
       );
       setQuickOpen(false);
       editorTabs().open(editorTab(entry));
@@ -745,7 +749,7 @@ export function EditorShell() {
       setActiveWebview(null);
       withEditor((m) => m.diff(d.original, d.modified, contributedLanguage(name) ?? languageOf(name)));
       setDiffName(`${name} (Diff)`);
-      setSidebarOpen((open) => dismissSidebarAfterPick(orientationOf(width, height), open));
+      setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
       setError(null);
     } catch (err) {
       setError(formatFileError(err));
@@ -1566,6 +1570,7 @@ export function EditorShell() {
     panelOpen,
     panelHeight: DEFAULT_PANEL_HEIGHT,
     activeActivity,
+    mode: layoutMode,
   });
   const landscape = layout.orientation === 'landscape';
   const panelSize = layout.panelOpen ? { height: panelHeight } : styles.panelShut;
@@ -1844,6 +1849,8 @@ export function EditorShell() {
           <Text style={styles.statusText}>{dirty ? 'Modified' : 'Saved'}</Text>
         </>
       ) : null}
+      <StatusEntries alignLeft />
+      <StatusEntries alignLeft={false} />
       <Text style={styles.statusText}>{wrapOn ? 'Wrap' : 'No wrap'}</Text>
       <Text style={styles.statusText}>{fontSize}px</Text>
       {selectedUri ? <Text style={styles.statusText}>{languageLabel(lang)}</Text> : null}
@@ -2363,6 +2370,7 @@ const styles = StyleSheet.create({
   statusBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    gap: 10,
     paddingHorizontal: 12,
     minHeight: STATUS_BAR_HEIGHT,
     alignItems: 'center',

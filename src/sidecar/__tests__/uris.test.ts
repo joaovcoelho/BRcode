@@ -26,16 +26,27 @@ describe('inbound brcode:// links', () => {
   test('a callback the extension asked for is delivered without a prompt', async () => {
     const {h, deliver, inbound, mod} = fresh();
     await h['MainThreadUrls.$registerUriHandler'](7, {value: 'Pub.Ext'}, 'Ext');
-    mod.remember({scheme: 'brcode', authority: 'pub.ext', path: '/cb'});
-    await expect(inbound(link)).resolves.toEqual({status: 'delivered'});
+    const query = mod.remember({scheme: 'brcode', authority: 'pub.ext', path: '/cb'});
+    expect(query).toMatch(/^brcode-nonce=[0-9a-f]{32}$/);
+    await expect(inbound({...link, query: `code=1&${query}`})).resolves.toEqual({status: 'delivered'});
     expect(deliver).toHaveBeenCalledWith(7);
   });
 
-  test('createAppUri gives a brcode uri and counts as asked for', async () => {
+  test('a callback without its nonce or state is not trusted, even for the asked-for path', async () => {
+    const {h, deliver, inbound, mod} = fresh();
+    await h['MainThreadUrls.$registerUriHandler'](7, 'pub.ext', 'Ext');
+    mod.remember({scheme: 'brcode', authority: 'pub.ext', path: '/cb', query: 'x=1'});
+    await expect(inbound(link)).resolves.toEqual({status: 'confirm', extension: 'Ext'});
+    await expect(inbound({...link, query: 'brcode-nonce=forged'})).resolves.toEqual({status: 'confirm', extension: 'Ext'});
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
+  test('createAppUri gives a brcode uri with a nonce and counts as asked for', async () => {
     const {h, deliver, inbound} = fresh();
     await h['MainThreadUrls.$registerUriHandler'](3, 'pub.ext', 'Ext');
-    await expect(h['MainThreadUrls.$createAppUri']({scheme: 'vscode', authority: 'pub.ext', path: '/cb'})).resolves.toEqual({scheme: 'brcode', authority: 'pub.ext', path: '/cb'});
-    await expect(inbound(link)).resolves.toEqual({status: 'delivered'});
+    const appUri = await h['MainThreadUrls.$createAppUri']({scheme: 'vscode', authority: 'pub.ext', path: '/cb', query: 'a=b'});
+    expect(appUri).toEqual({scheme: 'brcode', authority: 'pub.ext', path: '/cb', query: expect.stringMatching(/^a=b&brcode-nonce=[0-9a-f]{32}$/)});
+    await expect(inbound(appUri)).resolves.toEqual({status: 'delivered'});
     expect(deliver).toHaveBeenCalledWith(3);
   });
 

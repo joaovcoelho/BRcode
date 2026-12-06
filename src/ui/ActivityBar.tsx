@@ -54,6 +54,7 @@ export function ActivityBar(props: Props) {
       <Pressable
         onPress={onTogglePanel}
         style={styles.item}
+        accessibilityRole="button"
         accessibilityLabel="Panel"
         accessibilityState={{selected: panelOpen}}
       >

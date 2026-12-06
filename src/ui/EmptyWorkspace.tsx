@@ -19,10 +19,20 @@ export function EmptyWorkspace({onCreateFolder, onOpenFolder}: Props) {
       <Text style={styles.hint}>
         Create uses the system New folder control, then Use this folder.
       </Text>
-      <Pressable onPress={onCreateFolder} style={styles.primary}>
+      <Pressable
+        onPress={onCreateFolder}
+        style={styles.primary}
+        accessibilityRole="button"
+        accessibilityLabel="Create folder"
+      >
         <Text style={styles.primaryLabel}>Create folder</Text>
       </Pressable>
-      <Pressable onPress={onOpenFolder} style={styles.secondary}>
+      <Pressable
+        onPress={onOpenFolder}
+        style={styles.secondary}
+        accessibilityRole="button"
+        accessibilityLabel="Open folder"
+      >
         <Text style={styles.secondaryLabel}>Open folder</Text>
       </Pressable>
     </View>

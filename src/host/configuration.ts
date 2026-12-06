@@ -19,12 +19,20 @@ export function getConfiguration(section?: string, scope?: ConfigScope): Json {
   return getServices().get(IConfigurationService).getConfiguration(section, scope);
 }
 
-export function updateConfiguration(
+const listeners = new Set<() => void>();
+
+export function onConfigurationChange(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export async function updateConfiguration(
   key: string,
   value: Json,
   scope: ConfigScope,
 ): Promise<void> {
-  return getServices().get(IConfigurationService).updateConfiguration(key, value, scope);
+  await getServices().get(IConfigurationService).updateConfiguration(key, value, scope);
+  listeners.forEach(listener => listener());
 }
 
 export function storageGet(key: string, scope: StorageScope): Json | null {

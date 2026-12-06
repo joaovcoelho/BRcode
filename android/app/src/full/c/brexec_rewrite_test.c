@@ -24,6 +24,11 @@ uint32_t brcode_branch(const uint32_t *from, const uint32_t *to, uint32_t op);
 void brcode_emit_stub(uint32_t *stub, const uint32_t *site, const uint32_t *common);
 const char *brcode_map_path(const char *path, char *buf, size_t size);
 char *const *brcode_exec_env(char *const envp[]);
+const char *brcode_vproc_path(const char *path, char *buf, size_t size);
+size_t brcode_vproc_stat(char *buf, size_t size, int ncpu, double up, long long now);
+size_t brcode_vproc_uptime(char *buf, size_t size, int ncpu, double up);
+size_t brcode_vproc_loadavg(char *buf, size_t size, const unsigned long loads[3], int pid);
+size_t brcode_vproc_version(char *buf, size_t size, const char *release, const char *version);
 
 static int fails;
 
@@ -237,6 +242,73 @@ int main(void) {
       fprintf(stderr, "FAIL foreign LD_PRELOAD is not appended after ours\n");
       fails++;
     }
+  }
+  {
+    char out[1024];
+    const unsigned long loads[3] = {65536, 32768, 0};
+    const char *want_stat = "cpu  0 0 0 20100 0 0 0 0 0 0\ncpu0 0 0 0 10050 0 0 0 0 0 0\ncpu1 0 0 0 10050 0 0 0 0 0 0\n"
+                            "intr 0\nctxt 0\nbtime 900\nprocesses 0\nprocs_running 1\nprocs_blocked 0\n";
+    size_t n = brcode_vproc_stat(out, sizeof out, 2, 100.5, 1000);
+    if (n != strlen(want_stat) || strcmp(out, want_stat) != 0) {
+      fprintf(stderr, "FAIL /proc/stat:\n%s", out);
+      fails++;
+    }
+    n = brcode_vproc_stat(out, 20, 2, 100.5, 1000);
+    if (n != 19 || strlen(out) != 19) {
+      fprintf(stderr, "FAIL /proc/stat is not cut at the buffer size\n");
+      fails++;
+    }
+    n = brcode_vproc_uptime(out, sizeof out, 2, 100.5);
+    if (n != 14 || strcmp(out, "100.50 201.00\n") != 0) {
+      fprintf(stderr, "FAIL /proc/uptime: %s", out);
+      fails++;
+    }
+    n = brcode_vproc_loadavg(out, sizeof out, loads, 42);
+    if (n != 22 || strcmp(out, "1.00 0.50 0.00 1/1 42\n") != 0) {
+      fprintf(stderr, "FAIL /proc/loadavg: %s", out);
+      fails++;
+    }
+    n = brcode_vproc_version(out, sizeof out, "5.10.0", "#1 SMP");
+    if (n != strlen(out) || strcmp(out, "Linux version 5.10.0 (brcode) #1 SMP\n") != 0) {
+      fprintf(stderr, "FAIL /proc/version: %s", out);
+      fails++;
+    }
+    const char *same[] = {"/proc/meminfo", "/proc/self/stat", "/proc/stat2", "/proc/", "/etc/hosts", "proc/stat", "/", "stat"};
+    for (size_t i = 0; i < sizeof(same) / sizeof(same[0]); i++) {
+      if (brcode_vproc_path(same[i], out, sizeof out) != same[i]) {
+        fprintf(stderr, "FAIL vproc changed %s\n", same[i]);
+        fails++;
+      }
+    }
+#ifdef __linux__
+    const char *swapped[] = {"/proc/stat", "/proc/uptime", "/proc/loadavg", "/proc/version"};
+    for (size_t i = 0; i < sizeof(swapped) / sizeof(swapped[0]); i++) {
+      const char *got = brcode_vproc_path(swapped[i], out, sizeof out);
+      snprintf(w, sizeof w, "%s/run/vproc/%s", files, swapped[i] + 6);
+      FILE *f = got != swapped[i] ? fopen(got, "r") : NULL;
+      char line[64] = "";
+      if (strcmp(got, w) != 0 || !f || !fgets(line, sizeof line, f) || strlen(line) < 4) {
+        fprintf(stderr, "FAIL vproc %s -> %s has no content\n", swapped[i], got);
+        fails++;
+      }
+      if (f) fclose(f);
+    }
+    char here[4096];
+    if (getcwd(here, sizeof here) && chdir("/proc") == 0) {
+      snprintf(w, sizeof w, "%s/run/vproc/stat", files);
+      if (strcmp(brcode_vproc_path("stat", out, sizeof out), w) != 0) {
+        fprintf(stderr, "FAIL vproc bare stat in /proc was not swapped\n");
+        fails++;
+      }
+      if (chdir(here) != 0) fails++;
+    }
+    unsetenv("BRCODE_FILES");
+    if (brcode_vproc_path(swapped[0], out, sizeof out) != swapped[0]) {
+      fprintf(stderr, "FAIL vproc without BRCODE_FILES must return the original path\n");
+      fails++;
+    }
+    setenv("BRCODE_FILES", files, 1);
+#endif
   }
   if (fails) return 1;
   printf("brexec rewrite: all cases ok\n");

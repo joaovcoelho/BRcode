@@ -60,6 +60,8 @@ export type SidecarHooks = {
   onProviders?: (items: ProviderDTO[]) => void;
   /** Every sidecar `webview*` event as sent (src/sidecar/webviews.ts); the UI renders from these. */
   onWebview?: (event: {type: string; [key: string]: unknown}) => void;
+  /** Every sidecar `statusEntry` and `statusEntryDispose` event (src/sidecar/statusBar.ts). */
+  onStatusEntry?: (event: {type: string; [key: string]: unknown}) => void;
 };
 
 const LANG_METHODS = new Set([
@@ -90,6 +92,7 @@ const RPC_METHODS = new Set([
   'disposeWebviewPanel',
   'fallbackInventory',
   'terminalEnv',
+  'handleExternalUri',
 ]);
 
 const RPC_TIMEOUT_MS = 2000;
@@ -473,6 +476,10 @@ class ExtHostSupervisor implements IExtHostService {
     }
     if (typeof msg.type === 'string' && msg.type.startsWith('webview')) {
       this.hooks?.onWebview?.(msg as {type: string});
+      return;
+    }
+    if (msg.type === 'statusEntry' || msg.type === 'statusEntryDispose') {
+      this.hooks?.onStatusEntry?.(msg as {type: string});
       return;
     }
     if (msg.type === 'hostRequest' && typeof msg.id === 'number' && typeof msg.name === 'string') {

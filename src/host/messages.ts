@@ -8,9 +8,9 @@ import {ToastAndroid} from 'react-native';
 import {useExtensionFocus} from '../services/extensionFocus';
 import {open, text, who} from './quickInput';
 
-const SEVERITY = {2: 'warning', 3: 'error'} as const;
+const SEVERITY = {1: 'info', 2: 'warning', 3: 'error'} as const;
 
-/** Info shows a toast. Warning and error wait as an attention item until the user opens them. */
+/** Info without buttons shows a toast. Info with buttons, warning and error wait as an attention item until the user opens them. */
 export async function showMessage(
   args: unknown,
   toast: (text: string, duration: number) => void = ToastAndroid.show,
@@ -18,15 +18,15 @@ export async function showMessage(
   const a = (args ?? {}) as Record<string, unknown>;
   const message = text(a.message) ?? '';
   const {extensionId, extensionName} = who(a);
-  const severity = SEVERITY[a.severity as 2 | 3];
-  if (!severity) {
+  const severity = SEVERITY[a.severity as 1 | 2 | 3] ?? 'info';
+  const items = (Array.isArray(a.items) ? a.items : []).filter(
+    (i): i is {title: string; handle: number} => typeof i?.handle === 'number' && typeof i?.title === 'string',
+  ).map(i => ({...i, title: text(i.title, 120) ?? ''}));
+  if (severity === 'info' && !items.length) {
     toast(`${extensionName}: ${message}`, ToastAndroid.LONG);
     return undefined;
   }
   const detail = text(a.detail);
-  const items = (Array.isArray(a.items) ? a.items : []).filter(
-    (i): i is {title: string; handle: number} => typeof i?.handle === 'number' && typeof i?.title === 'string',
-  ).map(i => ({...i, title: text(i.title, 120) ?? ''}));
   if (extensionId && useExtensionFocus.getState().extensionsOpen) {
     useExtensionFocus.getState().focus(extensionId);
   }

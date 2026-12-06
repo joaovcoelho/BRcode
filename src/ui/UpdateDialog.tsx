@@ -5,7 +5,7 @@
  */
 
 import {useState} from 'react';
-import {Dimensions, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View} from 'react-native';
 import {openExternal} from '../host/app';
 import {BRCODE_VERSION} from '../host/version';
 import {startUpdate, useUpdateStore, type UpdateInfo} from '../host/updates';
@@ -27,6 +27,7 @@ const ERRORS: Record<string, string> = {
 function Available({update}: {update: UpdateInfo}) {
   const [status, setStatus] = useState('');
   const [running, setRunning] = useState(false);
+  const {height} = useWindowDimensions();
   const install = () => {
     setRunning(true);
     setStatus('Downloading...');
@@ -37,12 +38,17 @@ function Available({update}: {update: UpdateInfo}) {
   };
   const action =
     update.flavor === 'PLAY' ? (
-      <Pressable style={styles.btn} accessibilityLabel="Open Play Store" onPress={() => void openExternal(PLAY_URL).catch(() => {})}>
+      <Pressable
+        style={styles.btn}
+        accessibilityRole="link"
+        accessibilityLabel="Open Play Store"
+        onPress={() => void openExternal(PLAY_URL).catch(() => {})}>
         <Text style={styles.btnText}>Open Play Store</Text>
       </Pressable>
     ) : update.asset ? (
       <Pressable
         style={[styles.btn, running && styles.btnOff]}
+        accessibilityRole="button"
         accessibilityLabel="Update BRcode"
         disabled={running}
         onPress={install}>
@@ -61,7 +67,7 @@ function Available({update}: {update: UpdateInfo}) {
       {update.flavor !== 'PLAY' && !update.asset ? <Text style={styles.line}>{`No download for this device (${update.abi})`}</Text> : null}
       {status ? <Text style={styles.line}>{status}</Text> : null}
       <Text style={styles.section}>What's new</Text>
-      <ScrollView style={styles.notes} contentContainerStyle={styles.notesBody} nestedScrollEnabled>
+      <ScrollView style={[styles.notes, {height: height * 0.62}]} contentContainerStyle={styles.notesBody} nestedScrollEnabled>
         <Markdown text={update.body} />
       </ScrollView>
     </>
@@ -83,7 +89,7 @@ export function UpdateDialog({autoReady}: {autoReady: boolean}) {
       {result?.kind === 'current' ? <Text style={styles.line}>{`BRcode is up to date (v${BRCODE_VERSION}).`}</Text> : null}
       {result?.kind === 'failed' ? <Text style={styles.line}>Could not check for updates. Try again later.</Text> : null}
       <View style={styles.row}>
-        <Pressable style={styles.later} accessibilityLabel="Later" onPress={close}>
+        <Pressable style={styles.later} accessibilityRole="button" accessibilityLabel="Later" onPress={close}>
           <Text style={styles.laterText}>{result?.kind === 'available' ? 'Later' : 'Close'}</Text>
         </Pressable>
       </View>
@@ -99,7 +105,7 @@ const styles = StyleSheet.create({
   next: {color: '#4ec9b0', fontWeight: '600', marginTop: 2},
   notesBody: {padding: 12},
   section: {color: '#fff', fontWeight: '600', marginTop: 12},
-  notes: {height: Dimensions.get('window').height * 0.62, marginTop: 6, backgroundColor: '#181818', borderRadius: 6},
+  notes: {marginTop: 6, backgroundColor: '#181818', borderRadius: 6},
   row: {flexDirection: 'row', justifyContent: 'flex-end', marginTop: 8},
   btn: {
     minHeight: 44,

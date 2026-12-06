@@ -252,6 +252,8 @@ async function runProbe(bind: TermBind, line: string, probe?: ProbeRun): Promise
 
 export const SCROLLBACK = 5000;
 const COMMAND_END = '633;D';
+/** BRcode-private: `ESC ] 7777 ; open ; <url> BEL`, written by the xdg-open shim (brcode-node-preload.cjs). */
+const OPEN_URL = '7777;open;';
 
 /** Finished lines plus the line under the cursor; `pending` holds an escape split across reads. */
 export type TermScreen = {lines: string[]; cur: string; col: number; pending: string};
@@ -264,7 +266,12 @@ export function createScreen(): TermScreen {
  * Appends PTY output. Strips CSI/OSC/other escapes, applies \r, \b, erase-line and clear-screen.
  * ponytail: no cursor addressing; full-screen apps (vi, top) render as garbage until a real emulator.
  */
-export function feedScreen(s: TermScreen, chunk: string, onCommandEnd?: () => void): void {
+export function feedScreen(
+  s: TermScreen,
+  chunk: string,
+  onCommandEnd?: () => void,
+  onOpenUrl?: (url: string) => void,
+): void {
   const text = s.pending + chunk;
   s.pending = '';
   let i = 0;
@@ -276,7 +283,7 @@ export function feedScreen(s: TermScreen, chunk: string, onCommandEnd?: () => vo
         s.pending = text.slice(i);
         return;
       }
-      applyEscape(s, text.slice(i, end), onCommandEnd);
+      applyEscape(s, text.slice(i, end), onCommandEnd, onOpenUrl);
       i = end;
       continue;
     }
@@ -362,11 +369,13 @@ function escapeEnd(text: string, i: number): number {
   return i + 2;
 }
 
-function applyEscape(s: TermScreen, seq: string, onCommandEnd?: () => void): void {
+function applyEscape(s: TermScreen, seq: string, onCommandEnd?: () => void, onOpenUrl?: (url: string) => void): void {
   if (seq[1] === ']') {
     const body = seq.endsWith('\x07') ? seq.slice(2, -1) : seq.slice(2, -2);
     if (body === COMMAND_END) {
       onCommandEnd?.();
+    } else if (body.startsWith(OPEN_URL)) {
+      onOpenUrl?.(body.slice(OPEN_URL.length));
     }
     return;
   }

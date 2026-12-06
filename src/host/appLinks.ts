@@ -10,7 +10,7 @@
 
 import {Alert, Linking} from 'react-native';
 import {getPublishedIdentity} from '../core/workspace';
-import {invokeMainThread, isWorkspaceTrusted} from './extHost';
+import {getExtHostStatus, invokeMainThread, isWorkspaceTrusted, onExtHostReady} from './extHost';
 
 type Inbound = {status: 'none' | 'delivered'} | {status: 'confirm'; extension: string};
 
@@ -39,14 +39,21 @@ export async function openAppLink(url: string, confirm = askUser): Promise<boole
   return second?.status === 'delivered';
 }
 
-// shortcut: a link that starts the app arrives before the extension host is ready and is dropped;
-// sign-in callbacks come while the app runs. Queue it if cold-start links matter.
+/** Links that arrive before the extension host is ready wait here; onExtHostReady delivers them. */
 export function wireAppLinks(): void {
-  const open = (url?: string | null) => {
-    if (url) {
-      openAppLink(url).catch(() => false);
+  const queued: string[] = [];
+  const flush = () => {
+    if (getExtHostStatus().state === 'ready') {
+      queued.splice(0).forEach(url => openAppLink(url).catch(() => false));
     }
   };
+  const open = (url?: string | null) => {
+    if (url) {
+      queued.push(url);
+      flush();
+    }
+  };
+  onExtHostReady(flush);
   Linking.getInitialURL().then(open, () => {});
   Linking.addEventListener('url', event => open(event.url));
 }

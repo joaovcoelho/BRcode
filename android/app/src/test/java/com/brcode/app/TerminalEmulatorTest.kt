@@ -76,4 +76,21 @@ class TerminalEmulatorTest {
       assertEquals("cut=$cut", 2, hits)
     }
   }
+
+  @Test
+  fun browserRequestIsInvisibleOnScreen() {
+    val emu = emulator()
+    emu.feed("a\u001b]7777;open;https://x.test/p?c=1\u0007b")
+    assertEquals("ab", emu.row(0))
+  }
+
+  @Test
+  fun browserScannerFindsRequestsSplitAcrossReads() {
+    val stream = "a\u001b]7777;open;https://x.test/p?c=1\u0007b\u001b]7777;open;http://y.test\u0007\u001b]633;D\u0007\u001b]7777;open;cut"
+    for (cut in 0..stream.length) {
+      val scanner = BrowserLinkScanner()
+      val urls = scanner.scan(stream.substring(0, cut)) + scanner.scan(stream.substring(cut))
+      assertEquals("cut=$cut", listOf("https://x.test/p?c=1", "http://y.test"), urls)
+    }
+  }
 }

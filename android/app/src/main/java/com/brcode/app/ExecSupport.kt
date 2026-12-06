@@ -68,6 +68,8 @@ private val EXECUTABLES =
     "rg" to "rg",
     "jq" to "jq",
     "curl" to "curl_exec",
+    // A script cannot be exec'd, so xdg-open is node: brcode-node-preload.cjs answers it before node reads its argument.
+    "xdg-open" to "node",
   )
 private val SCRIPTS = listOf("vsix-unpack.js", "brcode-cli.js", "brcode-pip.py", NODE_PRELOAD)
 private const val PREFS = "brcode.exec"
@@ -389,6 +391,8 @@ fun toolEnv(filesDir: File, flavor: String): Map<String, String> {
     "BRCODE_NPM" to File(filesDir, "npm/package").path,
     "npm_config_prefix" to local,
     "npm_config_cache" to File(filesDir, "home/.npm").path,
+    // Terminal programs that open a login page run $BROWSER or xdg-open (see EXECUTABLES).
+    "BROWSER" to File(filesDir, "bin/xdg-open").path,
     "npm_config_update_notifier" to "false",
     "npm_config_fund" to "false",
     "npm_config_audit" to "false",
