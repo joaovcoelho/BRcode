@@ -39,6 +39,7 @@ export function FileTree({
           <View key={entry.uri}>
             <Pressable
               onPress={() => (entry.type === 'directory' ? onOpenDir(entry) : onOpenFile(entry))}
+              accessibilityRole="button"
               accessibilityLabel={entry.name}
               accessibilityState={entry.type === 'directory' ? {expanded: open} : undefined}
               style={[styles.row, {paddingLeft: treePad(depth)}]}>
@@ -91,7 +92,14 @@ export function ExplorerActions({onNew, onRefresh, onCollapse}: ExplorerActionsP
   return (
     <View style={styles.actions}>
       {actions.map(([testID, icon, label, onPress]) => (
-        <Pressable key={testID} testID={testID} onPress={onPress} style={styles.action} accessibilityLabel={label}>
+        <Pressable
+          key={testID}
+          testID={testID}
+          onPress={onPress}
+          style={styles.action}
+          accessibilityRole="button"
+          accessibilityLabel={label}
+        >
           <Icon name={icon} size={20} />
         </Pressable>
       ))}

@@ -72,7 +72,7 @@ export function SyncStatus() {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Workspace sync: ${syncLabel(status)}`}
-        hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
+        hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
         onPress={() => (failing ? setListOpen(true) : void syncWorkspace())}
       >
         <Text style={[styles.item, failing && styles.itemError]}>{syncLabel(status)}</Text>
@@ -85,7 +85,12 @@ export function SyncStatus() {
             <Text style={styles.body}>
               {status.progress?.done ?? 0} of {status.progress?.total ?? 0} files
             </Text>
-            <Pressable accessibilityRole="button" style={styles.button} onPress={cancelSync}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Cancel sync"
+              style={styles.button}
+              onPress={cancelSync}
+            >
               <Text style={styles.buttonLabel}>Cancel</Text>
             </Pressable>
           </View>
@@ -111,6 +116,7 @@ export function SyncStatus() {
             <View style={styles.actions}>
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel="Retry sync"
                 style={styles.button}
                 onPress={() => {
                   setListOpen(false);
@@ -121,6 +127,7 @@ export function SyncStatus() {
               </Pressable>
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel="Close sync problems"
                 style={styles.button}
                 onPress={() => setListOpen(false)}
               >

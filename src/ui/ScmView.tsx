@@ -107,6 +107,7 @@ export function ScmView({
           onPress={() => void run(initScm)}
           disabled={busy}
           style={styles.primary}
+          accessibilityRole="button"
           accessibilityLabel="Git: Initialize Repository"
         >
           <Text style={styles.primaryLabel}>Initialize Repository</Text>
@@ -118,7 +119,12 @@ export function ScmView({
     return (
       <View testID="activity-scm" style={styles.box}>
         <Text style={styles.err}>{scm.error}</Text>
-        <Pressable onPress={() => void refreshScm()} style={styles.primary} accessibilityLabel="Git: Refresh">
+        <Pressable
+          onPress={() => void refreshScm()}
+          style={styles.primary}
+          accessibilityRole="button"
+          accessibilityLabel="Git: Refresh"
+        >
           <Text style={styles.primaryLabel}>Retry</Text>
         </Pressable>
       </View>
@@ -132,6 +138,7 @@ export function ScmView({
       <Pressable
         onPress={() => onOpenDiff(change)}
         style={styles.rowHit}
+        accessibilityRole="button"
         accessibilityLabel={`${change.status} ${nameOf(change)}`}
       >
         <Text style={styles.rowLabel} numberOfLines={1}>
@@ -145,6 +152,7 @@ export function ScmView({
           onPress={() => void run(fn)}
           disabled={busy}
           style={styles.iconBtn}
+          accessibilityRole="button"
           accessibilityLabel={`${label} ${nameOf(change)}`}
         >
           <Icon name={icon} size={18} />
@@ -162,7 +170,12 @@ export function ScmView({
         ) : null}
         <View style={styles.flex} />
         {busy ? <ActivityIndicator color="#007acc" /> : null}
-        <Pressable onPress={() => void run(refreshScm)} style={styles.iconBtn} accessibilityLabel="Git: Refresh">
+        <Pressable
+          onPress={() => void run(refreshScm)}
+          style={styles.iconBtn}
+          accessibilityRole="button"
+          accessibilityLabel="Git: Refresh"
+        >
           <Icon name="refresh" size={18} />
         </Pressable>
       </View>
@@ -203,6 +216,7 @@ export function ScmView({
         onPress={() => void onCommit()}
         disabled={busy || !message.trim() || staged.length === 0}
         style={[styles.primary, (busy || !message.trim() || staged.length === 0) && styles.disabled]}
+        accessibilityRole="button"
         accessibilityLabel="Commit"
       >
         <Icon name="check" size={18} color="#fff" />

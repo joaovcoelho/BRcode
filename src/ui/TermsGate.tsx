@@ -25,6 +25,7 @@ export function TermsGate(props: {children: ReactNode}) {
       <View style={styles.row}>
         <Pressable
           style={styles.plain}
+          accessibilityRole="button"
           accessibilityLabel="Decline the terms and close BRcode"
           onPress={() => BackHandler.exitApp()}
         >
@@ -32,6 +33,7 @@ export function TermsGate(props: {children: ReactNode}) {
         </Pressable>
         <Pressable
           style={styles.primary}
+          accessibilityRole="button"
           accessibilityLabel="Accept the terms"
           onPress={() => {
             void storageSet(ACCEPTED_KEY, TERMS_VERSION, 'app');

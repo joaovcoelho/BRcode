@@ -19,7 +19,7 @@ export function Drawer(props: {open: boolean; onClose: () => void; children: Rea
   return (
     <View style={styles.overlay}>
       {props.children}
-      <Pressable style={styles.scrim} onPress={props.onClose} accessibilityLabel="Dismiss sidebar" />
+      <Pressable style={styles.scrim} onPress={props.onClose} accessibilityRole="button" accessibilityLabel="Dismiss sidebar" />
     </View>
   );
 }
