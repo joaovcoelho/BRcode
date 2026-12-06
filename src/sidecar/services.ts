@@ -354,8 +354,8 @@ class OpenerAdapter {
 
   // Extensions pass their own callback uri (env.uriScheme) through it.
   async resolveExternalUri(uri: URI) {
-    remember(uri);
-    return {resolved: uri, dispose() {}};
+    const query = remember(uri);
+    return {resolved: query ? uri.with({query}) : uri, dispose() {}};
   }
 }
 

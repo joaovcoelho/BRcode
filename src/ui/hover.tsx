@@ -16,9 +16,9 @@ type Props = {
 export function HoverOverlay({text, onClose}: Props) {
   return (
     <SafeModal visible={!!text} onRequestClose={onClose}>
-      <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel="Dismiss hover">
-        <Pressable style={styles.card} onPress={() => undefined}>
-          <Pressable onPress={onClose} style={styles.close} accessibilityLabel="Close hover">
+      <Pressable style={styles.scrim} onPress={onClose} accessibilityRole="button" accessibilityLabel="Dismiss hover">
+        <Pressable style={styles.card} onPress={() => undefined} accessible={false} accessibilityLabel="Hover details">
+          <Pressable onPress={onClose} style={styles.close} accessibilityRole="button" accessibilityLabel="Close hover">
             <Icon name="close" size={18} />
           </Pressable>
           <TextInput

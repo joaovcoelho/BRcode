@@ -156,6 +156,87 @@ require(['vs/editor/editor.main'], function () {
   monaco.languages.getLanguages().forEach(function (lang) {
     monaco.languages.registerCompletionItemProvider(lang.id, hostCompletions);
   });
+  // Formatting, rename and signature help (A2.1): the host lists the providers the extension host
+  // registered; each becomes a Monaco provider per language that asks the host with the buffer
+  // at this versionId. The list replaces the previous one on every change.
+  // shortcut: a provider slower than 3 s (rename 25 s) counts as no answer, raise the limit if a language server needs more.
+  var featureRequestId = 0;
+  var pendingFeatures = {};
+  var hostProviders = [];
+  function hostFeature(name, args, timeoutMs) {
+    var requestId = ++featureRequestId;
+    return new Promise(function (resolve) {
+      var timer = setTimeout(function () { delete pendingFeatures[requestId]; resolve(null); }, timeoutMs || 3000);
+      pendingFeatures[requestId] = function (result) { clearTimeout(timer); resolve(result); };
+      args.uri = bufferUri || undefined;
+      args.text = model.getValue();
+      args.versionId = bufferVersion;
+      post({ type: 'feature', requestId: requestId, name: name, args: args });
+    });
+  }
+  function atPosition(handle, position, extra) {
+    var args = { handle: handle, line: position.lineNumber, column: position.column };
+    Object.keys(extra || {}).forEach(function (key) { args[key] = extra[key]; });
+    return args;
+  }
+  function hostProvider(p) {
+    var h = p.handle;
+    if (p.kind === 'formatDocument') {
+      return [monaco.languages.registerDocumentFormattingEditProvider, {
+        displayName: 'Extension',
+        provideDocumentFormattingEdits: function (m, options) {
+          return m === model ? hostFeature('provideDocumentFormattingEdits', { handle: h, options: options }) : null;
+        }
+      }];
+    }
+    if (p.kind === 'formatRange') {
+      return [monaco.languages.registerDocumentRangeFormattingEditProvider, {
+        displayName: 'Extension',
+        provideDocumentRangeFormattingEdits: function (m, range, options) {
+          return m === model ? hostFeature('provideDocumentRangeFormattingEdits', { handle: h, range: range, options: options }) : null;
+        }
+      }];
+    }
+    if (p.kind === 'formatOnType') {
+      return [monaco.languages.registerOnTypeFormattingEditProvider, {
+        autoFormatTriggerCharacters: p.triggers || [],
+        provideOnTypeFormattingEdits: function (m, position, ch, options) {
+          return m === model ? hostFeature('provideOnTypeFormattingEdits', atPosition(h, position, { ch: ch, options: options })) : null;
+        }
+      }];
+    }
+    if (p.kind === 'rename') {
+      return [monaco.languages.registerRenameProvider, {
+        provideRenameEdits: function (m, position, newName) {
+          return m === model ? hostFeature('provideRenameEdits', atPosition(h, position, { newName: newName }), 25000).then(function (r) { return r || undefined; }) : undefined;
+        },
+        resolveRenameLocation: function (m, position) {
+          return m === model ? hostFeature('resolveRenameLocation', atPosition(h, position)).then(function (r) { return r || undefined; }) : undefined;
+        }
+      }];
+    }
+    return [monaco.languages.registerSignatureHelpProvider, {
+      signatureHelpTriggerCharacters: p.triggers || [],
+      signatureHelpRetriggerCharacters: p.retriggers || [],
+      provideSignatureHelp: function (m, position, token, context) {
+        if (m !== model) { return undefined; }
+        var ctx = { triggerKind: context.triggerKind, triggerCharacter: context.triggerCharacter, isRetrigger: context.isRetrigger };
+        return hostFeature('provideSignatureHelp', atPosition(h, position, { context: ctx })).then(function (help) {
+          return help ? { value: help, dispose: function () {} } : undefined;
+        });
+      }
+    }];
+  }
+  function registerProviders(items) {
+    hostProviders.forEach(function (d) { d.dispose(); });
+    hostProviders = [];
+    items.forEach(function (p) {
+      var entry = hostProvider(p);
+      (p.languages || []).forEach(function (lang) {
+        hostProviders.push(entry[0].call(monaco.languages, lang, entry[1]));
+      });
+    });
+  }
   function post(msg) {
     window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify(msg));
   }
@@ -346,6 +427,9 @@ require(['vs/editor/editor.main'], function () {
     } else if (msg.type === 'find') {
       var action = editor.getAction('actions.find');
       if (action) { action.run(); }
+    } else if (msg.type === 'action' && typeof msg.id === 'string') {
+      var editorAction = editor.getAction(msg.id);
+      if (editorAction) { editor.focus(); editorAction.run(); }
     } else if (msg.type === 'replace') {
       var replace = editor.getAction('editor.action.startFindReplaceAction');
       if (replace) { replace.run(); }
@@ -374,6 +458,12 @@ require(['vs/editor/editor.main'], function () {
       var answer = pendingCompletions[msg.requestId];
       delete pendingCompletions[msg.requestId];
       if (answer) { answer(msg.items); }
+    } else if (msg.type === 'providers' && Array.isArray(msg.items)) {
+      registerProviders(msg.items);
+    } else if (msg.type === 'featureResult' && typeof msg.requestId === 'number') {
+      var featureAnswer = pendingFeatures[msg.requestId];
+      delete pendingFeatures[msg.requestId];
+      if (featureAnswer) { featureAnswer(msg.result); }
     } else if (msg.type === 'revealCaret') {
       editor.layout();
       var caret = editor.getPosition();

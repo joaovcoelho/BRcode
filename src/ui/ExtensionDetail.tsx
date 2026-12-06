@@ -20,7 +20,7 @@ export function Markdown({text, height}: {text: string; height?: number}): React
   return (
     <View testID="extension-readme">
       {images ? null : (
-        <Pressable style={styles.imgSlot} accessibilityLabel="Load images" onPress={() => setImages(true)}>
+        <Pressable style={styles.imgSlot} accessibilityRole="button" accessibilityLabel="Load images" onPress={() => setImages(true)}>
           <Text style={styles.muted}>Remote images are off (tap to load)</Text>
         </Pressable>
       )}
@@ -81,6 +81,7 @@ export function AttentionCard({extensionId}: {extensionId?: string}): React.JSX.
           </Text>
           <Pressable
             style={styles.respond}
+            accessibilityRole="button"
             accessibilityLabel={`${w.request.kind === 'message' ? 'View' : 'Respond to'} ${w.request.extensionName}`}
             onPress={() => showRequest(w.id)}>
             <Text style={styles.actionText}>{w.request.kind === 'message' ? 'View' : 'Respond'}</Text>
@@ -108,7 +109,7 @@ export function ExtensionDetail(props: {
   const busy = !!props.busy && action !== 'Uninstall';
   return (
     <View testID={`extension-detail-${d.id}`}>
-      <Pressable style={styles.back} accessibilityLabel="Back to results" onPress={props.onBack}>
+      <Pressable style={styles.back} accessibilityRole="button" accessibilityLabel="Back to results" onPress={props.onBack}>
         <Text style={styles.link}>Back</Text>
       </Pressable>
       <AttentionCard extensionId={d.id} />
@@ -137,6 +138,7 @@ export function ExtensionDetail(props: {
       <Pressable
         testID="extension-detail-action"
         style={[styles.action, busy ? styles.busy : null]}
+        accessibilityRole="button"
         accessibilityLabel={`${action} ${d.id}`}
         disabled={busy}
         accessibilityState={{disabled: busy}}

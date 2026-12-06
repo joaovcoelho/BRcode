@@ -24,7 +24,7 @@ import {
   setWorkspaceTrust,
 } from '../../host/extHost';
 import { installExtension } from '../../host/extensions';
-import { definitionAt, formatText, hoverAt } from '../../host/languageFeatures';
+import { definitionAt, hoverAt } from '../../host/languageFeatures';
 import { setMarketplaceConsent } from '../../host/marketplace';
 import { syncWorkspace } from '../../host/mirror';
 import { clearOutput, getOutput } from '../../host/output';
@@ -36,7 +36,6 @@ import { confirmCode } from '../ExtensionsView';
 import type { ActivityId } from '../layout';
 import type { MonacoHandle } from '../MonacoEditor';
 import { toggleTerminalPanel, type PanelTabId } from '../panelHost';
-import { useEditorTabs } from '../useEditorTabs';
 import { DEBUG_UNAVAILABLE, type useWorkbenchFeeds } from './useWorkbenchFeeds';
 import type { NameKind, TaskDialog, VsixDialog } from './Dialogs';
 import type { useTerminal } from './useTerminal';
@@ -46,7 +45,6 @@ type Context = {
   lineRef: MutableRefObject<number>;
   colRef: MutableRefObject<number>;
   selectedUriRef: MutableRefObject<string | null>;
-  langRef: MutableRefObject<string>;
   line: number;
   wrapOn: boolean;
   setWrapOn: (on: boolean) => void;
@@ -87,7 +85,6 @@ export function useWorkbenchCommands(ctx: Context) {
     lineRef,
     colRef,
     selectedUriRef,
-    langRef,
     feeds,
     terminal,
     setStatus,
@@ -166,24 +163,6 @@ export function useWorkbenchCommands(ctx: Context) {
     monaco.current?.goto(loc.line);
   };
 
-  const formatDocument = async (): Promise<string | undefined> => {
-    const text = await formatText();
-    if (text == null) {
-      setStatus('Format unavailable');
-      return undefined;
-    }
-    // Keep the buffer named (hot-exit streaming) and dirty: the formatted text is not on disk.
-    const uri = selectedUriRef.current;
-    ctx.setDiffName(null);
-    monaco.current?.load(text, langRef.current, uri ? { uri, dirty: true } : undefined);
-    // ponytail: a bufferText still pending from before the format lands after this and keeps the
-    // unformatted text for hot exit until the next edit; have the page re-stream dirty loads if it matters.
-    if (uri) {
-      useEditorTabs.getState().setText(uri, text);
-    }
-    return text;
-  };
-
   const startDebug = async () => {
     const identity = getWorkspaceIdentity();
     setPanelOpen(true);
@@ -258,8 +237,8 @@ export function useWorkbenchCommands(ctx: Context) {
       return showHover();
     } else if (id === 'editor.action.revealDefinition') {
       return revealDefinition();
-    } else if (id === 'editor.action.formatDocument') {
-      return formatDocument();
+    } else if (id === 'editor.action.formatDocument' || id === 'editor.action.rename') {
+      monaco.current?.action(id);
     } else if (id === 'workbench.action.closeFolder') {
       ctx.closeFolder();
     } else if (id === 'workbench.action.closeActiveEditor') {

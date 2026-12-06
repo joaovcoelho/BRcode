@@ -228,11 +228,9 @@ export function EditorShell() {
   const lineRef = useRef(1);
   const colRef = useRef(1);
   const selectedUriRef = useRef(selectedUri);
-  const langRef = useRef(lang);
   lineRef.current = line;
   colRef.current = col;
   selectedUriRef.current = selectedUri;
-  langRef.current = lang;
   const feeds = useWorkbenchFeeds({ activeActivity, workspaceUri, selectedUri, monaco, selectedUriRef });
   const { scm, debugStopped, breakLines, setBreakLines } = feeds;
   const { webviewPanels, extPanelHandle, setExtPanelHandle } = feeds;
@@ -750,7 +748,6 @@ export function EditorShell() {
     lineRef,
     colRef,
     selectedUriRef,
-    langRef,
     line,
     wrapOn,
     setWrapOn,
