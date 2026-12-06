@@ -17,6 +17,7 @@ import {
 } from '../core/extHost';
 import {openExternal} from './app';
 import {authConsent, authContinue, authDeviceCode} from './auth';
+import {clipboardRead, clipboardWrite} from './clipboard';
 import {storageGet, storageSet} from './configuration';
 import {handleWebviewEvent, resetExtWebviews} from './extWebviews';
 import {setMarkers} from './markers';
@@ -153,6 +154,8 @@ export function wireExtHostSidecar(): void {
   service.setHostRequestHandler('secretSet', args => secretSet(args));
   service.setHostRequestHandler('secretDelete', args => secretDelete(args));
   service.setHostRequestHandler('secretKeys', args => secretKeys(args));
+  service.setHostRequestHandler('clipboardRead', () => clipboardRead());
+  service.setHostRequestHandler('clipboardWrite', args => clipboardWrite(args));
   service.setHostRequestHandler('quickPick', args => void quickPick(args, sendQuickInputEvent));
   service.setHostRequestHandler('inputBox', args => void inputBox(args, sendQuickInputEvent));
   service.setHostRequestHandler('progress', args => progress(args));

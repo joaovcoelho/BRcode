@@ -38,3 +38,18 @@ test('an error waits as a message item and the chosen button resolves its handle
   prompt.resolve(7);
   await expect(result).resolves.toBe(7);
 });
+
+test('an info message with buttons waits as an info item and the chosen button resolves its handle', async () => {
+  const toast = jest.fn();
+  const result = showMessage({severity: 1, message: 'Pick', extensionName: 'Ext', items: [{title: 'A', handle: 1}, {title: 'B', handle: 2}]}, toast);
+  await tick();
+  const [item] = usePanels.getState().waiting;
+  expect(item.request).toMatchObject({kind: 'message', severity: 'info', reason: 'Pick'});
+  showNextRequest();
+  await tick();
+  const prompt = useExtensionPrompts.getState().prompt as any;
+  expect(prompt.items).toEqual([{title: 'A', handle: 1}, {title: 'B', handle: 2}]);
+  prompt.resolve(2);
+  await expect(result).resolves.toBe(2);
+  expect(toast).not.toHaveBeenCalled();
+});

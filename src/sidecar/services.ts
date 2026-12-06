@@ -17,6 +17,7 @@ import {URI} from '../../vendor/vscode/src/vs/base/common/uri.js';
 import {Schemas} from '../../vendor/vscode/src/vs/base/common/network.js';
 import {CommandService} from '../../vendor/vscode/src/vs/workbench/services/commands/common/commandService.js';
 import {ICommandService} from '../../vendor/vscode/src/vs/platform/commands/common/commands.js';
+import {IClipboardService} from '../../vendor/vscode/src/vs/platform/clipboard/common/clipboardService.js';
 import {IConfigurationService} from '../../vendor/vscode/src/vs/platform/configuration/common/configuration.js';
 import {IEnvironmentService} from '../../vendor/vscode/src/vs/platform/environment/common/environment.js';
 import {ExtensionStorageService, IExtensionStorageService} from '../../vendor/vscode/src/vs/platform/extensionManagement/common/extensionStorage.js';
@@ -281,6 +282,46 @@ class HostServiceAdapter {
   }
 }
 
+/** Only MainThreadClipboard's two calls reach the app; the rest of IClipboardService has no caller in the sidecar. */
+class ClipboardAdapter {
+  declare readonly _serviceBrand: undefined;
+
+  constructor(private readonly ask: HostAsk) {}
+
+  async readText(): Promise<string> {
+    const text = await this.ask('clipboardRead', undefined, ASK_TIMEOUT_MS);
+    return typeof text === 'string' ? text : '';
+  }
+
+  async writeText(text: string): Promise<void> {
+    await this.ask('clipboardWrite', text, ASK_TIMEOUT_MS);
+  }
+
+  triggerPaste(): undefined {
+    return undefined;
+  }
+
+  async readFindText(): Promise<string> {
+    return '';
+  }
+
+  async writeFindText(): Promise<void> {}
+
+  async writeResources(): Promise<void> {}
+
+  async readResources(): Promise<URI[]> {
+    return [];
+  }
+
+  async hasResources(): Promise<boolean> {
+    return false;
+  }
+
+  async readImage(): Promise<Uint8Array> {
+    return new Uint8Array();
+  }
+}
+
 class UserActivityAdapter {
   declare readonly _serviceBrand: undefined;
   readonly isActive = true;
@@ -366,6 +407,7 @@ export function createServices({stateDir, posixRoot, ask, log, activateByEvent =
     [IHostService, new HostServiceAdapter()],
     [IUserActivityService, new UserActivityAdapter()],
     [IOpenerService, new OpenerAdapter(ask, log)],
+    [IClipboardService, new ClipboardAdapter(ask)],
     // MainThreadFileSystemEventService: file events and watchers. Its file operation participants run only for working copy operations, which the sidecar never starts.
     [IWorkingCopyService, new SyncDescriptor(WorkingCopyService)],
     [IWorkingCopyFileService, new SyncDescriptor(WorkingCopyFileService)],
