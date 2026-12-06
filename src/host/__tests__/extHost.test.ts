@@ -142,6 +142,11 @@ describe('G-EH', () => {
     });
   });
 
+  test('invokeMainThread routes inbound app links to the sidecar', async () => {
+    // Rejected NotImplemented before, so every brcode:// sign-in callback was dropped.
+    await invokeMainThread('handleExternalUri', {uri: 'brcode://pub.ext/cb'});
+  });
+
   test('spawn exit moves state to crashed, then auto-restarts at most 3 times', async () => {
     jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
     const { spawn, crash } = mockSpawn({ pid: 7 });
