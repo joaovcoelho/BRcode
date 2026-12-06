@@ -79,6 +79,8 @@ const LANG_METHODS = new Set([
   'provideCodeActions',
   'applyCodeAction',
   'releaseCodeActions',
+  'provideReferences',
+  'provideDocumentHighlights',
 ]);
 
 const RPC_METHODS = new Set([
