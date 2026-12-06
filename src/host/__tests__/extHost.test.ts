@@ -135,6 +135,12 @@ describe('G-EH', () => {
     );
   });
 
+  test('invokeMainThread routes code action requests to the sidecar', async () => {
+    for (const name of ['provideCodeActions', 'applyCodeAction', 'releaseCodeActions']) {
+      await invokeMainThread(name, {uri: 'file:///a.ts'});
+    }
+  });
+
   test('invokeMainThread MainThreadDebugService rejects NotImplemented', async () => {
     await expect(invokeMainThread('MainThreadDebugService')).rejects.toMatchObject({
       name: 'NotImplemented',

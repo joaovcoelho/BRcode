@@ -208,6 +208,8 @@ const NAME_TITLE: Record<Exclude<NameKind, null>, string> = {
 };
 const DEBUG_UNAVAILABLE = 'Debug unavailable · no session';
 const STATUS_TOAST_MS = 4000;
+// Palette commands that run the Monaco action of the same id, so extension providers answer them.
+const EDITOR_ACTIONS = ['editor.action.formatDocument', 'editor.action.rename', 'editor.action.quickFix', 'editor.action.refactor'];
 const MIN_FONT = 10;
 const MAX_FONT = 22;
 
@@ -1329,7 +1331,7 @@ export function EditorShell() {
       return showHover();
     } else if (id === 'editor.action.revealDefinition') {
       return revealDefinition();
-    } else if (id === 'editor.action.formatDocument' || id === 'editor.action.rename') {
+    } else if (EDITOR_ACTIONS.includes(id)) {
       monaco.current?.action(id);
     } else if (id === 'workbench.action.closeFolder') {
       closeFolder();

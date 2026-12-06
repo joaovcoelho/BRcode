@@ -41,6 +41,9 @@ export const FEATURE_NAMES = [
   'provideRenameEdits',
   'resolveRenameLocation',
   'provideSignatureHelp',
+  'provideCodeActions',
+  'applyCodeAction',
+  'releaseCodeActions',
 ] as const;
 
 export type FeatureName = (typeof FEATURE_NAMES)[number];
@@ -51,12 +54,14 @@ export type FeatureArgs = {handle: number; uri?: string; text?: string; versionI
 /** One provider the extension host registered; the page mirrors it as a Monaco provider for each language. */
 export type ProviderDTO = {
   handle: number;
-  kind: 'formatDocument' | 'formatRange' | 'formatOnType' | 'rename' | 'signatureHelp';
+  kind: 'formatDocument' | 'formatRange' | 'formatOnType' | 'rename' | 'signatureHelp' | 'codeAction';
   /** Monaco language ids; '*' covers every language. */
   languages: string[];
   /** On-type formatting and signature help trigger characters. */
   triggers?: string[];
   retriggers?: string[];
+  /** Code action kinds the provider may return. */
+  kinds?: string[];
 };
 
 export type HostToWeb =

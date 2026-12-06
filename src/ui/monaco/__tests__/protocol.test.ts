@@ -289,6 +289,9 @@ describe('monaco protocol', () => {
         name: 'provideDocumentFormattingEdits',
         args,
       });
+      for (const name of ['provideCodeActions', 'applyCodeAction', 'releaseCodeActions']) {
+        expect(parseWebMessage(JSON.stringify({type: 'feature', requestId: 5, name, args}))).toMatchObject({type: 'feature', name});
+      }
       expect(parseWebMessage(JSON.stringify({type: 'feature', requestId: 5, name: 'executeContributedCommand', args}))).toBeNull();
       expect(parseWebMessage(JSON.stringify({type: 'feature', requestId: 5, name: 'provideRenameEdits', args: {handle: 'x'}}))).toBeNull();
       expect(parseWebMessage(JSON.stringify({type: 'feature', name: 'provideRenameEdits', args}))).toBeNull();
@@ -299,9 +302,13 @@ describe('monaco protocol', () => {
       expect(JSON.parse(encodeHostMessage({type: 'providers', items}))).toEqual({type: 'providers', items});
       expect(JSON.parse(encodeHostMessage({type: 'featureResult', requestId: 5, result: null}))).toEqual({type: 'featureResult', requestId: 5, result: null});
       const {html} = require('../../../../scripts/copy-monaco') as {html: string};
-      for (const register of ['registerDocumentFormattingEditProvider', 'registerDocumentRangeFormattingEditProvider', 'registerOnTypeFormattingEditProvider', 'registerRenameProvider', 'registerSignatureHelpProvider']) {
+      for (const register of ['registerDocumentFormattingEditProvider', 'registerDocumentRangeFormattingEditProvider', 'registerOnTypeFormattingEditProvider', 'registerRenameProvider', 'registerSignatureHelpProvider', 'registerCodeActionProvider']) {
         expect(html).toContain(`monaco.languages.${register}`);
       }
+      // A code action only names itself: the host applies its edit and runs its command.
+      expect(html).toContain("monaco.editor.registerCommand('brcode.codeAction'");
+      expect(html).toContain("hostFeature('applyCodeAction'");
+      expect(html).toContain("hostFeature('releaseCodeActions'");
       expect(html).toContain("msg.type === 'providers'");
       expect(html).toContain("msg.type === 'featureResult'");
     });

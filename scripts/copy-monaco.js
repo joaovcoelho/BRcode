@@ -215,6 +215,25 @@ require(['vs/editor/editor.main'], function () {
         }
       }];
     }
+    if (p.kind === 'codeAction') {
+      return [monaco.languages.registerCodeActionProvider, {
+        provideCodeActions: function (m, range, context) {
+          if (m !== model) { return undefined; }
+          // The host runs the edit and command itself, so each action only names its place in the list.
+          var ctx = { only: context.only, trigger: context.trigger };
+          return hostFeature('provideCodeActions', { handle: h, range: range, codeContext: ctx }).then(function (list) {
+            if (!list) { return undefined; }
+            return {
+              actions: list.actions.map(function (action, index) {
+                action.command = { id: 'brcode.codeAction', title: action.title, arguments: [h, list.cacheId, index] };
+                return action;
+              }),
+              dispose: function () { hostFeature('releaseCodeActions', { handle: h, cacheId: list.cacheId }); }
+            };
+          });
+        }
+      }, { providedCodeActionKinds: p.kinds }];
+    }
     return [monaco.languages.registerSignatureHelpProvider, {
       signatureHelpTriggerCharacters: p.triggers || [],
       signatureHelpRetriggerCharacters: p.retriggers || [],
@@ -227,13 +246,17 @@ require(['vs/editor/editor.main'], function () {
       }
     }];
   }
+  // Monaco runs this when the user picks a code action; its promise keeps the list alive until the host is done.
+  monaco.editor.registerCommand('brcode.codeAction', function (_accessor, handle, cacheId, index) {
+    return hostFeature('applyCodeAction', { handle: handle, cacheId: cacheId, index: index }, 25000);
+  });
   function registerProviders(items) {
     hostProviders.forEach(function (d) { d.dispose(); });
     hostProviders = [];
     items.forEach(function (p) {
       var entry = hostProvider(p);
       (p.languages || []).forEach(function (lang) {
-        hostProviders.push(entry[0].call(monaco.languages, lang, entry[1]));
+        hostProviders.push(entry[0].call(monaco.languages, lang, entry[1], entry[2]));
       });
     });
   }
