@@ -11,7 +11,8 @@ import {useExtensionFocus} from '../../services/extensionFocus';
 import {safeName, shortName} from '../../services/extensionName';
 import {hideChip, showRequest, usePanels} from '../../services/panels';
 import {ExtensionName} from '../ExtensionName';
-import {ACTIVITY_BAR_SIZE, EXTRA_KEYS_HEIGHT, orientationOf, STATUS_BAR_HEIGHT, useKeyboardInset} from '../layout';
+import {ACTIVITY_BAR_SIZE, EXTRA_KEYS_HEIGHT, STATUS_BAR_HEIGHT, useKeyboardInset} from '../layout';
+import {useLayoutMode} from '../layout/policy';
 import {SafeModal} from './SafeModal';
 
 type Pick = Extract<Prompt, {kind: 'pick'}>;
@@ -272,6 +273,7 @@ export function ExtensionRequests() {
   const drawerOpen = useExtensionFocus(s => s.drawerOpen);
   const [expanded, setExpanded] = useState(false);
   const {width, height} = useWindowDimensions();
+  const layoutMode = useLayoutMode();
   const keyboard = useKeyboardInset();
   if (!first || hidden || drawerOpen) {
     return null;
@@ -290,7 +292,7 @@ export function ExtensionRequests() {
   // The app root already lifts the shell above the keyboard, so only the bars below the chip count.
   // The extra-keys row (Esc, Tab, arrows) shows above the keyboard while it is open.
   const bottom =
-    CHIP_GAP + STATUS_BAR_HEIGHT + (orientationOf(width, height) === 'portrait' ? ACTIVITY_BAR_SIZE : 0) + (keyboard > 0 ? EXTRA_KEYS_HEIGHT : 0);
+    CHIP_GAP + STATUS_BAR_HEIGHT + (layoutMode === 'agent' ? ACTIVITY_BAR_SIZE : 0) + (keyboard > 0 ? EXTRA_KEYS_HEIGHT : 0);
   const compact = keyboard > 0 && bottom + CHIP_SIZE > (height - keyboard) / 4;
   const background = color ? {backgroundColor: color} : null;
   if (compact) {

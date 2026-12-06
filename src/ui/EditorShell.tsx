@@ -160,12 +160,12 @@ import {
   clampPanelHeight,
   dismissSidebarAfterPick,
   openExplorer,
-  orientationOf,
   titleFor,
   toLayoutDTO,
   useKeyboardInset,
   STATUS_BAR_HEIGHT,
 } from './layout';
+import { useLayoutMode } from './layout/policy';
 import { Drawer } from './overlays/Drawer';
 import { Palette } from './overlays/Palette';
 import { useExtensionFocus } from '../services/extensionFocus';
@@ -274,6 +274,8 @@ export function EditorShell() {
     useExtensionFocus.setState({ drawerOpen: sidebarOpen, extensionsOpen: sidebarOpen && activeActivity === 'extensions' });
   }, [sidebarOpen, activeActivity]);
   const { width, height } = useWindowDimensions();
+  const layoutMode = useLayoutMode();
+  const orientation = layoutMode === 'code' ? 'landscape' : 'portrait';
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardInset();
   const usableHeight = height - insets.top - insets.bottom;
@@ -699,7 +701,7 @@ export function EditorShell() {
         setSelectedUri(entry.uri);
         setDirty(false);
         setSidebarOpen((open) =>
-          dismissSidebarAfterPick(orientationOf(width, height), open),
+          dismissSidebarAfterPick(orientation, open),
         );
         setQuickOpen(false);
         editorTabs().open(editorTab(entry));
@@ -720,7 +722,7 @@ export function EditorShell() {
       setBreakLines(lines);
       setDirty(!!buffered);
       setSidebarOpen((open) =>
-        dismissSidebarAfterPick(orientationOf(width, height), open),
+        dismissSidebarAfterPick(orientation, open),
       );
       setQuickOpen(false);
       editorTabs().open(editorTab(entry));
@@ -743,7 +745,7 @@ export function EditorShell() {
       setActiveWebview(null);
       withEditor((m) => m.diff(d.original, d.modified, contributedLanguage(name) ?? languageOf(name)));
       setDiffName(`${name} (Diff)`);
-      setSidebarOpen((open) => dismissSidebarAfterPick(orientationOf(width, height), open));
+      setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
       setError(null);
     } catch (err) {
       setError(formatFileError(err));
@@ -1569,6 +1571,7 @@ export function EditorShell() {
     panelOpen,
     panelHeight: DEFAULT_PANEL_HEIGHT,
     activeActivity,
+    mode: layoutMode,
   });
   const landscape = layout.orientation === 'landscape';
   const panelSize = layout.panelOpen ? { height: panelHeight } : styles.panelShut;
@@ -2355,6 +2358,7 @@ const styles = StyleSheet.create({
   statusBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    gap: 10,
     paddingHorizontal: 12,
     minHeight: STATUS_BAR_HEIGHT,
     alignItems: 'center',

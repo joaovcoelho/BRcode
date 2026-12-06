@@ -160,9 +160,11 @@ export function toLayoutDTO(input: {
   panelOpen: boolean;
   panelHeight: number;
   activeActivity: string;
+  mode?: 'code' | 'agent';
 }): LayoutDTO {
+  const byMode = input.mode === 'code' ? 'landscape' : 'portrait';
   return {
-    orientation: orientationOf(input.width, input.height),
+    orientation: input.mode ? byMode : orientationOf(input.width, input.height),
     sidebarOpen: input.sidebarOpen,
     panelOpen: input.panelOpen,
     panelHeight: clampPanelHeight(input.panelHeight, input.height),
