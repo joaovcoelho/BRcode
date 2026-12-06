@@ -289,7 +289,7 @@ describe('monaco protocol', () => {
         name: 'provideDocumentFormattingEdits',
         args,
       });
-      for (const name of ['provideCodeActions', 'applyCodeAction', 'releaseCodeActions', 'provideReferences', 'provideDocumentHighlights', 'provideDocumentSymbols', 'provideFoldingRanges', 'provideDocumentLinks', 'provideInlayHints', 'provideCodeLenses', 'resolveCodeLens', 'runCodeLens', 'releaseCodeLenses', 'provideSelectionRanges']) {
+      for (const name of ['provideCodeActions', 'applyCodeAction', 'releaseCodeActions', 'provideReferences', 'provideDocumentHighlights', 'provideDocumentSymbols', 'provideFoldingRanges', 'provideDocumentLinks', 'provideInlayHints', 'provideCodeLenses', 'resolveCodeLens', 'runCodeLens', 'releaseCodeLenses', 'provideSelectionRanges', 'provideInlineCompletions', 'runInlineCompletion', 'releaseInlineCompletions', 'provideDocumentSemanticTokens']) {
         expect(parseWebMessage(JSON.stringify({type: 'feature', requestId: 5, name, args}))).toMatchObject({type: 'feature', name});
       }
       expect(parseWebMessage(JSON.stringify({type: 'feature', requestId: 5, name: 'executeContributedCommand', args}))).toBeNull();
@@ -302,7 +302,7 @@ describe('monaco protocol', () => {
       expect(JSON.parse(encodeHostMessage({type: 'providers', items}))).toEqual({type: 'providers', items});
       expect(JSON.parse(encodeHostMessage({type: 'featureResult', requestId: 5, result: null}))).toEqual({type: 'featureResult', requestId: 5, result: null});
       const {html} = require('../../../../scripts/copy-monaco') as {html: string};
-      for (const register of ['registerDocumentFormattingEditProvider', 'registerDocumentRangeFormattingEditProvider', 'registerOnTypeFormattingEditProvider', 'registerRenameProvider', 'registerSignatureHelpProvider', 'registerCodeActionProvider', 'registerReferenceProvider', 'registerDocumentHighlightProvider', 'registerDocumentSymbolProvider', 'registerFoldingRangeProvider', 'registerLinkProvider', 'registerInlayHintsProvider', 'registerCodeLensProvider', 'registerSelectionRangeProvider']) {
+      for (const register of ['registerDocumentFormattingEditProvider', 'registerDocumentRangeFormattingEditProvider', 'registerOnTypeFormattingEditProvider', 'registerRenameProvider', 'registerSignatureHelpProvider', 'registerCodeActionProvider', 'registerReferenceProvider', 'registerDocumentHighlightProvider', 'registerDocumentSymbolProvider', 'registerFoldingRangeProvider', 'registerLinkProvider', 'registerInlayHintsProvider', 'registerCodeLensProvider', 'registerSelectionRangeProvider', 'registerInlineCompletionsProvider', 'registerDocumentSemanticTokensProvider']) {
         expect(html).toContain(`monaco.languages.${register}`);
       }
       // A code action only names itself: the host applies its edit and runs its command.
@@ -314,6 +314,12 @@ describe('monaco protocol', () => {
       expect(html).toContain("hostFeature('runCodeLens'");
       expect(html).toContain("hostFeature('resolveCodeLens'");
       expect(html).toContain("hostFeature('releaseCodeLenses'");
+      // Ghost text only names an item: the host runs its accept command.
+      expect(html).toContain("monaco.editor.registerCommand('brcode.inlineCompletion'");
+      expect(html).toContain("hostFeature('runInlineCompletion'");
+      expect(html).toContain("hostFeature('releaseInlineCompletions'");
+      expect(html).toContain("hostFeature('provideDocumentSemanticTokens'");
+      expect(html).toContain("'semanticHighlighting.enabled': true");
       expect(html).toContain("msg.type === 'providers'");
       expect(html).toContain("msg.type === 'featureResult'");
     });

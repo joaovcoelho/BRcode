@@ -22,14 +22,16 @@ import {CancellationToken} from '../../vendor/vscode/src/vs/base/common/cancella
 import type {IPosition} from '../../vendor/vscode/src/vs/editor/common/core/position.js';
 import {URI, type UriComponents} from '../../vendor/vscode/src/vs/base/common/uri.js';
 import {score} from '../../vendor/vscode/src/vs/editor/common/languageSelector.js';
-import {ExtHostContext, type ICodeActionDto, type ICodeLensDto} from '../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol.js';
+import {ExtHostContext, type ICodeActionDto, type ICodeLensDto, type IdentifiableInlineCompletion} from '../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol.js';
+import {decodeSemanticTokensDto} from '../../vendor/vscode/src/vs/editor/common/services/semanticTokensDto.js';
+import type {SemanticTokensLegend} from '../../vendor/vscode/src/vs/editor/common/languages.js';
 import type {RPCProtocol} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/rpcProtocol.js';
 
 type Json = Record<string, unknown>;
-type PageKind = 'formatDocument' | 'formatRange' | 'formatOnType' | 'rename' | 'signatureHelp' | 'codeAction' | 'references' | 'documentHighlight' | 'documentSymbol' | 'foldingRange' | 'documentLink' | 'inlayHint' | 'codeLens' | 'selectionRange';
+type PageKind = 'formatDocument' | 'formatRange' | 'formatOnType' | 'rename' | 'signatureHelp' | 'codeAction' | 'references' | 'documentHighlight' | 'documentSymbol' | 'foldingRange' | 'documentLink' | 'inlayHint' | 'codeLens' | 'selectionRange' | 'inlineCompletion' | 'semanticTokens';
 type Kind = 'completion' | 'hover' | 'definition' | PageKind;
-type Provider = {kind: Kind; selector: any; triggers?: string[]; retriggers?: string[]; kinds?: string[]; resolves?: boolean};
-const PAGE_KINDS = new Set<Kind>(['formatDocument', 'formatRange', 'formatOnType', 'rename', 'signatureHelp', 'codeAction', 'references', 'documentHighlight', 'documentSymbol', 'foldingRange', 'documentLink', 'inlayHint', 'codeLens', 'selectionRange']);
+type Provider = {kind: Kind; selector: any; triggers?: string[]; retriggers?: string[]; kinds?: string[]; resolves?: boolean; legend?: SemanticTokensLegend};
+const PAGE_KINDS = new Set<Kind>(['formatDocument', 'formatRange', 'formatOnType', 'rename', 'signatureHelp', 'codeAction', 'references', 'documentHighlight', 'documentSymbol', 'foldingRange', 'documentLink', 'inlayHint', 'codeLens', 'selectionRange', 'inlineCompletion', 'semanticTokens']);
 type Doc = {text: string; versionId: number; languageId: string};
 
 // Under the Hermes RPC timeout (2 s), so a hanging provider cannot sink the others' answers.
@@ -53,6 +55,8 @@ const signatureHelps = new Map<number, {id: number}>();
 const codeActionLists = new Map<string, ICodeActionDto[]>();
 // The last code lens lists by `handle:cacheId`: the page gets titles only, and runs or resolves a lens by list and index.
 const codeLensLists = new Map<string, ICodeLensDto[]>();
+// The last inline completion lists by `handle:pid`: the page gets text and range only, and reports which item to run on accept.
+const inlineCompletionLists = new Map<string, IdentifiableInlineCompletion[]>();
 const listKey = (handle: number, cacheId: unknown) => `${handle}:${cacheId}`;
 const outputs = new Map<string, {name: string; file: string; offset: number; decoder: StringDecoder}>();
 
@@ -91,6 +95,7 @@ export function featureHandlers(emit: (msg: Json) => void): Record<string, (...a
           ...(p.triggers ? {triggers: p.triggers} : {}),
           ...(p.retriggers ? {retriggers: p.retriggers} : {}),
           ...(p.kinds ? {kinds: p.kinds} : {}),
+          ...(p.legend ? {legend: p.legend} : {}),
         })),
     });
   const register = (kind: Kind, extra: (...rest: any[]) => Partial<Provider> = () => ({})) =>
@@ -145,6 +150,9 @@ export function featureHandlers(emit: (msg: Json) => void): Record<string, (...a
     'MainThreadLanguageFeatures.$registerInlayHintsProvider': register('inlayHint'),
     'MainThreadLanguageFeatures.$registerCodeLensSupport': register('codeLens'),
     'MainThreadLanguageFeatures.$registerSelectionRangeProvider': register('selectionRange'),
+    'MainThreadLanguageFeatures.$registerInlineCompletionsSupport': register('inlineCompletion'),
+    // shortcut: range semantic token providers are not mirrored, add $registerDocumentRangeSemanticTokensProvider when a provider has no full-document one.
+    'MainThreadLanguageFeatures.$registerDocumentSemanticTokensProvider': register('semanticTokens', (legend: SemanticTokensLegend) => ({legend})),
     'MainThreadLanguageFeatures.$registerNavigateTypeSupport': (handle: number) => {
       symbolProviders.add(handle);
     },
@@ -173,6 +181,7 @@ export function featureHandlers(emit: (msg: Json) => void): Record<string, (...a
       signatureHelps.delete(handle);
       codeActionLists.forEach((_list, key) => key.startsWith(`${handle}:`) && codeActionLists.delete(key));
       codeLensLists.forEach((_list, key) => key.startsWith(`${handle}:`) && codeLensLists.delete(key));
+      inlineCompletionLists.forEach((_list, key) => key.startsWith(`${handle}:`) && inlineCompletionLists.delete(key));
       if (page) {
         announce();
       }
@@ -332,6 +341,10 @@ const FEATURES = new Set([
   'runCodeLens',
   'releaseCodeLenses',
   'provideSelectionRanges',
+  'provideInlineCompletions',
+  'runInlineCompletion',
+  'releaseInlineCompletions',
+  'provideDocumentSemanticTokens',
 ]);
 
 export function isFeatureRequest(name: string): boolean {
@@ -358,6 +371,12 @@ type Request = {
   /** Code actions and code lenses: the list the page was given, and the item's place in it. */
   cacheId?: number;
   index?: number;
+  /** Inline completions: the list the page was given. */
+  pid?: number;
+  /** Inline completions: Monaco's trigger kind and the suggest widget item the ghost text builds on. */
+  inline?: {triggerKind: number; selectedSuggestionInfo?: {range: unknown; text: string}};
+  /** Releasing inline completions: why Monaco dropped the list. */
+  reason?: {kind: 'lostRace' | 'tokenCancellation' | 'other' | 'empty' | 'notTaken'};
 };
 
 const DEFAULT_OPTIONS = {tabSize: 4, insertSpaces: true};
@@ -489,6 +508,58 @@ async function providePageFeature(
     lf.$releaseCodeLenses(handle, args.cacheId as number);
     return null;
   }
+  if (name === 'provideInlineCompletions') {
+    const now = Date.now();
+    // shortcut: the 1.5 s provider limit applies, a slower AI provider shows nothing, raise it with the app-side RPC timeout.
+    const list = await withTimeout(
+      lf.$provideInlineCompletions(
+        handle,
+        uri,
+        pos,
+        {
+          triggerKind: args.inline?.triggerKind ?? 0,
+          selectedSuggestionInfo: args.inline?.selectedSuggestionInfo as never,
+          requestUuid: `${handle}-${now}`,
+          includeInlineEdits: false,
+          includeInlineCompletions: true,
+          requestIssuedDateTime: now,
+          earliestShownDateTime: now,
+        },
+        none,
+      ),
+    );
+    if (!list) {
+      return null;
+    }
+    inlineCompletionLists.set(listKey(handle, list.pid), [...list.items]);
+    // The page never sees a command: it only reports which item was accepted.
+    return {
+      pid: list.pid,
+      items: list.items.flatMap((item, index) =>
+        item.insertText === undefined ? [] : [{insertText: item.insertText, index, ...(item.range ? {range: item.range} : {}), ...(item.command ? {hasCommand: true} : {})}],
+      ),
+    };
+  }
+  if (name === 'runInlineCompletion') {
+    const command = inlineCompletionLists.get(listKey(handle, args.pid))?.[args.index as number]?.command;
+    // shortcut: only extension commands run, an editor or workbench command id fails, wire the app command bus if a provider returns one.
+    return command && runCommand ? runCommand(command.id, command.arguments ?? []).then(() => true, () => false) : false;
+  }
+  if (name === 'releaseInlineCompletions') {
+    inlineCompletionLists.delete(listKey(handle, args.pid));
+    lf.$freeInlineCompletionsList(handle, args.pid as number, args.reason ?? {kind: 'other'});
+    return null;
+  }
+  if (name === 'provideDocumentSemanticTokens') {
+    // Always a full request (previous result 0): the host then sends no delta and its result id can be released at once.
+    const encoded = await withTimeout(lf.$provideDocumentSemanticTokens(handle, uri, 0, none));
+    if (!encoded) {
+      return null;
+    }
+    const tokens = decodeSemanticTokensDto(encoded);
+    lf.$releaseDocumentSemanticTokens(handle, tokens.id);
+    return tokens.type === 'full' ? {data: Array.from(tokens.data)} : null;
+  }
   if (name === 'provideSelectionRanges') {
     return (await withTimeout(lf.$provideSelectionRanges(handle, uri, (args.positions ?? []) as never, none))) ?? [];
   }
@@ -551,6 +622,10 @@ const PAGE_FEATURES = new Map<string, PageKind>([
   ['runCodeLens', 'codeLens'],
   ['releaseCodeLenses', 'codeLens'],
   ['provideSelectionRanges', 'selectionRange'],
+  ['provideInlineCompletions', 'inlineCompletion'],
+  ['runInlineCompletion', 'inlineCompletion'],
+  ['releaseInlineCompletions', 'inlineCompletion'],
+  ['provideDocumentSemanticTokens', 'semanticTokens'],
 ]);
 
 /** Answers a language feature request; never throws, a failing provider contributes nothing. */

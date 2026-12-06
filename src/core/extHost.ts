@@ -90,6 +90,10 @@ const LANG_METHODS = new Set([
   'runCodeLens',
   'releaseCodeLenses',
   'provideSelectionRanges',
+  'provideInlineCompletions',
+  'runInlineCompletion',
+  'releaseInlineCompletions',
+  'provideDocumentSemanticTokens',
 ]);
 
 const RPC_METHODS = new Set([
@@ -542,7 +546,7 @@ class ExtHostSupervisor implements IExtHostService {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         resolve(rpcClosed(name));
-      }, name === 'resolveWebviewView' || name === 'treeChildren' ? RESOLVE_VIEW_TIMEOUT_MS : name === 'provideRenameEdits' || name === 'applyCodeAction' || name === 'runCodeLens' ? RENAME_TIMEOUT_MS : RPC_TIMEOUT_MS);
+      }, name === 'resolveWebviewView' || name === 'treeChildren' ? RESOLVE_VIEW_TIMEOUT_MS : name === 'provideRenameEdits' || name === 'applyCodeAction' || name === 'runCodeLens' || name === 'runInlineCompletion' ? RENAME_TIMEOUT_MS : RPC_TIMEOUT_MS);
       this.pending.set(id, {
         resolve: value => {
           clearTimeout(timer);

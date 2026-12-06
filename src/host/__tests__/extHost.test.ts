@@ -172,6 +172,12 @@ describe('G-EH', () => {
     }
   });
 
+  test('invokeMainThread routes inline completion and semantic token requests to the sidecar', async () => {
+    for (const name of ['provideInlineCompletions', 'runInlineCompletion', 'releaseInlineCompletions', 'provideDocumentSemanticTokens']) {
+      await invokeMainThread(name, {uri: 'file:///a.ts'});
+    }
+  });
+
   test('invokeMainThread MainThreadDebugService rejects NotImplemented', async () => {
     await expect(invokeMainThread('MainThreadDebugService')).rejects.toMatchObject({
       name: 'NotImplemented',

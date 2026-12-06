@@ -18,6 +18,11 @@ jest.mock('../../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol',
   ExtHostContext: {ExtHostLanguageFeatures: 'lf', ExtHostDocumentsAndEditors: 'docs', ExtHostExtensionService: 'svc', ExtHostDocuments: 'docs'},
 }));
 
+// The encoded buffer is faked as the object decode would return.
+jest.mock('../../../vendor/vscode/src/vs/editor/common/services/semanticTokensDto', () => ({
+  decodeSemanticTokensDto: (buffer: unknown) => buffer,
+}));
+
 type Features = {
   featureHandlers: (emit: (msg: Record<string, unknown>) => void) => Record<string, (...args: any[]) => unknown>;
   isFeatureRequest: (name: string) => boolean;
@@ -94,6 +99,18 @@ function setup() {
     $resolveCodeLens: jest.fn(async () => ({cacheId: [6, 1], range, command: {id: 'ext.run', title: 'Run', arguments: [7]}})),
     $releaseCodeLenses: jest.fn(),
     $provideSelectionRanges: jest.fn(async () => [[{range}, {range: {...range, endColumn: 9}}]]),
+    $provideInlineCompletions: jest.fn(async () => ({
+      pid: 8,
+      languageId: 'typescript',
+      items: [
+        {pid: 8, idx: 0, insertText: 'ghost()', range, command: {id: 'ext.accepted', title: '', arguments: ['a']}},
+        {pid: 8, idx: 1, insertText: {snippet: 'for (${1})'}},
+        {pid: 8, idx: 2, insertText: undefined},
+      ],
+    })),
+    $freeInlineCompletionsList: jest.fn(),
+    $provideDocumentSemanticTokens: jest.fn(async () => ({id: 3, type: 'full', data: new Uint32Array([0, 0, 3, 1, 0, 1, 2, 4, 2, 1])})),
+    $releaseDocumentSemanticTokens: jest.fn(),
   };
   const stub = new Proxy({}, {get: () => jest.fn()});
   const rpc = {getProxy: (id: string) => (id === 'lf' ? lf : stub)};
@@ -141,7 +158,7 @@ describe('provider registration', () => {
 
   test('the new requests are feature requests', () => {
     const {features} = setup();
-    for (const name of ['provideDocumentFormattingEdits', 'provideDocumentRangeFormattingEdits', 'provideOnTypeFormattingEdits', 'provideRenameEdits', 'resolveRenameLocation', 'provideSignatureHelp', 'provideCodeActions', 'applyCodeAction', 'releaseCodeActions', 'provideReferences', 'provideDocumentHighlights', 'provideDocumentSymbols', 'provideFoldingRanges', 'provideDocumentLinks', 'provideInlayHints', 'provideCodeLenses', 'resolveCodeLens', 'runCodeLens', 'releaseCodeLenses', 'provideSelectionRanges']) {
+    for (const name of ['provideDocumentFormattingEdits', 'provideDocumentRangeFormattingEdits', 'provideOnTypeFormattingEdits', 'provideRenameEdits', 'resolveRenameLocation', 'provideSignatureHelp', 'provideCodeActions', 'applyCodeAction', 'releaseCodeActions', 'provideReferences', 'provideDocumentHighlights', 'provideDocumentSymbols', 'provideFoldingRanges', 'provideDocumentLinks', 'provideInlayHints', 'provideCodeLenses', 'resolveCodeLens', 'runCodeLens', 'releaseCodeLenses', 'provideSelectionRanges', 'provideInlineCompletions', 'runInlineCompletion', 'releaseInlineCompletions', 'provideDocumentSemanticTokens']) {
       expect(features.isFeatureRequest(name)).toBe(true);
     }
   });
@@ -579,6 +596,87 @@ describe('code lenses', () => {
     lf.$provideCodeLenses.mockRejectedValueOnce(new Error('boom'));
     await expect(ask('provideCodeLenses', {handle: 14})).resolves.toBeNull();
     await expect(ask('provideCodeLenses', {handle: 12})).resolves.toBeNull();
+  });
+});
+
+describe('inline completions', () => {
+  test('registering announces the kind, ignoring the metadata', () => {
+    const {handlers, emit} = setup();
+    handlers[`${P}$registerInlineCompletionsSupport`](16, TS, true, 'pub.ext', '1.0.0', undefined, [], 'Ext', undefined, []);
+    expect(lastProviders(emit).items).toEqual([{handle: 16, kind: 'inlineCompletion', languages: ['typescript']}]);
+  });
+
+  test('the list answers text, range and a command flag only, and the context reaches the provider', async () => {
+    const {handlers, lf, ask} = setup();
+    handlers[`${P}$registerInlineCompletionsSupport`](16, TS, true, 'pub.ext', '1.0.0', undefined, [], 'Ext', undefined, []);
+    const selectedSuggestionInfo = {range, text: 'ghost'};
+    await expect(ask('provideInlineCompletions', {handle: 16, inline: {triggerKind: 1, selectedSuggestionInfo}})).resolves.toEqual({
+      pid: 8,
+      items: [
+        {insertText: 'ghost()', index: 0, range, hasCommand: true},
+        {insertText: {snippet: 'for (${1})'}, index: 1},
+      ],
+    });
+    expect(lf.$provideInlineCompletions.mock.calls[0][3]).toMatchObject({triggerKind: 1, selectedSuggestionInfo, includeInlineCompletions: true, includeInlineEdits: false});
+  });
+
+  test('accepting an item runs its extension command with its arguments', async () => {
+    const {handlers, ask} = setup();
+    handlers[`${P}$registerInlineCompletionsSupport`](16, TS, true, 'pub.ext', '1.0.0', undefined, [], 'Ext', undefined, []);
+    await ask('provideInlineCompletions', {handle: 16});
+    const runCommand = jest.fn(async () => undefined);
+    await expect(ask('runInlineCompletion', {handle: 16, pid: 8, index: 0}, undefined, runCommand)).resolves.toBe(true);
+    expect(runCommand).toHaveBeenCalledWith('ext.accepted', ['a']);
+    runCommand.mockRejectedValueOnce(new Error('boom'));
+    await expect(ask('runInlineCompletion', {handle: 16, pid: 8, index: 0}, undefined, runCommand)).resolves.toBe(false);
+    await expect(ask('runInlineCompletion', {handle: 16, pid: 8, index: 1}, undefined, runCommand)).resolves.toBe(false);
+    await expect(ask('runInlineCompletion', {handle: 16, pid: 8, index: 0})).resolves.toBe(false);
+  });
+
+  test('release forgets the list and tells the extension host why; a failing or other-kind provider answers nothing', async () => {
+    const {handlers, lf, ask} = setup();
+    handlers[`${P}$registerInlineCompletionsSupport`](16, TS, true, 'pub.ext', '1.0.0', undefined, [], 'Ext', undefined, []);
+    handlers[`${P}$registerDocumentLinkProvider`](12, TS, false);
+    await ask('provideInlineCompletions', {handle: 16});
+    await expect(ask('releaseInlineCompletions', {handle: 16, pid: 8, reason: {kind: 'notTaken'}})).resolves.toBeNull();
+    expect(lf.$freeInlineCompletionsList).toHaveBeenCalledWith(16, 8, {kind: 'notTaken'});
+    await expect(ask('runInlineCompletion', {handle: 16, pid: 8, index: 0}, undefined, jest.fn())).resolves.toBe(false);
+    lf.$provideInlineCompletions.mockRejectedValueOnce(new Error('boom'));
+    await expect(ask('provideInlineCompletions', {handle: 16})).resolves.toBeNull();
+    lf.$provideInlineCompletions.mockResolvedValueOnce(undefined);
+    await expect(ask('provideInlineCompletions', {handle: 16})).resolves.toBeNull();
+    await expect(ask('provideInlineCompletions', {handle: 12})).resolves.toBeNull();
+  });
+});
+
+describe('semantic tokens', () => {
+  const legend = {tokenTypes: ['variable', 'function'], tokenModifiers: ['declaration']};
+
+  test('registering announces the kind with the legend', () => {
+    const {handlers, emit} = setup();
+    handlers[`${P}$registerDocumentSemanticTokensProvider`](17, TS, legend, undefined);
+    expect(lastProviders(emit).items).toEqual([{handle: 17, kind: 'semanticTokens', languages: ['typescript'], legend}]);
+  });
+
+  test('the full result answers its numbers and the host result id is released', async () => {
+    const {handlers, lf, ask} = setup();
+    handlers[`${P}$registerDocumentSemanticTokensProvider`](17, TS, legend, undefined);
+    await expect(ask('provideDocumentSemanticTokens', {handle: 17})).resolves.toEqual({data: [0, 0, 3, 1, 0, 1, 2, 4, 2, 1]});
+    expect(lf.$provideDocumentSemanticTokens.mock.calls[0][2]).toBe(0);
+    expect(lf.$releaseDocumentSemanticTokens).toHaveBeenCalledWith(17, 3);
+  });
+
+  test('a delta, a failing, an empty or an other-kind provider answers nothing', async () => {
+    const {handlers, lf, ask} = setup();
+    handlers[`${P}$registerDocumentSemanticTokensProvider`](17, TS, legend, undefined);
+    handlers[`${P}$registerDocumentLinkProvider`](12, TS, false);
+    lf.$provideDocumentSemanticTokens.mockResolvedValueOnce({id: 4, type: 'delta', deltas: []});
+    await expect(ask('provideDocumentSemanticTokens', {handle: 17})).resolves.toBeNull();
+    lf.$provideDocumentSemanticTokens.mockRejectedValueOnce(new Error('boom'));
+    await expect(ask('provideDocumentSemanticTokens', {handle: 17})).resolves.toBeNull();
+    lf.$provideDocumentSemanticTokens.mockResolvedValueOnce(null);
+    await expect(ask('provideDocumentSemanticTokens', {handle: 17})).resolves.toBeNull();
+    await expect(ask('provideDocumentSemanticTokens', {handle: 12})).resolves.toBeNull();
   });
 });
 

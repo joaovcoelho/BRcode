@@ -67,6 +67,10 @@ export const FEATURE_NAMES = [
   'runCodeLens',
   'releaseCodeLenses',
   'provideSelectionRanges',
+  'provideInlineCompletions',
+  'runInlineCompletion',
+  'releaseInlineCompletions',
+  'provideDocumentSemanticTokens',
 ] as const;
 
 export type FeatureName = (typeof FEATURE_NAMES)[number];
@@ -77,7 +81,7 @@ export type FeatureArgs = {handle: number; uri?: string; text?: string; versionI
 /** One provider the extension host registered; the page mirrors it as a Monaco provider for each language. */
 export type ProviderDTO = {
   handle: number;
-  kind: 'formatDocument' | 'formatRange' | 'formatOnType' | 'rename' | 'signatureHelp' | 'codeAction' | 'references' | 'documentHighlight' | 'documentSymbol' | 'foldingRange' | 'documentLink' | 'inlayHint' | 'codeLens' | 'selectionRange';
+  kind: 'formatDocument' | 'formatRange' | 'formatOnType' | 'rename' | 'signatureHelp' | 'codeAction' | 'references' | 'documentHighlight' | 'documentSymbol' | 'foldingRange' | 'documentLink' | 'inlayHint' | 'codeLens' | 'selectionRange' | 'inlineCompletion' | 'semanticTokens';
   /** Monaco language ids; '*' covers every language. */
   languages: string[];
   /** On-type formatting and signature help trigger characters. */
@@ -85,6 +89,8 @@ export type ProviderDTO = {
   retriggers?: string[];
   /** Code action kinds the provider may return. */
   kinds?: string[];
+  /** Semantic tokens: the names the encoded token numbers index into. */
+  legend?: {tokenTypes: string[]; tokenModifiers: string[]};
 };
 
 export type HostToWeb =
