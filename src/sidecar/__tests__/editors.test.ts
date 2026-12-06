@@ -37,7 +37,7 @@ jest.mock('../../../vendor/vscode/src/vs/base/common/uri', () => {
   return {URI: FakeUri};
 });
 jest.mock('../../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol', () => ({
-  ExtHostContext: {ExtHostDocumentsAndEditors: 'docsAndEditors', ExtHostEditors: 'editors', ExtHostDocuments: 'documents'},
+  ExtHostContext: {ExtHostDocumentsAndEditors: 'docsAndEditors', ExtHostEditors: 'editors', ExtHostDocuments: 'documents', ExtHostEditorTabs: 'tabs'},
 }));
 const mockMirrored = new Set<string>();
 const mockFeatures = {
@@ -65,15 +65,18 @@ function setup() {
     mod = require('../editors');
   });
   const calls: Call[] = [];
+  const tabCalls: Call[] = [];
   const rpc = {
-    getProxy: (proxy: string) => new Proxy({}, {get: (_t, method: string) => (...args: any[]) => calls.push({proxy, method, args})}),
+    getProxy: (proxy: string) => new Proxy({}, {get: (_t, method: string) => (...args: any[]) => (proxy === 'tabs' ? tabCalls : calls).push({proxy, method, args})}),
   };
   const ask = jest.fn(async (..._args: unknown[]): Promise<unknown> => true);
   const log = jest.fn();
   const h = mod.editorHandlers(ask, () => rpc, log) as Record<string, (...args: any[]) => any>;
   const send = (msg: Record<string, unknown>) => mod.onEditorMessage(rpc, msg);
   const deltas = () => calls.filter(c => c.method === '$acceptDocumentsAndEditorsDelta').map(c => c.args[0]);
-  return {h, send, calls, deltas, ask, log};
+  // What the extension host sees: the group model, then one operation per change.
+  const tabOps = () => tabCalls.filter(c => c.method === '$acceptTabOperation').map(c => c.args[0]);
+  return {h, send, calls, tabCalls, tabOps, deltas, ask, log};
 }
 
 test('a new active tab adds the editor with its selection', () => {
@@ -146,6 +149,74 @@ test('dirty and saved reach only documents the host knows', () => {
   send({type: 'documentDirty', uri: 'file:///w/a.ts', dirty: true});
   send({type: 'documentSaved', uri: 'file:///w/a.ts'});
   expect(calls.map(c => [c.method, c.args[1]])).toEqual([['$acceptDirtyStateChanged', true], ['$acceptModelSaved', undefined]]);
+});
+
+describe('editor tabs', () => {
+  const OPEN = 0;
+  const CLOSE = 1;
+  const UPDATE = 2;
+  const summary = (op: any) => [op.kind, op.index, op.tabDto.label, op.tabDto.isActive, op.tabDto.isDirty];
+
+  test('the host gets one empty active group on the first message', () => {
+    const {send, tabCalls} = setup();
+    send({type: 'editor', uri: null});
+    expect(tabCalls[0]).toMatchObject({method: '$acceptEditorTabModel', args: [[{isActive: true, groupId: 1, tabs: []}]]});
+  });
+
+  test('opening two files, then selecting the second, leaves two tabs with the second active', () => {
+    const {send, tabOps} = setup();
+    send({type: 'editor', uri: 'file:///w/a.ts'});
+    send({type: 'editor', uri: 'file:///w/b.ts'});
+    expect(tabOps().map(summary)).toEqual([
+      [OPEN, 0, 'a.ts', true, false],
+      [UPDATE, 0, 'a.ts', false, false],
+      [OPEN, 1, 'b.ts', true, false],
+    ]);
+    expect(tabOps()[2].tabDto).toMatchObject({id: 'file:///w/b.ts', input: {kind: 1, uri: {path: '/w/b.ts'}}});
+    send({type: 'editor', uri: 'file:///w/a.ts'});
+    expect(tabOps().slice(3).map(summary)).toEqual([[UPDATE, 1, 'b.ts', false, false], [UPDATE, 0, 'a.ts', true, false]]);
+  });
+
+  test('a selection change on the active file sends no tab operation', () => {
+    const {send, tabOps} = setup();
+    send({type: 'editor', uri: 'file:///w/a.ts'});
+    send({type: 'editor', uri: 'file:///w/a.ts', selection: range(1, 1, 1, 2)});
+    expect(tabOps()).toHaveLength(1);
+  });
+
+  test('closing a tab closes it by index and leaves the other', () => {
+    const {send, tabOps} = setup();
+    send({type: 'editor', uri: 'file:///w/a.ts'});
+    send({type: 'editor', uri: 'file:///w/b.ts'});
+    send({type: 'documentClosed', uri: 'file:///w/a.ts'});
+    expect(summary(tabOps()[3])).toEqual([CLOSE, 0, 'a.ts', false, false]);
+    send({type: 'editor', uri: 'file:///w/c.ts'});
+    expect(summary(tabOps()[5])).toEqual([OPEN, 1, 'c.ts', true, false]);
+  });
+
+  test('closing the active tab, then showing no editor, sends only the close', () => {
+    const {send, tabOps} = setup();
+    send({type: 'editor', uri: 'file:///w/a.ts'});
+    send({type: 'documentClosed', uri: 'file:///w/a.ts'});
+    send({type: 'editor', uri: null});
+    expect(tabOps().map(summary)).toEqual([[OPEN, 0, 'a.ts', true, false], [CLOSE, 0, 'a.ts', false, false]]);
+  });
+
+  test('a dirty change marks the tab, and a clean one unmarks it', () => {
+    const {send, tabOps} = setup();
+    send({type: 'editor', uri: 'file:///w/a.ts'});
+    send({type: 'documentDirty', uri: 'file:///w/a.ts', dirty: true});
+    send({type: 'documentDirty', uri: 'file:///w/a.ts', dirty: true});
+    send({type: 'documentDirty', uri: 'file:///w/a.ts', dirty: false});
+    expect(tabOps().slice(1).map(summary)).toEqual([[UPDATE, 0, 'a.ts', true, true], [UPDATE, 0, 'a.ts', true, false]]);
+  });
+
+  test('the group model goes out once, not on every message', () => {
+    const {send, tabCalls} = setup();
+    send({type: 'editor', uri: 'file:///w/a.ts'});
+    send({type: 'editor', uri: 'file:///w/b.ts'});
+    expect(tabCalls.filter(c => c.method === '$acceptEditorTabModel')).toHaveLength(1);
+  });
 });
 
 describe('MainThreadDocuments', () => {

@@ -35,8 +35,21 @@ const MESSAGES = new Set(['editor', 'documentClosed', 'documentDirty', 'document
 const OPTIONS = {tabSize: 4, indentSize: 4, originalIndentSize: 'tabSize' as const, insertSpaces: true, cursorStyle: 1, lineNumbers: 1};
 const START: Range = {startLine: 1, startColumn: 1, endLine: 1, endColumn: 1};
 
+// Wire values of TabInputKind.TextInput and TabModelOperationKind; the vendor const enums do not load here.
+const TEXT_INPUT = 1;
+const TAB_OPEN = 0;
+const TAB_CLOSE = 1;
+const TAB_UPDATE = 2;
+const GROUP_ID = 1;
+
 /** The shown document, as the uri key the extension host knows it by. */
 let editor: {uri: string} | undefined;
+// shortcut: tabs are the files the app showed, in first-shown order; tabs never shown (restored, untitled) and
+// the app's tab order are unknown here, upgrade when the app sends its tab list.
+const tabs: string[] = [];
+const dirty = new Set<string>();
+let activeTab: string | undefined;
+let tabsRpc: RPCProtocol | undefined;
 let untitledCount = 0;
 const waiters = new Set<{uri: string; resolve: () => void}>();
 
@@ -61,9 +74,71 @@ function removeEditor(rpc: RPCProtocol): void {
   rpc.getProxy(ExtHostContext.ExtHostDocumentsAndEditors).$acceptDocumentsAndEditorsDelta({removedEditors: [EDITOR_ID], newActiveEditor: null});
 }
 
+const tabDto = (key: string) => {
+  const uri = URI.parse(key);
+  return {id: key, label: uri.path.slice(uri.path.lastIndexOf('/') + 1), input: {kind: TEXT_INPUT, uri}, isActive: key === activeTab, isPinned: true, isPreview: false, isDirty: dirty.has(key)};
+};
+
+function tabOperation(rpc: RPCProtocol, kind: number, key: string, index: number): void {
+  rpc.getProxy(ExtHostContext.ExtHostEditorTabs).$acceptTabOperation({kind, index, tabDto: tabDto(key), groupId: GROUP_ID} as never);
+}
+
+/** Gives the extension host its one tab group (once per connection), with the tabs known so far. */
+export function startTabs(rpc: RPCProtocol): void {
+  if (tabsRpc !== rpc) {
+    tabsRpc = rpc;
+    rpc.getProxy(ExtHostContext.ExtHostEditorTabs).$acceptEditorTabModel([{isActive: true, viewColumn: 0, groupId: GROUP_ID, tabs: tabs.map(tabDto)}] as never);
+  }
+}
+
+// $acceptEditorTabModel fires only onDidChangeTabGroups, so changes go out as tab operations.
+function activateTab(rpc: RPCProtocol, key: string | undefined): void {
+  if (key === activeTab) {
+    return;
+  }
+  const previous = activeTab;
+  activeTab = key;
+  if (previous) {
+    tabOperation(rpc, TAB_UPDATE, previous, tabs.indexOf(previous));
+  }
+  if (!key) {
+    return;
+  }
+  if (tabs.includes(key)) {
+    tabOperation(rpc, TAB_UPDATE, key, tabs.indexOf(key));
+  } else {
+    tabs.push(key);
+    tabOperation(rpc, TAB_OPEN, key, tabs.length - 1);
+  }
+}
+
+function closeTab(rpc: RPCProtocol, key: string): void {
+  dirty.delete(key);
+  const index = tabs.indexOf(key);
+  if (key === activeTab) {
+    activeTab = undefined;
+  }
+  if (index !== -1) {
+    tabs.splice(index, 1);
+    tabOperation(rpc, TAB_CLOSE, key, index);
+  }
+}
+
+function setDirty(rpc: RPCProtocol, key: string, isDirty: boolean): void {
+  if (dirty.has(key) === isDirty) {
+    return;
+  }
+  dirty[isDirty ? 'add' : 'delete'](key);
+  if (tabs.includes(key)) {
+    tabOperation(rpc, TAB_UPDATE, key, tabs.indexOf(key));
+  }
+}
+
 /** App -> sidecar messages of the contract. */
 export function onEditorMessage(rpc: RPCProtocol, msg: EditorMessage): void {
+  startTabs(rpc);
   if (msg.type === 'editor' && msg.uri === null) {
+    activateTab(rpc, undefined);
     if (editor) {
       removeEditor(rpc);
     }
@@ -74,8 +149,10 @@ export function onEditorMessage(rpc: RPCProtocol, msg: EditorMessage): void {
   }
   const key = URI.parse(msg.uri).toString();
   if (msg.type === 'editor') {
+    activateTab(rpc, key);
     showEditor(rpc, msg.uri, key, msg);
   } else if (msg.type === 'documentClosed') {
+    closeTab(rpc, key);
     if (editor?.uri === key) {
       removeEditor(rpc);
     }
@@ -83,13 +160,18 @@ export function onEditorMessage(rpc: RPCProtocol, msg: EditorMessage): void {
       rpc.getProxy(ExtHostContext.ExtHostDocumentsAndEditors).$acceptDocumentsAndEditorsDelta({removedDocuments: [URI.parse(msg.uri)]});
       forgetDocument(msg.uri);
     }
-  } else if (isMirrored(msg.uri)) {
-    // The host throws on a document it does not know.
-    const documents = rpc.getProxy(ExtHostContext.ExtHostDocuments);
+  } else {
     if (msg.type === 'documentDirty') {
-      documents.$acceptDirtyStateChanged(URI.parse(msg.uri), msg.dirty === true);
-    } else {
-      documents.$acceptModelSaved(URI.parse(msg.uri));
+      setDirty(rpc, key, msg.dirty === true);
+    }
+    if (isMirrored(msg.uri)) {
+      // The host throws on a document it does not know.
+      const documents = rpc.getProxy(ExtHostContext.ExtHostDocuments);
+      if (msg.type === 'documentDirty') {
+        documents.$acceptDirtyStateChanged(URI.parse(msg.uri), msg.dirty === true);
+      } else {
+        documents.$acceptModelSaved(URI.parse(msg.uri));
+      }
     }
   }
 }
