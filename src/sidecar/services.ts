@@ -69,6 +69,7 @@ import {LabelService} from '../../vendor/vscode/src/vs/workbench/services/label/
 import {ILifecycleService} from '../../vendor/vscode/src/vs/workbench/services/lifecycle/common/lifecycle.js';
 import {IPathService} from '../../vendor/vscode/src/vs/workbench/services/path/common/pathService.js';
 import {IRemoteAgentService} from '../../vendor/vscode/src/vs/workbench/services/remote/common/remoteAgentService.js';
+import {BulkEditAdapter} from './bulkEdits.js';
 import {callerOf} from './quickInput.js';
 import {SettingsConfigurationService} from './configuration.js';
 import {NodeJSRecursiveDiskFileSystemProvider} from './fileWatcher.js';
@@ -198,6 +199,9 @@ export interface ServiceOptions {
   extensionIds?: () => string[];
   /** Display name of an extension id, for the quick input card. */
   extensionName?: (id: string) => string | undefined;
+  /** A workspace edit wrote this file on disk: the mirrored document, if any, must follow. */
+  diskChanged?: (uri: string, text: string) => void;
+  mirroredText?: (uri: string) => string | undefined;
 }
 
 const ASK_TIMEOUT_MS = 10_000;
@@ -315,7 +319,7 @@ class OpenerAdapter {
 }
 
 /** The workspace key is a hash of the full root, so two folders with the same name keep separate state. */
-export function createServices({stateDir, posixRoot, ask, log, activateByEvent = () => Promise.resolve(), extensionIds = () => [], extensionName}: ServiceOptions) {
+export function createServices({stateDir, posixRoot, ask, log, activateByEvent = () => Promise.resolve(), extensionIds = () => [], extensionName, diskChanged = () => {}, mirroredText}: ServiceOptions) {
   const workspaceKey = crypto.createHash('sha256').update(posixRoot).digest('hex').slice(0, 16);
   const storage = new FileStorageService(
     path.join(stateDir, 'globalStorage', 'state.json'),
@@ -369,7 +373,7 @@ export function createServices({stateDir, posixRoot, ask, log, activateByEvent =
     // MainThreadFileSystemEventService: file events and watchers. Its file operation participants run only for working copy operations, which the sidecar never starts.
     [IWorkingCopyService, new SyncDescriptor(WorkingCopyService)],
     [IWorkingCopyFileService, new SyncDescriptor(WorkingCopyFileService)],
-    [IBulkEditService, {}],
+    [IBulkEditService, new BulkEditAdapter(ask, posixRoot, diskChanged, log, mirroredText)],
     // MainThreadQuickOpen: the card is in the app; labels and icon classes come from the vendor services.
     [IQuickInputService, quickInput],
     [ICustomEditorLabelService, new SyncDescriptor(CustomEditorLabelService)],

@@ -153,7 +153,7 @@ export function openLanguages(): string[] {
   return [...new Set([...docs.values()].map(d => d.languageId))];
 }
 
-export function syncDocument(rpc: RPCProtocol, raw: string, text: string, versionId?: number): void {
+export function syncDocument(rpc: RPCProtocol, raw: string, text: string, versionId?: number, language?: string): void {
   const uri = URI.parse(raw);
   const key = uri.toString();
   const old = docs.get(key);
@@ -162,7 +162,7 @@ export function syncDocument(rpc: RPCProtocol, raw: string, text: string, versio
   }
   const next = Math.max(versionId ?? 0, (old?.versionId ?? 0) + 1);
   if (!old) {
-    const languageId = languageOf(uri);
+    const languageId = language ?? languageOf(uri);
     docs.set(key, {text, versionId: next, languageId});
     rpc.getProxy(ExtHostContext.ExtHostDocumentsAndEditors).$acceptDocumentsAndEditorsDelta({
       addedDocuments: [{uri, versionId: next, lines: text.split(/\r?\n/), EOL: '\n', languageId, isDirty: false, encoding: 'utf8'}],
@@ -196,6 +196,19 @@ export function syncDocument(rpc: RPCProtocol, raw: string, text: string, versio
   old.versionId = next;
 }
 
+export function mirroredText(raw: string): string | undefined {
+  return docs.get(URI.parse(raw).toString())?.text;
+}
+
+export function isMirrored(raw: string): boolean {
+  return docs.has(URI.parse(raw).toString());
+}
+
+/** The extension host drops the document in the same delta the caller sends; this forgets the mirror. */
+export function forgetDocument(raw: string): void {
+  docs.delete(URI.parse(raw).toString());
+}
+
 function withTimeout<T>(p: Promise<T>): Promise<T | undefined> {
   return Promise.race([
     p.catch(() => undefined),
@@ -212,7 +225,7 @@ function ranked(kind: Kind, uri: URI, languageId: string): number[] {
     .map(([handle]) => handle);
 }
 
-function openDocument(rpc: RPCProtocol, raw: string, text?: string, versionId?: number): {uri: URI; doc: Doc} | undefined {
+export function openDocument(rpc: RPCProtocol, raw: string, text?: string, versionId?: number): {uri: URI; doc: Doc} | undefined {
   if (typeof text === 'string') {
     syncDocument(rpc, raw, text, versionId);
   }

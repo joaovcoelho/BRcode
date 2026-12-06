@@ -50,8 +50,10 @@ import {authHandlers} from './auth.js';
 import {type SettingsConfigurationService, updateExtensionSettings} from './configuration.js';
 import {watchWorkspaceFolder} from './fileWatcher.js';
 import {activationEventsOf, contributedCommands, scanExtensions} from './extensions.js';
-import {featureHandlers, isFeatureRequest, languageCommands, learnLanguages, openLanguages, provide, syncDocument} from './features.js';
+import {editorHandlers, isEditorMessage, onEditorMessage} from './editors.js';
+import {featureHandlers, isFeatureRequest, isMirrored, languageCommands, learnLanguages, mirroredText, openLanguages, provide, syncDocument} from './features.js';
 import {createHostRequests} from './hostRequest.js';
+import {MainThreadBulkEdits} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadBulkEdits.js';
 import {MainThreadCommands} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadCommands.js';
 import {MainThreadFileSystemEventService} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadFileSystemEventService.js';
 import {MainThreadMessageService} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadMessageService.js';
@@ -166,6 +168,7 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
   const r = new RPCProtocol(protocol);
   const actor = createActors({log, inventory, onActivated: id => emit({type: 'activated', id}), extra: {
     ...featureHandlers(emit),
+    ...editorHandlers(hostRequest, () => r, log),
     ...webviewHandlers(emit),
     ...terminalEnvHandlers(),
     ...urlHandlers(),
@@ -179,6 +182,7 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
   adopt(MainContext.MainThreadStorage, state.createMainThread(r as never));
   adopt(MainContext.MainThreadWindow, state.instantiation.createInstance(MainThreadWindow, r as never));
   adopt(MainContext.MainThreadSecretState, state.instantiation.createInstance(MainThreadSecretState, r as never));
+  adopt(MainContext.MainThreadBulkEdits, state.instantiation.createInstance(MainThreadBulkEdits, r as never));
   adopt(MainContext.MainThreadCommands, state.instantiation.createInstance(MainThreadCommands, r as never));
   adopt(MainContext.MainThreadMessageService, state.instantiation.createInstance(MainThreadMessageService, r as never));
   adopt(MainContext.MainThreadProgress, state.instantiation.createInstance(MainThreadProgress, r as never));
@@ -270,6 +274,12 @@ function start(dto: StartDTO): void {
       return (e?.displayName || e?.name) as string | undefined;
     },
     extensionIds: () => running.map(idOf),
+    mirroredText,
+    diskChanged: (uri, text) => {
+      if (rpc && isMirrored(uri)) {
+        syncDocument(rpc, uri, text);
+      }
+    },
     activateByEvent: event => rpc?.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(event, 1 /* ActivationKind.Immediate */) ?? Promise.resolve(),
   }).then(async s => {
     storage = s;
@@ -407,6 +417,8 @@ function onLine(line: string): void {
     if (typeof d.uri === 'string' && typeof d.text === 'string') {
       syncDocument(rpc, d.uri, d.text, typeof d.versionId === 'number' ? d.versionId : undefined);
     }
+  } else if (isEditorMessage(msg.type) && rpc) {
+    onEditorMessage(rpc, msg as never);
   } else if (msg.type === 'delta') {
     applyDelta(msg as {disabledExtensionIds?: unknown}).catch(err => log(`delta failed: ${err instanceof Error ? err.message : String(err)}`));
   } else if (msg.type === 'hostResult' || msg.type === 'hostError') {
