@@ -17,19 +17,21 @@ jest.mock('../../host/commands', () => ({
   listCommands: () => [
     {id: 'editor.action.goToReferences', title: 'Go to References'},
     {id: 'editor.action.quickOutline', title: 'Go to Symbol in Editor'},
+    {id: 'workbench.action.showAllSymbols', title: 'Go to Symbol in Workspace'},
   ],
 }));
 jest.mock('../../host/app', () => ({clipboard: jest.fn()}));
 jest.mock('../../host/debug', () => ({}));
 jest.mock('../../host/extHost', () => ({}));
 jest.mock('../../host/extensions', () => ({}));
-jest.mock('../../host/languageFeatures', () => ({}));
+const mockWorkspaceSymbols = jest.fn(async (_query: string) => [{name: 'Widget', containerName: 'ui', uri: 'file:///w/b.ts', line: 12}]);
+jest.mock('../../host/languageFeatures', () => ({workspaceSymbols: (query: string) => mockWorkspaceSymbols(query)}));
 jest.mock('../../host/marketplace', () => ({}));
 jest.mock('../../host/mirror', () => ({}));
 jest.mock('../../host/output', () => ({}));
 jest.mock('../../host/scm', () => ({}));
 jest.mock('../../host/tasks', () => ({}));
-jest.mock('../../host/workspace', () => ({}));
+jest.mock('../../host/workspace', () => ({toFileUri: (uri: string) => uri.replace('content://saf/', 'file:///w/')}));
 jest.mock('../../host/workbench', () => ({
   OPEN_FILE_COMMAND_ID: 'brcode.openFile',
   SHOW_EXTENSION_VIEWS_COMMAND_ID: 'brcode.showExtensionViews',
@@ -56,4 +58,40 @@ test('Go to References and Go to Symbol in Editor run the Monaco action of the s
   await mockHandlers['editor.action.quickOutline']();
 
   expect(action.mock.calls).toEqual([['editor.action.goToReferences'], ['editor.action.quickOutline']]);
+});
+
+async function pickWidget(openUri: string) {
+  const loadFile = jest.fn(async () => {});
+  const goto = jest.fn();
+  let props!: ReturnType<typeof useWorkbenchCommands>['symbolProps'];
+  function Probe() {
+    props = useWorkbenchCommands({monaco: {current: {goto}}, loadFile, selectedUriRef: {current: openUri}} as unknown as Parameters<typeof useWorkbenchCommands>[0]).symbolProps;
+    return null;
+  }
+  ReactTestRenderer.act(() => {
+    ReactTestRenderer.create(<Probe />);
+  });
+  await ReactTestRenderer.act(async () => {
+    await mockHandlers['workbench.action.showAllSymbols']();
+  });
+  expect(mockWorkspaceSymbols).toHaveBeenCalledWith('');
+  expect(props.visible).toBe(true);
+  expect(props.hits).toEqual([{name: 'Widget', containerName: 'ui', uri: 'file:///w/b.ts', line: 12}]);
+  await ReactTestRenderer.act(async () => {
+    props.onPick(props.hits[0]);
+  });
+  expect(props.visible).toBe(false);
+  return {loadFile, goto};
+}
+
+test('Go to Symbol in Workspace lists the symbols and a pick opens the file at its line', async () => {
+  const {loadFile, goto} = await pickWidget('content://saf/a.ts');
+  expect(loadFile).toHaveBeenCalledWith({uri: 'file:///w/b.ts', name: 'b.ts'}, 12);
+  expect(goto).not.toHaveBeenCalled();
+});
+
+test('a symbol in the open file moves the cursor instead of reloading the file', async () => {
+  const {loadFile, goto} = await pickWidget('content://saf/b.ts');
+  expect(goto).toHaveBeenCalledWith(12);
+  expect(loadFile).not.toHaveBeenCalled();
 });

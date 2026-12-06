@@ -96,6 +96,7 @@ const LANG_METHODS = new Set([
   'runInlineCompletion',
   'releaseInlineCompletions',
   'provideDocumentSemanticTokens',
+  'provideWorkspaceSymbols',
 ]);
 
 const RPC_METHODS = new Set([

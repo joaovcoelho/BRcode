@@ -349,6 +349,7 @@ const FEATURES = new Set([
   'runInlineCompletion',
   'releaseInlineCompletions',
   'provideDocumentSemanticTokens',
+  'provideWorkspaceSymbols',
 ]);
 
 export function isFeatureRequest(name: string): boolean {
@@ -356,6 +357,8 @@ export function isFeatureRequest(name: string): boolean {
 }
 
 type Request = {
+  /** Workspace symbols: the search text; no document is involved. */
+  query?: string;
   uri: string;
   line: number;
   column: number;
@@ -654,6 +657,9 @@ export async function provide(
       ? providePageFeature(lf, name, args, URI.parse(String(args.uri ?? 'inmemory:')), applyEdit, runCommand)
       : null;
   }
+  if (name === 'provideWorkspaceSymbols') {
+    return pageWorkspaceSymbols(rpc, String(args?.query ?? ''));
+  }
   if (typeof args?.uri !== 'string') {
     return null;
   }
@@ -736,23 +742,35 @@ export function languageCommands(getRpc: () => RPCProtocol | undefined): Record<
     }),
     _executeWorkspaceSymbolProvider: async (query: string) => {
       const rpc = getRpc();
-      if (!rpc || !query) {
-        return [];
-      }
-      const lf = proxy(rpc);
-      const results = await Promise.all([...symbolProviders].map(async h => {
-        const found = await withTimeout(lf.$provideWorkspaceSymbols(h, query, none));
-        if (found?.cacheId !== undefined) {
-          lf.$releaseWorkspaceSymbols(h, found.cacheId);
-        }
-        return (found?.symbols ?? []).map(({cacheId: _cacheId, ...symbol}) => ({
-          ...symbol,
-          location: {...symbol.location, uri: URI.revive(symbol.location.uri)},
-        }));
-      }));
-      return results.flat();
+      return rpc && query ? workspaceSymbols(rpc, query) : [];
     },
   };
+}
+
+async function workspaceSymbols(rpc: RPCProtocol, query: string) {
+  const lf = proxy(rpc);
+  const none = CancellationToken.None;
+  const results = await Promise.all([...symbolProviders].map(async h => {
+    const found = await withTimeout(lf.$provideWorkspaceSymbols(h, query, none));
+    if (found?.cacheId !== undefined) {
+      lf.$releaseWorkspaceSymbols(h, found.cacheId);
+    }
+    return (found?.symbols ?? []).map(({cacheId: _cacheId, ...symbol}) => ({
+      ...symbol,
+      location: {...symbol.location, uri: URI.revive(symbol.location.uri)},
+    }));
+  }));
+  return results.flat();
+}
+
+// shortcut: a symbol whose provider gave no range (needs $resolveWorkspaceSymbol) opens at line 1, resolve it when such a provider appears.
+async function pageWorkspaceSymbols(rpc: RPCProtocol, query: string) {
+  return (await workspaceSymbols(rpc, query)).map(s => ({
+    name: s.name,
+    containerName: s.containerName ?? '',
+    uri: s.location.uri.toString(),
+    line: s.location.range?.startLineNumber ?? 1,
+  }));
 }
 
 const proxy = (rpc: RPCProtocol) => rpc.getProxy(ExtHostContext.ExtHostLanguageFeatures);
