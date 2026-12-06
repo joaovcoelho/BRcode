@@ -65,6 +65,7 @@ import {
   subscribeDebug,
   toggleBreakpoint,
 } from '../host/debug';
+import { openInBrowser } from '../host/browserLink';
 import {
   EXT_HOST_STATUS_COMMAND_ID,
   RESTART_EXT_HOST_COMMAND_ID,
@@ -308,7 +309,7 @@ export function EditorShell() {
   const onCommandEnd = useRef(commandEndSync());
   const runAfterSave = useRef<string | null>(null);
   const appendTerm = useCallback((text: string) => {
-    feedScreen(termScreen.current, text, onCommandEnd.current);
+    feedScreen(termScreen.current, text, onCommandEnd.current, url => void openInBrowser(url).catch(() => {}));
     setTermLog(screenText(termScreen.current));
   }, []);
   const [termFocused, setTermFocused] = useState(false);

@@ -68,7 +68,15 @@ export async function setWorkspaceTrust(trusted: boolean): Promise<ExtHostStatus
   return restartExtHost();
 }
 
-export function startExtHost(dto?: Partial<ExtHostStartDTO>): Promise<ExtHostStatusDTO> {
+const readyListeners = new Set<() => void>();
+
+/** Runs each time a start finishes with a ready host (first boot and every restart). */
+export function onExtHostReady(fn: () => void): () => void {
+  readyListeners.add(fn);
+  return () => readyListeners.delete(fn);
+}
+
+export async function startExtHost(dto?: Partial<ExtHostStartDTO>): Promise<ExtHostStatusDTO> {
   let disabled = dto?.disabledExtensionIds;
   if (!disabled) {
     try {
@@ -79,7 +87,11 @@ export function startExtHost(dto?: Partial<ExtHostStartDTO>): Promise<ExtHostSta
   }
   const posixRoot = dto?.posixRoot ?? getPublishedIdentity()?.posixRoot;
   const trusted = dto?.trusted ?? (posixRoot ? isWorkspaceTrusted(posixRoot) : false);
-  return getServices().get(IExtHostService).start({...dto, disabledExtensionIds: disabled, trusted});
+  const status = await getServices().get(IExtHostService).start({...dto, disabledExtensionIds: disabled, trusted});
+  if (status?.state === 'ready') {
+    readyListeners.forEach(fn => fn());
+  }
+  return status;
 }
 
 /** R31 Restart action: also resets the auto-restart budget. Webviews of the old host are dead, so they go too. */

@@ -21,6 +21,7 @@ jest.mock('../../../specs/NativeBRCoreApp', () => ({
   __esModule: true,
   default: {registerWebview: jest.fn(), unregisterWebview: jest.fn()},
 }));
+jest.mock('../../host/app', () => ({openExternal: jest.fn(async () => undefined)}));
 jest.mock('../../host/extHost', () => ({invokeMainThread: jest.fn(async () => null)}));
 jest.mock('../../host/extensions', () => ({listExtensions: jest.fn(() => [])}));
 jest.mock('../../core/workspace', () => ({getPublishedIdentity: jest.fn(() => null)}));
@@ -28,6 +29,7 @@ jest.mock('../../core/workspace', () => ({getPublishedIdentity: jest.fn(() => nu
 import fs from 'fs';
 import path from 'path';
 import NativeBRCoreApp from '../../../specs/NativeBRCoreApp';
+import {openExternal} from '../../host/app';
 import {handleWebviewEvent, resetExtWebviews} from '../../host/extWebviews';
 import {ExtHostWebView, WEBVIEW_ORIGIN, fromWebviewOrigin} from '../ExtWebView';
 
@@ -57,12 +59,35 @@ test('loads from the fixed https origin and blocks other navigation', async () =
   const web = root.root.findAll(n => n.props.testID === 'ext-webview-h1')[0];
   expect(web.props.source).toEqual({uri: URL});
   expect(web.props.setSupportMultipleWindows).toBe(false);
+  expect(web.props.originWhitelist).toEqual(['*']);
   expect(web.props.onShouldStartLoadWithRequest({url: 'https://example.com/'})).toBe(false);
   expect(web.props.onShouldStartLoadWithRequest({url: URL})).toBe(true);
   await ReactTestRenderer.act(() => {
     root.unmount();
   });
   expect(app.unregisterWebview).toHaveBeenCalledWith('h1');
+});
+
+test('a clicked web link opens in the phone browser; a subframe and other schemes are left alone', async () => {
+  let root!: ReactTestRenderer.ReactTestRenderer;
+  await ReactTestRenderer.act(() => {
+    root = ReactTestRenderer.create(<ExtHostWebView handle="h1" />);
+  });
+  const nav = root.root.findAll(n => n.props.testID === 'ext-webview-h1')[0].props.onShouldStartLoadWithRequest;
+  expect(nav({url: 'https://github.com/login/device?code=1', isTopFrame: true})).toBe(false);
+  expect(nav({url: 'http://example.com/'})).toBe(false);
+  expect(openExternal).toHaveBeenCalledTimes(2);
+  expect(openExternal).toHaveBeenCalledWith('https://github.com/login/device?code=1');
+  (openExternal as jest.Mock).mockClear();
+  // A subframe such as an extension's http://127.0.0.1:<port> frame loads in place.
+  expect(nav({url: 'http://127.0.0.1:4000/', isTopFrame: false})).toBe(true);
+  for (const blocked of ['intent://x#Intent;end', 'tel:112', 'file:///etc/passwd', 'javascript:alert(1)']) {
+    expect(nav({url: blocked, isTopFrame: true})).toBe(false);
+  }
+  expect(openExternal).not.toHaveBeenCalled();
+  await ReactTestRenderer.act(() => {
+    root.unmount();
+  });
 });
 
 test('a host message reaches the page through a real postMessage to its own origin (trusted, like a VS Code webview)', async () => {

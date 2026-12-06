@@ -10,7 +10,7 @@
 
 if ((process.platform === 'android' || process.env.BRCODE_REAL_PLATFORM === 'android') && !process.__brcodeNodePreload) {
   process.__brcodeNodePreload = true;
-  for (const step of [idCalls, androidShells, linuxMuslForInstalls]) {
+  for (const step of [xdgOpen, idCalls, androidShells, linuxMuslForInstalls]) {
     try {
       step();
     } catch {
@@ -19,6 +19,37 @@ if ((process.platform === 'android' || process.env.BRCODE_REAL_PLATFORM === 'and
   }
   // ESM `import {spawn} from 'child_process'` reads a snapshot of the builtin's exports.
   require('module').syncBuiltinESMExports();
+}
+
+/**
+ * `xdg-open` (and $BROWSER) is node itself, linked by ExecSupport.kt: scripts in app storage cannot be
+ * exec'd, and a shell function is invisible to programs that spawn it. This runs before node reads its
+ * script argument, so `xdg-open <url>` never loads a file. It asks the app to open the url by writing
+ * the BRcode-private OSC 7777;open to the terminal (the app asks the user first). Without a tty the
+ * url goes to stderr and the exit code is 1.
+ */
+function xdgOpen() {
+  const fs = require('fs');
+  // process.argv[1] is already resolved against the cwd by now; the raw command line is not.
+  const args = fs.readFileSync('/proc/self/cmdline', 'utf8').split('\0');
+  if (require('path').basename(args[0]) !== 'xdg-open') {
+    return;
+  }
+  const url = args.slice(1).find(a => a && !a.startsWith('-'));
+  if (!url) {
+    process.stderr.write('usage: xdg-open <url>\n');
+    process.exit(2);
+  }
+  try {
+    if (/[\x00-\x1f\x7f]/.test(url)) {
+      throw new Error('control character');
+    }
+    fs.writeSync(fs.openSync('/dev/tty', 'w'), `\x1b]7777;open;${url}\x07`);
+  } catch {
+    process.stderr.write(`${url}\n`);
+    process.exit(1);
+  }
+  process.exit(0);
 }
 
 /** Node for Android omits the POSIX id calls; programs compare them with stat uids (Codex's IPC check). */
