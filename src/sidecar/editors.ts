@@ -53,6 +53,8 @@ const dirty = new Set<string>();
 let activeTab: string | undefined;
 let tabsRpc: RPCProtocol | undefined;
 let untitledCount = 0;
+/** Content provider handle -> the scheme it serves. */
+const contentProviders = new Map<number, string>();
 const waiters = new Set<{uri: string; resolve: () => void}>();
 
 const toIRange = (r: Range): IRange => ({startLineNumber: r.startLine, startColumn: r.startColumn, endLineNumber: r.endLine, endColumn: r.endColumn});
@@ -159,7 +161,6 @@ export function onEditorMessage(rpc: RPCProtocol, msg: EditorMessage): void {
     showEditor(rpc, msg.uri, key, msg);
     activateTab(rpc, key);
   } else if (msg.type === 'documentClosed') {
-    closeTab(rpc, key);
     if (editor?.uri === key) {
       removeEditor(rpc);
     }
@@ -167,6 +168,7 @@ export function onEditorMessage(rpc: RPCProtocol, msg: EditorMessage): void {
       rpc.getProxy(ExtHostContext.ExtHostDocumentsAndEditors).$acceptDocumentsAndEditorsDelta({removedDocuments: [URI.parse(msg.uri)]});
       forgetDocument(msg.uri);
     }
+    closeTab(rpc, key);
   } else {
     if (msg.type === 'documentDirty') {
       setDirty(rpc, key, msg.dirty === true);
@@ -268,13 +270,21 @@ export function editorHandlers(ask: Ask, getRpc: () => RPCProtocol | undefined, 
   };
   const none = () => undefined;
   return {
-    'MainThreadDocuments.$tryOpenDocument': (resource: UriComponents) => {
+    'MainThreadDocuments.$tryOpenDocument': async (resource: UriComponents) => {
       const uri = URI.revive(resource);
       const rpc = getRpc();
       if (isMirrored(uri.toString())) {
         return uri;
       }
-      // shortcut: only file documents open; other schemes need their content providers.
+      const provider = [...contentProviders].find(([, scheme]) => scheme === uri.scheme);
+      if (provider && rpc) {
+        const text = await rpc.getProxy(ExtHostContext.ExtHostDocumentContentProviders).$provideTextDocumentContent(provider[0], uri);
+        if (typeof text !== 'string') {
+          throw new Error(`Cannot open ${uri.toString()}: the provider returned no text`);
+        }
+        syncDocument(rpc, uri.toString(), text);
+        return uri;
+      }
       if (uri.scheme !== 'file') {
         throw new Error(`Cannot open ${uri.toString()}: the ${uri.scheme} scheme is not supported yet`);
       }
@@ -282,6 +292,19 @@ export function editorHandlers(ask: Ask, getRpc: () => RPCProtocol | undefined, 
         throw new Error(`Cannot open ${uri.fsPath}`);
       }
       return uri;
+    },
+    'MainThreadDocumentContentProviders.$registerTextContentProvider': (handle: number, scheme: string) => {
+      contentProviders.set(handle, scheme);
+    },
+    'MainThreadDocumentContentProviders.$unregisterTextContentProvider': (handle: number) => {
+      contentProviders.delete(handle);
+    },
+    'MainThreadDocumentContentProviders.$onVirtualDocumentChange': (resource: UriComponents, value: string) => {
+      const key = URI.revive(resource).toString();
+      const rpc = getRpc();
+      if (rpc && isMirrored(key)) {
+        syncDocument(rpc, key, value);
+      }
     },
     'MainThreadDocuments.$tryCreateDocument': (options?: {language?: string; content?: string}) => {
       const rpc = getRpc();

@@ -166,6 +166,18 @@ describe('G-EH', () => {
     }
   });
 
+  test('invokeMainThread routes inlay hint, code lens and selection range requests to the sidecar', async () => {
+    for (const name of ['provideInlayHints', 'provideCodeLenses', 'resolveCodeLens', 'runCodeLens', 'releaseCodeLenses', 'provideSelectionRanges']) {
+      await invokeMainThread(name, {uri: 'file:///a.ts'});
+    }
+  });
+
+  test('invokeMainThread routes inline completion and semantic token requests to the sidecar', async () => {
+    for (const name of ['provideInlineCompletions', 'runInlineCompletion', 'releaseInlineCompletions', 'provideDocumentSemanticTokens']) {
+      await invokeMainThread(name, {uri: 'file:///a.ts'});
+    }
+  });
+
   test('invokeMainThread MainThreadDebugService rejects NotImplemented', async () => {
     await expect(invokeMainThread('MainThreadDebugService')).rejects.toMatchObject({
       name: 'NotImplemented',

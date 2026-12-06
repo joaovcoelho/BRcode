@@ -18,9 +18,15 @@ jest.mock('../../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol',
   ExtHostContext: {ExtHostLanguageFeatures: 'lf', ExtHostDocumentsAndEditors: 'docs', ExtHostExtensionService: 'svc', ExtHostDocuments: 'docs'},
 }));
 
+// The encoded buffer is faked as the object decode would return.
+jest.mock('../../../vendor/vscode/src/vs/editor/common/services/semanticTokensDto', () => ({
+  decodeSemanticTokensDto: (buffer: unknown) => buffer,
+}));
+
 type Features = {
   featureHandlers: (emit: (msg: Record<string, unknown>) => void) => Record<string, (...args: any[]) => unknown>;
   isFeatureRequest: (name: string) => boolean;
+  isMirrored: (raw: string) => boolean;
   provide: (
     rpc: unknown,
     name: string,
@@ -76,6 +82,36 @@ function setup() {
       links: [{range, url: {toString: (): string => 'https://example.com'}}, {range, url: 'https://plain.example'}, {range}],
     })),
     $releaseDocumentLinks: jest.fn(),
+    $provideInlayHints: jest.fn(async () => ({
+      cacheId: 5,
+      hints: [
+        {label: ': number', position: {lineNumber: 1, column: 4}, kind: 1, paddingLeft: true, cacheId: [5, 0]},
+        {label: [{label: 'a'}, {label: 'b', command: {id: 'ext.hint', title: 'x'}}], position: {lineNumber: 1, column: 2}, tooltip: 'tip', cacheId: [5, 1]},
+      ],
+    })),
+    $releaseInlayHints: jest.fn(),
+    $provideCodeLenses: jest.fn(async () => ({
+      cacheId: 6,
+      lenses: [
+        {cacheId: [6, 0], range, command: {id: 'ext.refs', title: '2 references', arguments: ['a']}},
+        {cacheId: [6, 1], range},
+      ],
+    })),
+    $resolveCodeLens: jest.fn(async () => ({cacheId: [6, 1], range, command: {id: 'ext.run', title: 'Run', arguments: [7]}})),
+    $releaseCodeLenses: jest.fn(),
+    $provideSelectionRanges: jest.fn(async () => [[{range}, {range: {...range, endColumn: 9}}]]),
+    $provideInlineCompletions: jest.fn(async () => ({
+      pid: 8,
+      languageId: 'typescript',
+      items: [
+        {pid: 8, idx: 0, insertText: 'ghost()', range, command: {id: 'ext.accepted', title: '', arguments: ['a']}},
+        {pid: 8, idx: 1, insertText: {snippet: 'for (${1})'}},
+        {pid: 8, idx: 2, insertText: undefined},
+      ],
+    })),
+    $freeInlineCompletionsList: jest.fn(),
+    $provideDocumentSemanticTokens: jest.fn(async () => ({id: 3, type: 'full', data: new Uint32Array([0, 0, 3, 1, 0, 1, 2, 4, 2, 1])})),
+    $releaseDocumentSemanticTokens: jest.fn(),
   };
   const stub = new Proxy({}, {get: () => jest.fn()});
   const rpc = {getProxy: (id: string) => (id === 'lf' ? lf : stub)};
@@ -123,7 +159,7 @@ describe('provider registration', () => {
 
   test('the new requests are feature requests', () => {
     const {features} = setup();
-    for (const name of ['provideDocumentFormattingEdits', 'provideDocumentRangeFormattingEdits', 'provideOnTypeFormattingEdits', 'provideRenameEdits', 'resolveRenameLocation', 'provideSignatureHelp', 'provideCodeActions', 'applyCodeAction', 'releaseCodeActions', 'provideReferences', 'provideDocumentHighlights', 'provideDocumentSymbols', 'provideFoldingRanges', 'provideDocumentLinks']) {
+    for (const name of ['provideDocumentFormattingEdits', 'provideDocumentRangeFormattingEdits', 'provideOnTypeFormattingEdits', 'provideRenameEdits', 'resolveRenameLocation', 'provideSignatureHelp', 'provideCodeActions', 'applyCodeAction', 'releaseCodeActions', 'provideReferences', 'provideDocumentHighlights', 'provideDocumentSymbols', 'provideFoldingRanges', 'provideDocumentLinks', 'provideInlayHints', 'provideCodeLenses', 'resolveCodeLens', 'runCodeLens', 'releaseCodeLenses', 'provideSelectionRanges', 'provideInlineCompletions', 'runInlineCompletion', 'releaseInlineCompletions', 'provideDocumentSemanticTokens']) {
       expect(features.isFeatureRequest(name)).toBe(true);
     }
   });
@@ -456,6 +492,13 @@ describe('document links', () => {
     expect(lf.$releaseDocumentLinks).toHaveBeenCalledWith(12, 4);
   });
 
+  test('file and command links are dropped: the editor page cannot open them', async () => {
+    const {handlers, lf, ask} = setup();
+    handlers[`${P}$registerDocumentLinkProvider`](12, TS, false);
+    lf.$provideDocumentLinks.mockResolvedValueOnce({links: [{range, url: 'file:///w/b.ts'}, {range, url: 'command:ext.run'}, {range, url: 'mailto:a@b.example'}]});
+    await expect(ask('provideDocumentLinks', {handle: 12})).resolves.toEqual([{range, url: 'mailto:a@b.example'}]);
+  });
+
   test('a list without a cache id releases nothing; a failing, empty or other-kind provider answers nothing', async () => {
     const {handlers, lf, ask} = setup();
     handlers[`${P}$registerDocumentLinkProvider`](12, TS, false);
@@ -468,5 +511,221 @@ describe('document links', () => {
     lf.$provideDocumentLinks.mockResolvedValueOnce(undefined);
     await expect(ask('provideDocumentLinks', {handle: 12})).resolves.toEqual([]);
     await expect(ask('provideDocumentLinks', {handle: 11})).resolves.toBeNull();
+  });
+});
+
+describe('inlay hints', () => {
+  test('registering announces the kind, ignoring the resolve flag and display name', () => {
+    const {handlers, emit} = setup();
+    handlers[`${P}$registerInlayHintsProvider`](13, TS, true, undefined, 'Ext');
+    expect(lastProviders(emit).items).toEqual([{handle: 13, kind: 'inlayHint', languages: ['typescript']}]);
+  });
+
+  test('hints answer the label as one string with position and flags, and release the cache', async () => {
+    const {handlers, lf, ask} = setup();
+    handlers[`${P}$registerInlayHintsProvider`](13, TS, false, undefined, undefined);
+    const wanted = {startLineNumber: 1, startColumn: 1, endLineNumber: 9, endColumn: 1};
+    await expect(ask('provideInlayHints', {handle: 13, range: wanted})).resolves.toEqual([
+      {label: ': number', position: {lineNumber: 1, column: 4}, kind: 1, paddingLeft: true},
+      {label: 'ab', position: {lineNumber: 1, column: 2}, tooltip: 'tip'},
+    ]);
+    expect(lf.$provideInlayHints.mock.calls[0][2]).toBe(wanted);
+    expect(lf.$releaseInlayHints).toHaveBeenCalledWith(13, 5);
+  });
+
+  test('a failing, empty or other-kind provider answers nothing', async () => {
+    const {handlers, lf, ask} = setup();
+    handlers[`${P}$registerInlayHintsProvider`](13, TS, false, undefined, undefined);
+    handlers[`${P}$registerDocumentLinkProvider`](12, TS, false);
+    lf.$provideInlayHints.mockRejectedValueOnce(new Error('boom'));
+    await expect(ask('provideInlayHints', {handle: 13})).resolves.toEqual([]);
+    lf.$provideInlayHints.mockResolvedValueOnce(undefined);
+    await expect(ask('provideInlayHints', {handle: 13})).resolves.toEqual([]);
+    await expect(ask('provideInlayHints', {handle: 12})).resolves.toBeNull();
+  });
+});
+
+describe('code lenses', () => {
+  test('registering announces the kind, ignoring the event handle', () => {
+    const {handlers, emit} = setup();
+    handlers[`${P}$registerCodeLensSupport`](14, TS, undefined);
+    expect(lastProviders(emit).items).toEqual([{handle: 14, kind: 'codeLens', languages: ['typescript']}]);
+  });
+
+  test('the list answers titles and places only, never the command', async () => {
+    const {handlers, ask} = setup();
+    handlers[`${P}$registerCodeLensSupport`](14, TS, undefined);
+    await expect(ask('provideCodeLenses', {handle: 14})).resolves.toEqual({
+      cacheId: 6,
+      lenses: [{range, index: 0, title: '2 references'}, {range, index: 1}],
+    });
+  });
+
+  test('a lens without a command is resolved once and answers its title', async () => {
+    const {handlers, lf, ask} = setup();
+    handlers[`${P}$registerCodeLensSupport`](14, TS, undefined);
+    await ask('provideCodeLenses', {handle: 14});
+    await expect(ask('resolveCodeLens', {handle: 14, cacheId: 6, index: 1})).resolves.toEqual({title: 'Run'});
+    await expect(ask('resolveCodeLens', {handle: 14, cacheId: 6, index: 1})).resolves.toEqual({title: 'Run'});
+    await expect(ask('resolveCodeLens', {handle: 14, cacheId: 6, index: 0})).resolves.toEqual({title: '2 references'});
+    expect(lf.$resolveCodeLens).toHaveBeenCalledTimes(1);
+  });
+
+  test('a lens the provider cannot resolve answers nothing', async () => {
+    const {handlers, lf, ask} = setup();
+    handlers[`${P}$registerCodeLensSupport`](14, TS, undefined);
+    await ask('provideCodeLenses', {handle: 14});
+    lf.$resolveCodeLens.mockResolvedValueOnce(undefined);
+    await expect(ask('resolveCodeLens', {handle: 14, cacheId: 6, index: 1})).resolves.toBeNull();
+    await expect(ask('resolveCodeLens', {handle: 14, cacheId: 6, index: 9})).resolves.toBeNull();
+  });
+
+  test('running a lens runs its extension command with its arguments', async () => {
+    const {handlers, ask} = setup();
+    handlers[`${P}$registerCodeLensSupport`](14, TS, undefined);
+    await ask('provideCodeLenses', {handle: 14});
+    const runCommand = jest.fn(async () => undefined);
+    await expect(ask('runCodeLens', {handle: 14, cacheId: 6, index: 0}, undefined, runCommand)).resolves.toBe(true);
+    expect(runCommand).toHaveBeenCalledWith('ext.refs', ['a']);
+    runCommand.mockRejectedValueOnce(new Error('boom'));
+    await expect(ask('runCodeLens', {handle: 14, cacheId: 6, index: 0}, undefined, runCommand)).resolves.toBe(false);
+    await expect(ask('runCodeLens', {handle: 14, cacheId: 6, index: 1}, undefined, runCommand)).resolves.toBe(false);
+    await expect(ask('runCodeLens', {handle: 14, cacheId: 6, index: 0})).resolves.toBe(false);
+  });
+
+  test('release forgets the list and tells the extension host; a failing or other-kind provider answers nothing', async () => {
+    const {handlers, lf, ask} = setup();
+    handlers[`${P}$registerCodeLensSupport`](14, TS, undefined);
+    handlers[`${P}$registerDocumentLinkProvider`](12, TS, false);
+    await ask('provideCodeLenses', {handle: 14});
+    await expect(ask('releaseCodeLenses', {handle: 14, cacheId: 6})).resolves.toBeNull();
+    expect(lf.$releaseCodeLenses).toHaveBeenCalledWith(14, 6);
+    await expect(ask('runCodeLens', {handle: 14, cacheId: 6, index: 0}, undefined, jest.fn())).resolves.toBeNull();
+    lf.$provideCodeLenses.mockRejectedValueOnce(new Error('boom'));
+    await expect(ask('provideCodeLenses', {handle: 14})).resolves.toBeNull();
+    await expect(ask('provideCodeLenses', {handle: 12})).resolves.toBeNull();
+  });
+
+  test('release neither needs nor syncs the buffer it carries, which may be the next file', async () => {
+    const {features, handlers, lf, ask} = setup();
+    handlers[`${P}$registerCodeLensSupport`](14, TS, undefined);
+    await ask('provideCodeLenses', {handle: 14});
+    await ask('releaseCodeLenses', {handle: 14, cacheId: 6, uri: 'file:///w/next.ts', text: 'next file text'});
+    expect(features.isMirrored('file:///w/next.ts')).toBe(false);
+    await ask('releaseCodeLenses', {handle: 14, cacheId: 7, uri: undefined});
+    expect(lf.$releaseCodeLenses).toHaveBeenLastCalledWith(14, 7);
+  });
+});
+
+describe('inline completions', () => {
+  test('registering announces the kind, ignoring the metadata', () => {
+    const {handlers, emit} = setup();
+    handlers[`${P}$registerInlineCompletionsSupport`](16, TS, true, 'pub.ext', '1.0.0', undefined, [], 'Ext', undefined, []);
+    expect(lastProviders(emit).items).toEqual([{handle: 16, kind: 'inlineCompletion', languages: ['typescript']}]);
+  });
+
+  test('the list answers text, range and a command flag only, and the context reaches the provider', async () => {
+    const {handlers, lf, ask} = setup();
+    handlers[`${P}$registerInlineCompletionsSupport`](16, TS, true, 'pub.ext', '1.0.0', undefined, [], 'Ext', undefined, []);
+    const selectedSuggestionInfo = {range, text: 'ghost'};
+    await expect(ask('provideInlineCompletions', {handle: 16, inline: {triggerKind: 1, selectedSuggestionInfo}})).resolves.toEqual({
+      pid: 8,
+      items: [
+        {insertText: 'ghost()', index: 0, range, hasCommand: true},
+        {insertText: {snippet: 'for (${1})'}, index: 1},
+      ],
+    });
+    expect(lf.$provideInlineCompletions.mock.calls[0][3]).toMatchObject({triggerKind: 1, selectedSuggestionInfo, includeInlineCompletions: true, includeInlineEdits: false});
+  });
+
+  test('accepting an item runs its extension command with its arguments', async () => {
+    const {handlers, ask} = setup();
+    handlers[`${P}$registerInlineCompletionsSupport`](16, TS, true, 'pub.ext', '1.0.0', undefined, [], 'Ext', undefined, []);
+    await ask('provideInlineCompletions', {handle: 16});
+    const runCommand = jest.fn(async () => undefined);
+    await expect(ask('runInlineCompletion', {handle: 16, pid: 8, index: 0}, undefined, runCommand)).resolves.toBe(true);
+    expect(runCommand).toHaveBeenCalledWith('ext.accepted', ['a']);
+    runCommand.mockRejectedValueOnce(new Error('boom'));
+    await expect(ask('runInlineCompletion', {handle: 16, pid: 8, index: 0}, undefined, runCommand)).resolves.toBe(false);
+    await expect(ask('runInlineCompletion', {handle: 16, pid: 8, index: 1}, undefined, runCommand)).resolves.toBe(false);
+    await expect(ask('runInlineCompletion', {handle: 16, pid: 8, index: 0})).resolves.toBe(false);
+  });
+
+  test('release forgets the list and tells the extension host why; a failing or other-kind provider answers nothing', async () => {
+    const {features, handlers, lf, ask} = setup();
+    handlers[`${P}$registerInlineCompletionsSupport`](16, TS, true, 'pub.ext', '1.0.0', undefined, [], 'Ext', undefined, []);
+    handlers[`${P}$registerDocumentLinkProvider`](12, TS, false);
+    await ask('provideInlineCompletions', {handle: 16});
+    await expect(ask('releaseInlineCompletions', {handle: 16, pid: 8, reason: {kind: 'notTaken'}})).resolves.toBeNull();
+    expect(lf.$freeInlineCompletionsList).toHaveBeenCalledWith(16, 8, {kind: 'notTaken'});
+    // Monaco drops the list while it loads the next file: that file's buffer is not synced, and no buffer is needed.
+    await ask('releaseInlineCompletions', {handle: 16, pid: 9, reason: {kind: 'notTaken'}, uri: 'file:///w/next.ts', text: 'next'});
+    expect(features.isMirrored('file:///w/next.ts')).toBe(false);
+    await ask('releaseInlineCompletions', {handle: 16, pid: 10, reason: {kind: 'notTaken'}, uri: undefined});
+    expect(lf.$freeInlineCompletionsList).toHaveBeenLastCalledWith(16, 10, {kind: 'notTaken'});
+    await expect(ask('runInlineCompletion', {handle: 16, pid: 8, index: 0}, undefined, jest.fn())).resolves.toBe(false);
+    lf.$provideInlineCompletions.mockRejectedValueOnce(new Error('boom'));
+    await expect(ask('provideInlineCompletions', {handle: 16})).resolves.toBeNull();
+    lf.$provideInlineCompletions.mockResolvedValueOnce(undefined);
+    await expect(ask('provideInlineCompletions', {handle: 16})).resolves.toBeNull();
+    await expect(ask('provideInlineCompletions', {handle: 12})).resolves.toBeNull();
+  });
+});
+
+describe('semantic tokens', () => {
+  const legend = {tokenTypes: ['variable', 'function'], tokenModifiers: ['declaration']};
+
+  test('registering announces the kind with the legend', () => {
+    const {handlers, emit} = setup();
+    handlers[`${P}$registerDocumentSemanticTokensProvider`](17, TS, legend, undefined);
+    expect(lastProviders(emit).items).toEqual([{handle: 17, kind: 'semanticTokens', languages: ['typescript'], legend}]);
+  });
+
+  test('the full result answers its numbers and the host result id is released', async () => {
+    const {handlers, lf, ask} = setup();
+    handlers[`${P}$registerDocumentSemanticTokensProvider`](17, TS, legend, undefined);
+    await expect(ask('provideDocumentSemanticTokens', {handle: 17})).resolves.toEqual({data: [0, 0, 3, 1, 0, 1, 2, 4, 2, 1]});
+    expect(lf.$provideDocumentSemanticTokens.mock.calls[0][2]).toBe(0);
+    expect(lf.$releaseDocumentSemanticTokens).toHaveBeenCalledWith(17, 3);
+  });
+
+  test('a delta, a failing, an empty or an other-kind provider answers nothing', async () => {
+    const {handlers, lf, ask} = setup();
+    handlers[`${P}$registerDocumentSemanticTokensProvider`](17, TS, legend, undefined);
+    handlers[`${P}$registerDocumentLinkProvider`](12, TS, false);
+    lf.$provideDocumentSemanticTokens.mockResolvedValueOnce({id: 4, type: 'delta', deltas: []});
+    await expect(ask('provideDocumentSemanticTokens', {handle: 17})).resolves.toBeNull();
+    lf.$provideDocumentSemanticTokens.mockRejectedValueOnce(new Error('boom'));
+    await expect(ask('provideDocumentSemanticTokens', {handle: 17})).resolves.toBeNull();
+    lf.$provideDocumentSemanticTokens.mockResolvedValueOnce(null);
+    await expect(ask('provideDocumentSemanticTokens', {handle: 17})).resolves.toBeNull();
+    await expect(ask('provideDocumentSemanticTokens', {handle: 12})).resolves.toBeNull();
+  });
+});
+
+describe('selection ranges', () => {
+  test('registering announces the kind', () => {
+    const {handlers, emit} = setup();
+    handlers[`${P}$registerSelectionRangeProvider`](15, TS);
+    expect(lastProviders(emit).items).toEqual([{handle: 15, kind: 'selectionRange', languages: ['typescript']}]);
+  });
+
+  test('the positions go to the provider and its ranges answer as built', async () => {
+    const {handlers, lf, ask} = setup();
+    handlers[`${P}$registerSelectionRangeProvider`](15, TS);
+    const positions = [{lineNumber: 1, column: 2}];
+    await expect(ask('provideSelectionRanges', {handle: 15, positions})).resolves.toEqual([[{range}, {range: {...range, endColumn: 9}}]]);
+    expect(lf.$provideSelectionRanges.mock.calls[0][2]).toBe(positions);
+  });
+
+  test('a failing, empty or other-kind provider answers nothing', async () => {
+    const {handlers, lf, ask} = setup();
+    handlers[`${P}$registerSelectionRangeProvider`](15, TS);
+    handlers[`${P}$registerDocumentLinkProvider`](12, TS, false);
+    lf.$provideSelectionRanges.mockRejectedValueOnce(new Error('boom'));
+    await expect(ask('provideSelectionRanges', {handle: 15, positions: []})).resolves.toEqual([]);
+    lf.$provideSelectionRanges.mockResolvedValueOnce(undefined);
+    await expect(ask('provideSelectionRanges', {handle: 15})).resolves.toEqual([]);
+    await expect(ask('provideSelectionRanges', {handle: 12})).resolves.toBeNull();
   });
 });
