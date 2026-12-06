@@ -13,10 +13,12 @@ import {
   resolveWebviewView,
   subscribeExtWebviews,
 } from '../host/extWebviews';
+import {listTreeViews, subscribeTreeViews} from '../host/extTreeViews';
 import {isWorkspaceTrusted, RESTART_EXT_HOST_COMMAND_ID, setWorkspaceTrust} from '../host/extHost';
 import {executeCommand} from '../host/commands';
 import {contributedViews, listExtensions, subscribeExtensions} from '../host/extensions';
 import {getPublishedIdentity} from '../core/workspace';
+import {ExtTreeView} from './ExtTreeView';
 import {ExtHostWebView} from './ExtWebView';
 import {ExtensionName} from './ExtensionName';
 import {Icon} from './Icon';
@@ -42,19 +44,22 @@ export function RestartExtHostAction() {
   );
 }
 
-type Row = {viewType: string; extensionId: string; title: string};
+type Row = {viewType: string; extensionId: string; title: string; tree?: boolean};
 
 /** Manifest views first (they carry the title), then runtime providers not already listed. */
 function readRows(): Row[] {
   const rows = new Map<string, Row>();
   for (const v of contributedViews()) {
-    if (v.type === 'webview') {
-      rows.set(v.id, {viewType: v.id, extensionId: v.extensionId, title: v.name});
-    }
+    rows.set(v.id, {viewType: v.id, extensionId: v.extensionId, title: v.name, tree: v.type !== 'webview'});
   }
   for (const p of listWebviewViewProviders()) {
     if (!rows.has(p.viewType)) {
       rows.set(p.viewType, {viewType: p.viewType, extensionId: p.extensionId, title: p.viewType});
+    }
+  }
+  for (const id of listTreeViews()) {
+    if (!rows.has(id)) {
+      rows.set(id, {viewType: id, extensionId: '', title: id, tree: true});
     }
   }
   return [...rows.values()];
@@ -68,6 +73,7 @@ export function WebviewViewsPane() {
   const [providers, setProviders] = useState(readRows);
   const [handle, setHandle] = useState<string | null>(null);
   const [opened, setOpened] = useState<Row | null>(null);
+  const [openedTree, setOpenedTree] = useState<Row | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [trusted, setTrusted] = useState(false);
 
@@ -79,9 +85,11 @@ export function WebviewViewsPane() {
     };
     const offWebviews = subscribeExtWebviews(refresh);
     const offExtensions = subscribeExtensions(refresh);
+    const offTrees = subscribeTreeViews(refresh);
     return () => {
       offWebviews();
       offExtensions();
+      offTrees();
     };
   }, []);
 
@@ -90,6 +98,9 @@ export function WebviewViewsPane() {
 
   useEffect(() => (handle ? () => disposeWebviewView(handle) : undefined), [handle]);
 
+  if (openedTree) {
+    return <ExtTreeView viewId={openedTree.viewType} fallbackTitle={openedTree.title} onBack={() => setOpenedTree(null)} />;
+  }
   if (handle) {
     return (
       <View style={styles.frame}>
@@ -141,7 +152,7 @@ export function WebviewViewsPane() {
       <View>
         {note}
         <Text testID="webview-empty" style={[styles.text, styles.row]}>
-          No extension views. Install an extension that contributes a webview view.
+          No extension views. Install an extension that contributes a view.
         </Text>
       </View>
     );
@@ -157,12 +168,16 @@ export function WebviewViewsPane() {
       {providers.map(p => (
         <Pressable
           key={p.viewType}
-          testID={`webview-provider-${p.viewType}`}
+          testID={`${p.tree ? 'tree' : 'webview'}-provider-${p.viewType}`}
           accessibilityRole="button"
           accessibilityLabel={`Open view ${p.title}`}
           style={styles.row}
           onPress={() => {
             setError(null);
+            if (p.tree) {
+              setOpenedTree(p);
+              return;
+            }
             resolveWebviewView(p.viewType).then(h => {
               setOpened(p);
               setHandle(h);

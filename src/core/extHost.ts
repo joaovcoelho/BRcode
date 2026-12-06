@@ -60,6 +60,8 @@ export type SidecarHooks = {
   onProviders?: (items: ProviderDTO[]) => void;
   /** Every sidecar `webview*` event as sent (src/sidecar/webviews.ts); the UI renders from these. */
   onWebview?: (event: {type: string; [key: string]: unknown}) => void;
+  /** Every sidecar `treeView*` event as sent (src/sidecar/treeViews.ts). */
+  onTreeView?: (event: {type: string; [key: string]: unknown}) => void;
   /** Every sidecar `statusEntry` and `statusEntryDispose` event (src/sidecar/statusBar.ts). */
   onStatusEntry?: (event: {type: string; [key: string]: unknown}) => void;
 };
@@ -90,6 +92,9 @@ const RPC_METHODS = new Set([
   'resolveWebviewView',
   'postMessageToWebview',
   'disposeWebviewPanel',
+  'treeChildren',
+  'treeItemClick',
+  'treeSetVisible',
   'fallbackInventory',
   'terminalEnv',
   'handleExternalUri',
@@ -98,7 +103,7 @@ const RPC_METHODS = new Set([
 const RPC_TIMEOUT_MS = 2000;
 /** A rename or code action waits for the provider and then for the edits to land in the open buffers and on disk. */
 const RENAME_TIMEOUT_MS = 20000;
-/** Resolving a webview view may activate its extension first (onView:<id>). */
+/** Resolving a view (webview or tree) may activate its extension first (onView:<id>). */
 const RESOLVE_VIEW_TIMEOUT_MS = 30000;
 /** Spawn to Initialized, counted after the KTD25 extraction. Measured on the API 34 emulator: see U6 receipt. */
 export const START_TIMEOUT_MS = 15000;
@@ -478,6 +483,10 @@ class ExtHostSupervisor implements IExtHostService {
       this.hooks?.onWebview?.(msg as {type: string});
       return;
     }
+    if (typeof msg.type === 'string' && msg.type.startsWith('treeView')) {
+      this.hooks?.onTreeView?.(msg as {type: string});
+      return;
+    }
     if (msg.type === 'statusEntry' || msg.type === 'statusEntryDispose') {
       this.hooks?.onStatusEntry?.(msg as {type: string});
       return;
@@ -522,7 +531,7 @@ class ExtHostSupervisor implements IExtHostService {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         resolve(rpcClosed(name));
-      }, name === 'resolveWebviewView' ? RESOLVE_VIEW_TIMEOUT_MS : name === 'provideRenameEdits' || name === 'applyCodeAction' ? RENAME_TIMEOUT_MS : RPC_TIMEOUT_MS);
+      }, name === 'resolveWebviewView' || name === 'treeChildren' ? RESOLVE_VIEW_TIMEOUT_MS : name === 'provideRenameEdits' || name === 'applyCodeAction' ? RENAME_TIMEOUT_MS : RPC_TIMEOUT_MS);
       this.pending.set(id, {
         resolve: value => {
           clearTimeout(timer);

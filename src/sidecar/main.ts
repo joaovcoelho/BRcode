@@ -16,6 +16,7 @@
 //   <- {type:'rpc', id, name, args}  -> {type:'rpcResult'|'rpcError', id, ...}
 //   <- {type:'document', ...} -> {type:'diagnostics'|'output', ...}   see features.ts
 //   -> {type:'webview*', ...} <- rpc resolveWebviewView|postMessageToWebview   see webviews.ts
+//   -> {type:'treeView*', ...} <- rpc treeChildren|treeItemClick|treeSetVisible   see treeViews.ts
 //   -> {type:'log', text} / {type:'activated', id}
 //   -> {type:'hostRequest', id, name, args} <- {type:'hostResult'|'hostError', id, ...}   see hostRequest.ts
 //   <- rpc fallbackInventory -> every unbuilt MainThread method an extension called (mainThread.ts)
@@ -69,6 +70,7 @@ import {createStorage, type ExtensionStorage} from './state.js';
 import {handleInboundUri, urlHandlers} from './uris.js';
 import {workbenchCommands} from './workbenchCommands.js';
 import {applyTerminalEnv, clearTerminalEnv, terminalEnvHandlers} from './terminalEnv.js';
+import {isTreeViewRequest, treeViewHandlers, treeViewRequest} from './treeViews.js';
 import {statusBarHandlers} from './statusBar.js';
 import {isWebviewRequest, webviewHandlers, webviewRequest} from './webviews.js';
 
@@ -175,6 +177,7 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
     ...featureHandlers(emit),
     ...editorHandlers(hostRequest, () => r, log),
     ...webviewHandlers(emit),
+    ...treeViewHandlers(emit),
     ...statusBarHandlers(emit),
     ...terminalEnvHandlers(),
     ...urlHandlers(),
@@ -412,6 +415,10 @@ async function handleRpc(msg: {id: number; name: string; args?: unknown}): Promi
     }
     if (isWebviewRequest(msg.name)) {
       emit({type: 'rpcResult', id: msg.id, result: await webviewRequest(rpc, msg.name, msg.args as never)});
+      return;
+    }
+    if (isTreeViewRequest(msg.name)) {
+      emit({type: 'rpcResult', id: msg.id, result: await treeViewRequest(rpc, msg.name, msg.args as never)});
       return;
     }
     if (msg.name !== 'executeContributedCommand') {

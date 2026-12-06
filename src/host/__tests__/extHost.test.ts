@@ -161,6 +161,30 @@ describe('G-EH', () => {
     });
   });
 
+  test('invokeMainThread routes the tree view requests to the sidecar instead of rejecting NotImplemented', async () => {
+    const { spawn, written } = mockSpawn();
+    setExtHostSpawn(spawn);
+    await startExtHost({ posixRoot: POSIX, execPath: EXEC, extensionsDir: EXT_DIR });
+    const calls = [
+      invokeMainThread('treeChildren', { viewId: 'v' }),
+      invokeMainThread('treeItemClick', { viewId: 'v', handle: 'h' }),
+      invokeMainThread('treeSetVisible', { viewId: 'v', visible: true }),
+    ];
+    const names = written.map(line => JSON.parse(line)).filter(m => m.type === 'rpc').map(m => m.name);
+    expect(names).toEqual(['treeChildren', 'treeItemClick', 'treeSetVisible']);
+    await stopExtHost();
+    await expect(Promise.all(calls)).resolves.toBeDefined();
+  });
+
+  test('treeView events from the sidecar reach the onTreeView hook', async () => {
+    const onTreeView = jest.fn();
+    getServices().get(IExtHostService).setHooks({ onTreeView });
+    const { spawn } = mockSpawn({ before: [{ type: 'treeViewRefresh', viewId: 't' }] });
+    setExtHostSpawn(spawn);
+    await startExtHost({ posixRoot: POSIX, execPath: EXEC });
+    expect(onTreeView).toHaveBeenCalledWith({ type: 'treeViewRefresh', viewId: 't' });
+  });
+
   test('invokeMainThread routes inbound app links to the sidecar', async () => {
     // Rejected NotImplemented before, so every brcode:// sign-in callback was dropped.
     await invokeMainThread('handleExternalUri', {uri: 'brcode://pub.ext/cb'});

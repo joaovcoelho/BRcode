@@ -1,0 +1,134 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file for details.
+ */
+
+import React, {useEffect, useRef, useState} from 'react';
+import {Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {
+  clickTreeItem,
+  getTreeView,
+  loadTreeChildren,
+  setTreeVisible,
+  subscribeTreeViews,
+  type TreeItemDTO,
+} from '../host/extTreeViews';
+import {Icon} from './Icon';
+
+const indent = (depth: number) => 12 + depth * 12;
+
+const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** A lazily loaded, expandable list of an extension's tree view. */
+export function ExtTreeView({viewId, fallbackTitle, onBack}: {viewId: string; fallbackTitle: string; onBack: () => void}) {
+  const [view, setView] = useState(() => getTreeView(viewId));
+  const [kids, setKids] = useState<Record<string, TreeItemDTO[]>>({});
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [error, setError] = useState<string | null>(null);
+  const openRef = useRef(open);
+  openRef.current = open;
+
+  useEffect(() => subscribeTreeViews(() => setView(getTreeView(viewId))), [viewId]);
+
+  // A refresh, or the host registering the tree again after a restart, reloads the roots and every open node.
+  const generation = view ? view.refreshes : -1;
+  useEffect(() => {
+    const handles = ['', ...Object.keys(openRef.current).filter(h => openRef.current[h])];
+    handles.forEach(h => {
+      loadTreeChildren(viewId, h || undefined).then(
+        rows => {
+          setError(null);
+          setKids(k => ({...k, [h]: rows}));
+          if (!h) {
+            // After the first load: a lazy extension creates its tree only when the roots are asked for.
+            setTreeVisible(viewId, true);
+          }
+        },
+        (e: unknown) => setError(errorText(e)),
+      );
+    });
+  }, [viewId, generation]);
+
+  // Hidden after Back, so the extension can pause work for it.
+  useEffect(() => () => setTreeVisible(viewId, false), [viewId]);
+
+  const toggle = (item: TreeItemDTO) => {
+    const next = !open[item.handle];
+    setOpen(o => ({...o, [item.handle]: next}));
+    if (next && !kids[item.handle]) {
+      loadTreeChildren(viewId, item.handle).then(
+        rows => setKids(k => ({...k, [item.handle]: rows})),
+        (e: unknown) => setError(errorText(e)),
+      );
+    }
+  };
+
+  // shortcut: no icons (themeIcon is sent but not drawn), checkboxes, drag and drop, inline actions or context menus; add with the Icon set and a menu sheet.
+  const level = (handle: string, depth: number): React.ReactNode =>
+    (kids[handle] ?? []).map(item => (
+      <View key={item.handle}>
+        <Pressable
+          testID={`tree-row-${item.handle}`}
+          accessibilityLabel={item.label}
+          accessibilityState={item.collapsible ? {expanded: !!open[item.handle]} : undefined}
+          style={[styles.row, {paddingLeft: indent(depth)}]}
+          onPress={() => {
+            if (item.collapsible) {
+              toggle(item);
+            }
+            if (item.hasCommand) {
+              clickTreeItem(viewId, item.handle).catch((e: unknown) => setError(errorText(e)));
+            }
+          }}>
+          {item.collapsible ? <Icon name={open[item.handle] ? 'chevron-down' : 'chevron-right'} size={16} /> : <View style={styles.gap} />}
+          <Text style={styles.label} numberOfLines={1}>
+            {item.label}
+          </Text>
+          {item.description ? (
+            <Text style={styles.muted} numberOfLines={1}>
+              {item.description}
+            </Text>
+          ) : null}
+        </Pressable>
+        {item.collapsible && open[item.handle] ? level(item.handle, depth + 1) : null}
+      </View>
+    ));
+
+  const title = (view?.title ?? fallbackTitle) + (view?.badge ? ` (${view.badge})` : '');
+  return (
+    <View style={styles.frame}>
+      <View style={styles.header}>
+        <Pressable testID="tree-back" accessibilityLabel="Back to extension views" style={styles.back} onPress={onBack}>
+          <Text style={styles.label}>Back</Text>
+        </Pressable>
+        <Text testID="tree-title" style={[styles.label, styles.title]} numberOfLines={1}>
+          {title}
+        </Text>
+      </View>
+      {view?.message ? (
+        <Text testID="tree-message" style={[styles.muted, styles.pad]}>
+          {view.message}
+        </Text>
+      ) : null}
+      {error ? (
+        <Text testID="tree-error" style={[styles.muted, styles.pad]}>
+          {error}
+        </Text>
+      ) : null}
+      <ScrollView>{level('', 0)}</ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  frame: {flex: 1, margin: 8, borderWidth: 1, borderColor: '#3c3c3c', borderRadius: 6, overflow: 'hidden'},
+  header: {flexDirection: 'row', alignItems: 'center', minHeight: 44, borderBottomWidth: 1, borderBottomColor: '#3c3c3c'},
+  back: {minWidth: 44, minHeight: 44, paddingHorizontal: 12, justifyContent: 'center'},
+  title: {flex: 1, paddingRight: 12},
+  row: {flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingRight: 12, gap: 6},
+  gap: {width: 16},
+  pad: {padding: 12},
+  label: {color: '#cccccc', fontSize: 13, flexShrink: 1},
+  muted: {color: '#8b949e', fontSize: 13, flexShrink: 1},
+});
