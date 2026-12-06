@@ -313,6 +313,18 @@ describe('monaco protocol', () => {
       expect(html).toContain("msg.type === 'featureResult'");
     });
 
+    test('codeActions: the request encodes for the page, the reply parses and drops malformed items', () => {
+      expect(JSON.parse(encodeHostMessage({type: 'codeActions', only: 'quickfix', requestId: 3}))).toEqual({type: 'codeActions', only: 'quickfix', requestId: 3});
+      const good = {title: 'Fix it', kind: 'quickfix', isPreferred: true, handle: 1, cacheId: 2, index: 0};
+      const reply = {type: 'codeActions', requestId: 3, items: [good, {title: 'no handle', cacheId: 2, index: 1}, null]};
+      expect(parseWebMessage(JSON.stringify(reply))).toEqual({type: 'codeActions', requestId: 3, items: [good]});
+      expect(parseWebMessage(JSON.stringify({type: 'codeActions', items: []}))).toBeNull();
+      expect(parseWebMessage(JSON.stringify({type: 'codeActions', requestId: 3}))).toBeNull();
+      const {html} = require('../../../../scripts/copy-monaco') as {html: string};
+      expect(html).toContain("msg.type === 'codeActions'");
+      expect(html).toContain("post({ type: 'codeActions'");
+    });
+
     test('the page handles applyEdits as one undoable edit and setSelection with reveal', () => {
       const {html} = require('../../../../scripts/copy-monaco') as {html: string};
       expect(JSON.parse(encodeHostMessage({type: 'applyEdits', edits: [{range: sel, text: 'x'}]})).edits).toHaveLength(1);

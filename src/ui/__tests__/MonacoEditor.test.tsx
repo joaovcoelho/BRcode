@@ -150,3 +150,19 @@ test('bufferUri() tells the page the buffer was renamed so streaming continues (
   ref.current?.bufferUri('content://b.ts');
   expect(injected.at(-1)).toContain(JSON.stringify(JSON.stringify({type: 'bufferUri', uri: 'content://b.ts'})));
 });
+
+test('codeActions() asks the page and resolves with the items of the matching reply', async () => {
+  injected.length = 0;
+  const ref = React.createRef<MonacoHandle>();
+  await ReactTestRenderer.act(() => {
+    ReactTestRenderer.create(<MonacoEditor ref={ref} saveArmed={false} />);
+  });
+  await ready();
+  const asked = ref.current?.codeActions('refactor');
+  expect(injected.at(-1)).toContain(JSON.stringify(JSON.stringify({type: 'codeActions', only: 'refactor', requestId: 1})));
+  const item = {title: 'Extract', handle: 1, cacheId: 2, index: 0};
+  await ReactTestRenderer.act(() => {
+    webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'codeActions', requestId: 1, items: [item]})}});
+  });
+  await expect(asked).resolves.toEqual([item]);
+});

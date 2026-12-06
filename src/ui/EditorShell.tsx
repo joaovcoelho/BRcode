@@ -130,7 +130,8 @@ import {
   outputAvailable,
   subscribeOutput,
 } from '../host/output';
-import type { MarkerDTO, SaveAck } from './monaco/protocol';
+import type { CodeActionDTO, MarkerDTO, SaveAck } from './monaco/protocol';
+import { finishCodeActions, presentCodeActions } from './codeActions';
 import { filterFiles } from './commands';
 import { HoverOverlay } from './hover';
 import { ExtHostWebView, ExtWebView } from './ExtWebView';
@@ -209,7 +210,7 @@ const NAME_TITLE: Record<Exclude<NameKind, null>, string> = {
 const DEBUG_UNAVAILABLE = 'Debug unavailable · no session';
 const STATUS_TOAST_MS = 4000;
 // Palette commands that run the Monaco action of the same id, so extension providers answer them.
-const EDITOR_ACTIONS = ['editor.action.formatDocument', 'editor.action.rename', 'editor.action.quickFix', 'editor.action.refactor'];
+const EDITOR_ACTIONS = ['editor.action.formatDocument', 'editor.action.rename'];
 const MIN_FONT = 10;
 const MAX_FONT = 22;
 
@@ -382,6 +383,7 @@ export function EditorShell() {
   const [settingsError, setSettingsError] = useState('');
   const [taskOpen, setTaskOpen] = useState(false);
   const [taskChoices, setTaskChoices] = useState<TaskDTO[]>([]);
+  const [codeActionChoices, setCodeActionChoices] = useState<CodeActionDTO[]>([]);
   const [tests, setTests] = useState<TestItemDTO[]>([]);
   const [testError, setTestError] = useState<string | undefined>();
   const [testOutcomes, setTestOutcomes] = useState<{[id: string]: string}>({});
@@ -512,7 +514,7 @@ export function EditorShell() {
   }, [workspaceUri]);
 
   const overlayOpen =
-    paletteOpen || quickOpen || menuOpen || !!nameKind || settingsOpen || vsixOpen || taskOpen || !!hover || licensesOpen;
+    paletteOpen || quickOpen || menuOpen || !!nameKind || settingsOpen || vsixOpen || taskOpen || codeActionChoices.length > 0 || !!hover || licensesOpen;
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       // Overlays are Modals: Android routes Back to their onRequestClose. The drawer is a plain view.
@@ -1242,6 +1244,15 @@ export function EditorShell() {
     return text;
   };
 
+  const showCodeActions = async (only: 'quickfix' | 'refactor'): Promise<void> => {
+    presentCodeActions((await monaco.current?.codeActions(only)) ?? [], setCodeActionChoices, setStatus);
+  };
+
+  const closeCodeActions = (picked?: CodeActionDTO) => {
+    void finishCodeActions(codeActionChoices, picked, selectedUriRef.current ?? undefined);
+    setCodeActionChoices([]);
+  };
+
   const revealDefinition = async (): Promise<void> => {
     const loc = await definitionAt({line: lineRef.current, column: colRef.current, uri: selectedUriRef.current ?? undefined});
     if (!loc) {
@@ -1331,6 +1342,10 @@ export function EditorShell() {
       return showHover();
     } else if (id === 'editor.action.revealDefinition') {
       return revealDefinition();
+    } else if (id === 'editor.action.quickFix') {
+      return showCodeActions('quickfix');
+    } else if (id === 'editor.action.refactor') {
+      return showCodeActions('refactor');
     } else if (EDITOR_ACTIONS.includes(id)) {
       monaco.current?.action(id);
     } else if (id === 'workbench.action.closeFolder') {
@@ -2245,6 +2260,19 @@ export function EditorShell() {
             accessibilityLabel={task.label}
           >
             <Text style={styles.menuLabel}>{task.label}</Text>
+          </Pressable>
+        ))}
+      </CardModal>
+
+      <CardModal visible={codeActionChoices.length > 0} onClose={() => closeCodeActions()} title="Code Actions">
+        {codeActionChoices.map((action) => (
+          <Pressable
+            key={`${action.handle}:${action.cacheId}:${action.index}`}
+            style={styles.menuRow}
+            onPress={() => closeCodeActions(action)}
+            accessibilityLabel={action.title}
+          >
+            <Text style={styles.menuLabel}>{action.title}</Text>
           </Pressable>
         ))}
       </CardModal>
