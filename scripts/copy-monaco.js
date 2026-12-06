@@ -385,6 +385,24 @@ require(['vs/editor/editor.main'], function () {
   monaco.editor.registerCommand('brcode.inlineCompletion', function (_accessor, handle, pid, index) {
     return hostFeature('runInlineCompletion', { handle: handle, pid: pid, index: index }, 25000);
   });
+  // Monaco runs a lens on mouse up only, and a finger tap sends none, so a tap on a lens replays it as a mouse press.
+  var lensTouch = null;
+  document.addEventListener('touchstart', function (e) {
+    var t = e.touches[0];
+    lensTouch = e.touches.length === 1 && e.target.closest && e.target.closest('.codelens-decoration a') ? { x: t.clientX, y: t.clientY } : null;
+  }, true);
+  document.addEventListener('touchend', function (e) {
+    var t = e.changedTouches[0];
+    var start = lensTouch;
+    lensTouch = null;
+    if (!start || Math.abs(t.clientX - start.x) > 10 || Math.abs(t.clientY - start.y) > 10) { return; }
+    var lens = document.elementFromPoint(t.clientX, t.clientY);
+    lens = lens && lens.closest('.codelens-decoration a');
+    if (!lens) { return; }
+    var press = { bubbles: true, cancelable: true, clientX: t.clientX, clientY: t.clientY, button: 0, buttons: 1 };
+    lens.dispatchEvent(new MouseEvent('mousedown', press));
+    lens.dispatchEvent(new MouseEvent('mouseup', press));
+  }, true);
   // Monaco's own menu closes on touch before a pick lands, so Quick Fix and Refactor list the
   // actions in the app's pick list: the app asks here, then applies a pick with applyCodeAction.
   var codeActionProviders = [];
