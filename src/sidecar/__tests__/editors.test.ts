@@ -37,7 +37,13 @@ jest.mock('../../../vendor/vscode/src/vs/base/common/uri', () => {
   return {URI: FakeUri};
 });
 jest.mock('../../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol', () => ({
-  ExtHostContext: {ExtHostDocumentsAndEditors: 'docsAndEditors', ExtHostEditors: 'editors', ExtHostDocuments: 'documents', ExtHostEditorTabs: 'tabs'},
+  ExtHostContext: {
+    ExtHostDocumentsAndEditors: 'docsAndEditors',
+    ExtHostEditors: 'editors',
+    ExtHostDocuments: 'documents',
+    ExtHostEditorTabs: 'tabs',
+    ExtHostDocumentContentProviders: 'contentProviders',
+  },
 }));
 const mockMirrored = new Set<string>();
 const mockFeatures = {
@@ -60,14 +66,18 @@ const range = (startLine: number, startColumn: number, endLine: number, endColum
 
 function setup() {
   mockMirrored.clear();
+  mockFeatures.syncDocument.mockClear();
   let mod: any;
   jest.isolateModules(() => {
     mod = require('../editors');
   });
   const calls: Call[] = [];
   const tabCalls: Call[] = [];
+  const provideText = jest.fn(async (..._args: unknown[]): Promise<string | null | undefined> => 'provided text');
   const rpc = {
-    getProxy: (proxy: string) => new Proxy({}, {get: (_t, method: string) => (...args: any[]) => (proxy === 'tabs' ? tabCalls : calls).push({proxy, method, args})}),
+    getProxy: (proxy: string) => proxy === 'contentProviders'
+      ? {$provideTextDocumentContent: provideText}
+      : new Proxy({}, {get: (_t, method: string) => (...args: any[]) => (proxy === 'tabs' ? tabCalls : calls).push({proxy, method, args})}),
   };
   const ask = jest.fn(async (..._args: unknown[]): Promise<unknown> => true);
   const log = jest.fn();
@@ -76,7 +86,7 @@ function setup() {
   const deltas = () => calls.filter(c => c.method === '$acceptDocumentsAndEditorsDelta').map(c => c.args[0]);
   // What the extension host sees: the group model, then one operation per change.
   const tabOps = () => tabCalls.filter(c => c.method === '$acceptTabOperation').map(c => c.args[0]);
-  return {h, send, calls, tabCalls, tabOps, deltas, ask, log};
+  return {h, send, calls, tabCalls, tabOps, deltas, ask, log, provideText};
 }
 
 test('a new active tab adds the editor with its selection', () => {
@@ -220,17 +230,56 @@ describe('editor tabs', () => {
 });
 
 describe('MainThreadDocuments', () => {
-  test('opening an unopened file reads it through the document mirror and answers its uri', () => {
+  test('opening an unopened file reads it through the document mirror and answers its uri', async () => {
     const {h} = setup();
-    const uri = h['MainThreadDocuments.$tryOpenDocument']({scheme: 'file', path: '/w/a.ts'});
+    const uri = await h['MainThreadDocuments.$tryOpenDocument']({scheme: 'file', path: '/w/a.ts'});
     expect(mockFeatures.openDocument).toHaveBeenCalledWith(expect.anything(), 'file:///w/a.ts');
     expect(uri.toString()).toBe('file:///w/a.ts');
   });
 
-  test('opening an unreadable file or another scheme throws a clear error', () => {
+  test('opening an unreadable file or another scheme throws a clear error', async () => {
     const {h} = setup();
-    expect(() => h['MainThreadDocuments.$tryOpenDocument']({scheme: 'file', path: '/w/missing.ts'})).toThrow('Cannot open /w/missing.ts');
-    expect(() => h['MainThreadDocuments.$tryOpenDocument']({scheme: 'git', path: '/w/a.ts'})).toThrow('the git scheme is not supported yet');
+    await expect(h['MainThreadDocuments.$tryOpenDocument']({scheme: 'file', path: '/w/missing.ts'})).rejects.toThrow('Cannot open /w/missing.ts');
+    await expect(h['MainThreadDocuments.$tryOpenDocument']({scheme: 'git', path: '/w/a.ts'})).rejects.toThrow('the git scheme is not supported yet');
+  });
+
+  describe('content providers', () => {
+    const open = (h: Record<string, (...args: any[]) => any>) => h['MainThreadDocuments.$tryOpenDocument']({scheme: 'virt', path: 'x'});
+
+    test('opening a registered scheme asks the provider and mirrors its text', async () => {
+      const {h, provideText} = setup();
+      h['MainThreadDocumentContentProviders.$registerTextContentProvider'](7, 'virt');
+      const uri = await open(h);
+      expect(provideText).toHaveBeenCalledWith(7, expect.objectContaining({scheme: 'virt', path: 'x'}));
+      expect(mockFeatures.syncDocument).toHaveBeenCalledWith(expect.anything(), 'virt:x', 'provided text');
+      expect(uri.toString()).toBe('virt:x');
+    });
+
+    test('a provider without text fails the open', async () => {
+      const {h, provideText} = setup();
+      h['MainThreadDocumentContentProviders.$registerTextContentProvider'](7, 'virt');
+      provideText.mockResolvedValueOnce(undefined);
+      await expect(open(h)).rejects.toThrow('the provider returned no text');
+    });
+
+    test('after unregistering, the scheme is not supported again', async () => {
+      const {h, provideText} = setup();
+      h['MainThreadDocumentContentProviders.$registerTextContentProvider'](7, 'virt');
+      h['MainThreadDocumentContentProviders.$unregisterTextContentProvider'](7);
+      await expect(open(h)).rejects.toThrow('the virt scheme is not supported yet');
+      expect(provideText).not.toHaveBeenCalled();
+    });
+
+    test('a virtual document change updates the mirror of an open document only', async () => {
+      const {h} = setup();
+      h['MainThreadDocumentContentProviders.$registerTextContentProvider'](7, 'virt');
+      h['MainThreadDocumentContentProviders.$onVirtualDocumentChange']({scheme: 'virt', path: 'x'}, 'new');
+      expect(mockFeatures.syncDocument).not.toHaveBeenCalled();
+      await open(h);
+      mockFeatures.syncDocument.mockClear();
+      h['MainThreadDocumentContentProviders.$onVirtualDocumentChange']({scheme: 'virt', path: 'x'}, 'new');
+      expect(mockFeatures.syncDocument).toHaveBeenCalledWith(expect.anything(), 'virt:x', 'new');
+    });
   });
 
   test('a created document is untitled, numbered, and carries the language and content', () => {
