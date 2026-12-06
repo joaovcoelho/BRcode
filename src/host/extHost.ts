@@ -25,6 +25,7 @@ import {appendOutput} from './output';
 import {secretDelete, secretGet, secretKeys, secretSet} from './secrets';
 import {clearProgress, clearPrompts, inputBox, progress, quickPick, type QuickInputEvent} from './quickInput';
 import {showMessage} from './messages';
+import {handleStatusEvent, resetStatusEntries} from './statusEntries';
 import {setContextRequest, workbenchCommand} from './workbench';
 
 export type {
@@ -87,6 +88,7 @@ export function startExtHost(dto?: Partial<ExtHostStartDTO>): Promise<ExtHostSta
 export async function restartExtHost(): Promise<ExtHostStatusDTO> {
   await stopExtHost();
   resetExtWebviews();
+  resetStatusEntries();
   clearProgress();
   clearPrompts();
   return startExtHost();
@@ -143,6 +145,7 @@ export function wireExtHostSidecar(): void {
     onDiagnostics: (uri, items) => setMarkers(uri, items),
     onOutput: (name, text) => appendOutput(name, text),
     onWebview: event => handleWebviewEvent(event),
+    onStatusEntry: event => handleStatusEvent(event),
   };
   const service = getServices().get(IExtHostService);
   service.setHooks(hooks);

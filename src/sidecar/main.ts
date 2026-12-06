@@ -64,6 +64,7 @@ import {createStorage, type ExtensionStorage} from './state.js';
 import {handleInboundUri, urlHandlers} from './uris.js';
 import {workbenchCommands} from './workbenchCommands.js';
 import {applyTerminalEnv, clearTerminalEnv, terminalEnvHandlers} from './terminalEnv.js';
+import {statusBarHandlers} from './statusBar.js';
 import {isWebviewRequest, webviewHandlers, webviewRequest} from './webviews.js';
 
 export type StartDTO = {
@@ -168,6 +169,7 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
   const actor = createActors({log, inventory, onActivated: id => emit({type: 'activated', id}), extra: {
     ...featureHandlers(emit),
     ...webviewHandlers(emit),
+    ...statusBarHandlers(emit),
     ...terminalEnvHandlers(),
     ...urlHandlers(),
     ...authHandlers(hostRequest, () => r.getProxy(ExtHostContext.ExtHostAuthentication) as never, event => r.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(event, 1 /* ActivationKind.Immediate */), path.join(dto.stateDir, 'auth-allowed.json'), log),
@@ -387,8 +389,9 @@ async function handleRpc(msg: {id: number; name: string; args?: unknown}): Promi
       return;
     }
     const id = typeof msg.args === 'string' ? msg.args : String((msg.args as {id?: unknown})?.id);
+    const args = (msg.args as {args?: unknown})?.args;
     await rpc.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(`onCommand:${id}`, 0 /* ActivationKind.Normal */);
-    const result = await rpc.getProxy(ExtHostContext.ExtHostCommands).$executeContributedCommand(id);
+    const result = await rpc.getProxy(ExtHostContext.ExtHostCommands).$executeContributedCommand(id, ...(Array.isArray(args) ? args : []));
     emit({type: 'rpcResult', id: msg.id, result: result === undefined ? null : result});
   } catch (err) {
     emit({type: 'rpcError', id: msg.id, error: err instanceof Error ? err.message : String(err)});
