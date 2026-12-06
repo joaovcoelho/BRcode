@@ -54,7 +54,9 @@ import {activationEventsOf, contributedCommands, scanExtensions} from './extensi
 import {editorHandlers, isEditorMessage, onEditorMessage} from './editors.js';
 import {featureHandlers, isFeatureRequest, isMirrored, languageCommands, learnLanguages, mirroredText, openLanguages, provide, syncDocument} from './features.js';
 import {createHostRequests} from './hostRequest.js';
-import {MainThreadBulkEdits} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadBulkEdits.js';
+import {IBulkEditService} from '../../vendor/vscode/src/vs/editor/browser/services/bulkEditService.js';
+import {IUriIdentityService} from '../../vendor/vscode/src/vs/platform/uriIdentity/common/uriIdentity.js';
+import {MainThreadBulkEdits, reviveWorkspaceEditDto} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadBulkEdits.js';
 import {MainThreadCommands} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadCommands.js';
 import {MainThreadFileSystemEventService} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadFileSystemEventService.js';
 import {MainThreadMessageService} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadMessageService.js';
@@ -357,6 +359,15 @@ async function applyDelta(msg: {disabledExtensionIds?: unknown}): Promise<void> 
   }
 }
 
+/** A provider's WorkspaceEdit DTO (a rename) goes through the same service as workspace.applyEdit. */
+function applyWorkspaceEdit(dto: unknown): Promise<boolean> {
+  return storage!.instantiation.invokeFunction(accessor => {
+    const bulkEdits = accessor.get(IBulkEditService);
+    const edit = reviveWorkspaceEditDto(dto as never, accessor.get(IUriIdentityService));
+    return bulkEdits.apply(edit).then(result => result.isApplied);
+  });
+}
+
 async function handleRpc(msg: {id: number; name: string; args?: unknown}): Promise<void> {
   try {
     if (msg.name === 'fallbackInventory') {
@@ -367,7 +378,7 @@ async function handleRpc(msg: {id: number; name: string; args?: unknown}): Promi
       throw new Error('extension host not ready');
     }
     if (isFeatureRequest(msg.name)) {
-      emit({type: 'rpcResult', id: msg.id, result: (await provide(rpc, msg.name, msg.args as never)) ?? null});
+      emit({type: 'rpcResult', id: msg.id, result: (await provide(rpc, msg.name, msg.args as never, applyWorkspaceEdit)) ?? null});
       return;
     }
     if (msg.name === 'quickInputEvent') {
@@ -399,7 +410,7 @@ async function handleRpc(msg: {id: number; name: string; args?: unknown}): Promi
       return;
     }
     if (msg.name !== 'executeContributedCommand') {
-      // ponytail: the shim-era RPC names (tasks, tests, debug, formatting) answer empty for now.
+      // ponytail: the shim-era RPC names (tasks, tests, debug) answer empty for now.
       emit({type: 'rpcResult', id: msg.id, result: null});
       return;
     }

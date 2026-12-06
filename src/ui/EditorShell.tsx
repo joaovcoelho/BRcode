@@ -83,7 +83,7 @@ import {
 import { publishDirty, publishEditor, publishSaved, watchEditorTabs } from '../host/editors';
 import { setEditorBridge } from '../services/editorBridge';
 import { OPEN_FILE_COMMAND_ID, SHOW_EXTENSION_VIEWS_COMMAND_ID, SHOW_PALETTE_COMMAND_ID } from '../host/workbench';
-import { completeItems, definitionAt, formatText, hoverAt } from '../host/languageFeatures';
+import { completeItems, definitionAt, hoverAt } from '../host/languageFeatures';
 import {
   listMarkers,
   markersAvailable,
@@ -1259,24 +1259,6 @@ export function EditorShell() {
     monaco.current?.goto(loc.line);
   };
 
-  const formatDocument = async (): Promise<string | undefined> => {
-    const text = await formatText();
-    if (text == null) {
-      setStatus('Format unavailable');
-      return undefined;
-    }
-    // Keep the buffer named (hot-exit streaming) and dirty: the formatted text is not on disk.
-    const uri = selectedUriRef.current;
-    setDiffName(null);
-    monaco.current?.load(text, langRef.current, uri ? { uri, dirty: true } : undefined);
-    // ponytail: a bufferText still pending from before the format lands after this and keeps the
-    // unformatted text for hot exit until the next edit; have the page re-stream dirty loads if it matters.
-    if (uri) {
-      editorTabs().setText(uri, text);
-    }
-    return text;
-  };
-
   const startDebug = async () => {
     const identity = getWorkspaceIdentity();
     setPanelOpen(true);
@@ -1351,8 +1333,8 @@ export function EditorShell() {
       return showHover();
     } else if (id === 'editor.action.revealDefinition') {
       return revealDefinition();
-    } else if (id === 'editor.action.formatDocument') {
-      return formatDocument();
+    } else if (id === 'editor.action.formatDocument' || id === 'editor.action.rename') {
+      monaco.current?.action(id);
     } else if (id === 'workbench.action.closeFolder') {
       closeFolder();
     } else if (id === 'workbench.action.closeActiveEditor') {

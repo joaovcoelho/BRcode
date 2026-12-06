@@ -157,12 +157,15 @@ export function isNoopActivated(): boolean {
 
 // Lazy: editors pulls the file and workspace TurboModules, which a plain extHost import must not need.
 const editors = () => require('./editors') as typeof import('./editors');
+// Lazy: languageFeatures imports this module for invokeMainThread.
+const languageFeatures = () => require('./languageFeatures') as typeof import('./languageFeatures');
 
 /** Route sidecar diagnostics/output onto Host marker and output services. */
 export function wireExtHostSidecar(): void {
   const hooks: SidecarHooks = {
     onDiagnostics: (uri, items) => setMarkers(uri, items),
     onOutput: (name, text) => appendOutput(name, text),
+    onProviders: items => languageFeatures().setProviders(items),
     onWebview: event => handleWebviewEvent(event),
     onStatusEntry: event => handleStatusEvent(event),
   };

@@ -33,6 +33,32 @@ export type RangeDTO = {startLine: number; startColumn: number; endLine: number;
 
 export type TextEditDTO = {range: RangeDTO; text: string};
 
+/** Language features the page asks the extension host for, besides completion. */
+export const FEATURE_NAMES = [
+  'provideDocumentFormattingEdits',
+  'provideDocumentRangeFormattingEdits',
+  'provideOnTypeFormattingEdits',
+  'provideRenameEdits',
+  'resolveRenameLocation',
+  'provideSignatureHelp',
+] as const;
+
+export type FeatureName = (typeof FEATURE_NAMES)[number];
+
+/** A request body: `handle` names the provider; `uri`, `text` and `versionId` flush the buffer first (KTD9). */
+export type FeatureArgs = {handle: number; uri?: string; text?: string; versionId?: number} & Record<string, unknown>;
+
+/** One provider the extension host registered; the page mirrors it as a Monaco provider for each language. */
+export type ProviderDTO = {
+  handle: number;
+  kind: 'formatDocument' | 'formatRange' | 'formatOnType' | 'rename' | 'signatureHelp';
+  /** Monaco language ids; '*' covers every language. */
+  languages: string[];
+  /** On-type formatting and signature help trigger characters. */
+  triggers?: string[];
+  retriggers?: string[];
+};
+
 export type HostToWeb =
   // `uri` names the buffer for `bufferText`; `dirty` restores a hot-exit buffer as unsaved.
   | {type: 'load'; text: string; language?: string; uri?: string; dirty?: boolean}
@@ -42,12 +68,16 @@ export type HostToWeb =
   // The active buffer was renamed (rename, untitled save-as): later bufferText uses this uri.
   | {type: 'bufferUri'; uri: string}
   | {type: 'find'}
+  | {type: 'action'; id: string}
   | {type: 'replace'}
   | {type: 'goto'; line: number}
   | {type: 'wrap'; enabled: boolean}
   | {type: 'font'; size: number}
   | {type: 'diagnostics'; items: MarkerDTO[]}
   | {type: 'completions'; items: CompletionDTO[]; requestId: number}
+  // The full provider list; the page replaces the Monaco providers it registered from the last one.
+  | {type: 'providers'; items: ProviderDTO[]}
+  | {type: 'featureResult'; requestId: number; result: unknown}
   | {type: 'breakpoints'; lines: number[]}
   // The soft keyboard was dismissed: drop editor focus so a scroll does not bring it back.
   | {type: 'blur'}
@@ -72,6 +102,7 @@ export type WebToHost =
   | {type: 'selection'; selection: RangeDTO; visibleRange?: RangeDTO}
   // The position carries the buffer (uri, text, versionId) so the request sees what was typed (U7).
   | {type: 'complete'; requestId: number; position: CompletePosition}
+  | {type: 'feature'; requestId: number; name: FeatureName; args: FeatureArgs}
   | {type: 'toggleBreakpoint'; line: number}
   // A tap in the editor while the WebView lacks Android focus (it cannot raise the keyboard).
   | {type: 'requestFocus'}
@@ -147,6 +178,17 @@ export function parseWebMessage(raw: string): WebToHost | null {
           ...(Number.isInteger(msg.position.versionId) ? {versionId: msg.position.versionId as number} : {}),
         },
       };
+    }
+    const {name, args} = msg as {name?: unknown; args?: Partial<FeatureArgs>};
+    if (
+      msg.type === 'feature' &&
+      typeof msg.requestId === 'number' &&
+      FEATURE_NAMES.includes(name as FeatureName) &&
+      args &&
+      typeof args === 'object' &&
+      Number.isInteger(args.handle)
+    ) {
+      return {type: 'feature', requestId: msg.requestId, name: name as FeatureName, args: args as FeatureArgs};
     }
     if (msg.type === 'toggleBreakpoint' && typeof msg.line === 'number') {
       return {type: 'toggleBreakpoint', line: msg.line};

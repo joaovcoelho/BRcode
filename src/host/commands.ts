@@ -24,6 +24,7 @@ const LANGUAGE_COMMANDS: Array<CommandDTO> = [
   {id: 'editor.action.showHover', title: 'Show Hover'},
   {id: 'editor.action.revealDefinition', title: 'Go to Definition'},
   {id: 'editor.action.formatDocument', title: 'Format Document'},
+  {id: 'editor.action.rename', title: 'Rename Symbol'},
 ];
 
 const PANEL_COMMANDS: Array<CommandDTO> = [
