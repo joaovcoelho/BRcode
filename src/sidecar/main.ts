@@ -62,6 +62,7 @@ import {MainThreadProgress} from '../../vendor/vscode/src/vs/workbench/api/brows
 import {createActors, type FallbackHit} from './mainThread.js';
 import {MainThreadQuickOpen} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadQuickOpen.js';
 import {HostSchemeGuardFileSystem} from './fileSystem.js';
+import {searchHandlers} from './search.js';
 import {createStorage, type ExtensionStorage} from './state.js';
 import {handleInboundUri, urlHandlers} from './uris.js';
 import {workbenchCommands} from './workbenchCommands.js';
@@ -175,6 +176,10 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
     ...statusBarHandlers(emit),
     ...terminalEnvHandlers(),
     ...urlHandlers(),
+    ...searchHandlers(dto.posixRoot, () => r.getProxy(ExtHostContext.ExtHostWorkspace) as never, log, () => state.instantiation.invokeFunction(a => {
+      const config = a.get(IConfigurationService);
+      return {files: config.getValue<Record<string, unknown>>('files.exclude'), search: config.getValue<Record<string, unknown>>('search.exclude')};
+    })),
     ...authHandlers(hostRequest, () => r.getProxy(ExtHostContext.ExtHostAuthentication) as never, event => r.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(event, 1 /* ActivationKind.Immediate */), path.join(dto.stateDir, 'auth-allowed.json'), log),
   }});
   for (const id of Object.values(MainContext)) {
