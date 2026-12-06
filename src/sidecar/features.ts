@@ -419,8 +419,9 @@ async function providePageFeature(
   }
   if (name === 'provideFoldingRanges') {
     // The extension host already made the lines 1-based, as Monaco wants them.
-    const ranges = (await withTimeout(lf.$provideFoldingRanges(handle, uri, {}, none))) ?? [];
-    return ranges.map(r => ({start: r.start, end: r.end, ...(r.kind ? {kind: r.kind.value} : {})}));
+    const ranges = await withTimeout(lf.$provideFoldingRanges(handle, uri, {}, none));
+    // null, not [], so Monaco keeps its indentation folding when the provider has no answer.
+    return ranges ? ranges.map(r => ({start: r.start, end: r.end, ...(r.kind ? {kind: r.kind.value} : {})})) : null;
   }
   if (name === 'provideDocumentLinks') {
     const list = await withTimeout(lf.$provideDocumentLinks(handle, uri, none));

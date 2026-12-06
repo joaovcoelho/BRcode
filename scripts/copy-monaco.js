@@ -265,9 +265,9 @@ require(['vs/editor/editor.main'], function () {
         provideFoldingRanges: function (m) {
           if (m !== model) { return undefined; }
           return hostFeature('provideFoldingRanges', { handle: h }).then(function (list) {
-            return (list || []).map(function (r) {
+            return list ? list.map(function (r) {
               return { start: r.start, end: r.end, kind: r.kind ? monaco.languages.FoldingRangeKind.fromValue(r.kind) : undefined };
-            });
+            }) : undefined;
           });
         }
       }];

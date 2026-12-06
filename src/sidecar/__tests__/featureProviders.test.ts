@@ -426,14 +426,15 @@ describe('folding ranges', () => {
     expect(lf.$provideFoldingRanges.mock.calls[0][2]).toEqual({});
   });
 
-  test('a failing, empty or other-kind provider answers nothing', async () => {
+  // null keeps Monaco's indentation folding; [] would remove it.
+  test('a failing, empty or other-kind provider answers null', async () => {
     const {handlers, lf, ask} = setup();
     handlers[`${P}$registerFoldingRangeProvider`](11, TS, 'x.y', undefined);
     handlers[`${P}$registerDocumentSymbolProvider`](10, TS, 'Ext');
     lf.$provideFoldingRanges.mockRejectedValueOnce(new Error('boom'));
-    await expect(ask('provideFoldingRanges', {handle: 11})).resolves.toEqual([]);
+    await expect(ask('provideFoldingRanges', {handle: 11})).resolves.toBeNull();
     lf.$provideFoldingRanges.mockResolvedValueOnce(undefined);
-    await expect(ask('provideFoldingRanges', {handle: 11})).resolves.toEqual([]);
+    await expect(ask('provideFoldingRanges', {handle: 11})).resolves.toBeNull();
     await expect(ask('provideFoldingRanges', {handle: 10})).resolves.toBeNull();
   });
 });
