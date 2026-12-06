@@ -26,6 +26,7 @@ jest.mock('../../../vendor/vscode/src/vs/editor/common/services/semanticTokensDt
 type Features = {
   featureHandlers: (emit: (msg: Record<string, unknown>) => void) => Record<string, (...args: any[]) => unknown>;
   isFeatureRequest: (name: string) => boolean;
+  isMirrored: (raw: string) => boolean;
   provide: (
     rpc: unknown,
     name: string,
@@ -491,6 +492,13 @@ describe('document links', () => {
     expect(lf.$releaseDocumentLinks).toHaveBeenCalledWith(12, 4);
   });
 
+  test('file and command links are dropped: the editor page cannot open them', async () => {
+    const {handlers, lf, ask} = setup();
+    handlers[`${P}$registerDocumentLinkProvider`](12, TS, false);
+    lf.$provideDocumentLinks.mockResolvedValueOnce({links: [{range, url: 'file:///w/b.ts'}, {range, url: 'command:ext.run'}, {range, url: 'mailto:a@b.example'}]});
+    await expect(ask('provideDocumentLinks', {handle: 12})).resolves.toEqual([{range, url: 'mailto:a@b.example'}]);
+  });
+
   test('a list without a cache id releases nothing; a failing, empty or other-kind provider answers nothing', async () => {
     const {handlers, lf, ask} = setup();
     handlers[`${P}$registerDocumentLinkProvider`](12, TS, false);
@@ -596,6 +604,16 @@ describe('code lenses', () => {
     lf.$provideCodeLenses.mockRejectedValueOnce(new Error('boom'));
     await expect(ask('provideCodeLenses', {handle: 14})).resolves.toBeNull();
     await expect(ask('provideCodeLenses', {handle: 12})).resolves.toBeNull();
+  });
+
+  test('release neither needs nor syncs the buffer it carries, which may be the next file', async () => {
+    const {features, handlers, lf, ask} = setup();
+    handlers[`${P}$registerCodeLensSupport`](14, TS, undefined);
+    await ask('provideCodeLenses', {handle: 14});
+    await ask('releaseCodeLenses', {handle: 14, cacheId: 6, uri: 'file:///w/next.ts', text: 'next file text'});
+    expect(features.isMirrored('file:///w/next.ts')).toBe(false);
+    await ask('releaseCodeLenses', {handle: 14, cacheId: 7, uri: undefined});
+    expect(lf.$releaseCodeLenses).toHaveBeenLastCalledWith(14, 7);
   });
 });
 

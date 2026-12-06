@@ -35,6 +35,8 @@ const PAGE_KINDS = new Set<Kind>(['formatDocument', 'formatRange', 'formatOnType
 type Doc = {text: string; versionId: number; languageId: string};
 
 // Under the Hermes RPC timeout (2 s), so a hanging provider cannot sink the others' answers.
+// shortcut: a list that arrives after the timeout (code lenses, inlay hints, links) is never released in the
+// extension host; release late results if a slow provider shows memory growth.
 const PROVIDER_TIMEOUT_MS = 1500;
 // ponytail: extension -> language from a fixed table plus contributes.languages[].extensions;
 // filenames, firstLine and aliases are not matched.
@@ -148,6 +150,8 @@ export function featureHandlers(emit: (msg: Json) => void): Record<string, (...a
     'MainThreadLanguageFeatures.$registerFoldingRangeProvider': register('foldingRange'),
     'MainThreadLanguageFeatures.$registerDocumentLinkProvider': register('documentLink'),
     'MainThreadLanguageFeatures.$registerInlayHintsProvider': register('inlayHint'),
+    // shortcut: provider change events ($emitCodeLensEvent, $emitInlayHintsEvent, $emitFoldingRangeEvent) are not
+    // forwarded, so a provider's refresh shows on the next edit; send the page a refresh when a provider needs it.
     'MainThreadLanguageFeatures.$registerCodeLensSupport': register('codeLens'),
     'MainThreadLanguageFeatures.$registerSelectionRangeProvider': register('selectionRange'),
     'MainThreadLanguageFeatures.$registerInlineCompletionsSupport': register('inlineCompletion'),
@@ -462,7 +466,11 @@ async function providePageFeature(
       lf.$releaseDocumentLinks(handle, list.cacheId);
     }
     // shortcut: links are not resolved, so one without a url is dropped, add resolve when a provider needs it.
-    return (list?.links ?? []).flatMap(l => (l.url ? [{range: l.range, url: typeof l.url === 'string' ? l.url : URI.revive(l.url).toString()}] : []));
+    // shortcut: only web links are kept, the page's editor cannot open file: or command: links, route them to the app when needed.
+    return (list?.links ?? []).flatMap(l => {
+      const url = l.url && (typeof l.url === 'string' ? l.url : URI.revive(l.url).toString());
+      return url && /^(https?|mailto):/i.test(url) ? [{range: l.range, url}] : [];
+    });
   }
   if (name === 'provideInlayHints') {
     const list = await withTimeout(lf.$provideInlayHints(handle, uri, args.range as never, none));
@@ -628,6 +636,9 @@ const PAGE_FEATURES = new Map<string, PageKind>([
   ['provideDocumentSemanticTokens', 'semanticTokens'],
 ]);
 
+/** Requests that act on a list the sidecar already holds, not on the document. */
+const LIST_CALLS = new Set(['releaseCodeActions', 'resolveCodeLens', 'runCodeLens', 'releaseCodeLenses']);
+
 /** Answers a language feature request; never throws, a failing provider contributes nothing. */
 export async function provide(
   rpc: RPCProtocol,
@@ -636,6 +647,13 @@ export async function provide(
   applyEdit?: ApplyWorkspaceEdit,
   runCommand?: RunCommand,
 ): Promise<unknown> {
+  if (LIST_CALLS.has(name)) {
+    // The buffer these carry can already be the next file's (Monaco drops a list while it loads another), so it is not synced.
+    const lf = rpc.getProxy(ExtHostContext.ExtHostLanguageFeatures);
+    return args?.handle !== undefined && providers.get(args.handle)?.kind === PAGE_FEATURES.get(name)
+      ? providePageFeature(lf, name, args, URI.parse(String(args.uri ?? 'inmemory:')), applyEdit, runCommand)
+      : null;
+  }
   if (typeof args?.uri !== 'string') {
     return null;
   }
