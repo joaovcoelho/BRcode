@@ -45,6 +45,7 @@ export const IConfigurationService =
   createDecorator<IConfigurationService>('configurationService');
 
 const DEFAULTS: {[key: string]: Json} = {
+  brcode: {layout: {mode: 'auto'}},
   editor: {fontSize: 14},
   telemetry: {telemetryLevel: 'off'},
   workbench: {colorTheme: 'Default Dark Modern'},
