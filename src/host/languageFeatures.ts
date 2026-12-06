@@ -6,7 +6,7 @@
 
 import {asFileUri, toAbs} from '../core/files';
 import {getPublishedIdentity} from '../core/workspace';
-import type {CompletionDTO, FeatureArgs, FeatureName, ProviderDTO} from '../ui/monaco/protocol';
+import type {CompletionDTO, DecorationDTO, FeatureArgs, FeatureName, ProviderDTO} from '../ui/monaco/protocol';
 import {invokeMainThread} from './extHost';
 
 export type DefinitionHit = {line: number; uri?: string};
@@ -41,6 +41,22 @@ export const getProviders = (): ProviderDTO[] => providers;
 export function onProvidersChanged(listener: (items: ProviderDTO[]) => void): () => void {
   providerListeners.add(listener);
   return () => void providerListeners.delete(listener);
+}
+
+let decorations: DecorationDTO[] = [];
+const decorationListeners = new Set<(items: DecorationDTO[]) => void>();
+
+export function setDecorations(items: DecorationDTO[]): void {
+  decorations = items;
+  decorationListeners.forEach(listener => listener(items));
+}
+
+export const getDecorations = (): DecorationDTO[] => decorations;
+
+/** Told the full decoration set on every change; returns the unsubscribe. */
+export function onDecorationsChanged(listener: (items: DecorationDTO[]) => void): () => void {
+  decorationListeners.add(listener);
+  return () => void decorationListeners.delete(listener);
 }
 
 /** Formatting, rename and signature help requests from the page; null when nothing answers. */

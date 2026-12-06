@@ -168,6 +168,7 @@ export function wireExtHostSidecar(): void {
     onDiagnostics: (uri, items) => setMarkers(uri, items),
     onOutput: (name, text) => appendOutput(name, text),
     onProviders: items => languageFeatures().setProviders(items),
+    onDecorations: items => languageFeatures().setDecorations(items),
     onWebview: event => handleWebviewEvent(event),
     onTreeView: event => handleTreeViewEvent(event),
     onStatusEntry: event => handleStatusEvent(event),

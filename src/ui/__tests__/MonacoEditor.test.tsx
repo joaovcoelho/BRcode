@@ -92,6 +92,33 @@ test('a page feature request is answered with the host result, and provider chan
   expect(injected.at(-1)).toContain(JSON.stringify(JSON.stringify({type: 'featureResult', requestId: 9, result: null})));
 });
 
+test('decoration changes reach the page, and a page that becomes ready gets the current set', async () => {
+  injected.length = 0;
+  const {setDecorations} = require('../../host/languageFeatures') as typeof import('../../host/languageFeatures');
+  const items = [{key: 'k', options: {}, ranges: [{range: {startLine: 1, startColumn: 1, endLine: 1, endColumn: 2}}]}];
+  await ReactTestRenderer.act(() => {
+    ReactTestRenderer.create(<MonacoEditor saveArmed={false} />);
+  });
+  await ReactTestRenderer.act(() => {
+    webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'ready'})}});
+  });
+  await ReactTestRenderer.act(() => {
+    setDecorations(items);
+  });
+  expect(injected.at(-1)).toContain(JSON.stringify(JSON.stringify({type: 'decorations', items})));
+  injected.length = 0;
+  await ReactTestRenderer.act(() => {
+    ReactTestRenderer.create(<MonacoEditor saveArmed={false} />);
+  });
+  await ReactTestRenderer.act(() => {
+    webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'ready'})}});
+  });
+  expect(injected.at(-1)).toContain(JSON.stringify(JSON.stringify({type: 'decorations', items})));
+  await ReactTestRenderer.act(() => {
+    setDecorations([]);
+  });
+});
+
 test('editor text focus changes from the page reach onFocusChange', async () => {
   const onFocusChange = jest.fn();
   await ReactTestRenderer.act(() => {

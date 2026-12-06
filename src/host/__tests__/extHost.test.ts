@@ -347,6 +347,18 @@ describe('G-EH', () => {
     expect(onDiagnostics).toHaveBeenLastCalledWith('file:///a.py', []);
   });
 
+  test('decorations from a host reach the hook and are cleared when it stops', async () => {
+    const onDecorations = jest.fn();
+    getServices().get(IExtHostService).setHooks({ onDecorations });
+    const items = [{ key: 'k', options: {}, ranges: [{ range: { startLine: 1, startColumn: 1, endLine: 1, endColumn: 2 } }] }];
+    const { spawn } = mockSpawn({ before: [{ type: 'decorations', items }] });
+    setExtHostSpawn(spawn);
+    await startExtHost({ posixRoot: POSIX, execPath: EXEC });
+    expect(onDecorations).toHaveBeenLastCalledWith(items);
+    await stopExtHost();
+    expect(onDecorations).toHaveBeenLastCalledWith([]);
+  });
+
   test('a sidecar hostRequest reaches its named handler and the answer goes back', async () => {
     getServices().get(IExtHostService).setHostRequestHandler('pick', async (args: unknown) => (args as string[])[0]);
     getServices().get(IExtHostService).setHostRequestHandler('fail', () => {

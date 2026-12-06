@@ -8,7 +8,7 @@ import React, {forwardRef, useEffect, useImperativeHandle, useRef, useState} fro
 import {Keyboard, StyleSheet} from 'react-native';
 import {WebView} from 'react-native-webview';
 import type {WebViewMessageEvent} from 'react-native-webview';
-import {getProviders, onProvidersChanged, requestFeature} from '../host/languageFeatures';
+import {getDecorations, getProviders, onDecorationsChanged, onProvidersChanged, requestFeature} from '../host/languageFeatures';
 import {acceptBufferVersion, encodeHostMessage, parseWebMessage} from './monaco/protocol';
 import type {
   CodeActionDTO,
@@ -152,6 +152,12 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     [],
   );
 
+  useEffect(
+    () => onDecorationsChanged(items => send({type: 'decorations', items})),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- send only reads refs
+    [],
+  );
+
   useEffect(() => {
     const sub = Keyboard.addListener('keyboardDidHide', () => send({type: 'blur'}));
     return () => sub.remove();
@@ -170,6 +176,9 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
       pending.forEach(inject);
       if (getProviders().length) {
         send({type: 'providers', items: getProviders()});
+      }
+      if (getDecorations().length) {
+        send({type: 'decorations', items: getDecorations()});
       }
       setReady(true);
       return;

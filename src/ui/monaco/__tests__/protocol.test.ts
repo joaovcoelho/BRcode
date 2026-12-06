@@ -345,5 +345,21 @@ describe('monaco protocol', () => {
       expect(html).toMatch(/msg\.type === 'setSelection'[^]*revealRangeInCenterIfOutsideViewport/);
       expect(html).toContain('onDidChangeCursorSelection');
     });
+
+    test('the page draws extension decorations as one collection with injected classes and text', () => {
+      const {html} = require('../../../../scripts/copy-monaco') as {html: string};
+      const items = [{key: 'k', options: {isWholeLine: true}, ranges: [{range: sel}]}];
+      expect(JSON.parse(encodeHostMessage({type: 'decorations', items})).items).toEqual(items);
+      expect(html).toMatch(/msg\.type === 'decorations' && Array\.isArray\(msg\.items\)\) \{\s*updateExtensionDecorations\(msg\.items\);/);
+      expect(html).toMatch(/function updateExtensionDecorations[^]*isWholeLine: o\.isWholeLine === true[^]*decorationCollection\.set\(all\)/);
+      expect(html).toContain('createDecorationsCollection');
+      expect(html).toContain('inlineClassName');
+      expect(html).toContain("lower.indexOf('url') !== -1");
+    });
+
+    test('reloading the same document re-applies the decorations that setValue dropped', () => {
+      const {html} = require('../../../../scripts/copy-monaco') as {html: string};
+      expect(html).toMatch(/var sameDocument = msg\.uri === bufferUri;[^]*model\.setValue\([^]*if \(sameDocument\) \{ updateExtensionDecorations\(lastDecorationItems\); \}/);
+    });
   });
 });
