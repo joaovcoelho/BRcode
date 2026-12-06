@@ -205,6 +205,7 @@ const char *brcode_vproc_path(const char *path, char *buf, size_t size) {
     return path;
   }
   /* busybox top does chdir("/proc") and then opens "stat": getcwd runs only for these four bare names. */
+  /* shortcut: openat with a dirfd other than AT_FDCWD is not checked, add dirfd if a program needs it. */
   for (size_t i = 0; i < BRCODE_VPROC_COUNT; i++) {
     if (strcmp(path, brcode_vproc_files[i] + 6) != 0) continue;
     char cwd[8];
@@ -225,11 +226,11 @@ const char *brcode_map_path(const char *path, char *buf, size_t size) {
                                        , "bin"
 #endif
   };
-  if (!path || path[0] != '/') return path;
 #ifdef BRCODE_ALPINE_ROOT /* musl only: the bionic preload hooks open and fopen instead */
   const char *vproc = brcode_vproc_path(path, buf, size);
   if (vproc != path) return vproc;
 #endif
+  if (!path || path[0] != '/') return path;
   for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++) {
     size_t len = strlen(dirs[i]);
     if (strncmp(path + 1, dirs[i], len) != 0 || (path[len + 1] != '/' && path[len + 1] != 0)) continue;
