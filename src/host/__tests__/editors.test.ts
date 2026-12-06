@@ -1,0 +1,223 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file in the project root for details.
+ */
+
+jest.mock('../extHost', () => ({sendEditorEvent: jest.fn()}));
+jest.mock('../commands', () => ({executeCommand: jest.fn()}));
+jest.mock('../files', () => ({read: jest.fn()}));
+jest.mock('../hotExit', () => ({
+  baseStat: jest.fn(async () => null),
+  flushHotExit: jest.fn(),
+  scheduleHotExit: jest.fn(),
+}));
+jest.mock('../workingCopy', () => ({
+  isUntitled: (uri: string) => uri.startsWith('untitled:'),
+  saveActive: jest.fn(),
+}));
+jest.mock('../workspace', () => ({toFileUri: (uri: string) => uri.replace('content://tree', 'file:///w')}));
+
+import {setEditorBridge, type EditorBridge} from '../../services/editorBridge';
+import {useEditorTabs} from '../../ui/useEditorTabs';
+import {
+  EDITOR_THROTTLE_MS,
+  applyEditsRequest,
+  applyEditsToText,
+  publishDirty,
+  publishEditor,
+  saveDocumentRequest,
+  setSelectionRequest,
+  showDocumentRequest,
+  watchEditorTabs,
+} from '../editors';
+import {executeCommand} from '../commands';
+import {sendEditorEvent} from '../extHost';
+import {read} from '../files';
+import {saveActive} from '../workingCopy';
+
+const A = 'content://tree/a.ts';
+const B = 'content://tree/b.ts';
+const FILE_A = 'file:///w/a.ts';
+const FILE_B = 'file:///w/b.ts';
+const range = (startLine: number, startColumn: number, endLine: number, endColumn: number) => ({
+  startLine,
+  startColumn,
+  endLine,
+  endColumn,
+});
+
+const sent = sendEditorEvent as jest.Mock;
+const tabs = () => useEditorTabs.getState();
+let active: string | null;
+const bridge = {
+  activeTextUri: jest.fn(() => active),
+  applyEdits: jest.fn(),
+  select: jest.fn(),
+  saveActive: jest.fn(async () => true),
+} satisfies EditorBridge;
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.useFakeTimers();
+  jest.runOnlyPendingTimers();
+  tabs().reset();
+  tabs().open({uri: A, name: 'a.ts'});
+  tabs().open({uri: B, name: 'b.ts'});
+  sent.mockClear();
+  active = A;
+  setEditorBridge(bridge);
+});
+
+afterEach(() => jest.useRealTimers());
+
+describe('applyEditsToText', () => {
+  test('applies edits bottom-up so earlier offsets stay valid; same-position inserts keep order', () => {
+    const text = 'one\ntwo\nthree';
+    const out = applyEditsToText(text, [
+      {range: range(1, 1, 1, 1), text: 'A'},
+      {range: range(1, 1, 1, 1), text: 'B'},
+      {range: range(3, 1, 3, 6), text: 'X'},
+      {range: range(2, 2, 2, 3), text: 'WW'},
+    ]);
+    expect(out).toBe('ABone\ntWWo\nX');
+  });
+
+  test('clamps past the line end and keeps CRLF breaks', () => {
+    expect(applyEditsToText('ab\r\ncd', [{range: range(1, 99, 1, 99), text: '!'}])).toBe('ab!\r\ncd');
+    expect(applyEditsToText('ab', [{range: range(9, 1, 9, 1), text: '!'}])).toBe('ab!');
+  });
+});
+
+describe('applyEditsRequest', () => {
+  test('active tab: one Monaco edit, true', async () => {
+    const edits = [{range: range(1, 1, 1, 2), text: 'x'}];
+    await expect(applyEditsRequest({uri: FILE_A, edits})).resolves.toBe(true);
+    expect(bridge.applyEdits).toHaveBeenCalledWith(edits);
+  });
+
+  test('inactive tab: edits the stored text, marks it dirty, tells the sidecar', async () => {
+    (read as jest.Mock).mockResolvedValue({text: 'hello\nworld'});
+    await expect(
+      applyEditsRequest({uri: FILE_B, edits: [{range: range(2, 1, 2, 6), text: 'there'}, {range: range(1, 1, 1, 1), text: '> '}]}),
+    ).resolves.toBe(true);
+    expect(tabs().dirty[B].text).toBe('> hello\nthere');
+    expect(sent).toHaveBeenCalledWith({type: 'documentDirty', uri: FILE_B, dirty: true});
+    expect(bridge.applyEdits).not.toHaveBeenCalled();
+  });
+
+  test('inactive tab with a dirty buffer edits that buffer, not the disk', async () => {
+    tabs().setText(B, 'typed');
+    await applyEditsRequest({uri: FILE_B, edits: [{range: range(1, 6, 1, 6), text: '!'}]});
+    expect(read).not.toHaveBeenCalled();
+    expect(tabs().dirty[B].text).toBe('typed!');
+  });
+
+  test('unknown uri is false; the percent-encoded form of an open uri matches', async () => {
+    await expect(applyEditsRequest({uri: 'file:///w/none.ts', edits: []})).resolves.toBe(false);
+    await expect(applyEditsRequest({uri: 'file:///w/%61.ts', edits: []})).resolves.toBe(true);
+  });
+
+  test.each([
+    [{uri: 5, edits: []}],
+    [{uri: 'http://x/a.ts', edits: []}],
+    [{uri: FILE_A}],
+    [{uri: FILE_A, edits: [{range: range(0, 1, 1, 1), text: ''}]}],
+    [{uri: FILE_A, edits: [{range: range(1.5, 1, 1, 1), text: ''}]}],
+    [{uri: FILE_A, edits: [{range: range(1, 1, 1, 1), text: 7}]}],
+    [{uri: FILE_A, edits: [{text: ''}]}],
+    [null],
+  ])('rejects bad arguments %j', async args => {
+    await expect(applyEditsRequest(args)).rejects.toThrow();
+    expect(bridge.applyEdits).not.toHaveBeenCalled();
+  });
+});
+
+describe('showDocumentRequest', () => {
+  test('opens through brcode.openFile, then selects and reveals', async () => {
+    (executeCommand as jest.Mock).mockResolvedValue(undefined);
+    await expect(showDocumentRequest({uri: FILE_A, selection: range(3, 1, 3, 4)})).resolves.toBe(true);
+    expect(executeCommand).toHaveBeenCalledWith('brcode.openFile', [FILE_A, 0]);
+    expect(bridge.select).toHaveBeenCalledWith(range(3, 1, 3, 4), true);
+  });
+
+  test('fails when the tab did not open; rejects a bad selection before opening', async () => {
+    await expect(showDocumentRequest({uri: 'file:///w/none.ts'})).rejects.toThrow('did not open');
+    await expect(showDocumentRequest({uri: FILE_A, selection: {startLine: 1}})).rejects.toThrow('bad range');
+    expect(executeCommand).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('setSelectionRequest', () => {
+  test('only the active tab', async () => {
+    await expect(setSelectionRequest({uri: FILE_A, selection: range(1, 1, 1, 2), reveal: true})).resolves.toBe(true);
+    expect(bridge.select).toHaveBeenCalledWith(range(1, 1, 1, 2), true);
+    await expect(setSelectionRequest({uri: FILE_B, selection: range(1, 1, 1, 2), reveal: false})).resolves.toBe(false);
+    await expect(setSelectionRequest({uri: FILE_A, selection: range(1, 1, 0, 2), reveal: false})).rejects.toThrow();
+  });
+});
+
+describe('saveDocumentRequest', () => {
+  test('active tab runs the save path of the editor', async () => {
+    await expect(saveDocumentRequest({uri: FILE_A})).resolves.toBe(true);
+    expect(bridge.saveActive).toHaveBeenCalled();
+  });
+
+  test('inactive dirty tab is written with its stored text and reported saved', async () => {
+    tabs().setText(B, 'typed');
+    (saveActive as jest.Mock).mockResolvedValue({ok: true});
+    await expect(saveDocumentRequest({uri: FILE_B})).resolves.toBe(true);
+    expect(saveActive).toHaveBeenCalledWith({uri: B, text: 'typed'});
+    expect(tabs().dirty[B]).toBeUndefined();
+    expect(sent).toHaveBeenCalledWith({type: 'documentSaved', uri: FILE_B});
+  });
+
+  test('a conflict or an unknown uri is false', async () => {
+    tabs().setText(B, 'typed');
+    (saveActive as jest.Mock).mockResolvedValue({ok: true, conflict: 'b.conflict.ts'});
+    await expect(saveDocumentRequest({uri: FILE_B})).resolves.toBe(false);
+    await expect(saveDocumentRequest({uri: 'file:///w/none.ts'})).resolves.toBe(false);
+  });
+});
+
+describe('events to the sidecar', () => {
+  test('editor events are throttled to the last one per 150 ms; a tab change goes out at once', () => {
+    publishEditor({uri: A, selection: range(1, 1, 1, 1)});
+    publishEditor({uri: A, selection: range(1, 1, 1, 2)});
+    publishEditor({uri: A, selection: range(1, 1, 1, 3)});
+    expect(sent).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(EDITOR_THROTTLE_MS);
+    expect(sent).toHaveBeenCalledTimes(1);
+    expect(sent).toHaveBeenLastCalledWith({type: 'editor', uri: FILE_A, selection: range(1, 1, 1, 3)});
+
+    publishEditor({uri: A, selection: range(2, 1, 2, 1)});
+    publishEditor({uri: null}, true);
+    expect(sent).toHaveBeenLastCalledWith({type: 'editor', uri: null});
+    jest.advanceTimersByTime(EDITOR_THROTTLE_MS);
+    expect(sent).toHaveBeenCalledTimes(2);
+  });
+
+  test('an untitled tab is no editor for the sidecar', () => {
+    publishEditor({uri: 'untitled:1'}, true);
+    expect(sent).toHaveBeenCalledWith({type: 'editor', uri: null});
+  });
+
+  test('documentDirty is sent only when the flag changes', () => {
+    publishDirty(A, false);
+    publishDirty(A, true);
+    publishDirty(A, true);
+    publishDirty(A, false);
+    expect(sent.mock.calls.map(c => c[0])).toEqual([
+      {type: 'documentDirty', uri: FILE_A, dirty: true},
+      {type: 'documentDirty', uri: FILE_A, dirty: false},
+    ]);
+  });
+
+  test('closing a tab sends documentClosed once', () => {
+    const stop = watchEditorTabs();
+    tabs().close(A);
+    stop();
+    tabs().close(B);
+    expect(sent.mock.calls.map(c => c[0])).toEqual([{type: 'documentClosed', uri: FILE_A}]);
+  });
+});
