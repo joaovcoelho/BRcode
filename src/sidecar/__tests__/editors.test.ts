@@ -1,0 +1,246 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file for details.
+ */
+
+/// <reference types="node" />
+
+export {};
+
+// The vendor TS does not load under the RN Jest preset: fake the uri and the protocol ids.
+jest.mock('../../../vendor/vscode/src/vs/base/common/uri', () => {
+  class FakeUri {
+    scheme: string;
+    path: string;
+    constructor(scheme: string, path: string) {
+      this.scheme = scheme;
+      this.path = path;
+    }
+    get fsPath() {
+      return this.path;
+    }
+    toString() {
+      return this.scheme === 'file' ? `file://${this.path}` : `${this.scheme}:${this.path}`;
+    }
+    static parse(raw: string) {
+      const m = /^(\w+):(?:\/\/)?(.*)$/.exec(raw)!;
+      return new FakeUri(m[1], m[2]);
+    }
+    static revive(u: FakeUri) {
+      return u instanceof FakeUri ? u : new FakeUri((u as any).scheme, (u as any).path);
+    }
+    static from(c: {scheme: string; path: string}) {
+      return new FakeUri(c.scheme, c.path);
+    }
+  }
+  return {URI: FakeUri};
+});
+jest.mock('../../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol', () => ({
+  ExtHostContext: {ExtHostDocumentsAndEditors: 'docsAndEditors', ExtHostEditors: 'editors', ExtHostDocuments: 'documents'},
+}));
+const mockMirrored = new Set<string>();
+const mockFeatures = {
+  isMirrored: jest.fn((raw: string) => mockMirrored.has(raw)),
+  openDocument: jest.fn((_rpc: unknown, raw: string) => {
+    if (raw.includes('missing')) {
+      return undefined;
+    }
+    mockMirrored.add(raw);
+    return {};
+  }),
+  syncDocument: jest.fn((_rpc: unknown, raw: string) => mockMirrored.add(raw)),
+  forgetDocument: jest.fn((raw: string) => mockMirrored.delete(raw)),
+  mirroredText: jest.fn((raw: string) => (mockMirrored.has(raw) ? 'ab\nab\nab\nab\nab' : undefined)),
+};
+jest.mock('../features', () => mockFeatures);
+
+type Call = {proxy: string; method: string; args: any[]};
+const range = (startLine: number, startColumn: number, endLine: number, endColumn: number) => ({startLine, startColumn, endLine, endColumn});
+
+function setup() {
+  mockMirrored.clear();
+  let mod: any;
+  jest.isolateModules(() => {
+    mod = require('../editors');
+  });
+  const calls: Call[] = [];
+  const rpc = {
+    getProxy: (proxy: string) => new Proxy({}, {get: (_t, method: string) => (...args: any[]) => calls.push({proxy, method, args})}),
+  };
+  const ask = jest.fn(async (..._args: unknown[]): Promise<unknown> => true);
+  const log = jest.fn();
+  const h = mod.editorHandlers(ask, () => rpc, log) as Record<string, (...args: any[]) => any>;
+  const send = (msg: Record<string, unknown>) => mod.onEditorMessage(rpc, msg);
+  const deltas = () => calls.filter(c => c.method === '$acceptDocumentsAndEditorsDelta').map(c => c.args[0]);
+  return {h, send, calls, deltas, ask, log};
+}
+
+test('a new active tab adds the editor with its selection', () => {
+  const {send, deltas} = setup();
+  send({type: 'editor', uri: 'file:///w/a.ts', selection: range(2, 3, 2, 8)});
+  expect(deltas()).toHaveLength(1);
+  const [delta] = deltas();
+  expect(delta.removedEditors).toBeUndefined();
+  expect(delta.newActiveEditor).toBe('brcode-editor-1');
+  expect(delta.addedEditors[0]).toMatchObject({
+    id: 'brcode-editor-1',
+    documentUri: {path: '/w/a.ts'},
+    selections: [{selectionStartLineNumber: 2, selectionStartColumn: 3, positionLineNumber: 2, positionColumn: 8}],
+  });
+});
+
+test('switching tabs removes the old editor and adds one for the new document in one delta', () => {
+  const {send, deltas} = setup();
+  send({type: 'editor', uri: 'file:///w/a.ts'});
+  send({type: 'editor', uri: 'file:///w/b.ts'});
+  expect(deltas()[1]).toMatchObject({removedEditors: ['brcode-editor-1'], newActiveEditor: 'brcode-editor-1', addedEditors: [{documentUri: {path: '/w/b.ts'}}]});
+});
+
+test('a selection change on the same document sends editor properties, not a delta', () => {
+  const {send, deltas, calls} = setup();
+  send({type: 'editor', uri: 'file:///w/a.ts'});
+  send({type: 'editor', uri: 'file:///w/a.ts', selection: range(1, 1, 1, 4), visibleRange: range(1, 1, 30, 1)});
+  expect(deltas()).toHaveLength(1);
+  expect(calls[calls.length - 1]).toMatchObject({
+    proxy: 'editors',
+    method: '$acceptEditorPropertiesChanged',
+    args: [
+      'brcode-editor-1',
+      {
+        options: null,
+        selections: {selections: [{selectionStartLineNumber: 1, selectionStartColumn: 1, positionLineNumber: 1, positionColumn: 4}], source: 'keyboard'},
+        visibleRanges: [{startLineNumber: 1, endLineNumber: 30}],
+      },
+    ],
+  });
+});
+
+test('a tab that cannot be mirrored adds no editor', () => {
+  const {send, deltas} = setup();
+  send({type: 'editor', uri: 'file:///w/missing.ts'});
+  expect(deltas()).toHaveLength(0);
+});
+
+test('a null uri removes the editor', () => {
+  const {send, deltas} = setup();
+  send({type: 'editor', uri: 'file:///w/a.ts'});
+  send({type: 'editor', uri: null});
+  expect(deltas()[1]).toEqual({removedEditors: ['brcode-editor-1'], newActiveEditor: null});
+});
+
+test('closing the shown document removes the editor, then the document', () => {
+  const {send, deltas} = setup();
+  send({type: 'editor', uri: 'file:///w/a.ts'});
+  send({type: 'documentClosed', uri: 'file:///w/a.ts'});
+  expect(deltas()[1]).toEqual({removedEditors: ['brcode-editor-1'], newActiveEditor: null});
+  expect(deltas()[2]).toMatchObject({removedDocuments: [{path: '/w/a.ts'}]});
+  expect(mockFeatures.forgetDocument).toHaveBeenCalledWith('file:///w/a.ts');
+});
+
+test('dirty and saved reach only documents the host knows', () => {
+  const {send, calls} = setup();
+  send({type: 'documentDirty', uri: 'file:///w/a.ts', dirty: true});
+  expect(calls).toHaveLength(0);
+  mockMirrored.add('file:///w/a.ts');
+  send({type: 'documentDirty', uri: 'file:///w/a.ts', dirty: true});
+  send({type: 'documentSaved', uri: 'file:///w/a.ts'});
+  expect(calls.map(c => [c.method, c.args[1]])).toEqual([['$acceptDirtyStateChanged', true], ['$acceptModelSaved', undefined]]);
+});
+
+describe('MainThreadDocuments', () => {
+  test('opening an unopened file reads it through the document mirror and answers its uri', () => {
+    const {h} = setup();
+    const uri = h['MainThreadDocuments.$tryOpenDocument']({scheme: 'file', path: '/w/a.ts'});
+    expect(mockFeatures.openDocument).toHaveBeenCalledWith(expect.anything(), 'file:///w/a.ts');
+    expect(uri.toString()).toBe('file:///w/a.ts');
+  });
+
+  test('opening an unreadable file or another scheme throws a clear error', () => {
+    const {h} = setup();
+    expect(() => h['MainThreadDocuments.$tryOpenDocument']({scheme: 'file', path: '/w/missing.ts'})).toThrow('Cannot open /w/missing.ts');
+    expect(() => h['MainThreadDocuments.$tryOpenDocument']({scheme: 'git', path: '/w/a.ts'})).toThrow('the git scheme is not supported yet');
+  });
+
+  test('a created document is untitled, numbered, and carries the language and content', () => {
+    const {h} = setup();
+    const first = h['MainThreadDocuments.$tryCreateDocument']({language: 'python', content: 'x = 1'});
+    const second = h['MainThreadDocuments.$tryCreateDocument']();
+    expect(first.toString()).toBe('untitled:Untitled-1');
+    expect(second.toString()).toBe('untitled:Untitled-2');
+    expect(mockFeatures.syncDocument).toHaveBeenNthCalledWith(1, expect.anything(), 'untitled:Untitled-1', 'x = 1', undefined, 'python');
+  });
+
+  test('saving asks the app and answers false when it fails', async () => {
+    const {h, ask} = setup();
+    await expect(h['MainThreadDocuments.$trySaveDocument']({scheme: 'file', path: '/w/a.ts'})).resolves.toBe(true);
+    expect(ask).toHaveBeenCalledWith('saveDocument', {uri: 'file:///w/a.ts'}, 10_000);
+    ask.mockRejectedValueOnce(new Error('no tab'));
+    await expect(h['MainThreadDocuments.$trySaveDocument']({scheme: 'file', path: '/w/a.ts'})).resolves.toBe(false);
+  });
+});
+
+describe('MainThreadTextEditors', () => {
+  const edit = (line: number, text: string | null) => ({range: {startLineNumber: line, startColumn: 1, endLineNumber: line, endColumn: 3}, text});
+
+  test('applying edits asks the app with 1-based ranges for the shown document', async () => {
+    const {h, send, ask} = setup();
+    send({type: 'editor', uri: 'file:///w/a.ts'});
+    await expect(h['MainThreadTextEditors.$tryApplyEdits']('brcode-editor-1', 3, [edit(2, 'x'), edit(5, null)], {})).resolves.toBe(true);
+    expect(ask).toHaveBeenCalledWith('applyEdits', {uri: 'file:///w/a.ts', edits: [{range: range(2, 1, 2, 3), text: 'x'}, {range: range(5, 1, 5, 3), text: ''}]}, 10_000);
+    expect(mockFeatures.syncDocument).toHaveBeenLastCalledWith(expect.anything(), 'file:///w/a.ts', 'ab\nx\nab\nab\n');
+  });
+
+  test('applying edits answers false without an editor, for another id, or when the app refuses', async () => {
+    const {h, send, ask} = setup();
+    await expect(h['MainThreadTextEditors.$tryApplyEdits']('brcode-editor-1', 1, [edit(1, 'x')], {})).resolves.toBe(false);
+    send({type: 'editor', uri: 'file:///w/a.ts'});
+    await expect(h['MainThreadTextEditors.$tryApplyEdits']('other', 1, [edit(1, 'x')], {})).resolves.toBe(false);
+    ask.mockResolvedValueOnce(false);
+    await expect(h['MainThreadTextEditors.$tryApplyEdits']('brcode-editor-1', 1, [edit(1, 'x')], {})).resolves.toBe(false);
+  });
+
+  test('a snippet is inserted as plain text at every selection', async () => {
+    const {h, send, ask} = setup();
+    send({type: 'editor', uri: 'file:///w/a.ts'});
+    await h['MainThreadTextEditors.$tryInsertSnippet']('brcode-editor-1', 1, 'for ($1 of ${2:items}) {\n  $0\n}${3}', [edit(1, '').range], {});
+    expect(ask.mock.calls[0][1]).toMatchObject({edits: [{text: 'for ( of items) {\n  \n}'}]});
+  });
+
+  test('selections and reveals go to setSelection', async () => {
+    const {h, send, ask} = setup();
+    send({type: 'editor', uri: 'file:///w/a.ts'});
+    await h['MainThreadTextEditors.$trySetSelections']('brcode-editor-1', [{selectionStartLineNumber: 4, selectionStartColumn: 9, positionLineNumber: 2, positionColumn: 1}]);
+    await h['MainThreadTextEditors.$tryRevealRange']('brcode-editor-1', edit(7, '').range, 0);
+    expect(ask).toHaveBeenNthCalledWith(1, 'setSelection', {uri: 'file:///w/a.ts', selection: range(2, 1, 4, 9), reveal: false}, 10_000);
+    expect(ask).toHaveBeenNthCalledWith(2, 'setSelection', {uri: 'file:///w/a.ts', selection: range(7, 1, 7, 3), reveal: true}, 10_000);
+  });
+
+  test('showing a document answers the editor id once the editor message for it arrives', async () => {
+    const {h, send, ask} = setup();
+    const shown = h['MainThreadTextEditors.$tryShowTextDocument']({scheme: 'file', path: '/w/a.ts'}, {selection: edit(3, '').range, preserveFocus: true});
+    expect(ask).toHaveBeenCalledWith('showDocument', {uri: 'file:///w/a.ts', selection: range(3, 1, 3, 3), preserveFocus: true}, 60_000);
+    await Promise.resolve();
+    await Promise.resolve();
+    send({type: 'editor', uri: 'file:///w/a.ts'});
+    await expect(shown).resolves.toBe('brcode-editor-1');
+  });
+
+  test('showing a document answers undefined when no editor arrives within 5 s', async () => {
+    jest.useFakeTimers();
+    try {
+      const {h} = setup();
+      const shown = h['MainThreadTextEditors.$tryShowTextDocument']({scheme: 'file', path: '/w/a.ts'}, {});
+      await jest.advanceTimersByTimeAsync(5_000);
+      await expect(shown).resolves.toBeUndefined();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('decorations and options answer undefined', () => {
+    const {h} = setup();
+    expect(h['MainThreadTextEditors.$trySetDecorations']('brcode-editor-1', 'k', [])).toBeUndefined();
+    expect(h['MainThreadTextEditors.$trySetOptions']('brcode-editor-1', {})).toBeUndefined();
+  });
+});

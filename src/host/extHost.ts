@@ -131,6 +131,10 @@ export function syncExtHostDocument(uri: string, text: string, versionId: number
   getServices().get(IExtHostService).syncDocument(uri, text, versionId);
 }
 
+export function sendEditorEvent(event: {type: string} & Record<string, unknown>): void {
+  getServices().get(IExtHostService).sendEditorEvent(event);
+}
+
 export function setExtHostSpawn(spawn: ExtHostSpawnAdapter | undefined): void {
   getServices().get(IExtHostService).setSpawn(spawn);
 }
@@ -138,6 +142,9 @@ export function setExtHostSpawn(spawn: ExtHostSpawnAdapter | undefined): void {
 export function isNoopActivated(): boolean {
   return getServices().get(IExtHostService).isNoopActivated();
 }
+
+// Lazy: editors pulls the file and workspace TurboModules, which a plain extHost import must not need.
+const editors = () => require('./editors') as typeof import('./editors');
 
 /** Route sidecar diagnostics/output onto Host marker and output services. */
 export function wireExtHostSidecar(): void {
@@ -165,6 +172,10 @@ export function wireExtHostSidecar(): void {
   service.setHostRequestHandler('showMessage', args => showMessage(args));
   service.setHostRequestHandler('workbenchCommand', args => workbenchCommand(args));
   service.setHostRequestHandler('setContext', args => setContextRequest(args));
+  service.setHostRequestHandler('showDocument', args => editors().showDocumentRequest(args));
+  service.setHostRequestHandler('applyEdits', args => editors().applyEditsRequest(args));
+  service.setHostRequestHandler('setSelection', args => editors().setSelectionRequest(args));
+  service.setHostRequestHandler('saveDocument', args => editors().saveDocumentRequest(args));
 }
 
 /** KTD27: rescan in the running host through $deltaExtensions; false when it is not ready. */

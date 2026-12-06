@@ -99,6 +99,8 @@ export interface IExtHostService {
   invokeMainThread(name: string, args?: unknown): Promise<unknown>;
   /** Pushes a buffer to the sidecar's document mirror (KTD9); dropped while not ready. */
   syncDocument(uri: string, text: string, versionId: number): void;
+  /** Pushes one editor-model event (A1: editor, documentClosed, documentDirty, documentSaved); dropped while not ready. */
+  sendEditorEvent(event: {type: string} & Record<string, unknown>): void;
   setSpawn(spawn: ExtHostSpawnAdapter | undefined): void;
   setHooks(hooks: SidecarHooks | undefined): void;
   setHostRequestHandler(name: string, handler: HostRequestHandler | undefined): void;
@@ -207,6 +209,12 @@ class ExtHostSupervisor implements IExtHostService {
   syncDocument(uri: string, text: string, versionId: number): void {
     if (this.state === 'ready') {
       this.child?.write?.(JSON.stringify({type: 'document', uri, text, versionId}) + '\n');
+    }
+  }
+
+  sendEditorEvent(event: {type: string} & Record<string, unknown>): void {
+    if (this.state === 'ready') {
+      this.child?.write?.(JSON.stringify(event) + '\n');
     }
   }
 
