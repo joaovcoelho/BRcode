@@ -273,7 +273,7 @@ int main(void) {
       fprintf(stderr, "FAIL /proc/version: %s", out);
       fails++;
     }
-    const char *same[] = {"/proc/meminfo", "/proc/self/stat", "/proc/stat2", "/proc/", "/etc/hosts", "proc/stat", "/"};
+    const char *same[] = {"/proc/meminfo", "/proc/self/stat", "/proc/stat2", "/proc/", "/etc/hosts", "proc/stat", "/", "stat"};
     for (size_t i = 0; i < sizeof(same) / sizeof(same[0]); i++) {
       if (brcode_vproc_path(same[i], out, sizeof out) != same[i]) {
         fprintf(stderr, "FAIL vproc changed %s\n", same[i]);
@@ -292,6 +292,15 @@ int main(void) {
         fails++;
       }
       if (f) fclose(f);
+    }
+    char here[4096];
+    if (getcwd(here, sizeof here) && chdir("/proc") == 0) {
+      snprintf(w, sizeof w, "%s/run/vproc/stat", files);
+      if (strcmp(brcode_vproc_path("stat", out, sizeof out), w) != 0) {
+        fprintf(stderr, "FAIL vproc bare stat in /proc was not swapped\n");
+        fails++;
+      }
+      if (chdir(here) != 0) fails++;
     }
     unsetenv("BRCODE_FILES");
     if (brcode_vproc_path(swapped[0], out, sizeof out) != swapped[0]) {

@@ -198,9 +198,19 @@ __attribute__((noinline)) static const char *brcode_vproc_open(size_t which, con
 /* Only string calls run for other paths: musl's loader maps paths before it is relocated or has TLS. */
 const char *brcode_vproc_path(const char *path, char *buf, size_t size) {
 #ifdef __linux__
-  if (!path || strncmp(path, "/proc/", 6) != 0) return path;
-  for (size_t i = 0; i < BRCODE_VPROC_COUNT; i++)
-    if (strcmp(path, brcode_vproc_files[i]) == 0) return brcode_vproc_open(i, path, buf, size);
+  if (!path) return path;
+  if (strncmp(path, "/proc/", 6) == 0) {
+    for (size_t i = 0; i < BRCODE_VPROC_COUNT; i++)
+      if (strcmp(path, brcode_vproc_files[i]) == 0) return brcode_vproc_open(i, path, buf, size);
+    return path;
+  }
+  /* busybox top does chdir("/proc") and then opens "stat": getcwd runs only for these four bare names. */
+  for (size_t i = 0; i < BRCODE_VPROC_COUNT; i++) {
+    if (strcmp(path, brcode_vproc_files[i] + 6) != 0) continue;
+    char cwd[8];
+    if (getcwd(cwd, sizeof cwd) && strcmp(cwd, "/proc") == 0) return brcode_vproc_open(i, brcode_vproc_files[i], buf, size);
+    return path;
+  }
 #else
   (void)buf;
   (void)size;
