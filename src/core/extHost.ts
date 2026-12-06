@@ -81,6 +81,7 @@ const RPC_METHODS = new Set([
   'disposeWebviewPanel',
   'fallbackInventory',
   'terminalEnv',
+  'handleExternalUri',
 ]);
 
 const RPC_TIMEOUT_MS = 2000;
