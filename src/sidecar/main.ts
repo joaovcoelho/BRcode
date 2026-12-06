@@ -52,7 +52,7 @@ import {authHandlers} from './auth.js';
 import {type SettingsConfigurationService, updateExtensionSettings} from './configuration.js';
 import {watchWorkspaceFolder} from './fileWatcher.js';
 import {activationEventsOf, contributedCommands, scanExtensions} from './extensions.js';
-import {editorHandlers, isEditorMessage, onEditorMessage} from './editors.js';
+import {editorHandlers, isEditorMessage, onEditorMessage, startTabs} from './editors.js';
 import {featureHandlers, isFeatureRequest, isMirrored, languageCommands, learnLanguages, mirroredText, openLanguages, provide, syncDocument} from './features.js';
 import {createHostRequests} from './hostRequest.js';
 import {IBulkEditService} from '../../vendor/vscode/src/vs/editor/browser/services/bulkEditService.js';
@@ -213,6 +213,7 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
     {id: workspaceId, name, folders: [{uri: URI.file(dto.posixRoot).toJSON(), name, index: 0}]},
     dto.trusted,
   );
+  startTabs(r);
   return r;
 }
 
