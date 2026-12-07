@@ -302,6 +302,19 @@ static _Noreturn void jump_to(uintptr_t entry, void *sp) {
   __builtin_unreachable();
 }
 
+/* A glibc loader would load our bionic preload (NEEDED libdl.so) and search the app's bionic lib dir.
+ * shortcut: glibc programs then exec without the hook, so their children hit W^X; fix with a glibc preload if A8 is a go. */
+static char **glibc_env(char **envp) {
+  size_t n = 0;
+  while (envp[n]) n++;
+  char **out = calloc(n + 1, sizeof(char *));
+  if (!out) die("out of memory");
+  size_t k = 0;
+  for (size_t i = 0; i < n; i++)
+    if (strncmp(envp[i], "LD_PRELOAD=", 11) != 0 && strncmp(envp[i], "LD_LIBRARY_PATH=", 16) != 0) out[k++] = envp[i];
+  return out;
+}
+
 int main(int argc, char **argv, char **envp) {
   (void)argc;
   page_size = sysconf(_SC_PAGESIZE);
@@ -377,6 +390,8 @@ int main(int argc, char **argv, char **envp) {
   if (getenv("BREXEC_DEBUG")) {
     fprintf(stderr, "brexec: patched %zu of %zu openat sites\n", patched_openat, found_openat);
   }
+  const char *base = strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
+  if (strncmp(base, "ld-linux-", 9) == 0) envp = glibc_env(envp);
   void *sp = build_stack(&eh, bias, phdr_addr, path, child_argv, envp);
   close(fd);
   reset_signals_like_exec();
