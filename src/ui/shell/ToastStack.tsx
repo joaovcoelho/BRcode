@@ -4,7 +4,10 @@
  * See LICENSE file in the project root for details.
  */
 
+import { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import type { ChromeTokens } from '../../host/themes';
+import { useChrome, type Chrome } from './useChrome';
 
 type Props = {
   toasts: string[];
@@ -13,6 +16,8 @@ type Props = {
 
 /** Oldest on top, newest at the bottom; the newest carries the `status-toast` test id. */
 export function ToastStack({ toasts, onDismiss }: Props) {
+  const { tokens, z, tap } = useChrome();
+  const styles = useMemo(() => makeStyles(tokens, z, tap), [tokens, z, tap]);
   if (!toasts.length) {
     return null;
   }
@@ -35,18 +40,19 @@ export function ToastStack({ toasts, onDismiss }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
-  stack: { position: 'absolute', top: 8, left: 12, right: 12, gap: 6 },
-  toast: {
-    minHeight: 44,
-    justifyContent: 'center',
-    backgroundColor: '#252526',
-    borderLeftWidth: 3,
-    borderLeftColor: '#007acc',
-    borderRadius: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    elevation: 6,
-  },
-  text: { color: '#fff' },
-});
+const makeStyles = (tokens: ChromeTokens, z: Chrome['z'], tap: number) =>
+  StyleSheet.create({
+    stack: { position: 'absolute', top: z(8), left: z(12), right: z(12), gap: z(6) },
+    toast: {
+      minHeight: tap,
+      justifyContent: 'center',
+      backgroundColor: tokens.toastBg,
+      borderLeftWidth: 3,
+      borderLeftColor: tokens.accent,
+      borderRadius: 4,
+      paddingHorizontal: z(12),
+      paddingVertical: z(10),
+      elevation: 6,
+    },
+    text: { color: tokens.fg, fontSize: z(14) },
+  });

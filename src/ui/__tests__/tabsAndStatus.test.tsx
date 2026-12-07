@@ -7,7 +7,7 @@
 import {ScrollView, StyleSheet, Text} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import ReactTestRenderer from 'react-test-renderer';
-import {chromeTokens} from '../../host/themes';
+import {chromeTokens, LIGHT_TOKENS} from '../../host/themes';
 import {useStatusEntries} from '../../services/statusEntries';
 import {EditorArea} from '../shell/EditorArea';
 import {StatusBar} from '../shell/StatusBar';
@@ -282,6 +282,14 @@ describe('status bar', () => {
     const scrolls = tree.root.findAllByType(ScrollView);
     expect(scrolls).toHaveLength(1);
     expect(scrolls[0].props.horizontal).toBe(true);
+  });
+
+  test('the bar paints with its tokens and grows with window.zoomLevel', () => {
+    mockConfig['window.zoomLevel'] = 2;
+    const tree = render(bar({tokens: LIGHT_TOKENS}));
+    expect(tree.root.findByProps({testID: 'part-status'}).props.style).toEqual(
+      expect.objectContaining({backgroundColor: LIGHT_TOKENS.status, minHeight: 35}),
+    );
   });
 
   test('built-in items run their command on tap', () => {

@@ -4,7 +4,7 @@
  * See LICENSE file for details.
  */
 
-import React, {useRef} from 'react';
+import React, {useMemo, useRef} from 'react';
 import {
   ScrollView,
   StyleSheet,
@@ -14,6 +14,20 @@ import {
   type ScrollViewInstance,
 } from 'react-native';
 import BRTerminalView from '../../specs/BRTerminalViewNativeComponent';
+import {readSetting, useChrome} from './shell/useChrome';
+
+const DEFAULT_FONT_SIZE = 14;
+const MIN_FONT_SIZE = 6;
+const MAX_FONT_SIZE = 100;
+
+/** terminal.integrated.fontSize, clamped to VS Code's range. */
+export function terminalFontSize(): number {
+  const size = readSetting('terminal.integrated.fontSize');
+  if (typeof size !== 'number' || !Number.isFinite(size)) {
+    return DEFAULT_FONT_SIZE;
+  }
+  return Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, Math.round(size)));
+}
 
 /**
  * Line mode: rendered terminal text, selectable, follows output unless the user scrolled up (KTD6).
@@ -32,6 +46,9 @@ export function TerminalView({
   ctrlArmed?: boolean;
   onCtrlUsed?: () => void;
 }) {
+  const {tokens, z} = useChrome();
+  const fontSize = z(terminalFontSize());
+  const textStyle = useMemo(() => ({color: tokens.terminalFg, fontSize}), [tokens, fontSize]);
   const scroll = useRef<ScrollViewInstance>(null);
   const following = useRef(true);
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -63,7 +80,7 @@ export function TerminalView({
         }
       }}
     >
-      <Text testID="term-text" selectable style={styles.text}>
+      <Text testID="term-text" selectable style={[styles.text, textStyle]}>
         {text}
       </Text>
     </ScrollView>
@@ -74,5 +91,5 @@ const styles = StyleSheet.create({
   log: {flex: 1, paddingHorizontal: 12},
   // TerminalView draws from x = 0 and ignores padding.
   native: {flex: 1, marginHorizontal: 6},
-  text: {color: '#ccc', fontFamily: 'monospace', fontSize: 13},
+  text: {fontFamily: 'monospace'},
 });

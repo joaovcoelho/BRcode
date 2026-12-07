@@ -8,19 +8,22 @@ import {Pressable, StyleSheet, Text} from 'react-native';
 import {BUILTIN_STATUS_ITEMS, useStatusEntries} from '../../services/statusEntries';
 import {Icon} from '../Icon';
 import {CardModal} from '../overlays/CardModal';
-import {shared} from './styles';
+import {useShared} from './styles';
+import {useChrome} from './useChrome';
 import {useHiddenStatusItems} from './useStatusHidden';
 
 /** Checklist of every status bar item; a checked item shows. */
 export function StatusItemsDialog({visible, onClose}: {visible: boolean; onClose: () => void}) {
   const {hidden, setItemHidden} = useHiddenStatusItems();
+  const shared = useShared();
+  const {z} = useChrome();
   const extension = useStatusEntries(s => s.entries);
   const rows = [
     ...BUILTIN_STATUS_ITEMS,
     ...Object.values(extension).map(e => ({id: e.id, label: e.name || e.text})),
   ];
   return (
-    <CardModal visible={visible} onClose={onClose} title="Status Bar Items">
+    <CardModal themed visible={visible} onClose={onClose} title="Status Bar Items">
       {rows.map(row => {
         const shown = !hidden.includes(row.id);
         return (
@@ -32,7 +35,7 @@ export function StatusItemsDialog({visible, onClose}: {visible: boolean; onClose
             accessibilityLabel={row.label}
             accessibilityState={{checked: shown}}>
             <Text style={shared.menuLabel}>{row.label}</Text>
-            {shown ? <Icon name="check" size={18} /> : null}
+            {shown ? <Icon name="check" size={z(18)} /> : null}
           </Pressable>
         );
       })}

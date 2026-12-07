@@ -5,13 +5,11 @@
  */
 
 import { useState, type ComponentProps, type RefObject } from 'react';
-import { useColorScheme } from 'react-native';
 import { getConfiguration, updateConfiguration } from '../../host/configuration';
-import { DEFAULT_COLOR_THEME, resolveColorTheme } from '../../host/themes';
 import { checkForUpdates } from '../../host/updates';
 import type { MonacoHandle } from '../MonacoEditor';
 import type { SettingsView } from '../SettingsView';
-import { useConfigVersion } from './useConfigVersion';
+import { useChrome } from './useChrome';
 
 const MIN_FONT = 6;
 const MAX_FONT = 40;
@@ -34,16 +32,8 @@ function editorFontFromConfig(): number {
 
 /** Editor font size and the effective color theme, plus the Settings page and Licenses dialog state. */
 export function useSettings(monaco: RefObject<MonacoHandle | null>, onEditSettingsJson: () => void) {
-  useConfigVersion();
-  const scheme = useColorScheme();
+  const { themeId } = useChrome();
   const fontSize = editorFontFromConfig();
-  const configured = read('workbench.colorTheme');
-  const autoDetect = read('window.autoDetectColorScheme');
-  const themeId = resolveColorTheme(
-    autoDetect !== false,
-    scheme,
-    typeof configured === 'string' && configured ? configured : DEFAULT_COLOR_THEME,
-  );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [licensesOpen, setLicensesOpen] = useState(false);
 

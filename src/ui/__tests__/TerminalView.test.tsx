@@ -4,10 +4,11 @@
  * See LICENSE file in the project root for details.
  */
 
+import {StyleSheet} from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 
 jest.mock('../../host/pty', () => ({resize: jest.fn(() => Promise.resolve())}));
-jest.mock('../../host/configuration', () => ({getConfiguration: jest.fn()}));
+jest.mock('../../host/configuration', () => ({getConfiguration: jest.fn(), onConfigurationChange: () => () => undefined}));
 jest.mock('../../host/workspace', () => ({getWorkspaceIdentity: jest.fn()}));
 jest.mock('../../host/mirror', () => ({syncPosix: jest.fn()}));
 jest.mock('../../host/files', () => ({FileError: class extends Error {}}));
@@ -44,6 +45,23 @@ test('line mode renders the text; a native session id renders BRTerminalView bou
   host.props.onCtrlUsed();
   expect(onCtrlUsed).toHaveBeenCalledTimes(1);
   expect(native.root.findAllByProps({testID: 'term-text'})).toHaveLength(0);
+});
+
+test('the line-mode font follows terminal.integrated.fontSize and window.zoomLevel', () => {
+  const fontOf = () => {
+    const style = render(<TerminalView text="$" />).root.findByProps({testID: 'term-text'}).props.style;
+    return StyleSheet.flatten(style).fontSize;
+  };
+  const settings: {[key: string]: unknown} = {};
+  config.mockImplementation((key: string) => settings[key]);
+  expect(fontOf()).toBe(14);
+  settings['terminal.integrated.fontSize'] = 20;
+  expect(fontOf()).toBe(20);
+  settings['terminal.integrated.fontSize'] = 2;
+  expect(fontOf()).toBe(6);
+  settings['terminal.integrated.fontSize'] = 20;
+  settings['window.zoomLevel'] = 1;
+  expect(fontOf()).toBe(24);
 });
 
 test('the renderer setting defaults to native; native skips the JS resize estimate', async () => {

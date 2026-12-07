@@ -4,8 +4,9 @@
  * See LICENSE file in the project root for details.
  */
 
-import {useRef} from 'react';
-import {Pressable, StyleSheet, Text, type GestureResponderEvent, type HostInstance} from 'react-native';
+import {useMemo, useRef} from 'react';
+import {Pressable, Text, type GestureResponderEvent, type HostInstance} from 'react-native';
+import {useChrome} from './useChrome';
 
 type Props = {
   label: string;
@@ -22,6 +23,8 @@ const none = () => undefined;
 export function StatusItem({label, text, color, onPress, onMenu}: Props) {
   const ref = useRef<HostInstance>(null);
   const openMenu = (e?: GestureResponderEvent) => onMenu(ref.current, e?.nativeEvent?.pageX);
+  const {tokens, z} = useChrome();
+  const textStyle = useMemo(() => ({color: tokens.statusFg, fontSize: z(12)}), [tokens, z]);
   return (
     <Pressable
       ref={ref}
@@ -32,11 +35,9 @@ export function StatusItem({label, text, color, onPress, onMenu}: Props) {
       hitSlop={{top: 10, bottom: 10, left: 6, right: 6}}
       onPress={onPress ?? none}
       onLongPress={openMenu}>
-      <Text numberOfLines={1} style={[styles.text, color ? {color} : null]}>
+      <Text numberOfLines={1} style={[textStyle, color ? {color} : null]}>
         {text}
       </Text>
     </Pressable>
   );
 }
-
-const styles = StyleSheet.create({text: {color: '#fff', fontSize: 12}});

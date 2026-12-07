@@ -4,21 +4,39 @@
  * See LICENSE file in the project root for details.
  */
 
-import {chromeTokens, COLOR_THEME_IDS, DEFAULT_COLOR_THEME, LIGHT_COLOR_THEME, resolveColorTheme} from '../themes';
+import {
+  chromeTokens,
+  COLOR_THEME_IDS,
+  DARK_TOKENS,
+  DEFAULT_COLOR_THEME,
+  LIGHT_COLOR_THEME,
+  LIGHT_TOKENS,
+  resolveColorTheme,
+} from '../themes';
 
 test('default chrome tokens stay VS Code dark until a theme says otherwise', () => {
   expect(DEFAULT_COLOR_THEME).toBe('Default Dark Modern');
-  const dark = {
-    bg: '#1e1e1e',
-    accent: '#007acc',
-    sidebar: '#252526',
-    activity: '#333333',
-    status: '#007acc',
-  };
-  expect(chromeTokens()).toEqual(dark);
-  expect(chromeTokens('Default Dark Modern')).toEqual(dark);
-  expect(chromeTokens('Default Dark+')).toEqual(dark);
-  expect(chromeTokens('unknown')).toEqual(dark);
+  expect(DARK_TOKENS).toEqual(
+    expect.objectContaining({
+      bg: '#1e1e1e',
+      accent: '#007acc',
+      sidebar: '#252526',
+      activity: '#333333',
+      status: '#007acc',
+    }),
+  );
+  expect(chromeTokens()).toBe(DARK_TOKENS);
+  expect(chromeTokens('Default Dark Modern')).toBe(DARK_TOKENS);
+  expect(chromeTokens('Default Dark+')).toBe(DARK_TOKENS);
+  expect(chromeTokens('unknown')).toBe(DARK_TOKENS);
+});
+
+test('light themes resolve to the light token set, which has the same keys as the dark one', () => {
+  expect(chromeTokens('Default Light Modern')).toBe(LIGHT_TOKENS);
+  expect(chromeTokens('Default Light+')).toBe(LIGHT_TOKENS);
+  expect(Object.keys(LIGHT_TOKENS).sort()).toEqual(Object.keys(DARK_TOKENS).sort());
+  expect(LIGHT_TOKENS.bg).not.toBe(DARK_TOKENS.bg);
+  expect(LIGHT_TOKENS.sidebar).toBe('#F8F8F8');
 });
 
 describe('resolveColorTheme', () => {
@@ -26,6 +44,12 @@ describe('resolveColorTheme', () => {
     expect(resolveColorTheme(true, 'light', 'Default Dark+')).toBe('Default Light Modern');
     expect(resolveColorTheme(true, 'dark', 'Default Dark+')).toBe('Default Dark Modern');
     expect(resolveColorTheme(true, null, 'Default Dark+')).toBe('Default Dark Modern');
+  });
+
+  test('auto detect with a light OS scheme and a configured light theme both give the light tokens', () => {
+    expect(chromeTokens(resolveColorTheme(true, 'light', 'Default Dark+'))).toBe(LIGHT_TOKENS);
+    expect(chromeTokens(resolveColorTheme(false, 'dark', 'Default Light Modern'))).toBe(LIGHT_TOKENS);
+    expect(chromeTokens(resolveColorTheme(true, 'dark', 'Default Light Modern'))).toBe(DARK_TOKENS);
   });
 
   test('auto detect off applies workbench.colorTheme whatever the OS says', () => {

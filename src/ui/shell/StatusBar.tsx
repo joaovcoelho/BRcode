@@ -4,6 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
+import { useMemo } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import type { ChromeTokens } from '../../host/themes';
 import { SHOW_PALETTE_COMMAND_ID } from '../../host/workbench';
@@ -14,6 +15,7 @@ import { StatusEntries } from '../StatusEntries';
 import { SyncStatus } from '../SyncStatus';
 import { PopupMenu, useAnchoredMenu } from './PopupMenu';
 import { StatusItem } from './StatusItem';
+import { useChrome, type Chrome } from './useChrome';
 import { useHiddenStatusItems } from './useStatusHidden';
 
 type Props = {
@@ -34,6 +36,8 @@ type BuiltinId = (typeof BUILTIN_STATUS_ITEMS)[number]['id'];
 export function StatusBar({ tokens, hasFile, line, col, dirty, wrapOn, fontSize, lang, branch, onCommand }: Props) {
   const { hidden, setItemHidden } = useHiddenStatusItems();
   const menu = useAnchoredMenu();
+  const { z } = useChrome();
+  const styles = useMemo(() => makeStyles(tokens, z), [tokens, z]);
   const builtin: Array<{ id: BuiltinId; text: string; show: boolean; command?: [label: string, id: string] }> = [
     { id: 'brcode.position', text: `Ln ${line}, Col ${col}`, show: hasFile, command: ['Go to Line', 'workbench.action.gotoLine'] },
     { id: 'brcode.saved', text: dirty ? 'Modified' : 'Saved', show: hasFile },
@@ -66,7 +70,7 @@ export function StatusBar({ tokens, hasFile, line, col, dirty, wrapOn, fontSize,
   };
   const entries = { hidden, openMenu: menu.open, onHide: (id: string) => setItemHidden(id, true) };
   return (
-    <View testID="part-status" style={[styles.statusBar, {backgroundColor: tokens.status}]}>
+    <View testID="part-status" style={styles.statusBar}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
         {item('brcode.position')}
         {item('brcode.saved')}
@@ -83,17 +87,18 @@ export function StatusBar({ tokens, hasFile, line, col, dirty, wrapOn, fontSize,
   );
 }
 
-const styles = StyleSheet.create({
-  statusBar: {
-    minHeight: STATUS_BAR_HEIGHT,
-    backgroundColor: '#007acc',
-  },
-  row: {
-    flexGrow: 1,
-    justifyContent: 'space-between',
-    gap: 10,
-    paddingHorizontal: 12,
-    minHeight: STATUS_BAR_HEIGHT,
-    alignItems: 'center',
-  },
-});
+const makeStyles = (tokens: ChromeTokens, z: Chrome['z']) =>
+  StyleSheet.create({
+    statusBar: {
+      minHeight: z(STATUS_BAR_HEIGHT),
+      backgroundColor: tokens.status,
+    },
+    row: {
+      flexGrow: 1,
+      justifyContent: 'space-between',
+      gap: z(10),
+      paddingHorizontal: z(12),
+      minHeight: z(STATUS_BAR_HEIGHT),
+      alignItems: 'center',
+    },
+  });

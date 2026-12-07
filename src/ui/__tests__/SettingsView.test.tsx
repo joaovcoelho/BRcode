@@ -67,9 +67,12 @@ test('search filters rows by title or id', () => {
   expect(byLabel(tree, 'files.autoSave: off')).toHaveLength(0);
 });
 
-test('rows nothing reads yet are hidden', () => {
-  expect(filterSettings('terminal.integrated')).toHaveLength(0);
-  expect(filterSettings('zoom')).toHaveLength(0);
+test('the zoom and terminal font rows are listed and rendered', () => {
+  expect(filterSettings('terminal.integrated')).toHaveLength(1);
+  expect(filterSettings('zoom')).toHaveLength(1);
+  const tree = render();
+  expect(byLabel(tree, 'Increase window.zoomLevel')).toHaveLength(1);
+  expect(byLabel(tree, 'Increase terminal.integrated.fontSize')).toHaveLength(1);
   expect(filterSettings('autosave')).toHaveLength(1);
   expect(filterSettings('auto save')).toHaveLength(1);
 });

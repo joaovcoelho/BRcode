@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-import { useRef, type RefObject } from 'react';
+import { useMemo, useRef, type RefObject } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEvent, type HostInstance } from 'react-native';
 import type { ChromeTokens } from '../../host/themes';
 import type { ExtWebviewDTO } from '../../host/extWebviews';
@@ -20,11 +20,12 @@ import { MonacoEditor, type MonacoHandle } from '../MonacoEditor';
 import { SyncConflictToast } from '../SyncStatus';
 import type { Tab } from '../useEditorTabs';
 import { WelcomeEditor } from '../WelcomeEditor';
-import { shared } from './styles';
+import { useShared } from './styles';
 import { PopupMenu, useAnchoredMenu, type MenuItem } from './PopupMenu';
 import { middleEllipsis, tabLabels } from './tabLabels';
 import { tabKind, tabMenuItems } from './tabMenu';
 import { ToastStack } from './ToastStack';
+import { useChrome, type Chrome } from './useChrome';
 
 type Props = {
   tokens: ChromeTokens;
@@ -118,6 +119,9 @@ export function EditorArea({
   onOpenConflict,
 }: Props) {
   const menu = useAnchoredMenu();
+  const { z, tap } = useChrome();
+  const shared = useShared();
+  const styles = useMemo(() => makeStyles(tokens, z, tap), [tokens, z, tap]);
   const tabRefs = useRef<Record<string, HostInstance | null>>({});
   const labels = tabLabels(tabs);
   const isDirty = (uri: string) => (uri === selectedUri ? dirty : !!dirtyBuffers[uri]);
@@ -149,7 +153,7 @@ export function EditorArea({
   return (
     <View testID="part-editor" style={styles.editorCol}>
       {tabs.length || diffName || webviewPanels.length || openViews.length ? (
-        <ScrollView horizontal style={[styles.tabBar, {backgroundColor: tokens.sidebar}]} contentContainerStyle={styles.tabRow}>
+        <ScrollView horizontal style={styles.tabBar} contentContainerStyle={styles.tabRow}>
           {/* First, so the transient tab is on screen however many tabs are open. */}
           {diffName ? (
             <View ref={tabRef('diff')} style={[styles.tab, styles.tabActive]}>
@@ -159,7 +163,7 @@ export function EditorArea({
                 </Text>
               </Pressable>
               <Pressable onPress={onCloseDiff} accessibilityLabel={`Close ${diffName}`} style={styles.tabClose}>
-                <Icon name="close" size={16} color="#888888" />
+                <Icon name="close" size={z(16)} color={tokens.iconMuted} />
               </Pressable>
             </View>
           ) : null}
@@ -179,7 +183,7 @@ export function EditorArea({
                 accessibilityLabel={`Close ${p.title}`}
                 style={styles.tabClose}
               >
-                <Icon name="close" size={16} color="#888888" />
+                <Icon name="close" size={z(16)} color={tokens.iconMuted} />
               </Pressable>
             </View>
           ))}
@@ -196,7 +200,7 @@ export function EditorArea({
                 </Text>
               </Pressable>
               <Pressable onPress={() => onCloseView(v.viewType)} accessibilityLabel={`Close ${v.title}`} style={styles.tabClose}>
-                <Icon name="close" size={16} color="#888888" />
+                <Icon name="close" size={z(16)} color={tokens.iconMuted} />
               </Pressable>
             </View>
           ))}
@@ -224,7 +228,7 @@ export function EditorArea({
                   accessibilityLabel={`Close ${closeName}`}
                   style={styles.tabClose}
                 >
-                  <Icon name="close" size={16} color="#888888" />
+                  <Icon name="close" size={z(16)} color={tokens.iconMuted} />
                 </Pressable>
               </View>
             );
@@ -300,48 +304,50 @@ export function EditorArea({
   );
 }
 
-const styles = StyleSheet.create({
-  editorCol: { flex: 1, minWidth: 0 },
-  banner: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    backgroundColor: '#5a3e00',
-  },
-  bannerText: { color: '#fff', flexBasis: '100%' },
-  bannerBtn: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, backgroundColor: '#007acc' },
-  bannerBtnLabel: { color: '#fff', fontWeight: '600' },
-  editor: { flex: 1, minWidth: 0 },
-  viewShown: { flex: 1 },
-  viewHidden: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0 },
-  tabBar: {
-    maxHeight: 40,
-    backgroundColor: '#252526',
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#111',
-  },
-  tabRow: { alignItems: 'center', paddingHorizontal: 4 },
-  tab: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: 36,
-    paddingLeft: 10,
-    marginRight: 4,
-    backgroundColor: '#2d2d2d',
-    borderRadius: 4,
-  },
-  tabActive: {
-    backgroundColor: '#1e1e1e',
-    borderColor: '#007acc',
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  tabHit: { maxWidth: 140, minHeight: 36, justifyContent: 'center' },
-  tabLabelRow: { flexDirection: 'row', alignItems: 'center' },
-  tabLabelText: { flexShrink: 1 },
-  tabLabel: { color: '#ccc', fontSize: 13 },
-  tabPinned: { fontWeight: '700' },
-  tabClose: { minWidth: 32, minHeight: 36, alignItems: 'center', justifyContent: 'center' },
-});
+const makeStyles = (tokens: ChromeTokens, z: Chrome['z'], tap: number) =>
+  StyleSheet.create({
+    editorCol: { flex: 1, minWidth: 0 },
+    banner: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      gap: z(8),
+      paddingHorizontal: z(12),
+      paddingVertical: z(6),
+      backgroundColor: tokens.bannerBg,
+    },
+    bannerText: { color: tokens.fg, flexBasis: '100%', fontSize: z(14) },
+    bannerBtn: { minHeight: tap, justifyContent: 'center', paddingHorizontal: z(12), backgroundColor: tokens.buttonBg },
+    bannerBtnLabel: { color: tokens.buttonFg, fontWeight: '600', fontSize: z(14) },
+    editor: { flex: 1, minWidth: 0 },
+    viewShown: { flex: 1 },
+    viewHidden: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0 },
+    tabBar: {
+      maxHeight: z(40),
+      backgroundColor: tokens.tabBar,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: tokens.border,
+    },
+    tabRow: { alignItems: 'center', paddingHorizontal: z(4) },
+    tab: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      minHeight: z(36),
+      paddingLeft: z(10),
+      marginRight: z(4),
+      backgroundColor: tokens.tabInactive,
+      borderColor: tokens.tabBorder,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderRadius: 4,
+    },
+    tabActive: {
+      backgroundColor: tokens.tabActive,
+      borderColor: tokens.accent,
+    },
+    tabHit: { maxWidth: z(140), minHeight: z(36), justifyContent: 'center' },
+    tabLabelRow: { flexDirection: 'row', alignItems: 'center' },
+    tabLabelText: { flexShrink: 1 },
+    tabLabel: { color: tokens.tabFg, fontSize: z(13) },
+    tabPinned: { fontWeight: '700' },
+    tabClose: { minWidth: z(32), minHeight: z(36), alignItems: 'center', justifyContent: 'center' },
+  });

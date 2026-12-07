@@ -10,6 +10,7 @@ import { getConfiguration, updateConfiguration, type Json } from '../host/config
 import { COLOR_THEME_IDS } from '../host/themes';
 import { SafeModal } from './overlays/SafeModal';
 import { onEscapeKey } from './overlays/CardModal';
+import { MAX_ZOOM_LEVEL, MIN_ZOOM_LEVEL } from './shell/useChrome';
 import { useConfigVersion } from './shell/useConfigVersion';
 
 type Control =
@@ -34,6 +35,8 @@ const SETTINGS: SettingRow[] = [
   { id: 'editor.minimap.enabled', title: 'Editor > Minimap: Enabled', control: { kind: 'switch' } },
   { id: 'workbench.colorTheme', title: 'Workbench: Color Theme', control: { kind: 'choice', options: COLOR_THEME_IDS } },
   { id: 'window.autoDetectColorScheme', title: 'Window: Auto Detect Color Scheme', control: { kind: 'switch' } },
+  { id: 'window.zoomLevel', title: 'Window: Zoom Level', control: { kind: 'stepper', min: MIN_ZOOM_LEVEL, max: MAX_ZOOM_LEVEL, step: 1 } },
+  { id: 'terminal.integrated.fontSize', title: 'Terminal > Integrated: Font Size', control: { kind: 'stepper', min: 6, max: 100, step: 1 } },
   {
     id: 'files.autoSave',
     title: 'Files: Auto Save',

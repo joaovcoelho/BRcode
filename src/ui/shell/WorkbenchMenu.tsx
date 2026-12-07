@@ -4,12 +4,15 @@
  * See LICENSE file in the project root for details.
  */
 
+import { useMemo } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import type { ChromeTokens } from '../../host/themes';
 import { Icon } from '../Icon';
 import type { IconName } from '../icons';
 import { SafeModal } from '../overlays/SafeModal';
 import { useSheet } from '../overlays/sheet';
-import { shared } from './styles';
+import { useShared } from './styles';
+import { useChrome, type Chrome } from './useChrome';
 
 type Props = {
   visible: boolean;
@@ -58,6 +61,9 @@ export function WorkbenchMenu({
     ['APP', [['Settings', onSettings], ['Status Bar Items', onStatusItems], ['Close folder', onCloseFolder]]],
   ];
   const sheet = useSheet();
+  const {tokens, z} = useChrome();
+  const shared = useShared();
+  const styles = useMemo(() => makeStyles(tokens, z), [tokens, z]);
   const run = (action: () => void) => () => {
     onClose();
     action();
@@ -71,7 +77,7 @@ export function WorkbenchMenu({
             <View style={styles.tiles}>
               {tiles.map(([label, icon, action]) => (
                 <Pressable key={label} style={styles.tile} onPress={run(action)} accessibilityRole="button" accessibilityLabel={label}>
-                  <Icon name={icon} size={22} />
+                  <Icon name={icon} size={z(22)} />
                   <Text style={styles.tileLabel}>{label}</Text>
                 </Pressable>
               ))}
@@ -93,19 +99,37 @@ export function WorkbenchMenu({
   );
 }
 
-const styles = StyleSheet.create({
-  menuScrim: {
-    flex: 1,
-    justifyContent: 'flex-start',
-    alignItems: 'flex-end',
-    paddingTop: 48,
-    paddingRight: 8,
-  },
-  menu: { backgroundColor: '#3c3c3c', minWidth: 260, borderRadius: 4, paddingVertical: 4 },
-  scroll: { flexGrow: 0 },
-  handle: { alignSelf: 'center', width: 36, height: 4, borderRadius: 2, backgroundColor: '#777', marginVertical: 8 },
-  tiles: { flexDirection: 'row', gap: 8, paddingHorizontal: 12, paddingTop: 4 },
-  tile: { flex: 1, minHeight: 64, borderRadius: 8, backgroundColor: '#505050', alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 4 },
-  tileLabel: { color: '#eee', fontSize: 12, textAlign: 'center' },
-  groupTitle: { color: '#999', fontSize: 11, fontWeight: '600', letterSpacing: 0.5, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 2 },
-});
+const makeStyles = (tokens: ChromeTokens, z: Chrome['z']) =>
+  StyleSheet.create({
+    menuScrim: {
+      flex: 1,
+      justifyContent: 'flex-start',
+      alignItems: 'flex-end',
+      paddingTop: z(48),
+      paddingRight: z(8),
+    },
+    menu: { backgroundColor: tokens.menuBg, minWidth: z(260), borderRadius: 4, paddingVertical: 4 },
+    scroll: { flexGrow: 0 },
+    handle: { alignSelf: 'center', width: 36, height: 4, borderRadius: 2, backgroundColor: tokens.handle, marginVertical: 8 },
+    tiles: { flexDirection: 'row', gap: z(8), paddingHorizontal: z(12), paddingTop: 4 },
+    tile: {
+      flex: 1,
+      minHeight: z(64),
+      borderRadius: 8,
+      backgroundColor: tokens.menuTile,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 4,
+      paddingHorizontal: 4,
+    },
+    tileLabel: { color: tokens.menuFg, fontSize: z(12), textAlign: 'center' },
+    groupTitle: {
+      color: tokens.menuTitle,
+      fontSize: z(11),
+      fontWeight: '600',
+      letterSpacing: 0.5,
+      paddingHorizontal: z(16),
+      paddingTop: z(12),
+      paddingBottom: 2,
+    },
+  });
