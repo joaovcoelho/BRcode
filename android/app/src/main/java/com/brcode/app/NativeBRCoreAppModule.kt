@@ -75,7 +75,7 @@ class NativeBRCoreAppModule(reactContext: ReactApplicationContext) :
         }
     try {
       val uri = Uri.parse(url)
-      if (inApp && (uri.scheme == "https" || uri.scheme == "http")) {
+      if (inApp && uri.scheme?.lowercase() in setOf("http", "https")) {
         // Without a Custom Tabs browser this is a plain VIEW intent to the default browser.
         CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(activity, uri)
       } else {
