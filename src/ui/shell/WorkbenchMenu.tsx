@@ -54,11 +54,12 @@ export function WorkbenchMenu({anchor, onClose, commands}: {anchor: TrayAnchor |
             {open
               ? menu.groups.map((group, i) => (
                   <Fragment key={group[0].group}>
-                    {i > 0 ? <TraySeparator /> : null}
-                    {group.map(it => (
+                    {i > 0 ? <TraySeparator nested /> : null}
+                    {group.map((it, j) => (
                       <TrayRow
                         key={it.command}
                         inset
+                        guide={{last: i === menu.groups.length - 1 && j === group.length - 1}}
                         title={it.title}
                         checked={commands.checked(it.command)}
                         disabled={!commands.enabled(it.command)}

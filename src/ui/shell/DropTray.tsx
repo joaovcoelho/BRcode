@@ -6,8 +6,10 @@
 
 import {useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {Animated, Easing, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View} from 'react-native';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import type {ChromeTokens} from '../../host/themes';
 import {Icon} from '../Icon';
+import {TreeGuides} from '../TreeGuides';
 import {SafeModal} from '../overlays/SafeModal';
 import {useShared} from './styles';
 import {useChrome} from './useChrome';
@@ -32,11 +34,11 @@ export function useTrayAnchor() {
 
 const EDGE = 8;
 
-/** Right edge under the button, inside the screen; at most down to the screen bottom. */
-export function placeTray(anchor: TrayAnchor, width: number, screen: {width: number; height: number}) {
+/** Right edge under the button, inside the screen; at most down to the top of the navigation bar. */
+export function placeTray(anchor: TrayAnchor, width: number, screen: {width: number; height: number}, bottomInset = 0) {
   const left = Math.max(EDGE, Math.min(anchor.x + anchor.width - width, screen.width - width - EDGE));
   const top = anchor.y + anchor.height;
-  return {left, top, maxHeight: Math.max(0, screen.height - top - EDGE)};
+  return {left, top, maxHeight: Math.max(0, screen.height - bottomInset - top - EDGE)};
 }
 
 /** A card that unfolds downward from the button that opened it, sized to its rows. */
@@ -52,6 +54,7 @@ export function DropTray({
   children: ReactNode;
 }) {
   const screen = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const {tokens, z} = useChrome();
   const styles = useMemo(() => makeStyles(tokens), [tokens]);
   const unfold = useRef(new Animated.Value(0)).current;
@@ -62,7 +65,7 @@ export function DropTray({
     }
   }, [anchor, unfold]);
   const width = Math.min(z(TRAY_WIDTH), screen.width - EDGE * 2);
-  const pos = anchor ? placeTray(anchor, width, screen) : null;
+  const pos = anchor ? placeTray(anchor, width, screen, insets.bottom) : null;
   return (
     <SafeModal visible={!!anchor} onRequestClose={onClose}>
       <Pressable style={styles.scrim} onPress={onClose} accessibilityRole="button" accessibilityLabel="Dismiss menu">
@@ -90,6 +93,7 @@ export function TrayRow({
   disabled,
   strong,
   inset,
+  guide,
 }: {
   title: string;
   onPress: () => void;
@@ -98,18 +102,21 @@ export function TrayRow({
   strong?: boolean;
   /** Indented under a menu heading. */
   inset?: boolean;
+  /** Tree lines from the menu heading to this row. */
+  guide?: {last: boolean};
 }) {
   const {tokens, z} = useChrome();
   const shared = useShared();
   const styles = useMemo(() => makeStyles(tokens), [tokens]);
   return (
     <Pressable
-      style={[shared.menuRow, styles.row, inset && {paddingLeft: z(32)}, disabled && styles.disabled]}
+      style={[shared.menuRow, styles.row, inset && {paddingLeft: z(INSET)}, disabled && styles.disabled]}
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={title}
       accessibilityState={{disabled: !!disabled, ...(checked === undefined ? {} : {checked})}}>
+      {guide ? <TreeGuides rails={[]} x={z(GUIDE_X)} tickEnd={z(INSET) - z(6)} last={guide.last} /> : null}
       <Text numberOfLines={1} style={[shared.menuLabel, styles.grow, strong && styles.strong]}>
         {title}
       </Text>
@@ -118,10 +125,19 @@ export function TrayRow({
   );
 }
 
-export function TraySeparator() {
-  const {tokens} = useChrome();
+const GUIDE_X = 24;
+const INSET = 40;
+
+/** A line between groups; under a menu heading it starts at the rows' text and the tree rail runs through it. */
+export function TraySeparator({nested}: {nested?: boolean}) {
+  const {tokens, z} = useChrome();
   const styles = useMemo(() => makeStyles(tokens), [tokens]);
-  return <View style={styles.separator} accessible={false} importantForAccessibility="no" />;
+  return (
+    <View accessible={false} importantForAccessibility="no" style={styles.separatorBox}>
+      {nested ? <View testID="indent-guide" style={[styles.rail, {left: z(GUIDE_X)}]} /> : null}
+      <View style={[styles.separator, nested && {marginLeft: z(INSET)}]} />
+    </View>
+  );
 }
 
 const makeStyles = (tokens: ChromeTokens) =>
@@ -141,6 +157,8 @@ const makeStyles = (tokens: ChromeTokens) =>
     grow: {flex: 1},
     strong: {fontWeight: '600'},
     disabled: {opacity: 0.4},
-    separator: {height: StyleSheet.hairlineWidth, backgroundColor: tokens.border, marginVertical: 4},
+    separatorBox: {paddingVertical: 4},
+    separator: {height: StyleSheet.hairlineWidth, backgroundColor: tokens.border},
+    rail: {position: 'absolute', top: 0, bottom: 0, width: 1, backgroundColor: tokens.guide},
   });
 

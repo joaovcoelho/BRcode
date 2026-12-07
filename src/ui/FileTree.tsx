@@ -12,14 +12,18 @@ import {EXPLORER_HEADER} from './explorer';
 import {Icon} from './Icon';
 import type {IconName} from './icons';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
+import {TreeGuides} from './TreeGuides';
 
 export const INDENT_GUIDES_SETTING = 'workbench.tree.renderIndentGuides';
 const CHEVRON_SIZE = 16;
 
 const identity = (px: number) => px;
 
+// Wider than VS Code's 8 px so the L connector to each child shows on a phone.
+const INDENT = 16;
+
 export function treePad(depth: number, z: (px: number) => number = identity): number {
-  return z(12 + depth * 12);
+  return z(12 + depth * INDENT);
 }
 
 /** One guide per ancestor level, centred under that level's chevron. */
@@ -74,14 +78,16 @@ function TreeLevel({
   onReveal,
   depth = 0,
   guides,
-}: Props & {guides: Guides}) {
-  const {tokens, z} = useChrome();
+  rails = [],
+}: Props & {guides: Guides; rails?: boolean[]}) {
+  const {z} = useChrome();
   const styles = useStyles(makeStyles);
   const xs = guides.visible ? guideXs(depth, z) : [];
   return (
     <View>
-      {entries.map(entry => {
+      {entries.map((entry, index) => {
         const open = Boolean(expanded[entry.uri]);
+        const last = index === entries.length - 1;
         return (
           <View key={entry.uri}>
             <Pressable
@@ -99,9 +105,14 @@ function TreeLevel({
               accessibilityLabel={entry.name}
               accessibilityState={entry.type === 'directory' ? {expanded: open} : undefined}
               style={[styles.row, {paddingLeft: treePad(depth, z)}]}>
-              {xs.map(x => (
-                <View key={x} testID="indent-guide" style={[styles.guide, {left: x, backgroundColor: tokens.guide}]} />
-              ))}
+              {depth > 0 && xs.length ? (
+                <TreeGuides
+                  rails={xs.slice(0, -1).filter((_, level) => rails[level + 1])}
+                  x={xs[depth - 1]}
+                  tickEnd={treePad(depth, z) - z(2)}
+                  last={last}
+                />
+              ) : null}
               {entry.type === 'directory' ? (
                 <>
                   <Icon name={open ? 'chevron-down' : 'chevron-right'} size={z(CHEVRON_SIZE)} />
@@ -128,6 +139,7 @@ function TreeLevel({
                 onReveal={onReveal}
                 depth={depth + 1}
                 guides={guides}
+                rails={[...rails, !last]}
               />
             ) : null}
           </View>
@@ -175,7 +187,6 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
   StyleSheet.create({
     row: {flexDirection: 'row', alignItems: 'center', minHeight: tap, paddingRight: z(12), gap: z(6)},
     chevronGap: {width: z(CHEVRON_SIZE)},
-    guide: {position: 'absolute', top: 0, bottom: 0, width: 1},
     label: {color: tokens.fgDim, fontSize: z(16), flexShrink: 1},
     actions: {flexDirection: 'row', alignItems: 'center'},
     action: {minWidth: tap, minHeight: tap, alignItems: 'center', justifyContent: 'center'},

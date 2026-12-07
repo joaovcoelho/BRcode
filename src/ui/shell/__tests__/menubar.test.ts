@@ -27,4 +27,5 @@ test('the tray sits under the button, right edges aligned, kept on screen', () =
   expect(placeTray({x: 300, y: 10, width: 36, height: 44}, 260, screen)).toEqual({left: 76, top: 54, maxHeight: 738});
   expect(placeTray({x: 0, y: 10, width: 36, height: 44}, 260, screen).left).toBe(8);
   expect(placeTray({x: 390, y: 10, width: 36, height: 44}, 260, screen).left).toBe(132);
+  expect(placeTray({x: 300, y: 10, width: 36, height: 44}, 260, screen, 48).maxHeight).toBe(690);
 });
