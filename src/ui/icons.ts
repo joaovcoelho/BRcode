@@ -41,6 +41,8 @@ export const CODICON = {
   info: 0xea74,
   'arrow-down': 0xea9a,
   'arrow-up': 0xeaa1,
+  save: 0xeb4b,
+  'go-to-file': 0xea94,
 } as const;
 
 export type IconName = keyof typeof CODICON;
