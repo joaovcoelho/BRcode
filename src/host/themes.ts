@@ -52,6 +52,12 @@ export type ChromeTokens = {
   chipBorder: string;
   toastBg: string;
   terminalFg: string;
+  terminalInput: string;
+  extName: string;
+  selection: string;
+  errorAlt: string;
+  /** 1 dp outline on inputs where the field colour does not stand out from its card (light). */
+  fieldBorderWidth: number;
 };
 
 export const DARK_TOKENS: ChromeTokens = {
@@ -102,6 +108,11 @@ export const DARK_TOKENS: ChromeTokens = {
   chipBorder: '#ffffff33',
   toastBg: '#252526',
   terminalFg: '#cccccc',
+  terminalInput: '#111111',
+  extName: '#4fc1ff',
+  selection: '#094771',
+  errorAlt: '#f48771',
+  fieldBorderWidth: 0,
 };
 
 /** Values from VS Code's Default Light Modern (extensions/theme-defaults/themes/light_modern.json). */
@@ -118,7 +129,7 @@ export const LIGHT_TOKENS: ChromeTokens = {
   icon: '#3B3B3B',
   iconMuted: '#616161',
   placeholder: '#767676',
-  error: '#F85149',
+  error: '#C72E0F',
   tabBar: '#F8F8F8',
   tabInactive: '#F8F8F8',
   tabActive: '#FFFFFF',
@@ -144,7 +155,7 @@ export const LIGHT_TOKENS: ChromeTokens = {
   errorChip: '#C72E0F',
   warnChip: '#8a6500',
   warn: '#895503',
-  added: '#2EA043',
+  added: '#1A7F37',
   link: '#005FB8',
   separator: '#E5E5E5',
   outline: '#CECECE',
@@ -153,6 +164,11 @@ export const LIGHT_TOKENS: ChromeTokens = {
   chipBorder: '#ffffff33',
   toastBg: '#FFFFFF',
   terminalFg: '#3B3B3B',
+  terminalInput: '#FFFFFF',
+  extName: '#005FB8',
+  selection: '#ADD6FF',
+  errorAlt: '#C72E0F',
+  fieldBorderWidth: 1,
 };
 
 const BY_ID: {[id: string]: ChromeTokens} = {
@@ -181,4 +197,31 @@ export const COLOR_THEME_IDS = Object.keys(BY_ID);
 
 export function chromeTokens(id?: string): ChromeTokens {
   return (id && BY_ID[id]) || DARK_TOKENS;
+}
+
+export function isLightTheme(id?: string): boolean {
+  return chromeTokens(id) === LIGHT_TOKENS;
+}
+
+function luminance(hex: string): number | undefined {
+  const match = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(hex);
+  if (!match) {
+    return undefined;
+  }
+  const full = match[1].length === 3 ? match[1].replace(/./g, c => c + c) : match[1];
+  const [r, g, b] = [0, 2, 4].map(i => {
+    const c = parseInt(full.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** WCAG contrast ratio of two hex colours (alpha ignored); 0 when either is not a hex colour. */
+export function contrastRatio(a: string, b: string): number {
+  const la = luminance(a);
+  const lb = luminance(b);
+  if (la === undefined || lb === undefined) {
+    return 0;
+  }
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }

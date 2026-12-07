@@ -79,6 +79,8 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     title: {color: tokens.fg, fontWeight: '600', marginBottom: z(12), fontSize: z(14)},
     input: {
       backgroundColor: tokens.inputBg,
+      borderWidth: tokens.fieldBorderWidth,
+      borderColor: tokens.outline,
       color: tokens.fg,
       minHeight: tap,
       paddingHorizontal: z(10),

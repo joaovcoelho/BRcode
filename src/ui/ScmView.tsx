@@ -253,9 +253,11 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     flex: {flex: 1},
     headRow: {flexDirection: 'row', alignItems: 'center'},
     note: {color: tokens.fgMuted, fontSize: z(14), marginVertical: z(4)},
-    err: {color: tokens.error, marginVertical: z(6), fontSize: z(14)},
+    err: {color: tokens.errorAlt, marginVertical: z(6), fontSize: z(14)},
     input: {
       backgroundColor: tokens.inputBg,
+      borderWidth: tokens.fieldBorderWidth,
+      borderColor: tokens.outline,
       color: tokens.fg,
       minHeight: tap,
       paddingHorizontal: z(10),

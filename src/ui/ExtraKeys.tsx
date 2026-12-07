@@ -144,6 +144,6 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
       alignItems: 'center',
       justifyContent: 'center',
     },
-    pressed: {backgroundColor: tokens.hover},
+    pressed: {backgroundColor: tokens.selection},
     label: {color: tokens.fgDim, fontSize: z(16), fontFamily: 'monospace'},
   });

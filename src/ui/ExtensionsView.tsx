@@ -455,7 +455,7 @@ export function ExtensionsView(): React.JSX.Element {
                 onChangeText={setQuery}
                 onSubmitEditing={(e) => search(e.nativeEvent.text ?? query)}
                 placeholder="Search Open VSX"
-                placeholderTextColor={tokens.placeholder}
+                placeholderTextColor={tokens.iconMuted}
                 returnKeyType="search"
                 autoCapitalize="none"
                 autoCorrect={false}
@@ -542,7 +542,7 @@ export function ExtensionsView(): React.JSX.Element {
                 value={filter}
                 onChangeText={setFilter}
                 placeholder="Filter installed extensions"
-                placeholderTextColor={tokens.placeholder}
+                placeholderTextColor={tokens.iconMuted}
                 autoCapitalize="none"
                 autoCorrect={false}
               />
@@ -868,6 +868,8 @@ const makeStyles = ({ tokens, z, tap }: Chrome) =>
       minHeight: tap,
       color: tokens.fgSoft,
       backgroundColor: tokens.fieldBg,
+      borderWidth: tokens.fieldBorderWidth,
+      borderColor: tokens.outline,
       paddingHorizontal: z(8),
       fontSize: z(16),
       marginVertical: z(4),

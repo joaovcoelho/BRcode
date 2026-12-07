@@ -137,7 +137,9 @@ export type HostToWeb =
   | {type: 'applyEdits'; edits: TextEditDTO[]}
   | {type: 'setSelection'; range: RangeDTO; reveal: boolean}
   // The full decoration set of the shown document; the page replaces what it drew.
-  | {type: 'decorations'; items: DecorationDTO[]};
+  | {type: 'decorations'; items: DecorationDTO[]}
+  // The resolved colour theme: 'vs' for a light theme, 'vs-dark' otherwise. The page starts dark until it arrives.
+  | {type: 'theme'; theme: 'vs' | 'vs-dark'};
 
 export type CompletePosition = {line: number; column: number; uri?: string; text?: string; versionId?: number};
 

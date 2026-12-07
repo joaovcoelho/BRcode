@@ -5,6 +5,7 @@
  */
 
 import React from 'react';
+import {StyleSheet} from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 
 const injected: string[] = [];
@@ -25,6 +26,16 @@ jest.mock('../../host/app', () => ({openExternal: jest.fn(async () => undefined)
 jest.mock('../../host/extHost', () => ({invokeMainThread: jest.fn(async () => null)}));
 jest.mock('../../host/extensions', () => ({listExtensions: jest.fn(() => [])}));
 jest.mock('../../core/workspace', () => ({getPublishedIdentity: jest.fn(() => null)}));
+let mockTheme = 'Default Dark Modern';
+jest.mock('../../host/configuration', () => ({
+  ...jest.requireActual('../../host/configuration'),
+  getConfiguration: (key: string) => {
+    if (key === 'window.autoDetectColorScheme') {
+      return false;
+    }
+    return key === 'workbench.colorTheme' ? mockTheme : undefined;
+  },
+}));
 
 import fs from 'fs';
 import path from 'path';
@@ -32,6 +43,7 @@ import NativeBRCoreApp from '../../../specs/NativeBRCoreApp';
 import {openExternal} from '../../host/app';
 import {handleWebviewEvent, resetExtWebviews} from '../../host/extWebviews';
 import {ExtHostWebView, WEBVIEW_ORIGIN, fromWebviewOrigin} from '../ExtWebView';
+import {refreshChrome} from '../shell/useChrome';
 
 const app = NativeBRCoreApp as unknown as {registerWebview: jest.Mock; unregisterWebview: jest.Mock};
 const URL = 'https://vscode-webview.vscode-cdn.net/h1/index.html';
@@ -66,6 +78,37 @@ test('loads from the fixed https origin and blocks other navigation', async () =
     root.unmount();
   });
   expect(app.unregisterWebview).toHaveBeenCalledWith('h1');
+});
+
+test('the injected theme table, body class and background follow the colour theme, and a running page is updated', async () => {
+  const webOf = (root: ReactTestRenderer.ReactTestRenderer) => root.root.findAll(n => n.props.testID === 'ext-webview-h1')[0];
+  const mount = async (theme: string) => {
+    mockTheme = theme;
+    ReactTestRenderer.act(() => refreshChrome());
+    let root!: ReactTestRenderer.ReactTestRenderer;
+    await ReactTestRenderer.act(() => {
+      root = ReactTestRenderer.create(<ExtHostWebView handle="h1" />);
+    });
+    return root;
+  };
+  const dark = await mount('Default Dark Modern');
+  expect(webOf(dark).props.injectedJavaScriptBeforeContentLoaded).toContain('vscode-dark');
+  expect(webOf(dark).props.injectedJavaScriptBeforeContentLoaded).toContain('--vscode-editor-background:#1e1e1e');
+  expect(StyleSheet.flatten(webOf(dark).props.style).backgroundColor).toBe('#1e1e1e');
+  await ReactTestRenderer.act(() => dark.unmount());
+
+  const light = await mount('Default Light Modern');
+  expect(webOf(light).props.injectedJavaScriptBeforeContentLoaded).toContain('vscode-light');
+  expect(webOf(light).props.injectedJavaScriptBeforeContentLoaded).toContain('--vscode-editor-background:#FFFFFF');
+  expect(StyleSheet.flatten(webOf(light).props.style).backgroundColor).toBe('#FFFFFF');
+
+  injected.length = 0;
+  await ReactTestRenderer.act(() => webOf(light).props.onLoadEnd());
+  mockTheme = 'Default Dark Modern';
+  await ReactTestRenderer.act(() => refreshChrome());
+  expect(injected.at(-1)).toContain('vscode-dark');
+  expect(injected.at(-1)).toContain('--vscode-editor-background:#1e1e1e');
+  await ReactTestRenderer.act(() => light.unmount());
 });
 
 test('a clicked web link opens in the phone browser; a subframe and other schemes are left alone', async () => {

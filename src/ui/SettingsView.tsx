@@ -225,6 +225,8 @@ const makeStyles = ({ tokens, z, tap }: Chrome) =>
     title: { color: tokens.fg, fontSize: z(18), fontWeight: '600' },
     search: {
       backgroundColor: tokens.card,
+      borderWidth: tokens.fieldBorderWidth,
+      borderColor: tokens.outline,
       color: tokens.fg,
       minHeight: tap,
       marginHorizontal: z(16),
@@ -253,7 +255,7 @@ const makeStyles = ({ tokens, z, tap }: Chrome) =>
     label: { color: tokens.fgSoft, fontSize: z(16) },
     labelOn: { color: tokens.buttonFg },
     value: { minWidth: z(40), textAlign: 'center' },
-    input: { backgroundColor: tokens.card, color: tokens.fg, minHeight: tap, paddingHorizontal: z(10), borderRadius: 4 },
+    input: { backgroundColor: tokens.card, borderWidth: tokens.fieldBorderWidth, borderColor: tokens.outline, color: tokens.fg, minHeight: tap, paddingHorizontal: z(10), borderRadius: 4 },
     link: {
       minHeight: tap,
       justifyContent: 'center',

@@ -257,7 +257,7 @@ export function PanelHost(props: {
   );
 }
 
-const makeStyles = ({tokens, z, tap}: Chrome) =>
+const makeStyles = ({tokens, z, tap, terminalFontSize}: Chrome) =>
   StyleSheet.create({
     body: {flex: 1},
     bar: {flexDirection: 'row', alignItems: 'center'},
@@ -270,11 +270,13 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     term: {flex: 1},
     cwd: {color: tokens.fgMuted, fontSize: z(12), paddingHorizontal: z(12), paddingTop: z(4)},
     termLog: {flex: 1, paddingHorizontal: z(12)},
-    termText: {color: tokens.terminalFg, fontFamily: 'monospace', fontSize: z(13)},
+    termText: {color: tokens.terminalFg, fontFamily: 'monospace', fontSize: z(terminalFontSize)},
     termInputRow: {flexDirection: 'row', gap: z(8), padding: z(8), alignItems: 'center'},
     termInput: {
       flex: 1,
-      backgroundColor: tokens.inputBg,
+      backgroundColor: tokens.terminalInput,
+      borderWidth: tokens.fieldBorderWidth,
+      borderColor: tokens.outline,
       color: tokens.fg,
       minHeight: tap,
       paddingHorizontal: z(10),

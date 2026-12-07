@@ -26,9 +26,9 @@ type Props = {
 export function ActivityBar(props: Props) {
   const {landscape, active, sidebarOpen, panelOpen, scmCount, onActivity, onTogglePanel} = props;
   const tokens = props.tokens ?? chromeTokens();
-  const {z} = useChrome();
+  const {zb} = useChrome();
   const styles = useStyles(makeStyles);
-  const icon = z(ICON_FONT_SIZE);
+  const icon = zb(ICON_FONT_SIZE);
   const indicator = landscape ? styles.indicatorLeft : styles.indicatorTop;
   return (
     <View testID="part-activity" style={[landscape ? styles.rail : styles.bar, {backgroundColor: tokens.activity}]}>
@@ -66,8 +66,8 @@ export function ActivityBar(props: Props) {
   );
 }
 
-// The bar keeps ACTIVITY_BAR_SIZE: EditorShell's panel clamp counts it. Zoom scales the glyphs and the badge only.
-const makeStyles = ({tokens, z}: Chrome) =>
+// The bar keeps ACTIVITY_BAR_SIZE: EditorShell's panel clamp counts it. Zoom grows the glyphs and the badge count only.
+const makeStyles = ({tokens, zb}: Chrome) =>
   StyleSheet.create({
     bar: {
       flexDirection: 'row',
@@ -90,12 +90,12 @@ const makeStyles = ({tokens, z}: Chrome) =>
       position: 'absolute',
       top: 6,
       right: 4,
-      minWidth: z(16),
-      height: z(16),
-      borderRadius: z(8),
+      minWidth: 16,
+      height: 16,
+      borderRadius: 8,
       paddingHorizontal: 4,
       alignItems: 'center',
       justifyContent: 'center',
     },
-    badgeText: {color: tokens.buttonFg, fontSize: z(10), fontWeight: '700'},
+    badgeText: {color: tokens.buttonFg, fontSize: zb(10), fontWeight: '700'},
   });

@@ -5,40 +5,20 @@
  */
 
 import { useState, type ComponentProps, type RefObject } from 'react';
-import { getConfiguration, updateConfiguration } from '../../host/configuration';
+import { updateConfiguration } from '../../host/configuration';
 import { checkForUpdates } from '../../host/updates';
 import type { MonacoHandle } from '../MonacoEditor';
 import type { SettingsView } from '../SettingsView';
-import { useChrome } from './useChrome';
-
-const MIN_FONT = 6;
-const MAX_FONT = 40;
-
-function read(key: string): unknown {
-  try {
-    return getConfiguration(key);
-  } catch {
-    return undefined;
-  }
-}
-
-function editorFontFromConfig(): number {
-  const size = read('editor.fontSize');
-  if (typeof size !== 'number' || !Number.isFinite(size)) {
-    return 14;
-  }
-  return Math.min(MAX_FONT, Math.max(MIN_FONT, Math.round(size)));
-}
+import { MAX_EDITOR_FONT, MIN_EDITOR_FONT, useChrome } from './useChrome';
 
 /** Editor font size and the effective color theme, plus the Settings page and Licenses dialog state. */
 export function useSettings(monaco: RefObject<MonacoHandle | null>, onEditSettingsJson: () => void) {
-  const { themeId } = useChrome();
-  const fontSize = editorFontFromConfig();
+  const { themeId, editorFontSize: fontSize } = useChrome();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [licensesOpen, setLicensesOpen] = useState(false);
 
   const bumpFont = (delta: number) => {
-    const next = Math.min(MAX_FONT, Math.max(MIN_FONT, fontSize + delta));
+    const next = Math.min(MAX_EDITOR_FONT, Math.max(MIN_EDITOR_FONT, fontSize + delta));
     monaco.current?.font(next);
     void updateConfiguration('editor.fontSize', next, 'user').catch(() => {});
   };

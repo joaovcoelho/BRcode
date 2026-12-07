@@ -15,6 +15,7 @@ jest.mock('../../host/files', () => ({FileError: class extends Error {}}));
 
 import {getConfiguration} from '../../host/configuration';
 import {resize} from '../../host/pty';
+import {refreshChrome} from '../shell/useChrome';
 import {TerminalView} from '../TerminalView';
 import {createTermBind, nativeTerminal, onPanelMetrics} from '../terminal';
 
@@ -49,12 +50,13 @@ test('line mode renders the text; a native session id renders BRTerminalView bou
 
 test('the line-mode font follows terminal.integrated.fontSize and window.zoomLevel', () => {
   const fontOf = () => {
+    ReactTestRenderer.act(() => refreshChrome());
     const style = render(<TerminalView text="$" />).root.findByProps({testID: 'term-text'}).props.style;
     return StyleSheet.flatten(style).fontSize;
   };
   const settings: {[key: string]: unknown} = {};
   config.mockImplementation((key: string) => settings[key]);
-  expect(fontOf()).toBe(14);
+  expect(fontOf()).toBe(13);
   settings['terminal.integrated.fontSize'] = 20;
   expect(fontOf()).toBe(20);
   settings['terminal.integrated.fontSize'] = 2;
@@ -62,6 +64,15 @@ test('the line-mode font follows terminal.integrated.fontSize and window.zoomLev
   settings['terminal.integrated.fontSize'] = 20;
   settings['window.zoomLevel'] = 1;
   expect(fontOf()).toBe(24);
+});
+
+test('the terminal font is read from the user scope, so a contributed default does not replace the line-mode size', () => {
+  config.mockImplementation((key: string, scope?: string) =>
+    key === 'terminal.integrated.fontSize' && scope !== 'user' ? 14 : undefined,
+  );
+  ReactTestRenderer.act(() => refreshChrome());
+  const style = render(<TerminalView text="$" />).root.findByProps({testID: 'term-text'}).props.style;
+  expect(StyleSheet.flatten(style).fontSize).toBe(13);
 });
 
 test('the renderer setting defaults to native; native skips the JS resize estimate', async () => {

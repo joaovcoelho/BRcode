@@ -4,13 +4,10 @@
  * See LICENSE file in the project root for details.
  */
 
-import { useMemo } from 'react';
 import { StyleSheet } from 'react-native';
-import { useChrome, type Chrome } from './useChrome';
+import { useStyles, type Chrome } from './useChrome';
 
-type Sizing = Pick<Chrome, 'tokens' | 'z' | 'tap'>;
-
-function makeShared({ tokens, z, tap }: Sizing) {
+function makeShared({ tokens, z, tap }: Chrome) {
   return StyleSheet.create({
     iconBtn: { minWidth: tap, minHeight: tap, alignItems: 'center', justifyContent: 'center' },
     err: { color: tokens.error, paddingHorizontal: z(12), paddingVertical: z(4) },
@@ -18,6 +15,8 @@ function makeShared({ tokens, z, tap }: Sizing) {
     menuLabel: { color: tokens.menuFg, fontSize: z(16) },
     input: {
       backgroundColor: tokens.inputBg,
+      borderWidth: tokens.fieldBorderWidth,
+      borderColor: tokens.outline,
       color: tokens.fg,
       minHeight: tap,
       paddingHorizontal: z(10),
@@ -38,6 +37,5 @@ function makeShared({ tokens, z, tap }: Sizing) {
 }
 
 export function useShared() {
-  const { tokens, z, tap } = useChrome();
-  return useMemo(() => makeShared({ tokens, z, tap }), [tokens, z, tap]);
+  return useStyles(makeShared);
 }

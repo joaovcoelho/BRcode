@@ -13,6 +13,7 @@ import type { HotExitDirty } from '../../host/hotExit';
 import { completeItems } from '../../host/languageFeatures';
 import type { WebviewDTO } from '../../host/webview';
 import { ExtHostWebView, ExtWebView } from '../ExtWebView';
+import { TAB_BAR_HEIGHT } from '../layout';
 import { OpenViewContent, type ViewRow } from '../WebviewViewsPane';
 import { Icon } from '../Icon';
 import type { RangeDTO, SaveAck } from '../monaco/protocol';
@@ -119,9 +120,9 @@ export function EditorArea({
   onOpenConflict,
 }: Props) {
   const menu = useAnchoredMenu();
-  const { z, tap } = useChrome();
+  const { z, zb, tap } = useChrome();
   const shared = useShared();
-  const styles = useMemo(() => makeStyles(tokens, z, tap), [tokens, z, tap]);
+  const styles = useMemo(() => makeStyles(tokens, z, zb, tap), [tokens, z, zb, tap]);
   const tabRefs = useRef<Record<string, HostInstance | null>>({});
   const labels = tabLabels(tabs);
   const isDirty = (uri: string) => (uri === selectedUri ? dirty : !!dirtyBuffers[uri]);
@@ -163,7 +164,7 @@ export function EditorArea({
                 </Text>
               </Pressable>
               <Pressable onPress={onCloseDiff} accessibilityLabel={`Close ${diffName}`} style={styles.tabClose}>
-                <Icon name="close" size={z(16)} color={tokens.iconMuted} />
+                <Icon name="close" size={zb(16)} color={tokens.iconMuted} />
               </Pressable>
             </View>
           ) : null}
@@ -183,7 +184,7 @@ export function EditorArea({
                 accessibilityLabel={`Close ${p.title}`}
                 style={styles.tabClose}
               >
-                <Icon name="close" size={z(16)} color={tokens.iconMuted} />
+                <Icon name="close" size={zb(16)} color={tokens.iconMuted} />
               </Pressable>
             </View>
           ))}
@@ -200,7 +201,7 @@ export function EditorArea({
                 </Text>
               </Pressable>
               <Pressable onPress={() => onCloseView(v.viewType)} accessibilityLabel={`Close ${v.title}`} style={styles.tabClose}>
-                <Icon name="close" size={z(16)} color={tokens.iconMuted} />
+                <Icon name="close" size={zb(16)} color={tokens.iconMuted} />
               </Pressable>
             </View>
           ))}
@@ -228,7 +229,7 @@ export function EditorArea({
                   accessibilityLabel={`Close ${closeName}`}
                   style={styles.tabClose}
                 >
-                  <Icon name="close" size={z(16)} color={tokens.iconMuted} />
+                  <Icon name="close" size={zb(16)} color={tokens.iconMuted} />
                 </Pressable>
               </View>
             );
@@ -304,7 +305,8 @@ export function EditorArea({
   );
 }
 
-const makeStyles = (tokens: ChromeTokens, z: Chrome['z'], tap: number) =>
+// The tab strip keeps its height and tab sizes at every zoom level: only the labels and glyphs grow.
+const makeStyles = (tokens: ChromeTokens, z: Chrome['z'], zb: Chrome['zb'], tap: number) =>
   StyleSheet.create({
     editorCol: { flex: 1, minWidth: 0 },
     banner: {
@@ -323,18 +325,18 @@ const makeStyles = (tokens: ChromeTokens, z: Chrome['z'], tap: number) =>
     viewShown: { flex: 1 },
     viewHidden: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0 },
     tabBar: {
-      maxHeight: z(40),
+      maxHeight: TAB_BAR_HEIGHT,
       backgroundColor: tokens.tabBar,
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: tokens.border,
     },
-    tabRow: { alignItems: 'center', paddingHorizontal: z(4) },
+    tabRow: { alignItems: 'center', paddingHorizontal: 4 },
     tab: {
       flexDirection: 'row',
       alignItems: 'center',
-      minHeight: z(36),
-      paddingLeft: z(10),
-      marginRight: z(4),
+      minHeight: 36,
+      paddingLeft: 10,
+      marginRight: 4,
       backgroundColor: tokens.tabInactive,
       borderColor: tokens.tabBorder,
       borderWidth: StyleSheet.hairlineWidth,
@@ -344,10 +346,10 @@ const makeStyles = (tokens: ChromeTokens, z: Chrome['z'], tap: number) =>
       backgroundColor: tokens.tabActive,
       borderColor: tokens.accent,
     },
-    tabHit: { maxWidth: z(140), minHeight: z(36), justifyContent: 'center' },
+    tabHit: { maxWidth: 140, minHeight: 36, justifyContent: 'center' },
     tabLabelRow: { flexDirection: 'row', alignItems: 'center' },
     tabLabelText: { flexShrink: 1 },
-    tabLabel: { color: tokens.tabFg, fontSize: z(13) },
+    tabLabel: { color: tokens.tabFg, fontSize: zb(13) },
     tabPinned: { fontWeight: '700' },
-    tabClose: { minWidth: z(32), minHeight: z(36), alignItems: 'center', justifyContent: 'center' },
+    tabClose: { minWidth: 32, minHeight: 36, alignItems: 'center', justifyContent: 'center' },
   });

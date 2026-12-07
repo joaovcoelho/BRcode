@@ -29,7 +29,19 @@ jest.mock('react-native/Libraries/Components/Keyboard/Keyboard', () => ({
   default: {addListener: () => ({remove: () => {}})},
 }));
 
+let mockTheme: string | undefined;
+jest.mock('../../host/configuration', () => ({
+  ...jest.requireActual('../../host/configuration'),
+  getConfiguration: (key: string) => {
+    if (key === 'window.autoDetectColorScheme') {
+      return false;
+    }
+    return key === 'workbench.colorTheme' ? mockTheme : undefined;
+  },
+}));
+
 import {MonacoEditor, type MonacoHandle} from '../MonacoEditor';
+import {refreshChrome} from '../shell/useChrome';
 
 test('a load sent to a freshly mounted editor (after the welcome state) arrives once the page is ready', async () => {
   const ref = React.createRef<MonacoHandle>();
@@ -41,9 +53,29 @@ test('a load sent to a freshly mounted editor (after the welcome state) arrives 
   await ReactTestRenderer.act(() => {
     webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'ready'})}});
   });
-  expect(injected).toHaveLength(1);
-  expect(injected[0]).toContain('const a = 1;');
-  expect(injected[0]).toContain('content://a.ts');
+  expect(injected).toHaveLength(2);
+  expect(injected[0]).toContain(JSON.stringify(JSON.stringify({type: 'theme', theme: 'vs-dark'})));
+  expect(injected[1]).toContain('const a = 1;');
+  expect(injected[1]).toContain('content://a.ts');
+});
+
+test('the page gets the resolved theme on mount and whenever it changes', async () => {
+  const themeMessages = () => injected.filter(s => s.includes('theme'));
+  mockTheme = 'Default Light Modern';
+  ReactTestRenderer.act(() => refreshChrome());
+  injected.length = 0;
+  await ReactTestRenderer.act(() => {
+    ReactTestRenderer.create(<MonacoEditor saveArmed={false} />);
+  });
+  await ReactTestRenderer.act(() => {
+    webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'ready'})}});
+  });
+  expect(themeMessages().at(-1)).toContain(JSON.stringify(JSON.stringify({type: 'theme', theme: 'vs'})));
+  mockTheme = 'Default Dark Modern';
+  await ReactTestRenderer.act(() => refreshChrome());
+  expect(themeMessages().at(-1)).toContain(JSON.stringify(JSON.stringify({type: 'theme', theme: 'vs-dark'})));
+  mockTheme = undefined;
+  ReactTestRenderer.act(() => refreshChrome());
 });
 
 test('each WebView resize (keyboard inset, panel clamp) asks the page to reveal the caret (KTD14)', async () => {

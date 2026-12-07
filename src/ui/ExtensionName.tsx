@@ -10,7 +10,7 @@ import {useThemeTokens} from './shell/useChrome';
 /** An extension name, styled apart from BRcode text. */
 export function ExtensionName({children, onColor, ...rest}: TextProps & {onColor?: boolean}) {
   const tokens = useThemeTokens();
-  const color = onColor ? tokens.buttonFg : tokens.link;
+  const color = onColor ? tokens.buttonFg : tokens.extName;
   return (
     <Text numberOfLines={1} ellipsizeMode="tail" {...rest} style={[styles.name, {color}, rest.style]}>
       {children}

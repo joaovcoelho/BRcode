@@ -15,7 +15,6 @@ import { StatusEntries } from '../StatusEntries';
 import { SyncStatus } from '../SyncStatus';
 import { PopupMenu, useAnchoredMenu } from './PopupMenu';
 import { StatusItem } from './StatusItem';
-import { useChrome, type Chrome } from './useChrome';
 import { useHiddenStatusItems } from './useStatusHidden';
 
 type Props = {
@@ -36,8 +35,7 @@ type BuiltinId = (typeof BUILTIN_STATUS_ITEMS)[number]['id'];
 export function StatusBar({ tokens, hasFile, line, col, dirty, wrapOn, fontSize, lang, branch, onCommand }: Props) {
   const { hidden, setItemHidden } = useHiddenStatusItems();
   const menu = useAnchoredMenu();
-  const { z } = useChrome();
-  const styles = useMemo(() => makeStyles(tokens, z), [tokens, z]);
+  const styles = useMemo(() => makeStyles(tokens), [tokens]);
   const builtin: Array<{ id: BuiltinId; text: string; show: boolean; command?: [label: string, id: string] }> = [
     { id: 'brcode.position', text: `Ln ${line}, Col ${col}`, show: hasFile, command: ['Go to Line', 'workbench.action.gotoLine'] },
     { id: 'brcode.saved', text: dirty ? 'Modified' : 'Saved', show: hasFile },
@@ -87,18 +85,18 @@ export function StatusBar({ tokens, hasFile, line, col, dirty, wrapOn, fontSize,
   );
 }
 
-const makeStyles = (tokens: ChromeTokens, z: Chrome['z']) =>
+const makeStyles = (tokens: ChromeTokens) =>
   StyleSheet.create({
     statusBar: {
-      minHeight: z(STATUS_BAR_HEIGHT),
+      height: STATUS_BAR_HEIGHT,
       backgroundColor: tokens.status,
     },
     row: {
       flexGrow: 1,
       justifyContent: 'space-between',
-      gap: z(10),
-      paddingHorizontal: z(12),
-      minHeight: z(STATUS_BAR_HEIGHT),
+      gap: 10,
+      paddingHorizontal: 12,
+      height: STATUS_BAR_HEIGHT,
       alignItems: 'center',
     },
   });

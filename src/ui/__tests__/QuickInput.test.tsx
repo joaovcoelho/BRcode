@@ -14,6 +14,7 @@ import {showMessage} from '../../host/messages';
 import {inputBox as hostInputBox, quickPick as hostQuickPick, useExtensionPrompts} from '../../host/quickInput';
 import {chromeTokens} from '../../host/themes';
 import {ExtensionName} from '../ExtensionName';
+import {refreshChrome} from '../shell/useChrome';
 import {ACTIVITY_BAR_SIZE, STATUS_BAR_HEIGHT} from '../layout';
 import {ExtensionRequests, QuickInput} from '../overlays/QuickInput';
 
@@ -147,12 +148,14 @@ test('a password input hides the text and OK accepts', async () => {
 
 test('a light theme paints the card and the OK button from the light tokens', async () => {
   mockTheme = 'Default Light Modern';
+  ReactTestRenderer.act(() => refreshChrome());
   try {
     const tree = await open(() => inputBox({}));
     expect(StyleSheet.flatten(tree.root.findByProps({accessibilityLabel: 'OK'}).props.style).backgroundColor).toBe(LIGHT.primaryBg);
     expect(JSON.stringify(tree.toJSON())).not.toContain(DARK.card);
   } finally {
     mockTheme = 'Default Dark Modern';
+    ReactTestRenderer.act(() => refreshChrome());
   }
 });
 
