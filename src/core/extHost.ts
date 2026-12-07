@@ -133,6 +133,8 @@ export interface IExtHostService {
   start(dto?: Partial<ExtHostStartDTO>): Promise<ExtHostStatusDTO>;
   stop(): Promise<void>;
   getStatus(): ExtHostStatusDTO;
+  /** Fires on every state transition (starting, ready, crashed, stopped); returns the unsubscribe. */
+  onStatus(fn: (status: ExtHostStatusDTO) => void): () => void;
   invokeMainThread(name: string, args?: unknown): Promise<unknown>;
   /** Pushes a buffer to the sidecar's document mirror (KTD9); dropped while not ready. */
   syncDocument(uri: string, text: string, versionId: number): void;
@@ -187,6 +189,14 @@ class ExtHostSupervisor implements IExtHostService {
   private finishStart: (() => void) | undefined;
   private readyAt = 0;
   private hostHandlers = new Map<string, HostRequestHandler>();
+  private statusListeners = new Set<(status: ExtHostStatusDTO) => void>();
+
+  onStatus(fn: (status: ExtHostStatusDTO) => void): () => void {
+    this.statusListeners.add(fn);
+    return () => {
+      this.statusListeners.delete(fn);
+    };
+  }
 
   isActivated(id: string): boolean {
     return this.activated.has(id.toLowerCase());
@@ -271,6 +281,7 @@ class ExtHostSupervisor implements IExtHostService {
     this.contributed.clear();
     this.clearDiagnostics();
     this.failPending();
+    this.emitStatus();
     this.finishStart?.();
   }
 
@@ -289,6 +300,7 @@ class ExtHostSupervisor implements IExtHostService {
     if (!posixRoot) {
       this.state = 'stopped';
       this.lastError = 'posixRoot missing';
+      this.emitStatus();
       return this.getStatus();
     }
     this.state = 'starting';
@@ -299,6 +311,7 @@ class ExtHostSupervisor implements IExtHostService {
     this.activated.clear();
     this.contributed.forEach(removeCommand);
     this.contributed.clear();
+    this.emitStatus();
 
     let execPath: string;
     try {
@@ -307,6 +320,7 @@ class ExtHostSupervisor implements IExtHostService {
       if (gen === this.generation) {
         this.state = 'stopped';
         this.lastError = err instanceof Error ? err.message : String(err);
+        this.emitStatus();
       }
       return this.getStatus();
     }
@@ -599,6 +613,12 @@ class ExtHostSupervisor implements IExtHostService {
     this.lastError = undefined;
     this.noopActivated = true;
     this.readyAt = Date.now();
+    this.emitStatus();
+  }
+
+  private emitStatus(): void {
+    const status = this.getStatus();
+    this.statusListeners.forEach(fn => fn(status));
   }
 
   private clearDiagnostics(): void {
@@ -614,6 +634,7 @@ class ExtHostSupervisor implements IExtHostService {
     this.child = undefined;
     this.clearDiagnostics();
     this.failPending();
+    this.emitStatus();
   }
 }
 

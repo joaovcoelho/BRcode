@@ -15,8 +15,15 @@ let lastError: string | undefined;
 // eslint-disable-next-line no-control-regex
 const CONTROL_CHAR = /[\x00-\x1f\x7f]/;
 
+export const NO_RUNNABLE_FILE = 'No runnable file';
+
 export function lastRunError(): string | undefined {
   return lastError;
+}
+
+/** The toast text for a failed run: nothing runnable gets a short message, other errors show as they are. */
+export function runFailureMessage(): string {
+  return lastError === RUN_UNSUPPORTED ? NO_RUNNABLE_FILE : lastError || 'nothing to run';
 }
 
 /** `rel` is workspace-relative; Node 24 strips TypeScript types natively; python3 is CPython for Android. */
