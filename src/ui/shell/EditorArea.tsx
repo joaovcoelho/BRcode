@@ -165,7 +165,6 @@ export function EditorArea({
       checked: label === 'Keep Open' ? !!pinned[tab.uri] : undefined,
     }));
   };
-  // The menu opens under the touch point; the accessibility action has no touch, so it opens under the tab.
   const menuProps = (key: string, items: MenuItem[]) => ({
     onLongPress: () => menu.open(tabRefs.current[key] ?? null, items),
     accessibilityActions: [{ name: 'tabMenu', label: 'Tab menu' }],

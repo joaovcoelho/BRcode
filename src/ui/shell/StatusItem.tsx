@@ -5,7 +5,7 @@
  */
 
 import {useMemo, useRef} from 'react';
-import {Text, type GestureResponderEvent, type HostInstance} from 'react-native';
+import {Text, type HostInstance} from 'react-native';
 import {Pressable} from '../Pressable';
 import {contrastRatio} from '../../host/themes';
 import {useChrome} from './useChrome';
@@ -19,7 +19,7 @@ type Props = {
   color?: string;
   /** Without it the item is not a button, but a long press still opens its menu. */
   onPress?: () => void;
-  onMenu: (target: HostInstance | null, touchX?: number) => void;
+  onMenu: (target: HostInstance | null) => void;
 };
 
 const none = () => undefined;
@@ -27,7 +27,7 @@ const none = () => undefined;
 /** One status bar item: tap runs its command, long press opens its menu. */
 export function StatusItem({label, text, color, onPress, onMenu}: Props) {
   const ref = useRef<HostInstance>(null);
-  const openMenu = (e?: GestureResponderEvent) => onMenu(ref.current, e?.nativeEvent?.pageX);
+  const openMenu = () => onMenu(ref.current);
   const {tokens, zb} = useChrome();
   const textStyle = useMemo(() => ({color: tokens.statusFg, fontSize: zb(12)}), [tokens, zb]);
   const legible = color !== undefined && contrastRatio(color, tokens.status) >= MIN_CONTRAST;
