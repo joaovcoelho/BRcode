@@ -17,6 +17,8 @@ type Props = {
   panelOpen: boolean;
   /** Source-control change count; the badge hides at 0. */
   scmCount: number;
+  /** Agent requests waiting for the user; the badge hides at 0. */
+  agentCount?: number;
   onActivity: (id: ActivityId) => void;
   onTogglePanel: () => void;
   tokens?: ChromeTokens;
@@ -24,7 +26,7 @@ type Props = {
 
 /** Portrait bottom bar / landscape rail: codicons, accent + 2 dp indicator on the open view. */
 export function ActivityBar(props: Props) {
-  const {landscape, active, sidebarOpen, panelOpen, scmCount, onActivity, onTogglePanel} = props;
+  const {landscape, active, sidebarOpen, panelOpen, scmCount, agentCount = 0, onActivity, onTogglePanel} = props;
   const tokens = props.tokens ?? chromeTokens();
   const {zb} = useChrome();
   const styles = useStyles(makeStyles);
@@ -34,20 +36,22 @@ export function ActivityBar(props: Props) {
     <View testID="part-activity" style={[landscape ? styles.rail : styles.bar, {backgroundColor: tokens.activity}]}>
       {ACTIVITY_IDS.map(id => {
         const selected = sidebarOpen && active === id;
+        const badge = id === 'scm' ? scmCount : id === 'agent' ? agentCount : 0;
+        const badgeLabel = id === 'scm' ? `${ACTIVITY_LABEL[id]}, ${badge} changes` : `${ACTIVITY_LABEL[id]}, ${badge} waiting`;
         return (
           <Pressable
             key={id}
             onPress={() => onActivity(id)}
             style={styles.item}
             accessibilityRole="tab"
-            accessibilityLabel={scmCount > 0 && id === 'scm' ? `${ACTIVITY_LABEL[id]}, ${scmCount} changes` : ACTIVITY_LABEL[id]}
+            accessibilityLabel={badge > 0 ? badgeLabel : ACTIVITY_LABEL[id]}
             accessibilityState={{selected}}
           >
             {selected ? <View style={[indicator, {backgroundColor: tokens.accent}]} /> : null}
             <Icon name={ACTIVITY_ICON[id]} size={icon} color={selected ? tokens.accent : tokens.iconMuted} />
-            {id === 'scm' && scmCount > 0 ? (
-              <View testID="scm-badge" style={[styles.badge, {backgroundColor: tokens.accent}]}>
-                <Text style={styles.badgeText}>{scmCount}</Text>
+            {badge > 0 ? (
+              <View testID={`${id}-badge`} style={[styles.badge, {backgroundColor: tokens.accent}]}>
+                <Text style={styles.badgeText}>{badge}</Text>
               </View>
             ) : null}
           </Pressable>

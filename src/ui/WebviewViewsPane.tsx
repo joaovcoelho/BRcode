@@ -133,6 +133,25 @@ export function OpenViewContent({view, onClose}: {view: ViewRow; onClose: () => 
   return handle ? <ExtHostWebView handle={handle} /> : null;
 }
 
+/** Manifest info (icon, categories) of the installed extensions in `ids`, loaded as they appear. */
+export function useExtensionInfos(ids: string[]): Record<string, RowInfo> {
+  const [infos, setInfos] = useState<Record<string, RowInfo>>({});
+  const key = ids.join('|');
+  useEffect(() => {
+    let live = true;
+    for (const ext of listExtensions().filter(e => key.split('|').includes(e.id))) {
+      readRowInfo(ext).then(
+        info => live && setInfos(prev => ({...prev, [ext.id]: info})),
+        () => {},
+      );
+    }
+    return () => {
+      live = false;
+    };
+  }, [key]);
+  return infos;
+}
+
 /**
  * Contributed views grouped by extension, with the restricted note and the starting, crashed and
  * empty states. `accept` hides extensions by their manifest info; `renderGroup` draws one extension.
@@ -142,11 +161,14 @@ export function ExtensionViewGroups(props: {
   emptyText: string;
   accept?: (info: RowInfo | undefined) => boolean;
   renderGroup: (group: ViewGroup) => React.ReactNode;
+  /** Above the groups, only when some are shown. */
+  renderHeader?: (groups: ViewGroup[]) => React.ReactNode;
+  /** Below the groups, or below the empty state. */
+  footer?: React.ReactNode;
 }) {
-  const {onShowExtensions, emptyText, accept, renderGroup} = props;
+  const {onShowExtensions, emptyText, accept, renderGroup, renderHeader, footer} = props;
   const styles = useStyles(makeStyles);
   const [rows, setRows] = useState(readRows);
-  const [infos, setInfos] = useState<Record<string, RowInfo>>({});
   const [hostStatus, setHostStatus] = useState(getExtHostStatus);
   const [trusted, setTrusted] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -168,19 +190,7 @@ export function ExtensionViewGroups(props: {
     };
   }, []);
 
-  const ids = [...new Set(rows.map(r => r.extensionId))].join('|');
-  useEffect(() => {
-    let live = true;
-    for (const ext of listExtensions().filter(e => ids.split('|').includes(e.id))) {
-      readRowInfo(ext).then(
-        info => live && setInfos(prev => ({...prev, [ext.id]: info})),
-        () => {},
-      );
-    }
-    return () => {
-      live = false;
-    };
-  }, [ids]);
+  const infos = useExtensionInfos([...new Set(rows.map(r => r.extensionId))]);
 
   const posixRoot = getPublishedIdentity()?.posixRoot;
   const restricted = !!posixRoot && !trusted && !isWorkspaceTrusted(posixRoot);
@@ -244,6 +254,7 @@ export function ExtensionViewGroups(props: {
             </Pressable>
           </View>
         )}
+        {footer}
       </View>
     );
   }
@@ -255,9 +266,11 @@ export function ExtensionViewGroups(props: {
           {error}
         </Text>
       ) : null}
+      {renderHeader?.(shown)}
       {shown.map(g => (
         <React.Fragment key={g.extensionId}>{renderGroup(g)}</React.Fragment>
       ))}
+      {footer}
     </ScrollView>
   );
 }

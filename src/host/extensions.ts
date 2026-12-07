@@ -279,6 +279,31 @@ export async function readRowInfo(ext: ExtensionDTO): Promise<RowInfo> {
   return parseManifest(await readText(`${dir}/package.json`).catch(() => null), dir);
 }
 
+/** contributes.commands of an installed extension, titles localized from package.nls.json; empty when unreadable. */
+export async function readManifestCommands(ext: ExtensionDTO): Promise<{command: string; title: string}[]> {
+  const dir = toAbs(ext.location);
+  try {
+    const raw = JSON.parse((await readText(`${dir}/package.json`)) ?? '');
+    const nls = await readText(`${dir}/package.nls.json`).then(
+      t => JSON.parse(t ?? ''),
+      () => ({}),
+    );
+    const manifest = localizeManifest(raw, isObj(nls) ? nls : {});
+    const commands = isObj(manifest) && isObj(manifest.contributes) ? manifest.contributes.commands : undefined;
+    const out: {command: string; title: string}[] = [];
+    for (const c of Array.isArray(commands) ? commands : []) {
+      // A title is a string or {value, original}.
+      const title = isObj(c) && isObj(c.title) ? c.title.value : isObj(c) ? c.title : undefined;
+      if (isObj(c) && typeof c.command === 'string' && typeof title === 'string') {
+        out.push({command: c.command, title});
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 export async function discardDownload(path: string): Promise<void> {
   await runVsix(['remove', extensionsDirAbs(), path.slice(path.lastIndexOf('/') + 1)]);
 }

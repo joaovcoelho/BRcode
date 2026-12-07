@@ -66,16 +66,26 @@ export function hasRequests(extensionId: string, waiting: {request: ExtensionReq
   return waiting.some(w => w.request.extensionId?.toLowerCase() === extensionId.toLowerCase());
 }
 
-/** Waiting requests of one extension, or of all when `extensionId` is omitted. */
-export function AttentionCard({extensionId}: {extensionId?: string}): React.JSX.Element | null {
+/** Waiting requests of one extension, of the `extensionIds`, or of all when neither is given. */
+export function AttentionCard({
+  extensionId,
+  extensionIds = extensionId ? [extensionId] : undefined,
+  title = 'Needs your attention',
+  testID = 'needs-attention',
+}: {
+  extensionId?: string;
+  extensionIds?: string[];
+  title?: string;
+  testID?: string;
+}): React.JSX.Element | null {
   const styles = useStyles(makeStyles);
-  const waiting = usePanels(s => s.waiting).filter(w => !extensionId || hasRequests(extensionId, [w]));
+  const waiting = usePanels(s => s.waiting).filter(w => !extensionIds || extensionIds.some(id => hasRequests(id, [w])));
   if (waiting.length === 0) {
     return null;
   }
   return (
-    <View testID="needs-attention" style={styles.attention}>
-      <Text style={styles.title}>Needs your attention</Text>
+    <View testID={testID} style={styles.attention}>
+      <Text style={styles.title}>{title}</Text>
       {waiting.map(w => (
         <View key={w.id} style={styles.attentionRow}>
           <Text style={styles.attentionText}>

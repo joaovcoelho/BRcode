@@ -50,6 +50,14 @@ test('the SCM badge shows the change count and hides at 0', () => {
   expect(badge(0)).toHaveLength(0);
 });
 
+test('the Agent badge shows the waiting count, labels the tab and hides at 0', () => {
+  const root = (n: number) => render(<ActivityBar {...BAR} active="explorer" scmCount={0} agentCount={n} />).root;
+  const two = root(2);
+  expect(two.findAllByProps({testID: 'agent-badge'})[0].findByType(Text).props.children).toBe(2);
+  expect(two.findByProps({accessibilityLabel: 'Agent, 2 waiting'}).props.accessibilityRole).toBe('tab');
+  expect(root(0).findAllByProps({testID: 'agent-badge'})).toHaveLength(0);
+});
+
 test('the panel toggle shows layout-panel when open and layout-panel-off when closed', () => {
   const iconOf = (panelOpen: boolean) =>
     render(<ActivityBar {...BAR} panelOpen={panelOpen} active="explorer" scmCount={0} />)

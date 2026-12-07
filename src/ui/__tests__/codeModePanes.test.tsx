@@ -22,6 +22,7 @@ import {SidebarPane} from '../shell/SidebarPane';
 jest.mock('../ExtensionsView', () => ({ExtensionsView: () => null}));
 jest.mock('../FileTree', () => ({ExplorerActions: () => null, FileTree: () => null}));
 jest.mock('../ScmView', () => ({ScmView: () => null}));
+jest.mock('../AgentPane', () => ({AgentPane: () => null}));
 jest.mock('../WebviewViewsPane', () => ({RestartExtHostAction: () => null, WebviewViewsPane: () => null}));
 
 let mockHostMounts = 0;
@@ -78,6 +79,9 @@ function sidebar(landscape: boolean, sidebarOpen: boolean, onClose = noop) {
       onOpenDir={noop}
       onOpenDiff={noop}
       onOpenView={noop}
+      openViews={[]}
+      activeViewId={null}
+      onSelectView={noop}
       onShowExtensions={noop}
       revealUri={null}
       onRevealed={noop}

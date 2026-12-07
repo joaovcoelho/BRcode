@@ -100,6 +100,8 @@ import {
 } from './shell/Dialogs';
 import { PanelArea, PanelHandle, stepPanelHeight } from './shell/PanelArea';
 import { SidebarPane } from './shell/SidebarPane';
+import { agentWaiting, useAgentExtensionIds } from './AgentPane';
+import { usePanels } from '../services/panels';
 import { useOpenViews } from './shell/useOpenViews';
 import { StatusBar } from './shell/StatusBar';
 import { StatusItemsDialog } from './shell/StatusItemsDialog';
@@ -271,6 +273,8 @@ export function EditorShell() {
   const { webviewPanels, extPanelHandle, setExtPanelHandle } = feeds;
   const openViews = useOpenViews();
   const { select: selectOpenView } = openViews;
+  const agentIds = useAgentExtensionIds();
+  const waitingRequests = usePanels((s) => s.waiting);
   const clearExtTabs = () => {
     setExtPanelHandle(null);
     selectOpenView(null);
@@ -1276,6 +1280,7 @@ export function EditorShell() {
       sidebarOpen={sidebarOpen}
       panelOpen={panelOpen}
       scmCount={scm.changes.length}
+      agentCount={agentWaiting(waitingRequests, agentIds).length}
       tokens={tokens}
       onActivity={(id) => {
         if (id === activeActivity && sidebarOpen) {
@@ -1321,6 +1326,13 @@ export function EditorShell() {
       onOpenView={(view) => {
         setExtPanelHandle(null);
         openViews.open(view);
+        setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
+      }}
+      openViews={openViews.views}
+      activeViewId={openViews.activeId}
+      onSelectView={(viewType) => {
+        setExtPanelHandle(null);
+        selectOpenView(viewType);
         setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
       }}
       onShowExtensions={() => setActiveActivity('extensions')}

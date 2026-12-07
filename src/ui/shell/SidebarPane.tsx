@@ -81,6 +81,10 @@ type Props = {
   onOpenDir: (entry: FileEntryDTO) => void;
   onOpenDiff: (change: ScmChangeDTO) => void;
   onOpenView: (view: ViewRow) => void;
+  /** Open view tabs and the active one, for the Agent sessions list. */
+  openViews: ViewRow[];
+  activeViewId: string | null;
+  onSelectView: (viewType: string) => void;
   onShowExtensions: () => void;
   onStatus: (message: string) => void;
 };
@@ -108,6 +112,9 @@ export function SidebarPane({
   onOpenDir,
   onOpenDiff,
   onOpenView,
+  openViews,
+  activeViewId,
+  onSelectView,
   onShowExtensions,
   onStatus,
 }: Props) {
@@ -280,7 +287,14 @@ export function SidebarPane({
           ))}
         </ScrollView>
       ) : activeActivity === 'agent' ? (
-        <AgentPane onOpen={onOpenView} onShowExtensions={onShowExtensions} />
+        <AgentPane
+          onOpen={onOpenView}
+          onShowExtensions={onShowExtensions}
+          openViews={openViews}
+          activeViewId={activeViewId}
+          onSelectView={onSelectView}
+          onOpenFile={onOpenFile}
+        />
       ) : activeActivity === 'webviews' ? (
         <WebviewViewsPane onOpen={onOpenView} onShowExtensions={onShowExtensions} />
       ) : (
