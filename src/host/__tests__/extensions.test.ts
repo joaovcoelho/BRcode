@@ -20,7 +20,7 @@ import {registerExtHost} from '../../core/extHost';
 import {registerWorkspace} from '../../core/workspace';
 import {listCommands} from '../commands';
 import {setExtHostSpawn, startExtHost, stopExtHost} from '../extHost';
-import {storageSet} from '../configuration';
+import {storageGet, storageSet} from '../configuration';
 import {closeFolder, openFolder} from '../workspace';
 import {buildVsix} from './fixtures/vsix';
 import {
@@ -399,6 +399,18 @@ describe('G-EXT', () => {
       registerExtensions();
       await backfillContributes();
       expectContributed();
+    });
+
+    test('backfill keeps entries another writer stored while it was reading manifests', async () => {
+      await install();
+      await storageSet('extensions.contributes', {}, 'app');
+      const backfill = backfillContributes();
+      const other = {publisher: 'x', name: 'y', contributes: {}};
+      await storageSet('extensions.contributes', {'x.y': other}, 'app');
+      await backfill;
+      const bag = storageGet('extensions.contributes', 'app') as Record<string, unknown>;
+      expect(bag['x.y']).toEqual(other);
+      expect(Object.keys(bag).sort()).toEqual(['brcode.brcode-noop', 'x.y']);
     });
 
     describe('with %key% view names', () => {
