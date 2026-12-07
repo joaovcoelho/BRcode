@@ -16,6 +16,7 @@ export const CODICON = {
   'debug-alt': 0xeb91,
   extensions: 0xeae6,
   window: 0xeb7f,
+  'comment-discussion': 0xeac7,
   'chevron-up': 0xeab7,
   'chevron-down': 0xeab4,
   'chevron-right': 0xeab6,
@@ -41,6 +42,8 @@ export const CODICON = {
   info: 0xea74,
   'arrow-down': 0xea9a,
   'arrow-up': 0xeaa1,
+  save: 0xeb4b,
+  'go-to-file': 0xea94,
 } as const;
 
 export type IconName = keyof typeof CODICON;

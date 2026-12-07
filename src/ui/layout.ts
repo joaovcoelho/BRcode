@@ -28,13 +28,13 @@ export const PART_IDS: readonly PartId[] = [
   'status',
   'title',
 ];
+/** Activities in the activity bar, in VS Code order. 'debug' is a drawer only: the Run menu opens it. */
 export const ACTIVITY_IDS: readonly ActivityId[] = [
   'explorer',
   'search',
   'scm',
-  'debug',
-  'extensions',
   'webviews',
+  'extensions',
 ];
 
 export const PANEL_MIN_HEIGHT = 80;
@@ -66,7 +66,7 @@ export const ACTIVITY_LABEL: Record<ActivityId, string> = {
   scm: 'Source Control',
   debug: 'Run and Debug',
   extensions: 'Extensions',
-  webviews: 'Extension Views',
+  webviews: 'Agent',
 };
 
 export const ACTIVITY_ICON: Record<ActivityId, IconName> = {
@@ -75,7 +75,7 @@ export const ACTIVITY_ICON: Record<ActivityId, IconName> = {
   scm: 'source-control',
   debug: 'debug-alt',
   extensions: 'extensions',
-  webviews: 'window',
+  webviews: 'comment-discussion',
 };
 
 export const ICON_FONT_SIZE = 24;
@@ -87,7 +87,7 @@ export function orientationOf(width: number, height: number): Orientation {
 }
 
 export function asActivityId(value: string): ActivityId {
-  return (ACTIVITY_IDS as readonly string[]).includes(value) ? (value as ActivityId) : 'explorer';
+  return [...ACTIVITY_IDS, 'debug'].includes(value as ActivityId) ? (value as ActivityId) : 'explorer';
 }
 
 /**
