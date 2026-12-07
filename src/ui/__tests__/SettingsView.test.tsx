@@ -1,0 +1,107 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file in the project root for details.
+ */
+
+const mockValues: {[key: string]: unknown} = {};
+const mockUpdate = jest.fn((_key: string, _value: unknown, _scope: string) => Promise.resolve());
+jest.mock('../../host/configuration', () => ({
+  getConfiguration: (key: string) => mockValues[key],
+  updateConfiguration: (key: string, value: unknown, scope: string) => mockUpdate(key, value, scope),
+  onConfigurationChange: () => () => undefined,
+}));
+
+import {Switch, TextInput} from 'react-native';
+import {SafeAreaProvider} from 'react-native-safe-area-context';
+import ReactTestRenderer from 'react-test-renderer';
+import {SettingsView} from '../SettingsView';
+
+const METRICS = {frame: {x: 0, y: 0, width: 400, height: 800}, insets: {top: 0, left: 0, right: 0, bottom: 0}};
+
+const handlers = {
+  onClose: jest.fn(),
+  onOpenLicenses: jest.fn(),
+  onCheckUpdates: jest.fn(),
+  onEditSettingsJson: jest.fn(),
+};
+
+function render() {
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  ReactTestRenderer.act(() => {
+    tree = ReactTestRenderer.create(
+      <SafeAreaProvider initialMetrics={METRICS}>
+        <SettingsView visible {...handlers} />
+      </SafeAreaProvider>,
+    );
+  });
+  return tree;
+}
+
+const byLabel = (tree: ReactTestRenderer.ReactTestRenderer, label: string) =>
+  tree.root.findAll(n => n.props.accessibilityLabel === label && typeof n.props.onPress === 'function');
+
+beforeEach(() => {
+  mockUpdate.mockClear();
+  Object.keys(mockValues).forEach(key => delete mockValues[key]);
+  Object.assign(mockValues, {
+    'editor.fontSize': 14,
+    'files.autoSave': 'afterDelay',
+    'window.autoDetectColorScheme': true,
+  });
+});
+
+test('search filters rows by title or id', () => {
+  const tree = render();
+  expect(byLabel(tree, 'Increase editor.fontSize')).toHaveLength(1);
+  expect(tree.root.findAllByType(Switch)).toHaveLength(2);
+
+  const search = tree.root.findByProps({accessibilityLabel: 'Search settings'});
+  ReactTestRenderer.act(() => search.props.onChangeText('auto save'));
+  expect(byLabel(tree, 'files.autoSave: off')).toHaveLength(1);
+  expect(byLabel(tree, 'Increase editor.fontSize')).toHaveLength(0);
+
+  ReactTestRenderer.act(() => search.props.onChangeText('terminal.integrated'));
+  expect(byLabel(tree, 'Increase terminal.integrated.fontSize')).toHaveLength(1);
+  expect(byLabel(tree, 'files.autoSave: off')).toHaveLength(0);
+});
+
+test('the stepper writes editor.fontSize to the user scope, clamped to 6..40', async () => {
+  const tree = render();
+  await ReactTestRenderer.act(async () => byLabel(tree, 'Increase editor.fontSize')[0].props.onPress());
+  expect(mockUpdate).toHaveBeenLastCalledWith('editor.fontSize', 15, 'user');
+
+  mockValues['editor.fontSize'] = 6;
+  const again = render();
+  await ReactTestRenderer.act(async () => byLabel(again, 'Decrease editor.fontSize')[0].props.onPress());
+  expect(mockUpdate).toHaveBeenLastCalledWith('editor.fontSize', 6, 'user');
+});
+
+test('choosing a files.autoSave option writes it', async () => {
+  const tree = render();
+  await ReactTestRenderer.act(async () => byLabel(tree, 'files.autoSave: onFocusChange')[0].props.onPress());
+  expect(mockUpdate).toHaveBeenLastCalledWith('files.autoSave', 'onFocusChange', 'user');
+});
+
+test('a switch writes its boolean and the font family input writes its text', async () => {
+  const tree = render();
+  const autoDetect = tree.root.findByProps({accessibilityLabel: 'window.autoDetectColorScheme'});
+  await ReactTestRenderer.act(async () => autoDetect.props.onValueChange(false));
+  expect(mockUpdate).toHaveBeenLastCalledWith('window.autoDetectColorScheme', false, 'user');
+
+  const family = tree.root.findAllByType(TextInput).find(i => i.props.accessibilityLabel === 'editor.fontFamily')!;
+  await ReactTestRenderer.act(async () => family.props.onEndEditing({nativeEvent: {text: 'Fira Code'}}));
+  expect(mockUpdate).toHaveBeenLastCalledWith('editor.fontFamily', 'Fira Code', 'user');
+});
+
+test('the back control and the About entries call their handlers', () => {
+  const tree = render();
+  byLabel(tree, 'Close settings')[0].props.onPress();
+  byLabel(tree, 'Edit in settings.json')[0].props.onPress();
+  byLabel(tree, 'Open-source licenses')[0].props.onPress();
+  byLabel(tree, 'Check for updates')[0].props.onPress();
+  expect(handlers.onEditSettingsJson).toHaveBeenCalled();
+  expect(handlers.onOpenLicenses).toHaveBeenCalled();
+  expect(handlers.onCheckUpdates).toHaveBeenCalled();
+  expect(handlers.onClose).toHaveBeenCalledTimes(3);
+});

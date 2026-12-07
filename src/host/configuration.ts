@@ -4,9 +4,12 @@
  * See LICENSE file in the project root for details.
  */
 
+import {asFileUri} from '../core/files';
 import {getServices} from '../core/instantiation';
 import {
   contributeConfigurationDefaults as contributeCoreDefaults,
+  reloadUserSettings as reloadCoreUserSettings,
+  userSettingsFile,
   IConfigurationService,
   type ConfigScope,
   type Json,
@@ -32,6 +35,18 @@ export async function updateConfiguration(
   scope: ConfigScope,
 ): Promise<void> {
   await getServices().get(IConfigurationService).updateConfiguration(key, value, scope);
+  listeners.forEach(listener => listener());
+}
+
+/** file:// uri of the user settings file; '' when this build has no user data path. */
+export function userSettingsUri(): string {
+  const file = userSettingsFile();
+  return file ? asFileUri(file) : '';
+}
+
+/** The user settings file was edited as a document: re-read it and tell the listeners. */
+export async function reloadUserSettings(): Promise<void> {
+  await reloadCoreUserSettings();
   listeners.forEach(listener => listener());
 }
 

@@ -9,7 +9,6 @@ import type { FileEntry } from '../../services/vscode-types';
 import type { TaskDTO } from '../../host/tasks';
 import type { WorkspaceSymbolHit } from '../../host/languageFeatures';
 import type { CodeActionDTO } from '../monaco/protocol';
-import { COLOR_THEME_IDS } from '../../host/themes';
 import { filterFiles } from '../commands';
 import { LicensesView } from '../LicensesView';
 import { CardModal, onEscapeKey } from '../overlays/CardModal';
@@ -86,77 +85,6 @@ export function NameDialog(props: {
           <Text style={shared.primaryLabel}>OK</Text>
         </Pressable>
       </View>
-    </CardModal>
-  );
-}
-
-export function SettingsDialog(props: {
-  visible: boolean;
-  error: string;
-  fontSize: number;
-  themeId: string;
-  onClose: () => void;
-  onBumpFont: (delta: number) => void;
-  onApplyTheme: (id: string) => void;
-  onOpenLicenses: () => void;
-  onCheckUpdates: () => void;
-}) {
-  return (
-    <CardModal visible={props.visible} onClose={props.onClose} title="Settings">
-      {props.error ? <Text style={shared.err}>{props.error}</Text> : null}
-      <Text style={[shared.menuLabel, styles.settingSection]}>editor.fontSize · {props.fontSize}px</Text>
-      <View style={shared.cardRow}>
-        <Pressable
-          onPress={() => props.onBumpFont(-1)}
-          style={styles.settingBtn}
-          accessibilityLabel="Decrease Font Size"
-        >
-          <Text style={shared.menuLabel}>−</Text>
-        </Pressable>
-        <Pressable
-          onPress={() => props.onBumpFont(1)}
-          style={styles.settingBtn}
-          accessibilityLabel="Increase Font Size"
-        >
-          <Text style={shared.menuLabel}>+</Text>
-        </Pressable>
-      </View>
-      <Text style={[shared.menuLabel, styles.settingSection]}>Color Theme</Text>
-      {COLOR_THEME_IDS.map(id => (
-        <Pressable
-          key={id}
-          onPress={() => props.onApplyTheme(id)}
-          style={styles.settingRow}
-          accessibilityLabel={id}
-        >
-          <Text style={shared.menuLabel}>
-            {id}
-            {props.themeId === id ? ' · on' : ''}
-          </Text>
-        </Pressable>
-      ))}
-      <Pressable
-        style={styles.settingRow}
-        accessibilityLabel="Open-source licenses"
-        testID="settings-licenses"
-        onPress={() => {
-          props.onClose();
-          props.onOpenLicenses();
-        }}
-      >
-        <Text style={shared.menuLabel}>Open-source licenses</Text>
-      </Pressable>
-      <Pressable
-        style={styles.settingRow}
-        accessibilityLabel="Check for updates"
-        testID="settings-check-updates"
-        onPress={() => {
-          props.onClose();
-          props.onCheckUpdates();
-        }}
-      >
-        <Text style={shared.menuLabel}>Check for updates</Text>
-      </Pressable>
     </CardModal>
   );
 }
@@ -287,27 +215,5 @@ export function CodeActionsDialog(props: { actions: CodeActionDTO[]; onClose: (p
 }
 
 const styles = StyleSheet.create({
-  settingRow: {
-    minHeight: 44,
-    justifyContent: 'center',
-    paddingHorizontal: 12,
-    marginTop: 8,
-    borderWidth: 1,
-    borderColor: '#3c3c3c',
-    borderRadius: 4,
-    backgroundColor: '#2d2d2d',
-  },
-  settingBtn: {
-    minHeight: 44,
-    minWidth: 56,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 16,
-    borderWidth: 1,
-    borderColor: '#3c3c3c',
-    borderRadius: 4,
-    backgroundColor: '#2d2d2d',
-  },
-  settingSection: { color: '#9d9d9d', fontSize: 13, marginTop: 16 },
   quickList: { maxHeight: 280 },
 });

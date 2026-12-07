@@ -49,6 +49,16 @@ export function monacoOptionsFor(mode: LayoutMode, read: (key: string) => unknow
       options[key] = value;
     }
   }
+  for (const key of ['fontFamily', 'wordWrap', 'lineNumbers']) {
+    const value = read(`editor.${key}`);
+    if (typeof value === 'string' && value) {
+      options[key] = value;
+    }
+  }
+  const tabSize = read('editor.tabSize');
+  if (typeof tabSize === 'number') {
+    options.tabSize = tabSize;
+  }
   const minimap = read('editor.minimap.enabled');
   if (typeof minimap === 'boolean') {
     options.minimap = {enabled: minimap};

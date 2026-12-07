@@ -20,6 +20,8 @@ export type ConfigFs = {
   read(path: string): string | null;
   write(path: string, contents: string): void | Promise<void>;
   mkdir(path: string): void;
+  /** Re-reads a path whose file changed outside this service. */
+  reload?(path: string): Promise<void>;
 };
 
 export type AsyncTextIo = {
@@ -46,8 +48,11 @@ export const IConfigurationService =
 
 const DEFAULTS: {[key: string]: Json} = {
   brcode: {layout: {mode: 'auto'}},
-  editor: {fontSize: 14},
+  editor: {fontSize: 14, tabSize: 4, lineNumbers: 'on', minimap: {enabled: false}},
+  files: {autoSave: 'afterDelay'},
   telemetry: {telemetryLevel: 'off'},
+  terminal: {integrated: {fontSize: 14}},
+  window: {autoDetectColorScheme: true, zoomLevel: 0},
   workbench: {colorTheme: 'Default Dark Modern'},
 };
 
@@ -83,6 +88,12 @@ export async function posixConfigFs(io: AsyncTextIo, paths: string[]): Promise<C
       return io.write(path, contents);
     },
     mkdir: () => {},
+    reload: async path => {
+      const text = await io.read(path).catch(() => null);
+      if (text != null) {
+        files.set(path, text);
+      }
+    },
   };
 }
 
@@ -178,6 +189,14 @@ export class ConfigurationService implements IConfigurationService {
     await this.writeJson(file, bag);
   }
 
+  userSettingsFile(): string {
+    return this.userSettingsPath();
+  }
+
+  async reloadUserSettings(): Promise<void> {
+    await this.fs.reload?.(this.userSettingsPath());
+  }
+
   private userSettingsPath(): string {
     return this.userDataPath ? join(this.userDataPath, 'user-settings.json') : '';
   }
@@ -228,6 +247,24 @@ export function contributeConfigurationDefaults(properties: {
       setPath(DEFAULTS, key, spec.default);
     }
   }
+}
+
+function configurationService(): ConfigurationService | undefined {
+  try {
+    const service = getServices().get(IConfigurationService);
+    return service instanceof ConfigurationService ? service : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Absolute path of the file updateConfiguration writes for the user scope; '' without one. */
+export function userSettingsFile(): string {
+  return configurationService()?.userSettingsFile() ?? '';
+}
+
+export async function reloadUserSettings(): Promise<void> {
+  await configurationService()?.reloadUserSettings();
 }
 
 export function registerConfiguration(init?: ConfigurationInit): void {

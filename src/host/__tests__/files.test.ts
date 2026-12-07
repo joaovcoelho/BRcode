@@ -7,6 +7,8 @@
 import {bootServices, disposeServices} from '../../core';
 import {FileError, memoryPosix, registerFiles} from '../../core/files';
 import {registerWorkspace} from '../../core/workspace';
+import {posixConfigFs, registerConfiguration} from '../../core/configuration';
+import {getConfiguration} from '../configuration';
 import {closeFolder, openFolder} from '../workspace';
 import {list, mkdir, read, stat, write} from '../files';
 
@@ -112,5 +114,25 @@ describe('G-FILE', () => {
     await expect(read('file:///etc/passwd')).rejects.toBeInstanceOf(FileError);
     await expect(read('file:///etc/passwd')).rejects.toMatchObject({code: 'FOREIGN'});
     await expect(read('content://other/tree/nope')).rejects.toMatchObject({code: 'FOREIGN'});
+  });
+
+  test('only the user settings file opens outside posixRoot, and an edit reaches the configuration', async () => {
+    const posix = memoryPosix(POSIX);
+    const settings = '/elsewhere/user/user-settings.json';
+    await posix.write(settings, '{}');
+    const fs = await posixConfigFs(
+      {read: path => posix.read(path), write: (path, text) => posix.write(path, text)},
+      [settings],
+    );
+    registerConfiguration({fs, userDataPath: '/elsewhere/user', posixRoot: ''});
+    registerFiles({saf: fakeSaf(), posix});
+    expect(getConfiguration('editor.fontSize')).toBe(14);
+
+    const uri = `file://${settings}`;
+    await write({uri, text: '{"editor":{"fontSize":20}}', encoding: 'utf8'});
+    await expect(read(uri)).resolves.toMatchObject({text: '{"editor":{"fontSize":20}}'});
+    expect(getConfiguration('editor.fontSize')).toBe(20);
+
+    await expect(read('file:///elsewhere/user/storage.json')).rejects.toMatchObject({code: 'FOREIGN'});
   });
 });

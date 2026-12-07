@@ -5,6 +5,7 @@
  */
 
 import {createDecorator, getServices} from './instantiation';
+import {userSettingsFile} from './configuration';
 import {getPublishedIdentity} from './workspace';
 
 export type FileTypeDTO = 'file' | 'directory' | 'unknown';
@@ -333,7 +334,8 @@ export class FileService implements IFileService {
     if (uri.startsWith('file://') || uri.startsWith('/')) {
       const abs = norm(toAbs(uri));
       const root = norm(toAbs(identity.posixRoot));
-      if (abs !== root && !abs.startsWith(`${root}/`)) {
+      const settings = userSettingsFile();
+      if (abs !== root && !abs.startsWith(`${root}/`) && !(settings && abs === norm(settings))) {
         throw new FileError('FOREIGN', 'outside posixRoot', uri);
       }
       return {kind: 'posix', abs};

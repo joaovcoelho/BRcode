@@ -5,13 +5,16 @@
  */
 
 import {getServices} from '../core';
+import {userSettingsFile} from '../core/configuration';
 import {
   IFileService,
+  toAbs,
   type FileEntryDTO,
   type ReadResultDTO,
   type StatDTO,
   type WriteRequestDTO,
 } from '../core/files';
+import {reloadUserSettings} from './configuration';
 import {markMirrorDirty} from './mirror';
 
 export type {
@@ -39,6 +42,9 @@ export function read(uri: string): Promise<ReadResultDTO> {
 export async function write(req: WriteRequestDTO): Promise<void> {
   await getServices().get(IFileService).write(req);
   markMirrorDirty();
+  if (toAbs(req.uri) === userSettingsFile()) {
+    await reloadUserSettings();
+  }
 }
 
 export async function create(dirUri: string, name: string) {

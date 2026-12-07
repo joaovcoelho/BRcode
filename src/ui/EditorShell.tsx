@@ -73,7 +73,7 @@ import {
   toLayoutDTO,
   useKeyboardInset,
 } from './layout';
-import { onConfigurationChange } from '../host/configuration';
+import { onConfigurationChange, userSettingsUri } from '../host/configuration';
 import { monacoOptionsFor } from './layout/monacoOptions';
 import { useLayoutMode } from './layout/policy';
 import { Drawer } from './overlays/Drawer';
@@ -91,7 +91,6 @@ import {
   LicensesDialog,
   NameDialog,
   QuickOpenDialog,
-  SettingsDialog,
   SymbolDialog,
   TaskDialog,
   VsixDialog,
@@ -106,6 +105,7 @@ import { WorkbenchMenu } from './shell/WorkbenchMenu';
 import { useKeybindings } from './shell/useKeybindings';
 import { useToasts } from './shell/useToasts';
 import { useSettings } from './shell/useSettings';
+import { SettingsView } from './SettingsView';
 import { useWorkbenchFeeds } from './shell/useWorkbenchFeeds';
 import { useTerminal } from './shell/useTerminal';
 import { useWorkbenchCommands } from './shell/useWorkbenchCommands';
@@ -218,7 +218,12 @@ export function EditorShell() {
   const onHardwareKey = useKeybindings(workspaceUri);
   const [wrapOn, setWrapOn] = useState(WRAP_DEFAULT_ON);
   const [selectedDirUri, setSelectedDirUri] = useState<string | null>(null);
-  const settings = useSettings(monaco);
+  const settings = useSettings(monaco, () => {
+    const uri = userSettingsUri();
+    if (uri) {
+      void loadFile({ uri, name: 'settings.json' });
+    }
+  });
   const {fontSize, bumpFont} = settings;
   const [deviceCheckOpen, setDeviceCheckOpen] = useState(false);
   const [launchCardsDone, setLaunchCardsDone] = useState(() => !deviceCheckWillAutoOpen());
@@ -1139,7 +1144,7 @@ export function EditorShell() {
         }}
       />
       <UpdateDialog autoReady={launchCardsDone} />
-      <SettingsDialog {...settings.settingsProps} />
+      <SettingsView {...settings.settingsProps} />
       <LicensesDialog {...settings.licensesProps} />
       <VsixDialog {...commands.vsixProps} />
       <TaskDialog {...commands.taskProps} />

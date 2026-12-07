@@ -12,6 +12,7 @@ import {
   storageSet,
   toFontMessage,
   updateConfiguration,
+  userSettingsUri,
 } from '../configuration';
 
 type NodeFs = {
@@ -75,8 +76,24 @@ describe('G-CFG', () => {
 
   test('getConfiguration editor.fontSize with no files is registry default', () => {
     expect(getConfiguration('editor.fontSize')).toBe(14);
-    expect(getConfiguration('editor')).toEqual({fontSize: 14});
     expect(getConfiguration('telemetry.telemetryLevel')).toBe('off');
+  });
+
+  test('settings page ids have VS Code defaults', () => {
+    expect(getConfiguration('window.autoDetectColorScheme')).toBe(true);
+    expect(getConfiguration('window.zoomLevel')).toBe(0);
+    expect(getConfiguration('files.autoSave')).toBe('afterDelay');
+    expect(getConfiguration('terminal.integrated.fontSize')).toBe(14);
+    expect(getConfiguration('editor.tabSize')).toBe(4);
+    expect(getConfiguration('editor.lineNumbers')).toBe('on');
+    expect(getConfiguration('editor.minimap.enabled')).toBe(false);
+  });
+
+  test('userSettingsUri is the file the user scope writes', async () => {
+    await updateConfiguration('editor.fontSize', 16, 'user');
+    const file = path.join(paths.userDataPath, 'user-settings.json');
+    expect(userSettingsUri()).toBe(`file://${file}`);
+    expect(fs.existsSync(file)).toBe(true);
   });
 
   test('workspace update writes .brcode/settings.json and maps to font message', async () => {
@@ -86,7 +103,7 @@ describe('G-CFG', () => {
       editor: {fontSize: 18},
     });
     expect(getConfiguration('editor.fontSize')).toBe(18);
-    expect(getConfiguration('editor')).toEqual({fontSize: 18});
+    expect(getConfiguration('editor')).toMatchObject({fontSize: 18, tabSize: 4});
     expect(toFontMessage(getConfiguration('editor.fontSize') as number)).toEqual({
       type: 'font',
       size: 18,

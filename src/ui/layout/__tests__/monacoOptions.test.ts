@@ -48,3 +48,24 @@ describe('monacoOptionsFor', () => {
     expect(monacoOptionsFor('agent', user)).toMatchObject({glyphMargin: true});
   });
 });
+
+test('font, wrap, line number and tab size settings pass through; wrong types and empty strings do not', () => {
+  const user = (key: string) =>
+    ({
+      'editor.fontFamily': 'Fira Code',
+      'editor.wordWrap': 'bounded',
+      'editor.lineNumbers': 'relative',
+      'editor.tabSize': 2,
+    })[key];
+  expect(monacoOptionsFor('code', user)).toMatchObject({
+    fontFamily: 'Fira Code',
+    wordWrap: 'bounded',
+    lineNumbers: 'relative',
+    tabSize: 2,
+  });
+  const bad = (key: string) => ({'editor.fontFamily': '', 'editor.tabSize': '4'})[key];
+  const options = monacoOptionsFor('code', bad);
+  expect(options).not.toHaveProperty('fontFamily');
+  expect(options).not.toHaveProperty('tabSize');
+});
+
