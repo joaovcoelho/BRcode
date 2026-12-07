@@ -16,6 +16,9 @@ let mockVersion: string | null = null;
 jest.mock('../app', () => ({capabilities: () => ({loader: mockLoader, abi: 'arm64-v8a'})}));
 jest.mock('../extensions', () => ({
   downloadVsix: jest.fn(async (url: string, name: string) => {
+    if (!/^[\w.-]+$/.test(name)) {
+      throw new Error(`bad download name ${name}`);
+    }
     mockCalls.push(`download ${name}`);
     mockUrls.push(url);
     if (mockFailMirror && url.startsWith('https://deb.debian.org/')) {
@@ -27,7 +30,7 @@ jest.mock('../extensions', () => ({
     const known = [
       ['glibc-libc6', '01f4330719fd4f65580e16ea5a0527f372fca750e8f588d26deaf09f2d3b1cf4'],
       ['glibc-libgcc-s1', '576926b283613db80168ddf76380a3bd877602778cf0d226caa7bfbfa71eacf3'],
-      ['glibc-libstdc++6', '26e138c677a985775331373828a6c286c551ff397cb735d00e2383cb273d1cb2'],
+      ['glibc-libstdcpp6', '26e138c677a985775331373828a6c286c551ff397cb735d00e2383cb273d1cb2'],
     ].find(([n]) => n === name);
     return {path: `/ext/.download-${name}.vsix`, sha256: mockBadSha ?? (known ? known[1] : '')};
   }),
@@ -75,7 +78,7 @@ it('installs: downloads and checks 3 debs, unpacks, patches, writes VERSION, the
   await installGlibcRuntime();
   off();
   expect(seen).toEqual(['installing', 'ready']);
-  expect(mockCalls.filter(c => c.startsWith('download'))).toEqual(['download glibc-libc6', 'download glibc-libgcc-s1', 'download glibc-libstdc++6']);
+  expect(mockCalls.filter(c => c.startsWith('download'))).toEqual(['download glibc-libc6', 'download glibc-libgcc-s1', 'download glibc-libstdcpp6']);
   expect(mockCalls.filter(c => c.startsWith('glibc-unpack.js unpack')).length).toBe(3);
   expect(mockCalls.filter(c => c.startsWith('brexec'))).toEqual(['brexec --patch-so ld-linux-aarch64.so.1', 'brexec --patch-so libc.so.6']);
   const iWrite = mockCalls.findIndex(c => c === 'write /files/glibc.tmp/VERSION');
