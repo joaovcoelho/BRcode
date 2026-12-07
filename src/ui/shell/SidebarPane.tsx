@@ -7,7 +7,6 @@
 import { useReducer, useRef, useState } from 'react';
 import {
   PanResponder,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -18,6 +17,7 @@ import {
   type HostInstance,
   type ScrollViewInstance,
 } from 'react-native';
+import {Pressable} from '../Pressable';
 import type { DebugStoppedDTO } from '../../host/debug';
 import type { FileEntryDTO } from '../../host/files';
 import type { ScmChangeDTO, ScmStateDTO } from '../../host/scm';

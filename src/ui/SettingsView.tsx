@@ -5,7 +5,8 @@
  */
 
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Pressable } from './Pressable';
 import { getConfiguration, updateConfiguration, type Json } from '../host/configuration';
 import { COLOR_THEME_IDS } from '../host/themes';
 import { SafeModal } from './overlays/SafeModal';

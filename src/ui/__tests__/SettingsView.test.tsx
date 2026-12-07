@@ -16,6 +16,7 @@ import {Switch, TextInput} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import ReactTestRenderer from 'react-test-renderer';
 import {filterSettings, SettingsView} from '../SettingsView';
+import {Pressable} from '../Pressable';
 
 const METRICS = {frame: {x: 0, y: 0, width: 400, height: 800}, insets: {top: 0, left: 0, right: 0, bottom: 0}};
 
@@ -39,7 +40,7 @@ function render() {
 }
 
 const byLabel = (tree: ReactTestRenderer.ReactTestRenderer, label: string) =>
-  tree.root.findAll(n => n.props.accessibilityLabel === label && typeof n.props.onPress === 'function');
+  tree.root.findAll(n => n.type !== Pressable && n.props.accessibilityLabel === label && typeof n.props.onPress === 'function');
 
 beforeEach(() => {
   mockUpdate.mockClear();

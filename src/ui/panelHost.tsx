@@ -4,7 +4,8 @@
  * See LICENSE file in the project root for details.
  */
 
-import {Pressable, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
+import {ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
+import {Pressable} from './Pressable';
 import type {TestItemDTO} from '../host/testing';
 import {Icon} from './Icon';
 import {TerminalView} from './TerminalView';

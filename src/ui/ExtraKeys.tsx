@@ -5,7 +5,8 @@
  */
 
 import React from 'react';
-import {Pressable, ScrollView, StyleSheet, Text} from 'react-native';
+import {ScrollView, StyleSheet, Text} from 'react-native';
+import {Pressable} from './Pressable';
 import {EXTRA_KEYS_HEIGHT} from './layout';
 import {useStyles, type Chrome} from './shell/useChrome';
 

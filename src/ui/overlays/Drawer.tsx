@@ -5,7 +5,8 @@
  */
 
 import {useRef, useState, type ReactNode} from 'react';
-import {PanResponder, Pressable, StyleSheet, View, useWindowDimensions} from 'react-native';
+import {PanResponder, StyleSheet, View, useWindowDimensions} from 'react-native';
+import {Pressable} from '../Pressable';
 import {
   HANDLE_INSIDE,
   HANDLE_TOUCH_WIDTH,
@@ -73,7 +74,7 @@ export function Drawer(props: {open: boolean; onClose: () => void; children: Rea
     <View style={styles.overlay}>
       <View style={styles.body} {...closer.panHandlers}>
         <View style={[styles.panel, {width}]}>{props.children}</View>
-        <Pressable style={styles.scrim} onPress={props.onClose} accessibilityRole="button" accessibilityLabel="Dismiss sidebar" />
+        <Pressable feedback={false} style={styles.scrim} onPress={props.onClose} accessibilityRole="button" accessibilityLabel="Dismiss sidebar" />
       </View>
       {/* Not inside the closing responder: a drag from the handle can only resize. */}
       <View

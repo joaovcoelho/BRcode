@@ -5,7 +5,8 @@
  */
 
 import { useMemo, useRef, useState, type RefObject } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEvent, type HostInstance } from 'react-native';
+import { ScrollView, StyleSheet, Text, View, type GestureResponderEvent, type HostInstance } from 'react-native';
+import { Pressable } from '../Pressable';
 import type { ChromeTokens } from '../../host/themes';
 import type { ExtWebviewDTO } from '../../host/extWebviews';
 import { disposeExtWebviewPanel } from '../../host/extWebviews';

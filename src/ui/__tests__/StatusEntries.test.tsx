@@ -11,6 +11,7 @@ jest.mock('../../host/extHost', () => ({invokeMainThread: jest.fn(async () => un
 
 import {handleStatusEvent, resetStatusEntries} from '../../host/statusEntries';
 import {StatusEntries, entryText} from '../StatusEntries';
+import {Pressable} from '../Pressable';
 
 const {invokeMainThread} = jest.requireMock('../../host/extHost');
 
@@ -30,7 +31,7 @@ const render = (alignLeft: boolean) => {
 };
 
 const labels = (tree: ReactTestRenderer.ReactTestRenderer) =>
-  tree.root.findAll((n) => typeof n.props.accessibilityLabel === 'string' && n.props.onPress).map((n) => n.props.accessibilityLabel);
+  tree.root.findAll((n) => n.type !== Pressable && typeof n.props.accessibilityLabel === 'string' && n.props.onPress).map((n) => n.props.accessibilityLabel);
 
 afterEach(() => {
   ReactTestRenderer.act(() => trees.splice(0).forEach((t) => t.unmount()));

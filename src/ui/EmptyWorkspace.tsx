@@ -4,7 +4,8 @@
  * See LICENSE file in the project root for details.
  */
 
-import {Pressable, StyleSheet, Text, View} from 'react-native';
+import {StyleSheet, Text, View} from 'react-native';
+import {Pressable} from './Pressable';
 import {useStyles, type Chrome} from './shell/useChrome';
 
 type Props = {

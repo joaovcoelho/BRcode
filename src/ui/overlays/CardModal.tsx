@@ -5,7 +5,8 @@
  */
 
 import type {ReactNode} from 'react';
-import {Pressable, ScrollView, StyleSheet, Text} from 'react-native';
+import {ScrollView, StyleSheet, Text} from 'react-native';
+import {Pressable} from '../Pressable';
 import {DARK_TOKENS} from '../../host/themes';
 import {useThemeTokens} from '../shell/useChrome';
 import {SafeModal} from './SafeModal';
@@ -28,12 +29,14 @@ export function CardModal(props: {
   return (
     <SafeModal visible={props.visible} onRequestClose={props.onClose}>
       <Pressable
+        feedback={false}
         style={styles.scrim}
         onPress={props.onClose}
         accessibilityRole="button"
         accessibilityLabel={props.title ? `Dismiss ${props.title}` : 'Dismiss dialog'}
       >
         <Pressable
+          feedback={false}
           style={[styles.card, {backgroundColor: tokens.card}]}
           onPress={() => undefined}
           accessible={false}

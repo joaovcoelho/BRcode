@@ -5,7 +5,8 @@
  */
 
 import {useMemo, useState} from 'react';
-import {Pressable, StyleSheet, Text, useWindowDimensions, View} from 'react-native';
+import {StyleSheet, Text, useWindowDimensions, View} from 'react-native';
+import {Pressable} from '../Pressable';
 import type {ChromeTokens} from '../../host/themes';
 import {Icon} from '../Icon';
 import {SafeModal} from '../overlays/SafeModal';
@@ -47,9 +48,10 @@ export function PopupMenu({menu, label, onClose}: {menu: OpenMenu | null; label:
   const pos = menu ? placeMenu(menu.anchor, {width, height: menuHeight(items.length, tap)}, screen) : null;
   return (
     <SafeModal visible={!!menu} onRequestClose={onClose}>
-      <Pressable style={styles.scrim} onPress={onClose} accessibilityRole="button" accessibilityLabel="Dismiss menu">
+      <Pressable feedback={false} style={styles.scrim} onPress={onClose} accessibilityRole="button" accessibilityLabel="Dismiss menu">
         {pos ? (
           <Pressable
+            feedback={false}
             style={[styles.menu, {width}, pos]}
             onPress={() => undefined}
             accessible={false}

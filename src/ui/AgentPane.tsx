@@ -5,7 +5,8 @@
  */
 
 import React, {useEffect, useState} from 'react';
-import {Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {ScrollView, StyleSheet, Text, View} from 'react-native';
+import {Pressable} from './Pressable';
 import {executeCommand} from '../host/commands';
 import {contributedViews, listExtensions, readManifestCommands, subscribeExtensions, type RowInfo} from '../host/extensions';
 import type {FileEntryDTO} from '../host/files';
