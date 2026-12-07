@@ -8,8 +8,15 @@ import ReactTestRenderer from 'react-test-renderer';
 import type {FileEntryDTO} from '../../host/files';
 import {useWorkspaceStore} from '../../services/workspaceStore';
 import {EXPLORER_HEADER, createNamed} from '../explorer';
-import {ExplorerActions, FileTree, treePad} from '../FileTree';
+import {chromeTokens} from '../../host/themes';
+import {ExplorerActions, FileTree, guideXs, guidesVisible, treePad} from '../FileTree';
 import {Icon} from '../Icon';
+
+let mockSetting: unknown;
+jest.mock('../../host/configuration', () => ({
+  getConfiguration: (key: string) => (key === 'workbench.tree.renderIndentGuides' ? mockSetting : undefined),
+  onConfigurationChange: () => () => {},
+}));
 
 jest.mock('../../../specs/NativeBRCoreFS', () => ({
   __esModule: true,
@@ -69,6 +76,56 @@ test('the new-folder header action asks for a folder, and the folder prompt call
 
 test('directory children indent under the parent', () => {
   expect(treePad(1)).toBeGreaterThan(treePad(0));
+});
+
+test('guideXs gives one x per ancestor level, centred under that level chevron', () => {
+  expect(guideXs(0)).toEqual([]);
+  expect(guideXs(1)).toEqual([20]);
+  expect(guideXs(2)).toEqual([20, 32]);
+  expect(guideXs(3)).toEqual([20, 32, 44]);
+});
+
+test('only the none setting hides indent guides', () => {
+  expect(guidesVisible('none')).toBe(false);
+  expect(guidesVisible('always')).toBe(true);
+  expect(guidesVisible('onHover')).toBe(true);
+  expect(guidesVisible(undefined)).toBe(true);
+});
+
+describe('indent guide rows', () => {
+  const NESTED: FileEntryDTO = {uri: 'file:///p/src/a.ts', name: 'a.ts', type: 'file'};
+  const props = {
+    childrenByUri: {[DIR.uri]: [NESTED]},
+    expanded: {[DIR.uri]: true},
+    onOpenFile: jest.fn(),
+    onOpenDir: jest.fn(),
+  };
+  const guidesIn = (tree: ReactTestRenderer.ReactTestRenderer, label: string) =>
+    tree.root
+      .findByProps({accessibilityLabel: label})
+      .findAllByProps({testID: 'indent-guide'})
+      .filter(node => typeof node.type === 'string');
+
+  afterEach(() => {
+    mockSetting = undefined;
+  });
+
+  test('a nested row draws one guide, a top-level row none, in the default theme token', () => {
+    const tree = render(<FileTree entries={[DIR]} {...props} />);
+    expect(guidesIn(tree, 'src')).toHaveLength(0);
+    const guides = guidesIn(tree, 'a.ts');
+    expect(guides).toHaveLength(1);
+    expect(guides[0].props.style).toEqual([
+      expect.objectContaining({width: 1}),
+      {left: guideXs(1)[0], backgroundColor: chromeTokens().activity},
+    ]);
+  });
+
+  test('none hides every guide', () => {
+    mockSetting = 'none';
+    const tree = render(<FileTree entries={[DIR]} {...props} />);
+    expect(guidesIn(tree, 'a.ts')).toHaveLength(0);
+  });
 });
 
 test('collapseExpanded clears folder keys', () => {

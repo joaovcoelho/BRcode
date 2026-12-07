@@ -4,14 +4,50 @@
  * See LICENSE file in the project root for details.
  */
 
+import {useEffect, useState} from 'react';
 import {Pressable, StyleSheet, Text, View} from 'react-native';
+import {getConfiguration, onConfigurationChange} from '../host/configuration';
 import type {FileEntryDTO} from '../host/files';
+import {chromeTokens, DEFAULT_COLOR_THEME} from '../host/themes';
 import {EXPLORER_HEADER} from './explorer';
 import {Icon} from './Icon';
 import type {IconName} from './icons';
 
+export const INDENT_GUIDES_SETTING = 'workbench.tree.renderIndentGuides';
+const CHEVRON_SIZE = 16;
+
 export function treePad(depth: number): number {
   return 12 + depth * 12;
+}
+
+/** One guide per ancestor level, centred under that level's chevron. */
+export function guideXs(depth: number): number[] {
+  return Array.from({length: depth}, (_, level) => treePad(level) + CHEVRON_SIZE / 2);
+}
+
+/** Touch has no hover, so `onHover` draws like `always`; only `none` hides the guides. */
+export function guidesVisible(setting: unknown): boolean {
+  return setting !== 'none';
+}
+
+type Guides = {visible: boolean; color: string};
+
+function readGuides(): Guides {
+  try {
+    const theme = getConfiguration('workbench.colorTheme');
+    return {
+      visible: guidesVisible(getConfiguration(INDENT_GUIDES_SETTING)),
+      color: chromeTokens(typeof theme === 'string' ? theme : DEFAULT_COLOR_THEME).activity,
+    };
+  } catch {
+    return {visible: true, color: chromeTokens().activity};
+  }
+}
+
+function useGuides(): Guides {
+  const [guides, setGuides] = useState(readGuides);
+  useEffect(() => onConfigurationChange(() => setGuides(readGuides())), []);
+  return guides;
 }
 
 type Props = {
@@ -23,14 +59,20 @@ type Props = {
   depth?: number;
 };
 
-export function FileTree({
+export function FileTree(props: Props) {
+  return <TreeLevel {...props} guides={useGuides()} />;
+}
+
+function TreeLevel({
   entries,
   expanded,
   childrenByUri,
   onOpenFile,
   onOpenDir,
   depth = 0,
-}: Props) {
+  guides,
+}: Props & {guides: Guides}) {
+  const xs = guides.visible ? guideXs(depth) : [];
   return (
     <View>
       {entries.map(entry => {
@@ -43,6 +85,9 @@ export function FileTree({
               accessibilityLabel={entry.name}
               accessibilityState={entry.type === 'directory' ? {expanded: open} : undefined}
               style={[styles.row, {paddingLeft: treePad(depth)}]}>
+              {xs.map(x => (
+                <View key={x} testID="indent-guide" style={[styles.guide, {left: x, backgroundColor: guides.color}]} />
+              ))}
               {entry.type === 'directory' ? (
                 <>
                   <Icon name={open ? 'chevron-down' : 'chevron-right'} size={16} />
@@ -59,13 +104,14 @@ export function FileTree({
               </Text>
             </Pressable>
             {entry.type === 'directory' && open && childrenByUri[entry.uri] ? (
-              <FileTree
+              <TreeLevel
                 entries={childrenByUri[entry.uri]}
                 expanded={expanded}
                 childrenByUri={childrenByUri}
                 onOpenFile={onOpenFile}
                 onOpenDir={onOpenDir}
                 depth={depth + 1}
+                guides={guides}
               />
             ) : null}
           </View>
@@ -109,7 +155,8 @@ export function ExplorerActions({onNew, onRefresh, onCollapse}: ExplorerActionsP
 
 const styles = StyleSheet.create({
   row: {flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingRight: 12, gap: 6},
-  chevronGap: {width: 16},
+  chevronGap: {width: CHEVRON_SIZE},
+  guide: {position: 'absolute', top: 0, bottom: 0, width: 1},
   label: {color: '#ccc', fontSize: 16, flexShrink: 1},
   actions: {flexDirection: 'row', alignItems: 'center'},
   action: {minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center'},
