@@ -5,28 +5,37 @@
  */
 
 import { StyleSheet } from 'react-native';
+import { useStyles, type Chrome } from './useChrome';
 
-export const shared = StyleSheet.create({
-  iconBtn: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  err: { color: '#f66', paddingHorizontal: 12, paddingVertical: 4 },
-  menuRow: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 16 },
-  menuLabel: { color: '#eee', fontSize: 16 },
-  input: {
-    backgroundColor: '#1e1e1e',
-    color: '#fff',
-    minHeight: 44,
-    paddingHorizontal: 10,
-    borderRadius: 4,
-    marginBottom: 8,
-  },
-  cardRow: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 12 },
-  cardBtn: { minHeight: 44, paddingHorizontal: 16, justifyContent: 'center' },
-  cardOk: {
-    backgroundColor: '#007acc',
-    borderRadius: 4,
-    minHeight: 44,
-    paddingHorizontal: 16,
-    justifyContent: 'center',
-  },
-  primaryLabel: { color: '#fff', fontWeight: '700' },
-});
+function makeShared({ tokens, z, tap }: Chrome) {
+  return StyleSheet.create({
+    iconBtn: { minWidth: tap, minHeight: tap, alignItems: 'center', justifyContent: 'center' },
+    err: { color: tokens.error, paddingHorizontal: z(12), paddingVertical: z(4) },
+    menuRow: { minHeight: tap, justifyContent: 'center', paddingHorizontal: z(16) },
+    menuLabel: { color: tokens.menuFg, fontSize: z(16) },
+    input: {
+      backgroundColor: tokens.inputBg,
+      borderWidth: tokens.fieldBorderWidth,
+      borderColor: tokens.outline,
+      color: tokens.fg,
+      minHeight: tap,
+      paddingHorizontal: z(10),
+      borderRadius: 4,
+      marginBottom: z(8),
+    },
+    cardRow: { flexDirection: 'row', justifyContent: 'flex-end', gap: z(8), marginTop: z(12) },
+    cardBtn: { minHeight: tap, paddingHorizontal: z(16), justifyContent: 'center' },
+    cardOk: {
+      backgroundColor: tokens.buttonBg,
+      borderRadius: 4,
+      minHeight: tap,
+      paddingHorizontal: z(16),
+      justifyContent: 'center',
+    },
+    primaryLabel: { color: tokens.buttonFg, fontWeight: '700', fontSize: z(14) },
+  });
+}
+
+export function useShared() {
+  return useStyles(makeShared);
+}

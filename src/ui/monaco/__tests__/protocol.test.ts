@@ -58,8 +58,8 @@ describe('monaco protocol', () => {
 
     test('the page replies with uri + versionId and re-posts its dirty state', () => {
       expect(html).toContain('function saveAcked');
-      expect(html).toContain("type: 'text', text: model.getValue(), uri: bufferUri, versionId: bufferVersion");
-      expect(html).toMatch(/saveAcked\(msg, bufferUri, bufferVersion\)/);
+      expect(html).toContain("type: 'text', text: g.model.getValue(), uri: g.uri, versionId: g.version");
+      expect(html).toMatch(/saveAcked\(msg, g\.uri, g\.version\)/);
     });
   });
 
@@ -69,7 +69,7 @@ describe('monaco protocol', () => {
       uri: 'content://b',
     });
     const {html} = require('../../../../scripts/copy-monaco') as {html: string};
-    expect(html).toMatch(/msg\.type === 'bufferUri' && typeof msg\.uri === 'string'\) \{\s*bufferUri = msg\.uri;/);
+    expect(html).toMatch(/msg\.type === 'bufferUri' && typeof msg\.uri === 'string'\) \{\s*\[g\]\.concat\(peers\(g\)\)\.forEach\(function \(h\) \{ h\.uri = msg\.uri; \}\);/);
   });
 
   test('snippet completions are inserted as snippets, others as plain text', () => {
@@ -235,7 +235,7 @@ describe('monaco protocol', () => {
       expect(html).toContain("msg.type === 'key'");
       expect(html).toContain('function applyKey');
       // Gboard's open composition is committed first, or Monaco draws the stale word over the edit.
-      expect(html).toMatch(/msg\.type === 'key'\) \{[^}]*inputArea\.blur\(\); inputArea\.focus\(\);/);
+      expect(html).toMatch(/msg\.type === 'key'\) \{[^}]*g\.input\.blur\(\); g\.input\.focus\(\);/);
     });
 
     test('Tab runs the tab command (indent or insert at the caret)', () => {
@@ -307,20 +307,20 @@ describe('monaco protocol', () => {
       }
       // A code action only names itself: the host applies its edit and runs its command.
       expect(html).toContain("monaco.editor.registerCommand('brcode.codeAction'");
-      expect(html).toContain("hostFeature('applyCodeAction'");
-      expect(html).toContain("hostFeature('releaseCodeActions'");
+      expect(html).toContain("hostFeature(null, 'applyCodeAction'");
+      expect(html).toContain("hostFeature(m, 'releaseCodeActions'");
       // A code lens only names itself: the host runs its command.
       expect(html).toContain("monaco.editor.registerCommand('brcode.codeLens'");
       // A finger tap on a lens is replayed as the mouse press Monaco runs lenses on.
       expect(html).toContain("lens.closest('.codelens-decoration a')");
-      expect(html).toContain("hostFeature('runCodeLens'");
-      expect(html).toContain("hostFeature('resolveCodeLens'");
-      expect(html).toContain("hostFeature('releaseCodeLenses'");
+      expect(html).toContain("hostFeature(null, 'runCodeLens'");
+      expect(html).toContain("hostFeature(m, 'resolveCodeLens'");
+      expect(html).toContain("hostFeature(m, 'releaseCodeLenses'");
       // Ghost text only names an item: the host runs its accept command.
       expect(html).toContain("monaco.editor.registerCommand('brcode.inlineCompletion'");
-      expect(html).toContain("hostFeature('runInlineCompletion'");
-      expect(html).toContain("hostFeature('releaseInlineCompletions'");
-      expect(html).toContain("hostFeature('provideDocumentSemanticTokens'");
+      expect(html).toContain("hostFeature(null, 'runInlineCompletion'");
+      expect(html).toContain("hostFeature(null, 'releaseInlineCompletions'");
+      expect(html).toContain("hostFeature(m, 'provideDocumentSemanticTokens'");
       expect(html).toContain("'semanticHighlighting.enabled': true");
       expect(html).toContain("msg.type === 'providers'");
       expect(html).toContain("msg.type === 'featureResult'");
@@ -350,8 +350,8 @@ describe('monaco protocol', () => {
       const {html} = require('../../../../scripts/copy-monaco') as {html: string};
       const items = [{key: 'k', options: {isWholeLine: true}, ranges: [{range: sel}]}];
       expect(JSON.parse(encodeHostMessage({type: 'decorations', items})).items).toEqual(items);
-      expect(html).toMatch(/msg\.type === 'decorations' && Array\.isArray\(msg\.items\)\) \{\s*updateExtensionDecorations\(msg\.items\);/);
-      expect(html).toMatch(/function updateExtensionDecorations[^]*isWholeLine: o\.isWholeLine === true[^]*decorationCollection\.set\(all\)/);
+      expect(html).toMatch(/msg\.type === 'decorations' && Array\.isArray\(msg\.items\)\) \{\s*updateExtensionDecorations\(g, msg\.items\);/);
+      expect(html).toMatch(/function updateExtensionDecorations[^]*isWholeLine: o\.isWholeLine === true[^]*g\.decorations\.set\(all\)/);
       expect(html).toContain('createDecorationsCollection');
       expect(html).toContain('inlineClassName');
       expect(html).toContain("lower.indexOf('url') !== -1");
@@ -359,7 +359,73 @@ describe('monaco protocol', () => {
 
     test('reloading the same document re-applies the decorations that setValue dropped', () => {
       const {html} = require('../../../../scripts/copy-monaco') as {html: string};
-      expect(html).toMatch(/var sameDocument = msg\.uri === bufferUri;[^]*model\.setValue\([^]*if \(sameDocument\) \{ updateExtensionDecorations\(lastDecorationItems\); \}/);
+      expect(html).toMatch(/var sameDocument = msg\.uri === g\.uri;[^]*model\.setValue\([^]*if \(sameDocument\) \{ updateExtensionDecorations\(g, lastDecorationItems\); \}/);
     });
+  });
+
+  describe('split editor groups', () => {
+    test('a host message round-trips its group, and without one the group is absent (group 0)', () => {
+      expect(JSON.parse(encodeHostMessage({type: 'load', text: 'x', group: 1}))).toEqual({type: 'load', text: 'x', group: 1});
+      expect(JSON.parse(encodeHostMessage({type: 'load', text: 'x'}))).toEqual({type: 'load', text: 'x'});
+      expect(JSON.parse(encodeHostMessage({type: 'split', enabled: true, fraction: 0.4, keep: 1}))).toEqual({
+        type: 'split',
+        enabled: true,
+        fraction: 0.4,
+        keep: 1,
+      });
+    });
+
+    test('page events parse with the group they came from', () => {
+      expect(parseWebMessage(JSON.stringify({type: 'dirty', dirty: true, group: 1}))).toEqual({type: 'dirty', dirty: true, group: 1});
+      expect(parseWebMessage(JSON.stringify({type: 'dirty', dirty: true, group: 0}))).toEqual({type: 'dirty', dirty: true, group: 0});
+      expect(parseWebMessage(JSON.stringify({type: 'dirty', dirty: true}))).toEqual({type: 'dirty', dirty: true});
+      expect(parseWebMessage(JSON.stringify({type: 'cursor', line: 2, column: 3, group: 1}))).toEqual({type: 'cursor', line: 2, column: 3, group: 1});
+      expect(parseWebMessage(JSON.stringify({type: 'bufferText', uri: 'u', text: 't', versionId: 2, group: 1}))).toEqual({
+        type: 'bufferText',
+        uri: 'u',
+        text: 't',
+        versionId: 2,
+        group: 1,
+      });
+      expect(parseWebMessage(JSON.stringify({type: 'text', text: 'b', uri: 'u', versionId: 4, group: 1}))).toEqual({
+        type: 'text',
+        text: 'b',
+        uri: 'u',
+        versionId: 4,
+        group: 1,
+      });
+    });
+
+    test('an invalid group is dropped, not guessed', () => {
+      expect(parseWebMessage(JSON.stringify({type: 'dirty', dirty: false, group: 2}))).toEqual({type: 'dirty', dirty: false});
+      expect(parseWebMessage(JSON.stringify({type: 'dirty', dirty: false, group: '1'}))).toEqual({type: 'dirty', dirty: false});
+    });
+
+    test('focusGroup needs a valid group', () => {
+      expect(parseWebMessage(JSON.stringify({type: 'focusGroup', group: 1}))).toEqual({type: 'focusGroup', group: 1});
+      expect(parseWebMessage(JSON.stringify({type: 'focusGroup', group: 0}))).toEqual({type: 'focusGroup', group: 0});
+      expect(parseWebMessage(JSON.stringify({type: 'focusGroup'}))).toBeNull();
+      expect(parseWebMessage(JSON.stringify({type: 'focusGroup', group: 5}))).toBeNull();
+    });
+
+    test('the save ack travels with its group', () => {
+      expect(JSON.parse(encodeHostMessage({type: 'saveResult', ok: true, uri: 'u', versionId: 1, group: 1}))).toEqual({
+        type: 'saveResult',
+        ok: true,
+        uri: 'u',
+        versionId: 1,
+        group: 1,
+      });
+    });
+  });
+
+  test('theme message: the host sends vs or vs-dark and the page applies it to every editor', () => {
+    expect(JSON.parse(encodeHostMessage({type: 'theme', theme: 'vs'}))).toEqual({type: 'theme', theme: 'vs'});
+    expect(JSON.parse(encodeHostMessage({type: 'theme', theme: 'vs-dark'}))).toEqual({type: 'theme', theme: 'vs-dark'});
+    const {html} = require('../../../../scripts/copy-monaco') as {html: string};
+    expect(html).toMatch(/msg\.type === 'theme' && \(msg\.theme === 'vs' \|\| msg\.theme === 'vs-dark'\)\) \{[^}]*editorTheme = msg\.theme;[^}]*monaco\.editor\.setTheme\(editorTheme\)/);
+    expect(html).toContain("var editorTheme = 'vs-dark';");
+    expect(html).toContain('theme: editorTheme,');
+    expect(html).not.toMatch(/theme: 'vs-dark',\s*automaticLayout: true,\s*readOnly/);
   });
 });

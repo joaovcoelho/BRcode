@@ -18,6 +18,8 @@ jest.mock('../workingCopy', () => ({
 }));
 jest.mock('../workspace', () => ({toFileUri: (uri: string) => uri.replace('content://tree', 'file:///w')}));
 
+import {bootServices, disposeServices} from '../../core';
+import {memoryFs, registerConfiguration} from '../../core/configuration';
 import {setEditorBridge, type EditorBridge} from '../../services/editorBridge';
 import {useEditorTabs} from '../../ui/useEditorTabs';
 import {
@@ -49,9 +51,9 @@ const range = (startLine: number, startColumn: number, endLine: number, endColum
 
 const sent = sendEditorEvent as jest.Mock;
 const tabs = () => useEditorTabs.getState();
-let active: string | null;
+let shown: Record<string, 0 | 1>;
 const bridge = {
-  activeTextUri: jest.fn(() => active),
+  shownGroupOf: jest.fn((uri: string) => shown[uri] ?? null),
   applyEdits: jest.fn(),
   select: jest.fn(),
   saveActive: jest.fn(async () => true),
@@ -65,7 +67,7 @@ beforeEach(() => {
   tabs().open({uri: A, name: 'a.ts'});
   tabs().open({uri: B, name: 'b.ts'});
   sent.mockClear();
-  active = A;
+  shown = {[A]: 0};
   setEditorBridge(bridge);
 });
 
@@ -93,7 +95,7 @@ describe('applyEditsRequest', () => {
   test('active tab: one Monaco edit, true', async () => {
     const edits = [{range: range(1, 1, 1, 2), text: 'x'}];
     await expect(applyEditsRequest({uri: FILE_A, edits})).resolves.toBe(true);
-    expect(bridge.applyEdits).toHaveBeenCalledWith(edits);
+    expect(bridge.applyEdits).toHaveBeenCalledWith(edits, 0);
   });
 
   test('inactive tab: edits the stored text, marks it dirty, tells the sidecar', async () => {
@@ -151,7 +153,7 @@ describe('showDocumentRequest', () => {
 describe('setSelectionRequest', () => {
   test('only the active tab', async () => {
     await expect(setSelectionRequest({uri: FILE_A, selection: range(1, 1, 1, 2), reveal: true})).resolves.toBe(true);
-    expect(bridge.select).toHaveBeenCalledWith(range(1, 1, 1, 2), true);
+    expect(bridge.select).toHaveBeenCalledWith(range(1, 1, 1, 2), true, 0);
     await expect(setSelectionRequest({uri: FILE_B, selection: range(1, 1, 1, 2), reveal: false})).resolves.toBe(false);
     await expect(setSelectionRequest({uri: FILE_A, selection: range(1, 1, 0, 2), reveal: false})).rejects.toThrow();
   });
@@ -160,7 +162,7 @@ describe('setSelectionRequest', () => {
 describe('saveDocumentRequest', () => {
   test('active tab runs the save path of the editor', async () => {
     await expect(saveDocumentRequest({uri: FILE_A})).resolves.toBe(true);
-    expect(bridge.saveActive).toHaveBeenCalled();
+    expect(bridge.saveActive).toHaveBeenCalledWith(0);
   });
 
   test('inactive dirty tab is written with its stored text and reported saved', async () => {
@@ -177,6 +179,29 @@ describe('saveDocumentRequest', () => {
     (saveActive as jest.Mock).mockResolvedValue({ok: true, conflict: 'b.conflict.ts'});
     await expect(saveDocumentRequest({uri: FILE_B})).resolves.toBe(false);
     await expect(saveDocumentRequest({uri: 'file:///w/none.ts'})).resolves.toBe(false);
+  });
+});
+
+describe('a file shown in the unfocused group', () => {
+  test('applyEdits, setSelection and saveDocument go to that group live editor', async () => {
+    shown = {[A]: 0, [B]: 1};
+    const edits = [{range: range(1, 1, 1, 2), text: 'x'}];
+    await expect(applyEditsRequest({uri: FILE_B, edits})).resolves.toBe(true);
+    expect(bridge.applyEdits).toHaveBeenCalledWith(edits, 1);
+    await expect(setSelectionRequest({uri: FILE_B, selection: range(1, 1, 1, 2), reveal: true})).resolves.toBe(true);
+    expect(bridge.select).toHaveBeenCalledWith(range(1, 1, 1, 2), true, 1);
+    await expect(saveDocumentRequest({uri: FILE_B})).resolves.toBe(true);
+    expect(bridge.saveActive).toHaveBeenCalledWith(1);
+    expect(read).not.toHaveBeenCalled();
+    expect(saveActive).not.toHaveBeenCalled();
+  });
+
+  test('a file shown in no group falls back to the store', async () => {
+    (read as jest.Mock).mockResolvedValue({text: 'hi'});
+    await applyEditsRequest({uri: FILE_B, edits: [{range: range(1, 1, 1, 1), text: '>'}]});
+    expect(bridge.applyEdits).not.toHaveBeenCalled();
+    expect(tabs().dirty[B].text).toBe('>hi');
+    await expect(setSelectionRequest({uri: FILE_B, selection: range(1, 1, 1, 2)})).resolves.toBe(false);
   });
 });
 
@@ -219,5 +244,54 @@ describe('events to the sidecar', () => {
     stop();
     tabs().close(B);
     expect(sent.mock.calls.map(c => c[0])).toEqual([{type: 'documentClosed', uri: FILE_A}]);
+  });
+});
+
+describe('the user settings file stays hidden from the sidecar', () => {
+  const SETTINGS = '/data/user/user-settings.json';
+  const SETTINGS_URI = `file://${SETTINGS}`;
+
+  beforeEach(() => {
+    bootServices();
+    registerConfiguration({fs: memoryFs(), userDataPath: '/data/user', posixRoot: ''});
+    tabs().open({uri: SETTINGS_URI, name: 'settings.json'});
+    shown = {[SETTINGS_URI]: 0};
+  });
+
+  afterEach(() => disposeServices());
+
+  test('every request that names it is refused, with its tab open', async () => {
+    const edits = [{range: range(1, 1, 1, 1), text: 'x'}];
+    await expect(showDocumentRequest({uri: SETTINGS_URI})).rejects.toThrow('not available to extensions');
+    await expect(applyEditsRequest({uri: SETTINGS_URI, edits})).rejects.toThrow('not available to extensions');
+    await expect(setSelectionRequest({uri: SETTINGS_URI, selection: range(1, 1, 1, 1)})).rejects.toThrow(
+      'not available to extensions',
+    );
+    await expect(saveDocumentRequest({uri: SETTINGS_URI})).rejects.toThrow('not available to extensions');
+    expect(executeCommand).not.toHaveBeenCalled();
+    expect(bridge.applyEdits).not.toHaveBeenCalled();
+    expect(bridge.saveActive).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  test('a spelling with // or /./ or a .. segment is refused too', async () => {
+    for (const uri of [
+      'file:///data//user/user-settings.json',
+      'file:///data/user/./user-settings.json',
+      'file:///data/./user//user-settings.json',
+      'file:///data/user/x/../user-settings.json',
+    ]) {
+      await expect(showDocumentRequest({uri})).rejects.toThrow('not available to extensions');
+    }
+    expect(executeCommand).not.toHaveBeenCalled();
+  });
+
+  test('its tab sends no editor, dirty, saved or closed event', () => {
+    const stop = watchEditorTabs();
+    publishEditor({uri: SETTINGS_URI, selection: range(1, 1, 1, 1)}, true);
+    publishDirty(SETTINGS_URI, true);
+    tabs().close(SETTINGS_URI);
+    stop();
+    expect(sent.mock.calls.map(c => c[0])).toEqual([{type: 'editor', uri: null, selection: range(1, 1, 1, 1)}]);
   });
 });

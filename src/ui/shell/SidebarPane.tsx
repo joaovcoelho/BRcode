@@ -4,7 +4,20 @@
  * See LICENSE file in the project root for details.
  */
 
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useReducer, useRef, useState } from 'react';
+import {
+  PanResponder,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  useWindowDimensions,
+  type AccessibilityActionEvent,
+  type HostInstance,
+  type ScrollViewInstance,
+} from 'react-native';
 import type { DebugStoppedDTO } from '../../host/debug';
 import type { FileEntryDTO } from '../../host/files';
 import type { ScmChangeDTO, ScmStateDTO } from '../../host/scm';
@@ -13,10 +26,20 @@ import { ExtensionsView } from '../ExtensionsView';
 import { ExplorerActions, FileTree } from '../FileTree';
 import { Icon } from '../Icon';
 import { ACTIVITY_LABEL, type ActivityId } from '../layout';
+import {
+  SASH_GUTTER,
+  SIDEBAR_MAX_FRACTION,
+  SIDEBAR_MIN_WIDTH,
+  clampSidebarWidth,
+  rememberSidebarWidth,
+  sessionSidebarWidth,
+  stepWidth,
+} from '../overlays/drawerGestures';
 import { ScmView } from '../ScmView';
 import type { SearchHit } from '../searchHits';
-import { RestartExtHostAction, WebviewViewsPane } from '../WebviewViewsPane';
-import { shared } from './styles';
+import { RestartExtHostAction, WebviewViewsPane, type ViewRow } from '../WebviewViewsPane';
+import { useShared } from './styles';
+import { useChrome, useStyles, type Chrome } from './useChrome';
 
 export type SearchPaneState = {
   query: string;
@@ -31,6 +54,8 @@ export type SearchPaneState = {
   onOpenHit: (hit: SearchHit) => void;
 };
 
+const SIDEBAR_HEADER_HEIGHT = 48;
+
 type Props = {
   tokens: ChromeTokens;
   landscape: boolean;
@@ -44,6 +69,9 @@ type Props = {
   search: SearchPaneState;
   debugStopped: DebugStoppedDTO | undefined;
   breakLines: number[];
+  /** Explorer row to scroll to; `onRevealed` clears it. */
+  revealUri: string | null;
+  onRevealed: () => void;
   onNew: (kind: 'file' | 'folder') => void;
   onRefresh: () => void;
   onCollapse: () => void;
@@ -51,6 +79,8 @@ type Props = {
   onOpenFile: (entry: FileEntryDTO) => void;
   onOpenDir: (entry: FileEntryDTO) => void;
   onOpenDiff: (change: ScmChangeDTO) => void;
+  onOpenView: (view: ViewRow) => void;
+  onShowExtensions: () => void;
   onStatus: (message: string) => void;
 };
 
@@ -67,6 +97,8 @@ export function SidebarPane({
   search,
   debugStopped,
   breakLines,
+  revealUri,
+  onRevealed,
   onNew,
   onRefresh,
   onCollapse,
@@ -74,20 +106,75 @@ export function SidebarPane({
   onOpenFile,
   onOpenDir,
   onOpenDiff,
+  onOpenView,
+  onShowExtensions,
   onStatus,
 }: Props) {
-  return (
+  const windowWidth = useWindowDimensions().width;
+  const { z } = useChrome();
+  const shared = useShared();
+  const styles = useStyles(makeStyles);
+  const [dragWidth, setDragWidth] = useState<number | null>(null);
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
+  const width = dragWidth ?? sessionSidebarWidth(windowWidth);
+  const live = useRef({width, windowWidth});
+  live.current = {width, windowWidth};
+  const startWidth = useRef(0);
+  const resizer = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: () => {
+        startWidth.current = live.current.width;
+      },
+      onPanResponderMove: (_e, g) =>
+        setDragWidth(clampSidebarWidth(startWidth.current + g.dx, live.current.windowWidth)),
+      onPanResponderEnd: (_e, g) => {
+        rememberSidebarWidth(startWidth.current + g.dx, live.current.windowWidth);
+        setDragWidth(null);
+      },
+    }),
+  ).current;
+  const onHandleAction = (event: AccessibilityActionEvent) => {
+    const {actionName} = event.nativeEvent;
+    if (actionName !== 'increment' && actionName !== 'decrement') {
+      return;
+    }
+    const direction = actionName === 'increment' ? 1 : -1;
+    rememberSidebarWidth(
+      stepWidth(live.current.width, live.current.windowWidth, direction, clampSidebarWidth),
+      live.current.windowWidth,
+    );
+    rerender();
+  };
+
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const contentRef = useRef<HostInstance>(null);
+  // A child ref attaches before its parent's, so the content view is only set on the next frame.
+  const scrollToRow = (row: HostInstance) =>
+    requestAnimationFrame(() => {
+      if (!contentRef.current) {
+        onRevealed();
+        return;
+      }
+      row.measureLayout(
+        contentRef.current,
+        (_x, y) => {
+          scrollRef.current?.scrollTo({ y: Math.max(0, y - z(44)), animated: true });
+          onRevealed();
+        },
+        onRevealed,
+      );
+    });
+
+  const pane = (
     <View
       testID="part-sidebar"
       pointerEvents={landscape && !sidebarOpen ? 'none' : 'auto'}
       style={[
         styles.sidebarPane,
         {backgroundColor: tokens.sidebar},
-        landscape
-          ? sidebarOpen
-            ? styles.sidebarLandscape
-            : styles.sidebarShut
-          : styles.sidebarPortrait,
+        landscape ? (sidebarOpen ? {width} : styles.sidebarShut) : styles.sidebarPortrait,
       ]}
     >
       <View style={styles.drawerHead}>
@@ -101,19 +188,28 @@ export function SidebarPane({
         ) : activeActivity === 'webviews' || activeActivity === 'extensions' ? (
           <RestartExtHostAction />
         ) : null}
-        <Pressable onPress={onClose} style={shared.iconBtn} accessibilityLabel="Close sidebar">
-          <Icon name="close" />
+        <Pressable
+          onPress={onClose}
+          style={shared.iconBtn}
+          accessibilityRole="button"
+          accessibilityLabel={landscape ? 'Collapse sidebar' : 'Close sidebar'}
+        >
+          <Icon name={landscape ? 'chevron-left' : 'close'} size={z(24)} />
         </Pressable>
       </View>
       {activeActivity === 'explorer' ? (
-        <ScrollView>
-          <FileTree
-            entries={entries}
-            expanded={expanded}
-            childrenByUri={childrenByUri}
-            onOpenFile={onOpenFile}
-            onOpenDir={onOpenDir}
-          />
+        <ScrollView ref={scrollRef}>
+          <View ref={contentRef}>
+            <FileTree
+              entries={entries}
+              expanded={expanded}
+              childrenByUri={childrenByUri}
+              onOpenFile={onOpenFile}
+              onOpenDir={onOpenDir}
+              revealUri={revealUri}
+              onReveal={scrollToRow}
+            />
+          </View>
         </ScrollView>
       ) : activeActivity === 'scm' ? (
         <ScmView scm={scm} onOpenDiff={onOpenDiff} onStatus={onStatus} />
@@ -127,7 +223,7 @@ export function SidebarPane({
             autoCapitalize="none"
             autoCorrect={false}
             placeholder="Search"
-            placeholderTextColor="#777"
+            placeholderTextColor={tokens.placeholder}
             style={shared.input}
           />
           <View style={shared.cardRow}>
@@ -183,29 +279,65 @@ export function SidebarPane({
           ))}
         </ScrollView>
       ) : activeActivity === 'webviews' ? (
-        <WebviewViewsPane />
+        <WebviewViewsPane onOpen={onOpenView} onShowExtensions={onShowExtensions} />
       ) : (
         <ExtensionsView />
       )}
     </View>
   );
+
+  if (!landscape) {
+    return pane;
+  }
+  return (
+    <View style={[styles.landscapeWrap, {width: sidebarOpen ? width + SASH_GUTTER : 0}]}>
+      {pane}
+      {sidebarOpen ? (
+        <View
+          testID="sidebar-resize"
+          accessibilityLabel="Resize sidebar"
+          accessibilityRole="adjustable"
+          accessibilityValue={{min: SIDEBAR_MIN_WIDTH, max: Math.floor(windowWidth * SIDEBAR_MAX_FRACTION), now: width}}
+          accessibilityActions={[{name: 'increment'}, {name: 'decrement'}]}
+          onAccessibilityAction={onHandleAction}
+          hitSlop={{left: 16}}
+          style={styles.handle}
+          {...resizer.panHandlers}
+        >
+          <View style={styles.handleLine} />
+        </View>
+      ) : null}
+    </View>
+  );
 }
 
-const styles = StyleSheet.create({
-  sidebarPane: { backgroundColor: '#252526', paddingTop: 12, overflow: 'hidden' },
-  sidebarPortrait: { width: '78%' },
-  sidebarLandscape: { width: '36%' },
-  sidebarShut: { width: 0 },
-  drawerHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  drawerTitle: {
-    color: '#fff',
-    fontWeight: '700',
-    paddingHorizontal: 16,
-    marginBottom: 8,
-    flex: 1,
-  },
-  placeholderBox: {flex: 1, paddingHorizontal: 16, paddingTop: 8},
-  placeholderText: {color: '#888', fontSize: 15},
-  searchNote: { color: '#9cdcfe', marginBottom: 8 },
-  hitPreview: { color: '#888', fontSize: 13 },
-});
+const makeStyles = ({ tokens, z }: Chrome) =>
+  StyleSheet.create({
+    sidebarPane: { backgroundColor: tokens.sidebar, paddingTop: z(12), overflow: 'hidden' },
+    sidebarPortrait: { flex: 1 },
+    sidebarShut: { width: 0 },
+    landscapeWrap: { zIndex: 1 },
+    // shortcut: 28 dp touch target instead of 44 dp so the sash never covers editor or header controls; TalkBack users resize with the adjustable actions.
+    handle: {
+      position: 'absolute',
+      top: z(SIDEBAR_HEADER_HEIGHT),
+      bottom: 0,
+      right: 0,
+      width: SASH_GUTTER,
+      alignItems: 'center',
+    },
+    handleLine: { width: 2, flex: 1, backgroundColor: tokens.grip },
+    drawerHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+    drawerTitle: {
+      color: tokens.fg,
+      fontWeight: '700',
+      fontSize: z(14),
+      paddingHorizontal: z(16),
+      marginBottom: z(8),
+      flex: 1,
+    },
+    placeholderBox: { flex: 1, paddingHorizontal: z(16), paddingTop: z(8) },
+    placeholderText: { color: tokens.fgMuted, fontSize: z(15) },
+    searchNote: { color: tokens.link, marginBottom: z(8), fontSize: z(14) },
+    hitPreview: { color: tokens.fgMuted, fontSize: z(13) },
+  });

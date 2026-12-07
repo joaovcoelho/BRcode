@@ -6,6 +6,7 @@
 
 import { getServices } from '../core';
 import { IWorkingCopyService, type UntitledBuffer } from '../core/workingCopy';
+import { isUserSettingsUri, writeUserSettings } from './configuration';
 import { write } from './files';
 import { syncFile } from './mirror';
 import { getWorkspaceIdentity, relativeToWorkspace, toFileUri } from './workspace';
@@ -38,6 +39,16 @@ export async function saveActive(req: { uri: string; text: string }): Promise<Sa
   if (isUntitled(req.uri)) {
     markDirty(req.uri, true);
     return { ok: false, untitled: true };
+  }
+  if (isUserSettingsUri(req.uri)) {
+    try {
+      await writeUserSettings(req.text);
+    } catch (err) {
+      markDirty(req.uri, true);
+      throw err;
+    }
+    markDirty(req.uri, false);
+    return { ok: true };
   }
   // KTD4 save path: buffer -> POSIX, then that one file -> SAF.
   const identity = getWorkspaceIdentity();

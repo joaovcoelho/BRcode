@@ -29,7 +29,19 @@ jest.mock('react-native/Libraries/Components/Keyboard/Keyboard', () => ({
   default: {addListener: () => ({remove: () => {}})},
 }));
 
+let mockTheme: string | undefined;
+jest.mock('../../host/configuration', () => ({
+  ...jest.requireActual('../../host/configuration'),
+  getConfiguration: (key: string) => {
+    if (key === 'window.autoDetectColorScheme') {
+      return false;
+    }
+    return key === 'workbench.colorTheme' ? mockTheme : undefined;
+  },
+}));
+
 import {MonacoEditor, type MonacoHandle} from '../MonacoEditor';
+import {refreshChrome} from '../shell/useChrome';
 
 test('a load sent to a freshly mounted editor (after the welcome state) arrives once the page is ready', async () => {
   const ref = React.createRef<MonacoHandle>();
@@ -41,9 +53,29 @@ test('a load sent to a freshly mounted editor (after the welcome state) arrives 
   await ReactTestRenderer.act(() => {
     webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'ready'})}});
   });
-  expect(injected).toHaveLength(1);
-  expect(injected[0]).toContain('const a = 1;');
-  expect(injected[0]).toContain('content://a.ts');
+  expect(injected).toHaveLength(2);
+  expect(injected[0]).toContain(JSON.stringify(JSON.stringify({type: 'theme', theme: 'vs-dark'})));
+  expect(injected[1]).toContain('const a = 1;');
+  expect(injected[1]).toContain('content://a.ts');
+});
+
+test('the page gets the resolved theme on mount and whenever it changes', async () => {
+  const themeMessages = () => injected.filter(s => s.includes('theme'));
+  mockTheme = 'Default Light Modern';
+  ReactTestRenderer.act(() => refreshChrome());
+  injected.length = 0;
+  await ReactTestRenderer.act(() => {
+    ReactTestRenderer.create(<MonacoEditor saveArmed={false} />);
+  });
+  await ReactTestRenderer.act(() => {
+    webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'ready'})}});
+  });
+  expect(themeMessages().at(-1)).toContain(JSON.stringify(JSON.stringify({type: 'theme', theme: 'vs'})));
+  mockTheme = 'Default Dark Modern';
+  await ReactTestRenderer.act(() => refreshChrome());
+  expect(themeMessages().at(-1)).toContain(JSON.stringify(JSON.stringify({type: 'theme', theme: 'vs-dark'})));
+  mockTheme = undefined;
+  ReactTestRenderer.act(() => refreshChrome());
 });
 
 test('each WebView resize (keyboard inset, panel clamp) asks the page to reveal the caret (KTD14)', async () => {
@@ -192,4 +224,99 @@ test('codeActions() asks the page and resolves with the items of the matching re
     webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'codeActions', requestId: 1, items: [item]})}});
   });
   await expect(asked).resolves.toEqual([item]);
+});
+
+describe('split groups', () => {
+  const sent = (msg: object) => JSON.stringify(JSON.stringify(msg));
+  const fromPage = (msg: object) =>
+    ReactTestRenderer.act(() => {
+      webProps?.onMessage({nativeEvent: {data: JSON.stringify(msg)}});
+    });
+  const mount = async (props: Partial<React.ComponentProps<typeof MonacoEditor>> = {}) => {
+    injected.length = 0;
+    const ref = React.createRef<MonacoHandle>();
+    await ReactTestRenderer.act(() => {
+      ReactTestRenderer.create(<MonacoEditor ref={ref} saveArmed {...props} />);
+    });
+    await ready();
+    return ref;
+  };
+
+  test('group 0 sends no group field; a load into group 1 names it and focuses it', async () => {
+    const ref = await mount();
+    ref.current?.find();
+    expect(injected.at(-1)).toContain(sent({type: 'find'}));
+    ref.current?.load('x', 'plaintext', {uri: 'content://a', dirty: false}, 1);
+    expect(injected.at(-1)).toContain(sent({type: 'load', text: 'x', language: 'plaintext', uri: 'content://a', dirty: false, group: 1}));
+    ref.current?.find();
+    expect(injected.at(-1)).toContain(sent({type: 'find', group: 1}));
+  });
+
+  test('save, edits and selection can name a group other than the focused one', async () => {
+    const ref = await mount();
+    const range = {startLine: 1, startColumn: 1, endLine: 1, endColumn: 2};
+    ref.current?.requestSave(1);
+    expect(injected.at(-1)).toContain(sent({type: 'saveRequest', group: 1}));
+    ref.current?.applyEdits([{range, text: 'x'}], 1);
+    expect(injected.at(-1)).toContain(sent({type: 'applyEdits', edits: [{range, text: 'x'}], group: 1}));
+    ref.current?.setSelection(range, true, 1);
+    expect(injected.at(-1)).toContain(sent({type: 'setSelection', range, reveal: true, group: 1}));
+    ref.current?.requestSave(0);
+    expect(injected.at(-1)).toContain(sent({type: 'saveRequest'}));
+  });
+
+  test('a background load names its group and leaves the focus where it was', async () => {
+    const ref = await mount();
+    ref.current?.load('x', 'plaintext', {uri: 'content://a', dirty: false}, 1, false);
+    expect(injected.at(-1)).toContain(sent({type: 'load', text: 'x', language: 'plaintext', uri: 'content://a', dirty: false, focus: false, group: 1}));
+    ref.current?.find();
+    expect(injected.at(-1)).toContain(sent({type: 'find'}));
+  });
+
+  test('focusGroup from the page moves the default group and reaches onFocusGroup', async () => {
+    const onFocusGroup = jest.fn();
+    const ref = await mount({onFocusGroup});
+    await fromPage({type: 'focusGroup', group: 1});
+    expect(onFocusGroup).toHaveBeenCalledWith(1);
+    ref.current?.goto(4);
+    expect(injected.at(-1)).toContain(sent({type: 'goto', line: 4, group: 1}));
+    await fromPage({type: 'focusGroup', group: 0});
+    ref.current?.goto(5);
+    expect(injected.at(-1)).toContain(sent({type: 'goto', line: 5}));
+  });
+
+  test('page events reach the callbacks with their group', async () => {
+    const onDirty = jest.fn();
+    const onCursor = jest.fn();
+    const onText = jest.fn();
+    await mount({onDirty, onCursor, onText});
+    await fromPage({type: 'dirty', dirty: true, group: 1});
+    await fromPage({type: 'cursor', line: 2, column: 3, group: 1});
+    await fromPage({type: 'text', text: 't', uri: 'content://a', versionId: 3, group: 1});
+    expect(onDirty).toHaveBeenCalledWith(true, 1);
+    expect(onCursor).toHaveBeenCalledWith(2, 3, 1);
+    expect(onText).toHaveBeenCalledWith('t', {uri: 'content://a', versionId: 3, group: 1});
+  });
+
+  test('saved() answers the group the save reply came from', async () => {
+    const ref = await mount();
+    ref.current?.saved({uri: 'content://a', versionId: 3, group: 1});
+    expect(injected.at(-1)).toContain(sent({type: 'saveResult', ok: true, uri: 'content://a', versionId: 3, group: 1}));
+  });
+
+  test('split() shows and hides the second editor; settings then reach both groups', async () => {
+    const ref = await mount();
+    injected.length = 0;
+    ref.current?.split(false);
+    expect(injected).toHaveLength(0);
+    ref.current?.split(true, 0.4);
+    expect(injected.at(-1)).toContain(sent({type: 'split', enabled: true, fraction: 0.4}));
+    ref.current?.wrap(true);
+    expect(injected.slice(-2).map(s => s.includes('"group\\":1'))).toEqual([false, true]);
+    ref.current?.split(false, undefined, 1);
+    expect(injected.at(-1)).toContain(sent({type: 'split', enabled: false, keep: 1}));
+    injected.length = 0;
+    ref.current?.wrap(false);
+    expect(injected).toHaveLength(1);
+  });
 });

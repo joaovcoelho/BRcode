@@ -26,10 +26,14 @@ jest.mock('../../host/extHost', () => ({
   invokeMainThread: jest.fn(async () => null),
   isWorkspaceTrusted: jest.fn(() => true),
   setWorkspaceTrust: jest.fn(async () => ({})),
+  getExtHostStatus: jest.fn(() => ({state: 'ready'})),
+  onExtHostReady: jest.fn(() => () => {}),
+  onExtHostStatus: jest.fn(() => () => {}),
+  describeExtHostStatus: jest.fn((s: {state: string; lastError?: string}) => `Extension host ${s.state}: ${s.lastError}`),
 }));
 jest.mock('../../host/extensions', () => ({
   contributedViews: jest.fn(() => []),
-  listExtensions: jest.fn(() => [{id: 'pub.man', name: 'Man Ext'}]),
+  listExtensions: jest.fn(() => [{id: 'pub.man', name: 'Man Ext', location: 'file:///data/extensions/pub.man'}]),
   subscribeExtensions: jest.fn(() => () => {}),
 }));
 jest.mock('../../core/workspace', () => ({getPublishedIdentity: jest.fn(() => null)}));
@@ -37,9 +41,10 @@ jest.mock('../../host/commands', () => ({executeCommand: jest.fn(async () => und
 
 import {handleTreeViewEvent, resetTreeViews} from '../../host/extTreeViews';
 import {getExtWebview, handleWebviewEvent, resetExtWebviews} from '../../host/extWebviews';
-import {RestartExtHostAction, WebviewViewsPane} from '../WebviewViewsPane';
+import {OpenViewContent, RestartExtHostAction, WebviewViewsPane, type ViewRow} from '../WebviewViewsPane';
 
-const {invokeMainThread, isWorkspaceTrusted, setWorkspaceTrust} = jest.requireMock('../../host/extHost');
+const {getExtHostStatus, invokeMainThread, isWorkspaceTrusted, onExtHostReady, onExtHostStatus, setWorkspaceTrust} =
+  jest.requireMock('../../host/extHost');
 const {executeCommand} = jest.requireMock('../../host/commands');
 const {contributedViews} = jest.requireMock('../../host/extensions');
 const {getPublishedIdentity} = jest.requireMock('../../core/workspace');
@@ -47,9 +52,20 @@ const PROVIDER = {type: 'webviewViewProvider', viewType: 'x.view', extensionId: 
 
 let root: ReactTestRenderer.ReactTestRenderer;
 
+const onOpen = jest.fn();
+const onShowExtensions = jest.fn();
+const onClose = jest.fn();
+const WEBVIEW_ROW: ViewRow = {viewType: 'x.view', extensionId: 'pub.ext', title: 'X View'};
+
 async function render() {
   await ReactTestRenderer.act(() => {
-    root = ReactTestRenderer.create(<WebviewViewsPane />);
+    root = ReactTestRenderer.create(<WebviewViewsPane onOpen={onOpen} onShowExtensions={onShowExtensions} />);
+  });
+}
+
+async function renderContent(view: ViewRow) {
+  await ReactTestRenderer.act(async () => {
+    root = ReactTestRenderer.create(<OpenViewContent view={view} onClose={onClose} />);
   });
 }
 
@@ -71,11 +87,89 @@ beforeEach(() => {
   contributedViews.mockReturnValue([]);
   isWorkspaceTrusted.mockReturnValue(true);
   getPublishedIdentity.mockReturnValue(null);
+  getExtHostStatus.mockReturnValue({state: 'ready'});
+  onExtHostReady.mockReturnValue(() => {});
+  onExtHostStatus.mockReturnValue(() => {});
 });
 
 test('shows the empty text with no providers', async () => {
   await render();
   expect(find('webview-empty').length).toBeGreaterThan(0);
+});
+
+describe('empty Agent list', () => {
+  test('names the missing extensions and Open Extensions switches to the extensions activity', async () => {
+    await render();
+    expect(JSON.stringify(root.toJSON())).toContain('No agent extensions installed');
+    expect(find('webview-starting')).toHaveLength(0);
+    const button = root.root.findByProps({accessibilityLabel: 'Open Extensions'});
+    expect(StyleSheet.flatten(button.props.style).minHeight).toBeGreaterThanOrEqual(44);
+    await ReactTestRenderer.act(async () => {
+      button.props.onPress();
+    });
+    expect(onShowExtensions).toHaveBeenCalledTimes(1);
+  });
+
+  test('shows "Starting extensions..." while the host starts and swaps when it is ready', async () => {
+    getExtHostStatus.mockReturnValue({state: 'starting'});
+    let ready = () => {};
+    onExtHostReady.mockImplementation((fn: () => void) => {
+      ready = fn;
+      return () => {};
+    });
+    await render();
+    expect(JSON.stringify(root.toJSON())).toContain('Starting extensions...');
+    expect(JSON.stringify(root.toJSON())).not.toContain('No agent extensions installed');
+    getExtHostStatus.mockReturnValue({state: 'ready'});
+    await ReactTestRenderer.act(async () => {
+      ready();
+    });
+    expect(find('webview-starting')).toHaveLength(0);
+    expect(JSON.stringify(root.toJSON())).toContain('No agent extensions installed');
+  });
+
+  function captureStatus() {
+    const listener: {fn: (s: {state: string; lastError?: string}) => void} = {fn: () => {}};
+    onExtHostStatus.mockImplementation((fn: typeof listener.fn) => {
+      listener.fn = fn;
+      return () => {};
+    });
+    return listener;
+  }
+
+  test('starting -> crashed swaps the starting text for the crash text', async () => {
+    getExtHostStatus.mockReturnValue({state: 'starting'});
+    const listener = captureStatus();
+    await render();
+    expect(find('webview-starting').length).toBeGreaterThan(0);
+    await ReactTestRenderer.act(async () => {
+      listener.fn({state: 'crashed', lastError: 'exited (1)'});
+    });
+    expect(find('webview-starting')).toHaveLength(0);
+    expect(find('webview-empty')).toHaveLength(0);
+    expect(JSON.stringify(root.toJSON())).toContain('Extension host crashed: exited (1)');
+  });
+
+  test('starting -> ready via the status listener shows the empty state', async () => {
+    getExtHostStatus.mockReturnValue({state: 'starting'});
+    const listener = captureStatus();
+    await render();
+    await ReactTestRenderer.act(async () => {
+      listener.fn({state: 'ready'});
+    });
+    expect(find('webview-starting')).toHaveLength(0);
+    expect(find('webview-crashed')).toHaveLength(0);
+    expect(find('webview-empty').length).toBeGreaterThan(0);
+  });
+
+  test('a listed view hides the empty state even while the host starts', async () => {
+    getExtHostStatus.mockReturnValue({state: 'starting'});
+    contributedViews.mockReturnValue([{id: 'm.view', name: 'Manifest View', type: 'webview', extensionId: 'pub.man'}]);
+    await render();
+    expect(find('webview-starting')).toHaveLength(0);
+    expect(find('webview-empty')).toHaveLength(0);
+    expect(find('webview-provider-m.view').length).toBeGreaterThan(0);
+  });
 });
 
 test('lists a provider sent by the sidecar', async () => {
@@ -87,7 +181,7 @@ test('lists a provider sent by the sidecar', async () => {
   expect(find('webview-empty')).toHaveLength(0);
 });
 
-test('pressing a provider resolves it and shows the webview, Back disposes it', async () => {
+test('pressing a provider hands its row to onOpen', async () => {
   await render();
   await ReactTestRenderer.act(() => {
     handleWebviewEvent(PROVIDER);
@@ -95,39 +189,32 @@ test('pressing a provider resolves it and shows the webview, Back disposes it', 
   await ReactTestRenderer.act(async () => {
     find('webview-provider-x.view')[0].props.onPress();
   });
+  expect(onOpen).toHaveBeenCalledWith({viewType: 'x.view', extensionId: 'pub.ext', title: 'x.view'});
+  expect(invokeMainThread).not.toHaveBeenCalled();
+});
+
+test('a view tab resolves the webview and unmounting disposes it', async () => {
+  await renderContent(WEBVIEW_ROW);
   expect(invokeMainThread).toHaveBeenCalledWith('resolveWebviewView', {viewType: 'x.view', handle: 'view-1'});
   await ReactTestRenderer.act(() => {
     handleWebviewEvent({type: 'webviewHtml', handle: 'view-1', html: '<p>hi</p>'});
   });
   expect(find('ext-webview-view-1').length).toBeGreaterThan(0);
   await ReactTestRenderer.act(() => {
-    find('webview-back')[0].props.onPress();
+    root.unmount();
   });
-  expect(find('webview-provider-x.view').length).toBeGreaterThan(0);
   expect(getExtWebview('view-1')).toBeUndefined();
 });
 
 test('a failed resolve shows the error', async () => {
   invokeMainThread.mockRejectedValueOnce(new Error('boom'));
-  await render();
-  await ReactTestRenderer.act(() => {
-    handleWebviewEvent(PROVIDER);
-  });
-  await ReactTestRenderer.act(async () => {
-    find('webview-provider-x.view')[0].props.onPress();
-  });
+  await renderContent(WEBVIEW_ROW);
   expect(find('webview-error')[0].props.children).toBe('boom');
 });
 
 test('a resolve with no answer shows the error', async () => {
   invokeMainThread.mockResolvedValueOnce(undefined);
-  await render();
-  await ReactTestRenderer.act(() => {
-    handleWebviewEvent(PROVIDER);
-  });
-  await ReactTestRenderer.act(async () => {
-    find('webview-provider-x.view')[0].props.onPress();
-  });
+  await renderContent(WEBVIEW_ROW);
   expect(find('webview-error')[0].props.children).toBe('the view did not open: the extension host did not answer');
 });
 
@@ -194,38 +281,16 @@ test('Restart Extension Host is disabled until the restart finishes', async () =
   expect(find('restart-ext-host')[0].props.disabled).toBe(false);
 });
 
-test('an open view whose webview is gone after a restart goes back to the list', async () => {
-  await render();
-  await ReactTestRenderer.act(() => {
-    handleWebviewEvent(PROVIDER);
-  });
-  await ReactTestRenderer.act(async () => {
-    find('webview-provider-x.view')[0].props.onPress();
-  });
+test('a view tab whose webview is gone after a restart closes', async () => {
+  await renderContent(WEBVIEW_ROW);
   await ReactTestRenderer.act(() => {
     handleWebviewEvent({type: 'webviewHtml', handle: 'view-1', html: '<p>hi</p>'});
   });
-  expect(find('ext-webview-view-1').length).toBeGreaterThan(0);
+  expect(onClose).not.toHaveBeenCalled();
   await ReactTestRenderer.act(() => {
     resetExtWebviews();
   });
-  expect(find('ext-webview-view-1')).toHaveLength(0);
-  expect(find('webview-empty').length).toBeGreaterThan(0);
-});
-
-test('the open view shows the extension name and the view name above the webview', async () => {
-  contributedViews.mockReturnValue([{id: 'm.view', name: 'Manifest View', type: 'webview', extensionId: 'pub.man'}]);
-  await render();
-  await ReactTestRenderer.act(async () => {
-    find('webview-provider-m.view')[0].props.onPress();
-  });
-  const text = find('webview-owner')[0]
-    .findAll(n => typeof n.props.children === 'string')
-    .map(n => n.props.children)
-    .join('|');
-  expect(text).toContain('Man Ext');
-  expect(text).toContain('Manifest View');
-  expect(find('webview-back')[0].props.accessibilityLabel).toBe('Back to extension views');
+  expect(onClose).toHaveBeenCalledTimes(1);
 });
 
 describe('tree views', () => {
@@ -242,11 +307,7 @@ describe('tree views', () => {
   }
 
   async function openTree() {
-    contributedViews.mockReturnValue([{id: 'm.tree', name: 'Tree View', type: 'tree', extensionId: 'pub.man'}]);
-    await render();
-    await ReactTestRenderer.act(async () => {
-      find('tree-provider-m.tree')[0].props.onPress();
-    });
+    await renderContent({viewType: 'm.tree', extensionId: 'pub.man', title: 'Tree View', tree: true});
   }
 
   test('a runtime tree provider is listed even without a manifest entry', async () => {
@@ -269,8 +330,7 @@ describe('tree views', () => {
     await ReactTestRenderer.act(async () => {
       find('tree-back')[0].props.onPress();
     });
-    expect(invokeMainThread).toHaveBeenLastCalledWith('treeSetVisible', {viewId: 'm.tree', visible: false});
-    expect(find('tree-provider-m.tree').length).toBeGreaterThan(0);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   test('tapping a collapsible row loads its children once, tapping again collapses it', async () => {

@@ -1,0 +1,285 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file in the project root for details.
+ */
+
+import {StyleSheet} from 'react-native';
+import {SafeAreaProvider} from 'react-native-safe-area-context';
+import ReactTestRenderer from 'react-test-renderer';
+import {chromeTokens} from '../../host/themes';
+import {ActivityBar} from '../ActivityBar';
+import {EditorArea} from '../shell/EditorArea';
+import {TitleBar} from '../shell/TitleBar';
+import {closeViewIn, NO_OPEN_VIEWS, openViewIn, selectViewIn} from '../shell/useOpenViews';
+import type {ViewRow} from '../WebviewViewsPane';
+
+let mockMonacoMounts = 0;
+jest.mock('../MonacoEditor', () => ({
+  MonacoEditor: () => {
+    const {useEffect} = jest.requireActual('react');
+    useEffect(() => {
+      mockMonacoMounts += 1;
+    }, []);
+    return null;
+  },
+}));
+jest.mock('../ExtWebView', () => ({ExtHostWebView: () => null, ExtWebView: () => null}));
+const mockMounts: string[] = [];
+let mockMountCount = 0;
+jest.mock('../WebviewViewsPane', () => ({
+  OpenViewContent: ({view}: {view: {viewType: string}}) => {
+    const {useEffect} = jest.requireActual('react');
+    useEffect(() => {
+      mockMountCount += 1;
+      mockMounts.push(view.viewType);
+      return () => mockMounts.splice(mockMounts.indexOf(view.viewType), 1);
+    }, [view.viewType]);
+    return null;
+  },
+}));
+jest.mock('../SyncStatus', () => ({SyncConflictToast: () => null}));
+jest.mock('../shell/ToastStack', () => ({ToastStack: () => null}));
+jest.mock('../WelcomeEditor', () => ({WelcomeEditor: () => null}));
+jest.mock('../../host/extWebviews', () => ({disposeExtWebviewPanel: jest.fn()}));
+jest.mock('../../host/languageFeatures', () => ({completeItems: jest.fn()}));
+jest.mock('../../host/hotExit', () => ({}));
+
+const METRICS = {frame: {x: 0, y: 0, width: 400, height: 800}, insets: {top: 0, left: 0, right: 0, bottom: 0}};
+const CHAT: ViewRow = {viewType: 'chat.view', extensionId: 'pub.chat', title: 'Chat'};
+const TREE: ViewRow = {viewType: 'tree.view', extensionId: 'pub.tree', title: 'Tree', tree: true};
+const noop = jest.fn();
+
+function mount(el: React.ReactElement) {
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  ReactTestRenderer.act(() => {
+    tree = ReactTestRenderer.create(el);
+  });
+  return tree;
+}
+
+const render = (el: React.ReactElement) => mount(<SafeAreaProvider initialMetrics={METRICS}>{el}</SafeAreaProvider>);
+
+const labels = (tree: ReactTestRenderer.ReactTestRenderer) =>
+  tree.root.findAll(n => typeof n.type === 'string' && n.props.accessibilityLabel).map(n => n.props.accessibilityLabel);
+
+test('activity bar keeps VS Code order, with Agent before Extensions and the Panel toggle last', () => {
+  const tree = render(
+    <ActivityBar landscape={false} active="explorer" sidebarOpen={false} panelOpen={false} scmCount={0} onActivity={noop} onTogglePanel={noop} />,
+  );
+  expect(labels(tree)).toEqual(['Explorer', 'Search', 'Source Control', 'Agent', 'Extensions', 'Panel']);
+});
+
+describe('open view list', () => {
+  test('opening a view twice yields one tab and activates it', () => {
+    const once = openViewIn(NO_OPEN_VIEWS, CHAT);
+    const other = openViewIn(once, TREE);
+    const again = openViewIn(selectViewIn(other, null), CHAT);
+    expect(again.views.map(v => v.viewType)).toEqual(['chat.view', 'tree.view']);
+    expect(again.activeId).toBe('chat.view');
+  });
+
+  test('tapping a view that is open while another view tab is active focuses the tapped tab', () => {
+    const both = openViewIn(openViewIn(NO_OPEN_VIEWS, CHAT), TREE);
+    expect(both.activeId).toBe('tree.view');
+    const refocused = openViewIn(both, CHAT);
+    expect(refocused.views).toBe(both.views);
+    expect(refocused.activeId).toBe('chat.view');
+  });
+
+  test('closing a view tab removes it and deactivates it only if it was active', () => {
+    const both = openViewIn(openViewIn(NO_OPEN_VIEWS, CHAT), TREE);
+    expect(closeViewIn(both, 'tree.view')).toEqual({views: [CHAT], activeId: null});
+    expect(closeViewIn(selectViewIn(both, 'chat.view'), 'tree.view').activeId).toBe('chat.view');
+  });
+});
+
+const onCloseView = jest.fn();
+const onSelectView = jest.fn();
+const area = (overrides: Partial<React.ComponentProps<typeof EditorArea>> = {}) => (
+  <SafeAreaProvider initialMetrics={METRICS}>
+    <EditorArea
+      tokens={chromeTokens()}
+      monacoRef={{current: null}}
+      tabs={[]}
+      diffName={null}
+      webviewPanels={[]}
+      extPanelHandle={null}
+      openViews={[CHAT]}
+      activeViewId="chat.view"
+      selectedUri={null}
+      dirty={false}
+      dirtyBuffers={{}}
+      stale={{}}
+      pinned={{}}
+      error={null}
+      toasts={[]}
+      activeWebview={null}
+      saveArmed={false}
+      onSelectView={onSelectView}
+      onCloseView={onCloseView}
+      onDismissToast={noop}
+      onCloseDiff={noop}
+      onSelectPanel={noop}
+      onOpenTab={noop}
+      onCloseTab={noop}
+      onCloseOthers={noop}
+      onCloseToRight={noop}
+      onTogglePin={noop}
+      onCopyPath={noop}
+      onRevealTab={noop}
+      onKeepEdits={noop}
+      onReloadFromDisk={noop}
+      onWelcomeOpenFile={noop}
+      onQuickOpen={noop}
+      onNewFile={noop}
+      onDirty={noop}
+      onText={noop}
+      onBufferText={noop}
+      onCursor={noop}
+      onSelection={noop}
+      onToggleBreakpoint={noop}
+      onFocusChange={noop}
+      onReady={noop}
+      onOpenConflict={noop}
+      {...overrides}
+    />
+  </SafeAreaProvider>
+);
+
+describe('view tabs in the tab strip', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockMounts.length = 0;
+    mockMountCount = 0;
+    mockMonacoMounts = 0;
+  });
+
+  test('select and Close buttons call back with the view id', () => {
+    const tree = mount(area());
+    ReactTestRenderer.act(() => tree.root.findByProps({accessibilityLabel: 'Chat'}).props.onPress());
+    expect(onSelectView).toHaveBeenCalledWith('chat.view');
+    ReactTestRenderer.act(() => tree.root.findByProps({accessibilityLabel: 'Close Chat'}).props.onPress());
+    expect(onCloseView).toHaveBeenCalledWith('chat.view');
+  });
+
+  test('switching to a file tab and back keeps the view mounted, hidden while inactive', () => {
+    const file = {uri: 'content://f/a.ts', name: 'a.ts'};
+    const layer = (t: ReactTestRenderer.ReactTestRenderer) => t.root.findByProps({testID: 'view-layer-chat.view'});
+    const tree = mount(area());
+    const first = layer(tree);
+    expect(mockMounts).toEqual(['chat.view']);
+    expect(StyleSheet.flatten(first.props.style).opacity).toBeUndefined();
+
+    ReactTestRenderer.act(() => tree.update(area({activeViewId: null, tabs: [file], selectedUri: file.uri})));
+    const hidden = StyleSheet.flatten(layer(tree).props.style);
+    expect(hidden).toMatchObject({position: 'absolute', opacity: 0});
+    expect(layer(tree).props.pointerEvents).toBe('none');
+    expect(layer(tree).props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(mockMountCount).toBe(1);
+
+    ReactTestRenderer.act(() => tree.update(area({tabs: [file], selectedUri: file.uri})));
+    expect(layer(tree).props.pointerEvents).toBe('auto');
+    expect(mockMountCount).toBe(1);
+    expect(mockMounts).toEqual(['chat.view']);
+  });
+
+  test('activating a view tab and then the file tab again mounts the editor once and hides it meanwhile', () => {
+    const file = {uri: 'content://f/a.ts', name: 'a.ts'};
+    const main = (t: ReactTestRenderer.ReactTestRenderer) => t.root.findByProps({testID: 'editor-main'});
+    const tree = mount(area({activeViewId: null, tabs: [file], selectedUri: file.uri}));
+    expect(mockMonacoMounts).toBe(1);
+
+    ReactTestRenderer.act(() => tree.update(area({tabs: [file], selectedUri: file.uri})));
+    expect(StyleSheet.flatten(main(tree).props.style)).toMatchObject({position: 'absolute', opacity: 0});
+    expect(main(tree).props.pointerEvents).toBe('none');
+    expect(main(tree).props.importantForAccessibility).toBe('no-hide-descendants');
+
+    ReactTestRenderer.act(() => tree.update(area({activeViewId: null, tabs: [file], selectedUri: file.uri})));
+    expect(main(tree).props.pointerEvents).toBe('auto');
+    expect(mockMonacoMounts).toBe(1);
+  });
+
+  test('closing the tab unmounts the view', () => {
+    const tree = mount(area());
+    ReactTestRenderer.act(() => tree.update(area({openViews: [], activeViewId: null})));
+    expect(mockMounts).toEqual([]);
+  });
+});
+
+describe('title bar Run button', () => {
+  const run = jest.fn();
+  const startDebugging = jest.fn();
+  const runAndDebug = jest.fn();
+  const bar = (debugStopped = false) =>
+    render(
+      <TitleBar
+        tokens={chromeTokens()}
+        workspaceName="ws"
+        openFile={null}
+        debugStopped={debugStopped}
+        onFiles={noop}
+        onPalette={noop}
+        onRun={run}
+        onStartDebugging={startDebugging}
+        onRunAndDebug={runAndDebug}
+        onContinueDebug={noop}
+        onStopDebug={noop}
+        onTerminal={noop}
+        onMenu={noop}
+      />,
+    );
+  const runButton = (tree: ReactTestRenderer.ReactTestRenderer) => tree.root.findByProps({testID: 'run-active'});
+
+  beforeEach(() => jest.clearAllMocks());
+
+  test('tap runs the file and opens no menu', () => {
+    const tree = bar();
+    ReactTestRenderer.act(() => runButton(tree).props.onPress());
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(labels(tree)).not.toContain('Run File');
+  });
+
+  test('a 44 dp "Run menu" arrow next to Run opens the same menu and runs nothing', () => {
+    const tree = bar();
+    const arrow = tree.root.findByProps({testID: 'run-menu'});
+    expect(arrow.props.accessibilityLabel).toBe('Run menu');
+    expect(StyleSheet.flatten(arrow.props.style)).toMatchObject({minWidth: 44, minHeight: 44});
+    expect(tree.root.findAll(n => n.props.name === 'chevron-down').length).toBeGreaterThan(0);
+    ReactTestRenderer.act(() => arrow.props.onPress());
+    expect(labels(tree)).toEqual(expect.arrayContaining(['Run File', 'Start Debugging', 'Run and Debug']));
+    expect(run).not.toHaveBeenCalled();
+    ReactTestRenderer.act(() => tree.root.findByProps({accessibilityLabel: 'Start Debugging'}).props.onPress());
+    expect(startDebugging).toHaveBeenCalledTimes(1);
+  });
+
+  test('the "Run menu" arrow is hidden while debug controls show; long press still opens the menu', () => {
+    const tree = bar(true);
+    expect(tree.root.findAll(n => n.props.testID === 'run-menu')).toHaveLength(0);
+    expect(labels(tree)).toEqual(expect.arrayContaining(['Continue', 'Stop']));
+    ReactTestRenderer.act(() => runButton(tree).props.onLongPress());
+    expect(labels(tree)).toContain('Run and Debug');
+  });
+
+  test('the Run button has a longpress accessibility action that opens the menu', () => {
+    const tree = bar();
+    expect(runButton(tree).props.accessibilityActions).toEqual([{name: 'longpress', label: 'Run menu'}]);
+    ReactTestRenderer.act(() => runButton(tree).props.onAccessibilityAction({nativeEvent: {actionName: 'longpress'}}));
+    expect(labels(tree)).toContain('Run and Debug');
+  });
+
+  test('long press shows Run File, Start Debugging and Run and Debug, each wired', () => {
+    const tree = bar();
+    ReactTestRenderer.act(() => runButton(tree).props.onLongPress());
+    expect(labels(tree)).toEqual(expect.arrayContaining(['Run File', 'Start Debugging', 'Run and Debug']));
+    ReactTestRenderer.act(() => tree.root.findByProps({accessibilityLabel: 'Start Debugging'}).props.onPress());
+    expect(startDebugging).toHaveBeenCalledTimes(1);
+    expect(labels(tree)).not.toContain('Run File');
+    ReactTestRenderer.act(() => runButton(tree).props.onLongPress());
+    ReactTestRenderer.act(() => tree.root.findByProps({accessibilityLabel: 'Run and Debug'}).props.onPress());
+    expect(runAndDebug).toHaveBeenCalledTimes(1);
+    ReactTestRenderer.act(() => runButton(tree).props.onLongPress());
+    ReactTestRenderer.act(() => tree.root.findByProps({accessibilityLabel: 'Run File'}).props.onPress());
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+});

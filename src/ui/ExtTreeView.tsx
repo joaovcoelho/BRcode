@@ -15,13 +15,16 @@ import {
   type TreeItemDTO,
 } from '../host/extTreeViews';
 import {Icon} from './Icon';
+import {useChrome, useStyles, type Chrome} from './shell/useChrome';
 
-const indent = (depth: number) => 12 + depth * 12;
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** A lazily loaded, expandable list of an extension's tree view. */
 export function ExtTreeView({viewId, fallbackTitle, onBack}: {viewId: string; fallbackTitle: string; onBack: () => void}) {
+  const {z} = useChrome();
+  const styles = useStyles(makeStyles);
+  const indent = (depth: number) => z(12 + depth * 12);
   const [view, setView] = useState(() => getTreeView(viewId));
   const [kids, setKids] = useState<Record<string, TreeItemDTO[]>>({});
   const [open, setOpen] = useState<Record<string, boolean>>({});
@@ -81,7 +84,7 @@ export function ExtTreeView({viewId, fallbackTitle, onBack}: {viewId: string; fa
               clickTreeItem(viewId, item.handle).catch((e: unknown) => setError(errorText(e)));
             }
           }}>
-          {item.collapsible ? <Icon name={open[item.handle] ? 'chevron-down' : 'chevron-right'} size={16} /> : <View style={styles.gap} />}
+          {item.collapsible ? <Icon name={open[item.handle] ? 'chevron-down' : 'chevron-right'} size={z(16)} /> : <View style={styles.gap} />}
           <Text style={styles.label} numberOfLines={1}>
             {item.label}
           </Text>
@@ -99,7 +102,7 @@ export function ExtTreeView({viewId, fallbackTitle, onBack}: {viewId: string; fa
   return (
     <View style={styles.frame}>
       <View style={styles.header}>
-        <Pressable testID="tree-back" accessibilityLabel="Back to extension views" style={styles.back} onPress={onBack}>
+        <Pressable testID="tree-back" accessibilityLabel={`Close ${view?.title ?? fallbackTitle}`} style={styles.back} onPress={onBack}>
           <Text style={styles.label}>Back</Text>
         </Pressable>
         <Text testID="tree-title" style={[styles.label, styles.title]} numberOfLines={1}>
@@ -121,14 +124,15 @@ export function ExtTreeView({viewId, fallbackTitle, onBack}: {viewId: string; fa
   );
 }
 
-const styles = StyleSheet.create({
-  frame: {flex: 1, margin: 8, borderWidth: 1, borderColor: '#3c3c3c', borderRadius: 6, overflow: 'hidden'},
-  header: {flexDirection: 'row', alignItems: 'center', minHeight: 44, borderBottomWidth: 1, borderBottomColor: '#3c3c3c'},
-  back: {minWidth: 44, minHeight: 44, paddingHorizontal: 12, justifyContent: 'center'},
-  title: {flex: 1, paddingRight: 12},
-  row: {flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingRight: 12, gap: 6},
-  gap: {width: 16},
-  pad: {padding: 12},
-  label: {color: '#cccccc', fontSize: 13, flexShrink: 1},
-  muted: {color: '#8b949e', fontSize: 13, flexShrink: 1},
-});
+const makeStyles = ({tokens, z, tap}: Chrome) =>
+  StyleSheet.create({
+    frame: {flex: 1, margin: z(8), borderWidth: 1, borderColor: tokens.outline, borderRadius: 6, overflow: 'hidden'},
+    header: {flexDirection: 'row', alignItems: 'center', minHeight: tap, borderBottomWidth: 1, borderBottomColor: tokens.outline},
+    back: {minWidth: tap, minHeight: tap, paddingHorizontal: z(12), justifyContent: 'center'},
+    title: {flex: 1, paddingRight: z(12)},
+    row: {flexDirection: 'row', alignItems: 'center', minHeight: tap, paddingRight: z(12), gap: z(6)},
+    gap: {width: z(16)},
+    pad: {padding: z(12)},
+    label: {color: tokens.fgDim, fontSize: z(13), flexShrink: 1},
+    muted: {color: tokens.fgMuted, fontSize: z(13), flexShrink: 1},
+  });

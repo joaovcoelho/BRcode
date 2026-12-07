@@ -4,8 +4,8 @@
  * See LICENSE file in the project root for details.
  */
 
-import type { RefObject } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useMemo, useRef, useState, type RefObject } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEvent, type HostInstance } from 'react-native';
 import type { ChromeTokens } from '../../host/themes';
 import type { ExtWebviewDTO } from '../../host/extWebviews';
 import { disposeExtWebviewPanel } from '../../host/extWebviews';
@@ -13,14 +13,30 @@ import type { HotExitDirty } from '../../host/hotExit';
 import { completeItems } from '../../host/languageFeatures';
 import type { WebviewDTO } from '../../host/webview';
 import { ExtHostWebView, ExtWebView } from '../ExtWebView';
+import { TAB_BAR_HEIGHT } from '../layout';
+import { OpenViewContent, type ViewRow } from '../WebviewViewsPane';
 import { Icon } from '../Icon';
 import type { RangeDTO, SaveAck } from '../monaco/protocol';
 import { MonacoEditor, type MonacoHandle } from '../MonacoEditor';
 import { SyncConflictToast } from '../SyncStatus';
-import type { Tab } from '../useEditorTabs';
+import type { GroupId, Tab } from '../useEditorTabs';
 import { WelcomeEditor } from '../WelcomeEditor';
-import { shared } from './styles';
+import { useShared } from './styles';
+import { PopupMenu, useAnchoredMenu, type MenuItem } from './PopupMenu';
+import {
+  CLOSE_GROUP_WIDTH,
+  CloseGroupButton,
+  SecondStrip,
+  SplitHandle,
+  TAB_STRIP_HEIGHT,
+  splitGeometry,
+  stripFocus,
+  type SplitUi,
+} from './SplitEditor';
+import { middleEllipsis, tabLabels } from './tabLabels';
+import { tabKind, tabMenuItems } from './tabMenu';
 import { ToastStack } from './ToastStack';
+import { useChrome, type Chrome } from './useChrome';
 
 type Props = {
   tokens: ChromeTokens;
@@ -29,10 +45,13 @@ type Props = {
   diffName: string | null;
   webviewPanels: ExtWebviewDTO[];
   extPanelHandle: string | null;
+  openViews: ViewRow[];
+  activeViewId: string | null;
   selectedUri: string | null;
   dirty: boolean;
   dirtyBuffers: Record<string, HotExitDirty>;
   stale: Record<string, true>;
+  pinned: Record<string, true>;
   error: string | null;
   toasts: string[];
   onDismissToast: (text: string) => void;
@@ -40,20 +59,30 @@ type Props = {
   saveArmed: boolean;
   onCloseDiff: () => void;
   onSelectPanel: (handle: string | null) => void;
-  onOpenTab: (tab: Tab) => void;
-  onCloseTab: (uri: string, isDirty: boolean) => void;
+  onSelectView: (viewType: string) => void;
+  onCloseView: (viewType: string) => void;
+  /** Code mode only: the second group, its drag handle and the Split Editor menu row. */
+  splitUi?: SplitUi;
+  onOpenTab: (tab: Tab, group?: GroupId) => void;
+  onCloseTab: (uri: string, isDirty: boolean, group?: GroupId) => void;
+  onCloseOthers: (uri: string, group?: GroupId) => void;
+  onCloseToRight: (uri: string, group?: GroupId) => void;
+  onTogglePin: (uri: string) => void;
+  onCopyPath: (uri: string) => void;
+  onRevealTab: (uri: string) => void;
   onKeepEdits: (uri: string) => void;
   onReloadFromDisk: (uri: string) => void;
   onWelcomeOpenFile: () => void;
   onQuickOpen: () => void;
   onNewFile: () => void;
-  onDirty: (dirty: boolean) => void;
+  onDirty: (dirty: boolean, group?: GroupId) => void;
   onText: (text: string, ack: SaveAck) => void;
   onBufferText: (uri: string, text: string, versionId: number) => void;
-  onCursor: (line: number, col: number) => void;
-  onSelection: (selection: RangeDTO, visibleRange?: RangeDTO) => void;
-  onToggleBreakpoint: (line: number) => void;
-  onFocusChange: (focused: boolean) => void;
+  onCursor: (line: number, col: number, group?: GroupId) => void;
+  onSelection: (selection: RangeDTO, visibleRange?: RangeDTO, group?: GroupId) => void;
+  onToggleBreakpoint: (line: number, group?: GroupId) => void;
+  onFocusChange: (focused: boolean, group?: GroupId) => void;
+  onFocusGroup?: (group: GroupId) => void;
   onReady: () => void;
   onOpenConflict: (entry: { uri: string; name: string }) => void;
 };
@@ -65,10 +94,13 @@ export function EditorArea({
   diffName,
   webviewPanels,
   extPanelHandle,
+  openViews,
+  activeViewId,
   selectedUri,
   dirty,
   dirtyBuffers,
   stale,
+  pinned,
   error,
   toasts,
   onDismissToast,
@@ -76,8 +108,16 @@ export function EditorArea({
   saveArmed,
   onCloseDiff,
   onSelectPanel,
+  onSelectView,
+  onCloseView,
+  splitUi,
   onOpenTab,
   onCloseTab,
+  onCloseOthers,
+  onCloseToRight,
+  onTogglePin,
+  onCopyPath,
+  onRevealTab,
   onKeepEdits,
   onReloadFromDisk,
   onWelcomeOpenFile,
@@ -90,29 +130,85 @@ export function EditorArea({
   onSelection,
   onToggleBreakpoint,
   onFocusChange,
+  onFocusGroup,
   onReady,
   onOpenConflict,
 }: Props) {
+  const menu = useAnchoredMenu();
+  const { z, zb, tap } = useChrome();
+  const shared = useShared();
+  const styles = useMemo(() => makeStyles(tokens, z, zb, tap), [tokens, z, zb, tap]);
+  const tabRefs = useRef<Record<string, HostInstance | null>>({});
+  const labels = tabLabels(tabs);
+  const isDirty = (uri: string) => (uri === selectedUri ? dirty : !!dirtyBuffers[uri]);
+  const [areaWidth, setAreaWidth] = useState(0);
+  const split = !!splitUi?.split;
+  const geo = split && splitUi ? splitGeometry(splitUi.fraction, areaWidth) : null;
+  const activeUri0 = split && splitUi ? splitUi.active[0] : selectedUri;
+  const focus0 = split && splitUi ? stripFocus(tokens, splitUi.focused === 0) : null;
+  const closeOnly = (onClose: () => void): MenuItem[] => tabMenuItems('other').map((label) => ({ label, onPress: onClose }));
+  const fileItems = (tab: Tab, group: GroupId = 0): MenuItem[] => {
+    const actions: Record<string, () => void> = {
+      Close: () => onCloseTab(tab.uri, isDirty(tab.uri), group),
+      'Close Others': () => onCloseOthers(tab.uri, group),
+      'Close to the Right': () => onCloseToRight(tab.uri, group),
+      'Keep Open': () => onTogglePin(tab.uri),
+      'Split Editor': () => splitUi?.onSplitTab(tab.uri),
+      'Copy Path': () => onCopyPath(tab.uri),
+      'Reveal in Explorer': () => onRevealTab(tab.uri),
+    };
+    // A tab already in group 1 has nowhere to split to.
+    return tabMenuItems(tabKind(tab.uri), !!splitUi && group === 0).map((label) => ({
+      label,
+      onPress: actions[label],
+      checked: label === 'Keep Open' ? !!pinned[tab.uri] : undefined,
+    }));
+  };
+  // The menu opens under the touch point; the accessibility action has no touch, so it opens under the tab.
+  const menuProps = (key: string, items: MenuItem[]) => ({
+    onLongPress: (e: GestureResponderEvent) => menu.open(tabRefs.current[key] ?? null, items, e?.nativeEvent?.pageX),
+    accessibilityActions: [{ name: 'tabMenu', label: 'Tab menu' }],
+    onAccessibilityAction: () => menu.open(tabRefs.current[key] ?? null, items),
+  });
+  const tabRef = (key: string) => (node: HostInstance | null) => {
+    tabRefs.current[key] = node;
+  };
   return (
-    <View testID="part-editor" style={styles.editorCol}>
-      {tabs.length || diffName || webviewPanels.length ? (
-        <ScrollView horizontal style={[styles.tabBar, {backgroundColor: tokens.sidebar}]} contentContainerStyle={styles.tabRow}>
+    <View testID="part-editor" style={styles.editorCol} onLayout={(e) => setAreaWidth(e.nativeEvent.layout.width)}>
+      {tabs.length || diffName || webviewPanels.length || openViews.length ? (
+        <ScrollView
+          horizontal
+          testID="tab-strip-0"
+          accessibilityState={focus0?.accessibilityState}
+          style={[
+            styles.tabBar,
+            geo && {width: geo.first - CLOSE_GROUP_WIDTH, maxHeight: TAB_STRIP_HEIGHT, minHeight: TAB_STRIP_HEIGHT},
+            focus0?.style,
+          ]}
+          contentContainerStyle={styles.tabRow}
+        >
           {/* First, so the transient tab is on screen however many tabs are open. */}
           {diffName ? (
-            <View style={[styles.tab, styles.tabActive]}>
-              <Text style={[styles.tabLabel, styles.tabHit]} numberOfLines={1}>
-                {diffName}
-              </Text>
+            <View ref={tabRef('diff')} style={[styles.tab, styles.tabActive]}>
+              <Pressable style={styles.tabHit} {...menuProps('diff', closeOnly(onCloseDiff))}>
+                <Text style={styles.tabLabel} numberOfLines={1}>
+                  {middleEllipsis(diffName)}
+                </Text>
+              </Pressable>
               <Pressable onPress={onCloseDiff} accessibilityLabel={`Close ${diffName}`} style={styles.tabClose}>
-                <Icon name="close" size={16} color="#888888" />
+                <Icon name="close" size={zb(16)} color={tokens.iconMuted} />
               </Pressable>
             </View>
           ) : null}
           {webviewPanels.map((p) => (
-            <View key={p.handle} style={[styles.tab, p.handle === extPanelHandle && styles.tabActive]}>
-              <Pressable onPress={() => onSelectPanel(p.handle)} style={styles.tabHit}>
+            <View key={p.handle} ref={tabRef(`panel:${p.handle}`)} style={[styles.tab, p.handle === extPanelHandle && styles.tabActive]}>
+              <Pressable
+                onPress={() => onSelectPanel(p.handle)}
+                style={styles.tabHit}
+                {...menuProps(`panel:${p.handle}`, closeOnly(() => disposeExtWebviewPanel(p.handle)))}
+              >
                 <Text style={styles.tabLabel} numberOfLines={1}>
-                  {p.title}
+                  {middleEllipsis(p.title)}
                 </Text>
               </Pressable>
               <Pressable
@@ -120,36 +216,82 @@ export function EditorArea({
                 accessibilityLabel={`Close ${p.title}`}
                 style={styles.tabClose}
               >
-                <Icon name="close" size={16} color="#888888" />
+                <Icon name="close" size={zb(16)} color={tokens.iconMuted} />
               </Pressable>
             </View>
           ))}
-          {tabs.map((tab) => (
-            <View key={tab.uri} style={[styles.tab, !diffName && !extPanelHandle && tab.uri === selectedUri && styles.tabActive]}>
+          {openViews.map((v) => (
+            <View key={v.viewType} ref={tabRef(`view:${v.viewType}`)} style={[styles.tab, v.viewType === activeViewId && styles.tabActive]}>
               <Pressable
-                onPress={() => {
-                  onSelectPanel(null);
-                  onOpenTab(tab);
-                }}
+                onPress={() => onSelectView(v.viewType)}
+                accessibilityLabel={v.title}
                 style={styles.tabHit}
+                {...menuProps(`view:${v.viewType}`, closeOnly(() => onCloseView(v.viewType)))}
               >
                 <Text style={styles.tabLabel} numberOfLines={1}>
-                  {tab.name}
-                  {(tab.uri === selectedUri ? dirty : !!dirtyBuffers[tab.uri]) ? ' •' : ''}
+                  {middleEllipsis(v.title)}
                 </Text>
               </Pressable>
-              <Pressable
-                onPress={() =>
-                  onCloseTab(tab.uri, tab.uri === selectedUri ? dirty : !!dirtyBuffers[tab.uri])
-                }
-                accessibilityLabel={`Close ${tab.name}`}
-                style={styles.tabClose}
-              >
-                <Icon name="close" size={16} color="#888888" />
+              <Pressable onPress={() => onCloseView(v.viewType)} accessibilityLabel={`Close ${v.title}`} style={styles.tabClose}>
+                <Icon name="close" size={zb(16)} color={tokens.iconMuted} />
               </Pressable>
             </View>
           ))}
+          {tabs.map((tab) => {
+            const tabDirty = isDirty(tab.uri);
+            const closeName = labels[tab.uri] !== middleEllipsis(tab.name) ? labels[tab.uri] : tab.name;
+            return (
+              <View key={tab.uri} ref={tabRef(tab.uri)} style={[styles.tab, !diffName && !extPanelHandle && !activeViewId && tab.uri === activeUri0 && styles.tabActive]}>
+                <Pressable
+                  onPress={() => {
+                    onSelectPanel(null);
+                    onOpenTab(tab, 0);
+                  }}
+                  accessibilityLabel={tabDirty ? `${tab.name}, unsaved` : tab.name}
+                  style={[styles.tabHit, styles.tabLabelRow]}
+                  {...menuProps(tab.uri, fileItems(tab, 0))}
+                >
+                  <Text style={[styles.tabLabel, styles.tabLabelText, pinned[tab.uri] && styles.tabPinned]} numberOfLines={1}>
+                    {labels[tab.uri]}
+                  </Text>
+                  {tabDirty ? <Text style={styles.tabLabel}> •</Text> : null}
+                </Pressable>
+                <Pressable
+                  onPress={() => onCloseTab(tab.uri, tabDirty, 0)}
+                  accessibilityLabel={`Close ${closeName}`}
+                  style={styles.tabClose}
+                >
+                  <Icon name="close" size={zb(16)} color={tokens.iconMuted} />
+                </Pressable>
+              </View>
+            );
+          })}
         </ScrollView>
+      ) : null}
+      {geo && splitUi ? (
+        <>
+          <View style={[styles.closeGroup0, { left: geo.first - CLOSE_GROUP_WIDTH }]}>
+            <CloseGroupButton group={0} onPress={() => splitUi.onCloseGroup(0)} />
+          </View>
+          <SecondStrip
+            tokens={tokens}
+            left={geo.secondLeft}
+            width={geo.secondWidth}
+            tabs={splitUi.tabs1}
+            labels={tabLabels(splitUi.tabs1)}
+            activeUri={splitUi.active[1]}
+            focused={splitUi.focused === 1}
+            pinned={pinned}
+            isDirty={isDirty}
+            onOpen={(tab) => {
+              onSelectPanel(null);
+              onOpenTab(tab, 1);
+            }}
+            onClose={(tab, tabDirty) => onCloseTab(tab.uri, tabDirty, 1)}
+            onMenu={(tab, node, touchX) => menu.open(node, fileItems(tab, 1), touchX)}
+            onCloseGroup={() => splitUi.onCloseGroup(1)}
+          />
+        </>
       ) : null}
       {error ? <Text style={shared.err}>{error}</Text> : null}
       {selectedUri && stale[selectedUri] ? (
@@ -164,79 +306,112 @@ export function EditorArea({
         </View>
       ) : null}
       <View style={styles.editor}>
-        {extPanelHandle ? (
-          <ExtHostWebView handle={extPanelHandle} />
-        ) : activeWebview ? (
-          <ExtWebView dto={activeWebview} />
-        ) : !selectedUri && !diffName ? (
-          <WelcomeEditor
-            onOpenFile={onWelcomeOpenFile}
-            onQuickOpen={onQuickOpen}
-            onNewFile={onNewFile}
-          />
-        ) : (
-          <MonacoEditor
-            ref={monacoRef}
-            saveArmed={saveArmed}
-            onDirty={onDirty}
-            onText={onText}
-            onBufferText={onBufferText}
-            onCursor={onCursor}
-            onSelection={onSelection}
-            onComplete={(requestId, position) => {
-              void completeItems(position).then((items) => {
-                monacoRef.current?.completions(items, requestId);
-              });
-            }}
-            onToggleBreakpoint={onToggleBreakpoint}
-            onFocusChange={onFocusChange}
-            onReady={onReady}
-          />
-        )}
+        {/* Mounted for as long as the tab is open: hiding keeps the size, so the WebView keeps its state and layout. */}
+        {openViews.map((v) => (
+          <View
+            key={v.viewType}
+            testID={`view-layer-${v.viewType}`}
+            style={v.viewType === activeViewId ? styles.viewShown : styles.viewHidden}
+            pointerEvents={v.viewType === activeViewId ? 'auto' : 'none'}
+            importantForAccessibility={v.viewType === activeViewId ? 'auto' : 'no-hide-descendants'}
+          >
+            <OpenViewContent view={v} onClose={() => onCloseView(v.viewType)} />
+          </View>
+        ))}
+        <View
+          testID="editor-main"
+          style={activeViewId ? styles.viewHidden : styles.viewShown}
+          pointerEvents={activeViewId ? 'none' : 'auto'}
+          importantForAccessibility={activeViewId ? 'no-hide-descendants' : 'auto'}
+        >
+          {extPanelHandle ? (
+            <ExtHostWebView handle={extPanelHandle} />
+          ) : activeWebview ? (
+            <ExtWebView dto={activeWebview} />
+          ) : !selectedUri && !diffName ? (
+            <WelcomeEditor
+              onOpenFile={onWelcomeOpenFile}
+              onQuickOpen={onQuickOpen}
+              onNewFile={onNewFile}
+            />
+          ) : (
+            <MonacoEditor
+              ref={monacoRef}
+              saveArmed={saveArmed}
+              onDirty={onDirty}
+              onText={onText}
+              onBufferText={onBufferText}
+              onCursor={onCursor}
+              onSelection={onSelection}
+              onComplete={(requestId, position) => {
+                void completeItems(position).then((items) => {
+                  monacoRef.current?.completions(items, requestId);
+                });
+              }}
+              onToggleBreakpoint={onToggleBreakpoint}
+              onFocusChange={onFocusChange}
+              onFocusGroup={onFocusGroup}
+              onReady={onReady}
+            />
+          )}
+        </View>
+        {geo && splitUi && !activeViewId && !extPanelHandle && !activeWebview && !diffName ? (
+          <SplitHandle first={geo.first} total={areaWidth} onFraction={splitUi.onFraction} />
+        ) : null}
       </View>
       <ToastStack toasts={toasts} onDismiss={onDismissToast} />
       <SyncConflictToast onOpen={onOpenConflict} />
+      <PopupMenu menu={menu.menu} label="Tab menu" onClose={menu.close} />
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  editorCol: { flex: 1, minWidth: 0 },
-  banner: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    backgroundColor: '#5a3e00',
-  },
-  bannerText: { color: '#fff', flexBasis: '100%' },
-  bannerBtn: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, backgroundColor: '#007acc' },
-  bannerBtnLabel: { color: '#fff', fontWeight: '600' },
-  editor: { flex: 1, minWidth: 0 },
-  tabBar: {
-    maxHeight: 40,
-    backgroundColor: '#252526',
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#111',
-  },
-  tabRow: { alignItems: 'center', paddingHorizontal: 4 },
-  tab: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: 36,
-    paddingLeft: 10,
-    marginRight: 4,
-    backgroundColor: '#2d2d2d',
-    borderRadius: 4,
-  },
-  tabActive: {
-    backgroundColor: '#1e1e1e',
-    borderColor: '#007acc',
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  tabHit: { maxWidth: 140, minHeight: 36, justifyContent: 'center' },
-  tabLabel: { color: '#ccc', fontSize: 13 },
-  tabClose: { minWidth: 32, minHeight: 36, alignItems: 'center', justifyContent: 'center' },
-});
+// The tab strip keeps its height and tab sizes at every zoom level: only the labels and glyphs grow.
+const makeStyles = (tokens: ChromeTokens, z: Chrome['z'], zb: Chrome['zb'], tap: number) =>
+  StyleSheet.create({
+    editorCol: { flex: 1, minWidth: 0 },
+    banner: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      gap: z(8),
+      paddingHorizontal: z(12),
+      paddingVertical: z(6),
+      backgroundColor: tokens.bannerBg,
+    },
+    bannerText: { color: tokens.fg, flexBasis: '100%', fontSize: z(14) },
+    bannerBtn: { minHeight: tap, justifyContent: 'center', paddingHorizontal: z(12), backgroundColor: tokens.buttonBg },
+    bannerBtnLabel: { color: tokens.buttonFg, fontWeight: '600', fontSize: z(14) },
+    editor: { flex: 1, minWidth: 0 },
+    closeGroup0: { position: 'absolute', top: 0 },
+    viewShown: { flex: 1 },
+    viewHidden: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0 },
+    tabBar: {
+      maxHeight: TAB_BAR_HEIGHT,
+      backgroundColor: tokens.tabBar,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: tokens.border,
+    },
+    tabRow: { alignItems: 'center', paddingHorizontal: 4 },
+    tab: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      minHeight: 36,
+      paddingLeft: 10,
+      marginRight: 4,
+      backgroundColor: tokens.tabInactive,
+      borderColor: tokens.tabBorder,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderRadius: 4,
+    },
+    tabActive: {
+      backgroundColor: tokens.tabActive,
+      borderColor: tokens.accent,
+    },
+    tabHit: { maxWidth: 140, minHeight: 36, justifyContent: 'center' },
+    tabLabelRow: { flexDirection: 'row', alignItems: 'center' },
+    tabLabelText: { flexShrink: 1 },
+    tabLabel: { color: tokens.tabFg, fontSize: zb(13) },
+    tabPinned: { fontWeight: '700' },
+    tabClose: { minWidth: 32, minHeight: 36, alignItems: 'center', justifyContent: 'center' },
+  });

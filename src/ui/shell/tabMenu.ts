@@ -1,0 +1,40 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file in the project root for details.
+ */
+
+export type TabKind = 'file' | 'untitled' | 'other';
+export type CloseMode = 'others' | 'right';
+type TabRef = {uri: string; name: string};
+
+export const tabKind = (uri: string): TabKind => (uri.startsWith('untitled:') ? 'untitled' : 'file');
+
+const CLOSE_SET = ['Close', 'Close Others', 'Close to the Right', 'Keep Open'];
+
+/**
+ * Menu rows per tab kind. Diff, panel and view tabs only close; an untitled file has no path to copy or reveal.
+ * `code` (landscape code mode, where the editor can split) adds Split Editor to file tabs.
+ */
+export function tabMenuItems(kind: TabKind, code = false): string[] {
+  if (kind === 'other') {
+    return ['Close'];
+  }
+  const rows = code ? [...CLOSE_SET, 'Split Editor'] : CLOSE_SET;
+  return kind === 'untitled' ? rows : [...rows, 'Copy Path', 'Reveal in Explorer'];
+}
+
+/** Uris a Close Others / Close to the Right closes: Keep Open tabs stay. */
+export function tabsToClose(tabs: TabRef[], pinned: Record<string, true>, uri: string, mode: CloseMode): string[] {
+  const at = tabs.findIndex(t => t.uri === uri);
+  if (at < 0) {
+    return [];
+  }
+  return tabs.filter((t, i) => (mode === 'others' ? i !== at : i > at) && !pinned[t.uri]).map(t => t.uri);
+}
+
+export function dirtyNamesAmong(tabs: TabRef[], uris: string[], isDirty: (uri: string) => boolean): string[] {
+  return tabs.filter(t => uris.includes(t.uri) && isDirty(t.uri)).map(t => t.name);
+}
+
+export const discardMessage = (names: string[]): string => `Unsaved edits in ${names.join(', ')} will be lost.`;

@@ -28,13 +28,13 @@ export const PART_IDS: readonly PartId[] = [
   'status',
   'title',
 ];
+/** Activities in the activity bar, in VS Code order. 'debug' is a drawer only: the Run menu opens it. */
 export const ACTIVITY_IDS: readonly ActivityId[] = [
   'explorer',
   'search',
   'scm',
-  'debug',
-  'extensions',
   'webviews',
+  'extensions',
 ];
 
 export const PANEL_MIN_HEIGHT = 80;
@@ -50,8 +50,10 @@ export const EXTRA_KEYS_HEIGHT = 44;
 /** Portrait activity-bar height / landscape rail width: 48 dp targets around 24 dp glyphs (U6). */
 export const ACTIVITY_BAR_SIZE = 48;
 export const STATUS_BAR_HEIGHT = 24;
-/** Title bar, editor tabs, status bar and portrait activity bar. */
-export const WORKBENCH_CHROME_HEIGHT = 48 + 40 + STATUS_BAR_HEIGHT + ACTIVITY_BAR_SIZE;
+export const TITLE_BAR_HEIGHT = 48;
+export const TAB_BAR_HEIGHT = 40;
+/** Title bar, editor tabs, status bar and portrait activity bar. Zoom never changes these four heights. */
+export const WORKBENCH_CHROME_HEIGHT = TITLE_BAR_HEIGHT + TAB_BAR_HEIGHT + STATUS_BAR_HEIGHT + ACTIVITY_BAR_SIZE;
 export const TITLE_FILE_MAX = 32;
 export const SIDEBAR_LANDSCAPE_MAX_FRACTION = 0.36;
 export const SIDEBAR_PORTRAIT_FRACTION = 0.78;
@@ -66,7 +68,7 @@ export const ACTIVITY_LABEL: Record<ActivityId, string> = {
   scm: 'Source Control',
   debug: 'Run and Debug',
   extensions: 'Extensions',
-  webviews: 'Extension Views',
+  webviews: 'Agent',
 };
 
 export const ACTIVITY_ICON: Record<ActivityId, IconName> = {
@@ -75,7 +77,7 @@ export const ACTIVITY_ICON: Record<ActivityId, IconName> = {
   scm: 'source-control',
   debug: 'debug-alt',
   extensions: 'extensions',
-  webviews: 'window',
+  webviews: 'comment-discussion',
 };
 
 export const ICON_FONT_SIZE = 24;
@@ -87,7 +89,7 @@ export function orientationOf(width: number, height: number): Orientation {
 }
 
 export function asActivityId(value: string): ActivityId {
-  return (ACTIVITY_IDS as readonly string[]).includes(value) ? (value as ActivityId) : 'explorer';
+  return [...ACTIVITY_IDS, 'debug'].includes(value as ActivityId) ? (value as ActivityId) : 'explorer';
 }
 
 /**
@@ -189,7 +191,10 @@ export function dismissSidebarAfterPick(
 
 export type BackTarget = 'overlay' | 'drawer' | 'diff' | 'panel' | 'background';
 
-/** Hardware Back closes the topmost layer; with none open the app backgrounds (R2). */
+/**
+ * Hardware Back closes the topmost layer; with none open it is the exit gesture (see isSecondBack).
+ * 'overlay' covers popup menus, sheets, dialogs and today's Settings modal.
+ */
 export function backTarget(open: {
   overlay: boolean;
   drawer: boolean;
@@ -206,4 +211,9 @@ export function backTarget(open: {
     return 'diff';
   }
   return open.panel ? 'panel' : 'background';
+}
+
+/** On the plain editor the first Back arms an exit toast; a Back inside its window exits. */
+export function isSecondBack(armedAt: number | null, now: number, windowMs: number): boolean {
+  return armedAt !== null && now - armedAt < windowMs;
 }

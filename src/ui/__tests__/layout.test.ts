@@ -37,6 +37,7 @@ import {
   backTarget,
   clampPanelHeight,
   dismissSidebarAfterPick,
+  isSecondBack,
   openExplorer,
   openSearchActivity,
   orientationOf,
@@ -48,9 +49,10 @@ import {
 
 describe('layout', () => {
   test('activity and part ids match C-UI-LAYOUT', () => {
-    expect(ACTIVITY_IDS).toEqual(['explorer', 'search', 'scm', 'debug', 'extensions', 'webviews']);
+    expect(ACTIVITY_IDS).toEqual(['explorer', 'search', 'scm', 'webviews', 'extensions']);
     expect(PART_IDS).toEqual(['activity', 'sidebar', 'editor', 'panel', 'status', 'title']);
     expect(asActivityId('scm')).toBe('scm');
+    expect(asActivityId('debug')).toBe('debug');
     expect(asActivityId('nope')).toBe('explorer');
   });
 
@@ -141,9 +143,8 @@ describe('layout', () => {
       'files',
       'search',
       'source-control',
-      'debug-alt',
+      'comment-discussion',
       'extensions',
-      'window',
     ]);
     expect(ICON_FONT_SIZE).toBe(24);
     expect(WRAP_DEFAULT_ON).toBe(true);
@@ -159,6 +160,27 @@ describe('layout', () => {
     expect(backTarget({overlay: false, drawer: false, diff: false, panel: false})).toBe(
       'background',
     );
+  });
+
+  test('backTarget picks the topmost open layer for every combination', () => {
+    const order = ['overlay', 'drawer', 'diff', 'panel'] as const;
+    const flags = [false, true];
+    for (const overlay of flags) {
+      for (const drawer of flags) {
+        for (const diff of flags) {
+          for (const panel of flags) {
+            const open = {overlay, drawer, diff, panel};
+            expect(backTarget(open)).toBe(order.find(layer => open[layer]) ?? 'background');
+          }
+        }
+      }
+    }
+  });
+
+  test('a second Back inside the toast window exits; after the window the first Back re-arms', () => {
+    expect(isSecondBack(null, 5000, 4000)).toBe(false);
+    expect(isSecondBack(1000, 4999, 4000)).toBe(true);
+    expect(isSecondBack(1000, 5000, 4000)).toBe(false);
   });
 
   test('clampPanelHeight stays within 80 px and three quarters of the window on small and tall windows', () => {

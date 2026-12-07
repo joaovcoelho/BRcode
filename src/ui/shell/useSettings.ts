@@ -5,80 +5,35 @@
  */
 
 import { useState, type ComponentProps, type RefObject } from 'react';
-import { getConfiguration, updateConfiguration } from '../../host/configuration';
-import { DEFAULT_COLOR_THEME } from '../../host/themes';
+import { updateConfiguration } from '../../host/configuration';
 import { checkForUpdates } from '../../host/updates';
 import type { MonacoHandle } from '../MonacoEditor';
-import type { SettingsDialog } from './Dialogs';
+import type { SettingsView } from '../SettingsView';
+import { MAX_EDITOR_FONT, MIN_EDITOR_FONT, useChrome } from './useChrome';
 
-const MIN_FONT = 10;
-const MAX_FONT = 22;
-
-function editorFontFromConfig(): number {
-  try {
-    const size = getConfiguration('editor.fontSize');
-    if (typeof size !== 'number' || !Number.isFinite(size)) {
-      return 14;
-    }
-    return Math.min(MAX_FONT, Math.max(MIN_FONT, Math.round(size)));
-  } catch {
-    return 14;
-  }
-}
-
-function themeFromConfig(): string {
-  try {
-    const id = getConfiguration('workbench.colorTheme');
-    return typeof id === 'string' && id ? id : DEFAULT_COLOR_THEME;
-  } catch {
-    return DEFAULT_COLOR_THEME;
-  }
-}
-
-/** Editor font size and color theme, their Settings and Licenses dialogs. */
-export function useSettings(monaco: RefObject<MonacoHandle | null>) {
-  const [fontSize, setFontSize] = useState(editorFontFromConfig);
-  const [themeId, setThemeId] = useState(themeFromConfig);
+/** Editor font size and the effective color theme, plus the Settings page and Licenses dialog state. */
+export function useSettings(monaco: RefObject<MonacoHandle | null>, onEditSettingsJson: () => void) {
+  const { themeId, editorFontSize: fontSize } = useChrome();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [licensesOpen, setLicensesOpen] = useState(false);
-  const [settingsError, setSettingsError] = useState('');
 
   const bumpFont = (delta: number) => {
-    const next = Math.min(MAX_FONT, Math.max(MIN_FONT, fontSize + delta));
-    setFontSize(next);
+    const next = Math.min(MAX_EDITOR_FONT, Math.max(MIN_EDITOR_FONT, fontSize + delta));
     monaco.current?.font(next);
-    void updateConfiguration('editor.fontSize', next, 'user').catch((err: unknown) => {
-      setSettingsError(err instanceof Error ? err.message : String(err));
-    });
+    void updateConfiguration('editor.fontSize', next, 'user').catch(() => {});
   };
 
-  const applyTheme = async (id: string) => {
-    try {
-      await updateConfiguration('workbench.colorTheme', id, 'user');
-      setThemeId(id);
-      setSettingsError('');
-    } catch (err) {
-      setSettingsError(err instanceof Error ? err.message : String(err));
-    }
-  };
+  const openSettings = () => setSettingsOpen(true);
 
-  const openSettings = (clearError = false) => {
-    if (clearError) {
-      setSettingsError('');
-    }
-    setSettingsOpen(true);
-  };
-
-  const settingsProps: ComponentProps<typeof SettingsDialog> = {
+  const settingsProps: ComponentProps<typeof SettingsView> = {
     visible: settingsOpen,
-    error: settingsError,
-    fontSize,
-    themeId,
     onClose: () => setSettingsOpen(false),
-    onBumpFont: bumpFont,
-    onApplyTheme: (id) => void applyTheme(id),
     onOpenLicenses: () => setLicensesOpen(true),
-    onCheckUpdates: () => void checkForUpdates({manual: true}),
+    onCheckUpdates: () => void checkForUpdates({ manual: true }),
+    onEditSettingsJson: () => {
+      setSettingsOpen(false);
+      onEditSettingsJson();
+    },
   };
 
   return {

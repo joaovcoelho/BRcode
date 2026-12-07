@@ -11,6 +11,7 @@ import {getEditorBridge} from '../services/editorBridge';
 import {useEditorTabs} from '../ui/useEditorTabs';
 import {parseRange, type RangeDTO, type TextEditDTO} from '../ui/monaco/protocol';
 import {executeCommand} from './commands';
+import {isUserSettingsUri, refuseUserSettings} from './configuration';
 import {sendEditorEvent} from './extHost';
 import {read} from './files';
 import {baseStat} from './hotExit';
@@ -26,7 +27,8 @@ let pending: EditorEvent | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
 const sentDirty = new Map<string, boolean>();
 
-const wireUri = (uri: string | null) => (uri && !isUntitled(uri) ? toFileUri(uri) : null);
+const wireUri = (uri: string | null) =>
+  uri && !isUntitled(uri) && !isUserSettingsUri(uri) ? toFileUri(uri) : null;
 
 function flushEditor(): void {
   clearTimeout(timer);
@@ -98,6 +100,7 @@ function parseUri(args: unknown): string {
   if (typeof uri !== 'string' || !uri.startsWith('file://')) {
     throw new Error('bad uri');
   }
+  refuseUserSettings(uri);
   return uri;
 }
 
@@ -174,8 +177,9 @@ export async function applyEditsRequest(args: unknown): Promise<boolean> {
     return false;
   }
   const bridge = getEditorBridge();
-  if (bridge.activeTextUri() === tab) {
-    bridge.applyEdits(edits);
+  const group = bridge.shownGroupOf(tab);
+  if (group !== null) {
+    bridge.applyEdits(edits, group);
     return true;
   }
   const tabs = useEditorTabs.getState();
@@ -190,10 +194,11 @@ export async function setSelectionRequest(args: unknown): Promise<boolean> {
   const selection = parseSelection((args as {selection?: unknown}).selection);
   const tab = findTab(uri);
   const bridge = getEditorBridge();
-  if (!tab || bridge.activeTextUri() !== tab) {
+  const group = tab ? bridge.shownGroupOf(tab) : null;
+  if (!tab || group === null) {
     return false;
   }
-  bridge.select(selection, (args as {reveal?: unknown}).reveal === true);
+  bridge.select(selection, (args as {reveal?: unknown}).reveal === true, group);
   return true;
 }
 
@@ -203,8 +208,9 @@ export async function saveDocumentRequest(args: unknown): Promise<boolean> {
     return false;
   }
   const bridge = getEditorBridge();
-  if (bridge.activeTextUri() === tab) {
-    return bridge.saveActive();
+  const group = bridge.shownGroupOf(tab);
+  if (group !== null) {
+    return bridge.saveActive(group);
   }
   const tabs = useEditorTabs.getState();
   const before = tabs.dirty[tab];

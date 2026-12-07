@@ -25,17 +25,29 @@ export type ExtWebviewDTO = {
   options?: unknown;
 };
 
-/** Local folders a webview may load files from: its localResourceRoots, else its extension folder and the workspace. */
+const trimmed = (path: string) => path.replace(/\/+$/, '');
+
+/**
+ * Local folders a webview may load files from: its localResourceRoots, else its extension folder and the workspace.
+ * A root outside every installed extension folder and the workspace is dropped (it could name the user settings folder).
+ */
 export function webviewRoots(dto: ExtWebviewDTO): string[] {
-  const given = (dto.options as {localResourceRoots?: unknown} | undefined)?.localResourceRoots;
-  if (Array.isArray(given)) {
-    return given
-      .filter((u): u is {scheme: string; path: string} => u?.scheme === 'file' && typeof u.path === 'string')
-      .map(u => u.path);
-  }
-  const ext = listExtensions().find(e => e.id === dto.extensionId);
   const posixRoot = getPublishedIdentity()?.posixRoot;
-  return [ext && toAbs(ext.location), posixRoot && toAbs(posixRoot)].filter((p): p is string => !!p);
+  const allowed = [...listExtensions().map(e => toAbs(e.location)), posixRoot && toAbs(posixRoot)]
+    .filter((p): p is string => !!p)
+    .map(trimmed);
+  const given = (dto.options as {localResourceRoots?: unknown} | undefined)?.localResourceRoots;
+  const wanted = Array.isArray(given)
+    ? given
+        .filter((u): u is {scheme: string; path: string} => u?.scheme === 'file' && typeof u.path === 'string')
+        .map(u => u.path)
+    : [listExtensions().find(e => e.id === dto.extensionId)?.location, posixRoot]
+        .filter((p): p is string => !!p)
+        .map(toAbs);
+  return wanted.filter(root => {
+    const path = trimmed(root);
+    return !path.split('/').includes('..') && allowed.some(base => path === base || path.startsWith(`${base}/`));
+  });
 }
 
 const providers = new Map<string, WebviewViewProviderDTO>();

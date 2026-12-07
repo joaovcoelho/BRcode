@@ -4,14 +4,48 @@
  * See LICENSE file in the project root for details.
  */
 
-import {Pressable, StyleSheet, Text, View} from 'react-native';
+import {useEffect, useState} from 'react';
+import {Pressable, StyleSheet, Text, View, type HostInstance} from 'react-native';
+import {getConfiguration, onConfigurationChange} from '../host/configuration';
 import type {FileEntryDTO} from '../host/files';
 import {EXPLORER_HEADER} from './explorer';
 import {Icon} from './Icon';
 import type {IconName} from './icons';
+import {useChrome, useStyles, type Chrome} from './shell/useChrome';
 
-export function treePad(depth: number): number {
-  return 12 + depth * 12;
+export const INDENT_GUIDES_SETTING = 'workbench.tree.renderIndentGuides';
+const CHEVRON_SIZE = 16;
+
+const identity = (px: number) => px;
+
+export function treePad(depth: number, z: (px: number) => number = identity): number {
+  return z(12 + depth * 12);
+}
+
+/** One guide per ancestor level, centred under that level's chevron. */
+export function guideXs(depth: number, z: (px: number) => number = identity): number[] {
+  return Array.from({length: depth}, (_, level) => treePad(level, z) + z(CHEVRON_SIZE) / 2);
+}
+
+/** Touch has no hover, so `onHover` draws like `always`; only `none` hides the guides. */
+export function guidesVisible(setting: unknown): boolean {
+  return setting !== 'none';
+}
+
+type Guides = {visible: boolean};
+
+function readGuides(): Guides {
+  try {
+    return {visible: guidesVisible(getConfiguration(INDENT_GUIDES_SETTING))};
+  } catch {
+    return {visible: true};
+  }
+}
+
+function useGuides(): Guides {
+  const [guides, setGuides] = useState(readGuides);
+  useEffect(() => onConfigurationChange(() => setGuides(readGuides())), []);
+  return guides;
 }
 
 type Props = {
@@ -20,17 +54,30 @@ type Props = {
   childrenByUri: Record<string, Array<FileEntryDTO>>;
   onOpenFile: (entry: FileEntryDTO) => void;
   onOpenDir: (entry: FileEntryDTO) => void;
+  /** Row to bring into view: its node goes to `onReveal` once the row is mounted. */
+  revealUri?: string | null;
+  onReveal?: (row: HostInstance) => void;
   depth?: number;
 };
 
-export function FileTree({
+export function FileTree(props: Props) {
+  return <TreeLevel {...props} guides={useGuides()} />;
+}
+
+function TreeLevel({
   entries,
   expanded,
   childrenByUri,
   onOpenFile,
   onOpenDir,
+  revealUri,
+  onReveal,
   depth = 0,
-}: Props) {
+  guides,
+}: Props & {guides: Guides}) {
+  const {tokens, z} = useChrome();
+  const styles = useStyles(makeStyles);
+  const xs = guides.visible ? guideXs(depth, z) : [];
   return (
     <View>
       {entries.map(entry => {
@@ -38,20 +85,32 @@ export function FileTree({
         return (
           <View key={entry.uri}>
             <Pressable
+              ref={
+                revealUri && entry.uri === revealUri
+                  ? (row: HostInstance | null) => {
+                      if (row) {
+                        onReveal?.(row);
+                      }
+                    }
+                  : undefined
+              }
               onPress={() => (entry.type === 'directory' ? onOpenDir(entry) : onOpenFile(entry))}
               accessibilityRole="button"
               accessibilityLabel={entry.name}
               accessibilityState={entry.type === 'directory' ? {expanded: open} : undefined}
-              style={[styles.row, {paddingLeft: treePad(depth)}]}>
+              style={[styles.row, {paddingLeft: treePad(depth, z)}]}>
+              {xs.map(x => (
+                <View key={x} testID="indent-guide" style={[styles.guide, {left: x, backgroundColor: tokens.guide}]} />
+              ))}
               {entry.type === 'directory' ? (
                 <>
-                  <Icon name={open ? 'chevron-down' : 'chevron-right'} size={16} />
-                  <Icon name={open ? 'folder-opened' : 'folder'} size={16} />
+                  <Icon name={open ? 'chevron-down' : 'chevron-right'} size={z(CHEVRON_SIZE)} />
+                  <Icon name={open ? 'folder-opened' : 'folder'} size={z(CHEVRON_SIZE)} />
                 </>
               ) : (
                 <>
                   <View style={styles.chevronGap} />
-                  <Icon name="file" size={16} />
+                  <Icon name="file" size={z(CHEVRON_SIZE)} />
                 </>
               )}
               <Text style={styles.label} numberOfLines={1}>
@@ -59,13 +118,16 @@ export function FileTree({
               </Text>
             </Pressable>
             {entry.type === 'directory' && open && childrenByUri[entry.uri] ? (
-              <FileTree
+              <TreeLevel
                 entries={childrenByUri[entry.uri]}
                 expanded={expanded}
                 childrenByUri={childrenByUri}
                 onOpenFile={onOpenFile}
                 onOpenDir={onOpenDir}
+                revealUri={revealUri}
+                onReveal={onReveal}
                 depth={depth + 1}
+                guides={guides}
               />
             ) : null}
           </View>
@@ -83,6 +145,8 @@ type ExplorerActionsProps = {
 
 /** Explorer title actions, VS Code order: new file, new folder, refresh, collapse. */
 export function ExplorerActions({onNew, onRefresh, onCollapse}: ExplorerActionsProps) {
+  const {z} = useChrome();
+  const styles = useStyles(makeStyles);
   const actions: Array<[string, IconName, string, () => void]> = [
     [EXPLORER_HEADER.newFile, 'new-file', 'New File', () => onNew('file')],
     [EXPLORER_HEADER.newFolder, 'new-folder', 'New Folder', () => onNew('folder')],
@@ -100,17 +164,19 @@ export function ExplorerActions({onNew, onRefresh, onCollapse}: ExplorerActionsP
           accessibilityRole="button"
           accessibilityLabel={label}
         >
-          <Icon name={icon} size={20} />
+          <Icon name={icon} size={z(20)} />
         </Pressable>
       ))}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  row: {flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingRight: 12, gap: 6},
-  chevronGap: {width: 16},
-  label: {color: '#ccc', fontSize: 16, flexShrink: 1},
-  actions: {flexDirection: 'row', alignItems: 'center'},
-  action: {minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center'},
-});
+const makeStyles = ({tokens, z, tap}: Chrome) =>
+  StyleSheet.create({
+    row: {flexDirection: 'row', alignItems: 'center', minHeight: tap, paddingRight: z(12), gap: z(6)},
+    chevronGap: {width: z(CHEVRON_SIZE)},
+    guide: {position: 'absolute', top: 0, bottom: 0, width: 1},
+    label: {color: tokens.fgDim, fontSize: z(16), flexShrink: 1},
+    actions: {flexDirection: 'row', alignItems: 'center'},
+    action: {minWidth: tap, minHeight: tap, alignItems: 'center', justifyContent: 'center'},
+  });

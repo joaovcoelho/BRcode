@@ -5,6 +5,7 @@
  */
 
 import {Pressable, StyleSheet, Text, View} from 'react-native';
+import {useStyles, type Chrome} from './shell/useChrome';
 
 type Props = {
   onCreateFolder: () => void;
@@ -12,6 +13,7 @@ type Props = {
 };
 
 export function EmptyWorkspace({onCreateFolder, onOpenFolder}: Props) {
+  const styles = useStyles(makeStyles);
   return (
     <View style={styles.box}>
       <Text style={styles.mark}>BRcode</Text>
@@ -39,37 +41,38 @@ export function EmptyWorkspace({onCreateFolder, onOpenFolder}: Props) {
   );
 }
 
-const styles = StyleSheet.create({
-  box: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#1e1e1e',
-    paddingHorizontal: 28,
-  },
-  mark: {color: '#007acc', fontSize: 13, fontWeight: '700', letterSpacing: 1, marginBottom: 12},
-  title: {color: '#fff', fontSize: 22, fontWeight: '600', marginBottom: 10},
-  hint: {color: '#9d9d9d', fontSize: 14, textAlign: 'center', marginBottom: 28, lineHeight: 20},
-  primary: {
-    backgroundColor: '#007acc',
-    minHeight: 44,
-    paddingHorizontal: 20,
-    borderRadius: 4,
-    alignItems: 'center',
-    justifyContent: 'center',
-    alignSelf: 'stretch',
-    marginBottom: 12,
-  },
-  primaryLabel: {color: '#fff', fontWeight: '600', fontSize: 16},
-  secondary: {
-    minHeight: 44,
-    paddingHorizontal: 20,
-    borderRadius: 4,
-    alignItems: 'center',
-    justifyContent: 'center',
-    alignSelf: 'stretch',
-    borderWidth: 1,
-    borderColor: '#3c3c3c',
-  },
-  secondaryLabel: {color: '#ccc', fontWeight: '600', fontSize: 16},
-});
+const makeStyles = ({tokens, z, tap}: Chrome) =>
+  StyleSheet.create({
+    box: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: tokens.bg,
+      paddingHorizontal: z(28),
+    },
+    mark: {color: tokens.accent, fontSize: z(13), fontWeight: '700', letterSpacing: 1, marginBottom: z(12)},
+    title: {color: tokens.fg, fontSize: z(22), fontWeight: '600', marginBottom: z(10)},
+    hint: {color: tokens.fgMuted, fontSize: z(14), textAlign: 'center', marginBottom: z(28), lineHeight: z(20)},
+    primary: {
+      backgroundColor: tokens.buttonBg,
+      minHeight: tap,
+      paddingHorizontal: z(20),
+      borderRadius: 4,
+      alignItems: 'center',
+      justifyContent: 'center',
+      alignSelf: 'stretch',
+      marginBottom: z(12),
+    },
+    primaryLabel: {color: tokens.buttonFg, fontWeight: '600', fontSize: z(16)},
+    secondary: {
+      minHeight: tap,
+      paddingHorizontal: z(20),
+      borderRadius: 4,
+      alignItems: 'center',
+      justifyContent: 'center',
+      alignSelf: 'stretch',
+      borderWidth: 1,
+      borderColor: tokens.outline,
+    },
+    secondaryLabel: {color: tokens.fgDim, fontWeight: '600', fontSize: z(16)},
+  });

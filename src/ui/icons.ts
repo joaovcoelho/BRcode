@@ -16,8 +16,10 @@ export const CODICON = {
   'debug-alt': 0xeb91,
   extensions: 0xeae6,
   window: 0xeb7f,
+  'comment-discussion': 0xeac7,
   'chevron-up': 0xeab7,
   'chevron-down': 0xeab4,
+  'chevron-left': 0xeab5,
   'chevron-right': 0xeab6,
   menu: 0xeb94,
   play: 0xeb2c,
@@ -31,6 +33,7 @@ export const CODICON = {
   'collapse-all': 0xeac5,
   refresh: 0xeb37,
   close: 0xea76,
+  'close-all': 0xeac1,
   folder: 0xea83,
   'folder-opened': 0xeaf7,
   file: 0xea7b,
@@ -41,6 +44,8 @@ export const CODICON = {
   info: 0xea74,
   'arrow-down': 0xea9a,
   'arrow-up': 0xeaa1,
+  save: 0xeb4b,
+  'go-to-file': 0xea94,
 } as const;
 
 export type IconName = keyof typeof CODICON;

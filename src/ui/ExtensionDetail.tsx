@@ -10,6 +10,7 @@ import type {MarketplaceDetail} from '../host/marketplace';
 import {MarkdownView} from './MarkdownView';
 import {ExtensionName} from './ExtensionName';
 import {showRequest, usePanels, type ExtensionRequest} from '../services/panels';
+import {useStyles, type Chrome} from './shell/useChrome';
 
 export const UNVERIFIED_LINE = 'Unverified publisher: the registry has not verified who publishes this extension.';
 export const COMPAT_NOTICE =
@@ -17,6 +18,7 @@ export const COMPAT_NOTICE =
 
 export function Markdown({text, height}: {text: string; height?: number}): React.JSX.Element {
   const [images, setImages] = useState(false);
+  const styles = useStyles(makeStyles);
   return (
     <View testID="extension-readme">
       {images ? null : (
@@ -39,6 +41,7 @@ export function formatSize(bytes: number): string {
 }
 
 export function VerifiedBadge({verified}: {verified: boolean}): React.JSX.Element | null {
+  const styles = useStyles(makeStyles);
   return verified ? (
     <Text testID="verified-badge" accessibilityLabel="Verified publisher" style={styles.badge}>
       Verified publisher
@@ -65,6 +68,7 @@ export function hasRequests(extensionId: string, waiting: {request: ExtensionReq
 
 /** Waiting requests of one extension, or of all when `extensionId` is omitted. */
 export function AttentionCard({extensionId}: {extensionId?: string}): React.JSX.Element | null {
+  const styles = useStyles(makeStyles);
   const waiting = usePanels(s => s.waiting).filter(w => !extensionId || hasRequests(extensionId, [w]));
   if (waiting.length === 0) {
     return null;
@@ -105,6 +109,7 @@ export function ExtensionDetail(props: {
   onUninstall: () => void;
 }): React.JSX.Element {
   const {detail: d, installedVersion} = props;
+  const styles = useStyles(makeStyles);
   const action = !installedVersion ? 'Install' : props.updateTo ? 'Update' : 'Uninstall';
   const busy = !!props.busy && action !== 'Uninstall';
   return (
@@ -152,19 +157,34 @@ export function ExtensionDetail(props: {
   );
 }
 
-const styles = StyleSheet.create({
-  back: {minHeight: 44, justifyContent: 'center'},
-  link: {color: '#3794ff', fontSize: 16},
-  title: {color: '#eee', fontSize: 18},
-  muted: {color: '#888', fontSize: 14},
-  badge: {color: '#fff', backgroundColor: '#007acc', alignSelf: 'flex-start', paddingHorizontal: 6, marginVertical: 4},
-  warn: {color: '#cca700', fontSize: 14, marginVertical: 4},
-  action: {minHeight: 44, justifyContent: 'center', alignItems: 'center', backgroundColor: '#0e639c', marginVertical: 8},
-  busy: {opacity: 0.5},
-  attention: {backgroundColor: '#2d2d2d', borderRadius: 6, padding: 12, marginVertical: 8},
-  attentionRow: {flexDirection: 'row', alignItems: 'center', gap: 8},
-  attentionText: {color: '#eee', fontSize: 14, flex: 1},
-  respond: {minHeight: 44, justifyContent: 'center', paddingHorizontal: 16, backgroundColor: '#0e639c'},
-  actionText: {color: '#fff', fontSize: 15},
-  imgSlot: {minHeight: 44, justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth, borderColor: '#555', paddingHorizontal: 8, marginTop: 6},
-});
+const makeStyles = ({tokens, z, tap}: Chrome) =>
+  StyleSheet.create({
+    back: {minHeight: tap, justifyContent: 'center'},
+    link: {color: tokens.link, fontSize: z(16)},
+    title: {color: tokens.fgSoft, fontSize: z(18)},
+    muted: {color: tokens.fgMuted, fontSize: z(14)},
+    badge: {
+      color: tokens.buttonFg,
+      backgroundColor: tokens.accent,
+      alignSelf: 'flex-start',
+      paddingHorizontal: z(6),
+      marginVertical: z(4),
+      fontSize: z(14),
+    },
+    warn: {color: tokens.warn, fontSize: z(14), marginVertical: z(4)},
+    action: {minHeight: tap, justifyContent: 'center', alignItems: 'center', backgroundColor: tokens.primaryBg, marginVertical: z(8)},
+    busy: {opacity: 0.5},
+    attention: {backgroundColor: tokens.card, borderRadius: 6, padding: z(12), marginVertical: z(8)},
+    attentionRow: {flexDirection: 'row', alignItems: 'center', gap: z(8)},
+    attentionText: {color: tokens.fgSoft, fontSize: z(14), flex: 1},
+    respond: {minHeight: tap, justifyContent: 'center', paddingHorizontal: z(16), backgroundColor: tokens.primaryBg},
+    actionText: {color: tokens.buttonFg, fontSize: z(15)},
+    imgSlot: {
+      minHeight: tap,
+      justifyContent: 'center',
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: tokens.outline,
+      paddingHorizontal: z(8),
+      marginTop: z(6),
+    },
+  });

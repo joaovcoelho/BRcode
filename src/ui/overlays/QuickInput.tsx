@@ -7,12 +7,14 @@
 import {useEffect, useRef, useState} from 'react';
 import {Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View} from 'react-native';
 import {dismissCard, useExtensionPrompts, type PickItem, type Prompt, type Separator} from '../../host/quickInput';
+import type {ChromeTokens} from '../../host/themes';
 import {useExtensionFocus} from '../../services/extensionFocus';
 import {safeName, shortName} from '../../services/extensionName';
 import {hideChip, showRequest, usePanels} from '../../services/panels';
 import {ExtensionName} from '../ExtensionName';
 import {ACTIVITY_BAR_SIZE, EXTRA_KEYS_HEIGHT, STATUS_BAR_HEIGHT, useKeyboardInset} from '../layout';
 import {useLayoutMode} from '../layout/policy';
+import {useChrome, useStyles, type Chrome} from '../shell/useChrome';
 import {SafeModal} from './SafeModal';
 import {useSheet} from './sheet';
 
@@ -21,7 +23,8 @@ type Input = Extract<Prompt, {kind: 'input'}>;
 type Message = Extract<Prompt, {kind: 'message'}>;
 type Quick = Pick | Input;
 
-const VALIDATION_COLOR: Record<number, string> = {1: '#aaaaaa', 2: '#cca700', 3: '#f85149'};
+const validationColor = (tokens: ChromeTokens, severity: number): string =>
+  severity === 3 ? tokens.error : severity === 2 ? tokens.warn : tokens.fgMuted;
 
 function answer<T>(resolve: (v: T | undefined) => void, value: T | undefined): void {
   useExtensionPrompts.setState({prompt: undefined});
@@ -30,6 +33,7 @@ function answer<T>(resolve: (v: T | undefined) => void, value: T | undefined): v
 
 function Card(props: {extensionName: string; reason: string; onDismiss: () => void; header?: React.ReactNode; children: React.ReactNode}) {
   const sheet = useSheet();
+  const styles = useStyles(makeStyles);
   return (
     <SafeModal visible onRequestClose={props.onDismiss}>
       <Pressable style={[styles.scrim, sheet.scrim]} onPress={props.onDismiss} accessibilityRole="button" accessibilityLabel={`Dismiss ${props.extensionName}`}>
@@ -46,6 +50,7 @@ function Card(props: {extensionName: string; reason: string; onDismiss: () => vo
 
 /** Back (when the extension added it) and "Step x/y", as in the VS Code quick input title bar. */
 function Header({prompt}: {prompt: Quick}) {
+  const styles = useStyles(makeStyles);
   if (!prompt.back && prompt.step === undefined) {
     return null;
   }
@@ -64,10 +69,12 @@ function Header({prompt}: {prompt: Quick}) {
 }
 
 function Status({prompt}: {prompt: Quick}) {
+  const {tokens} = useChrome();
+  const styles = useStyles(makeStyles);
   return (
     <>
       {prompt.validation ? (
-        <Text style={[styles.validation, {color: VALIDATION_COLOR[prompt.validation.severity]}]} accessibilityLabel="Validation message">
+        <Text style={[styles.validation, {color: validationColor(tokens, prompt.validation.severity)}]} accessibilityLabel="Validation message">
           {prompt.validation.message}
         </Text>
       ) : null}
@@ -77,6 +84,7 @@ function Status({prompt}: {prompt: Quick}) {
 }
 
 function OkButton({onPress, enabled}: {onPress: () => void; enabled: boolean}) {
+  const styles = useStyles(makeStyles);
   return (
     <Pressable
       style={[styles.ok, !enabled && styles.okDisabled]}
@@ -90,6 +98,7 @@ function OkButton({onPress, enabled}: {onPress: () => void; enabled: boolean}) {
 }
 
 function Row(props: {label: string; onPress: () => void; detail?: string; checked?: boolean}) {
+  const styles = useStyles(makeStyles);
   return (
     <Pressable
       style={styles.row}
@@ -108,6 +117,7 @@ function Row(props: {label: string; onPress: () => void; detail?: string; checke
 }
 
 function MessageCard({prompt}: {prompt: Message}) {
+  const styles = useStyles(makeStyles);
   const dismiss = () => answer(prompt.resolve, undefined);
   return (
     <Card extensionName={prompt.extensionName} reason={prompt.reason} onDismiss={dismiss}>
@@ -156,6 +166,8 @@ function useTyped(prompt: Quick) {
 }
 
 function PickCard({prompt}: {prompt: Pick}) {
+  const {tokens} = useChrome();
+  const styles = useStyles(makeStyles);
   const [filter, type] = useTyped(prompt);
   const [chosen, setChosen] = useState(prompt.selected);
   useEffect(() => setChosen(prompt.selected), [prompt.selected]);
@@ -180,7 +192,7 @@ function PickCard({prompt}: {prompt: Pick}) {
         autoCapitalize="none"
         autoCorrect={false}
         placeholder={prompt.placeHolder}
-        placeholderTextColor="#777"
+        placeholderTextColor={tokens.placeholder}
         accessibilityLabel="Filter"
         style={styles.input}
       />
@@ -208,6 +220,8 @@ function PickCard({prompt}: {prompt: Pick}) {
 }
 
 function InputCard({prompt}: {prompt: Input}) {
+  const {tokens} = useChrome();
+  const styles = useStyles(makeStyles);
   const [text, type] = useTyped(prompt);
   const dismiss = () => dismissCard(prompt);
   const submit = () => prompt.send({event: 'accept'});
@@ -221,7 +235,7 @@ function InputCard({prompt}: {prompt: Input}) {
         autoFocus
         autoCapitalize="none"
         placeholder={prompt.placeHolder}
-        placeholderTextColor="#777"
+        placeholderTextColor={tokens.placeholder}
         accessibilityLabel="Input"
         style={styles.input}
         {...(prompt.password
@@ -251,6 +265,7 @@ export function QuickInput() {
 
 /** One line for the newest withProgress entry. */
 export function ExtensionProgress() {
+  const styles = useStyles(makeStyles);
   const progress = useExtensionPrompts(s => s.progress);
   const handles = Object.keys(progress);
   if (handles.length === 0) {
@@ -264,12 +279,11 @@ export function ExtensionProgress() {
   );
 }
 
-const ERROR_COLOR = '#c72e2e';
 const CHIP_GAP = 12;
-const CHIP_SIZE = 44;
-const WARNING_COLOR = '#8a6500';
 
 export function ExtensionRequests() {
+  const {tokens, z, tap} = useChrome();
+  const styles = useStyles(makeStyles);
   const first = usePanels(s => s.waiting[0]);
   const count = usePanels(s => s.waiting.length);
   const hidden = usePanels(s => s.chipHidden);
@@ -285,9 +299,9 @@ export function ExtensionRequests() {
   const {extensionId, extensionName, kind} = first.request;
   const newest = waiting[waiting.length - 1].request;
   const color = waiting.some(w => w.request.severity === 'error')
-    ? ERROR_COLOR
+    ? tokens.errorChip
     : newest.severity === 'warning'
-      ? WARNING_COLOR
+      ? tokens.warnChip
       : undefined;
   const shortened = shortName(extensionName) !== safeName(extensionName);
   const shownName = expanded ? safeName(extensionName) : shortName(extensionName);
@@ -296,8 +310,8 @@ export function ExtensionRequests() {
   // The app root already lifts the shell above the keyboard, so only the bars below the chip count.
   // The extra-keys row (Esc, Tab, arrows) shows above the keyboard while it is open.
   const bottom =
-    CHIP_GAP + STATUS_BAR_HEIGHT + (layoutMode === 'agent' ? ACTIVITY_BAR_SIZE : 0) + (keyboard > 0 ? EXTRA_KEYS_HEIGHT : 0);
-  const compact = keyboard > 0 && bottom + CHIP_SIZE > (height - keyboard) / 4;
+    CHIP_GAP + z(STATUS_BAR_HEIGHT) + (layoutMode === 'agent' ? ACTIVITY_BAR_SIZE : 0) + (keyboard > 0 ? EXTRA_KEYS_HEIGHT : 0);
+  const compact = keyboard > 0 && bottom + tap > (height - keyboard) / 4;
   const background = color ? {backgroundColor: color} : null;
   if (compact) {
     return (
@@ -306,7 +320,7 @@ export function ExtensionRequests() {
         onPress={open}
         accessibilityRole="button"
         accessibilityLabel="Open extension request">
-        <Text style={styles.label}>!</Text>
+        <Text style={styles.chipLabel}>!</Text>
       </Pressable>
     );
   }
@@ -314,68 +328,72 @@ export function ExtensionRequests() {
     <View style={[styles.request, {bottom, maxWidth: width - 2 * CHIP_GAP}, background]}>
       <Pressable style={styles.requestText} onPress={open} accessibilityRole="button" accessibilityLabel="Open extension request">
         {count > 1 ? (
-          <Text style={styles.label}>{count} extensions need your attention</Text>
+          <Text style={styles.chipLabel}>{count} extensions need your attention</Text>
         ) : (
-          <Text style={styles.label} numberOfLines={expanded ? 2 : 1}>
+          <Text style={styles.chipLabel} numberOfLines={expanded ? 2 : 1}>
             <ExtensionName onColor numberOfLines={expanded ? 2 : 1}>{shownName}</ExtensionName> {suffix}
           </Text>
         )}
       </Pressable>
       {count === 1 && shortened ? (
         <Pressable style={styles.dismiss} onPress={() => setExpanded(e => !e)} accessibilityRole="button" accessibilityLabel="Show full name">
-          <Text style={styles.label}>{expanded ? '▾' : '▸'}</Text>
+          <Text style={styles.chipLabel}>{expanded ? '▾' : '▸'}</Text>
         </Pressable>
       ) : null}
       <Pressable style={styles.dismiss} onPress={hideChip} accessibilityRole="button" accessibilityLabel="Dismiss">
-        <Text style={styles.label}>X</Text>
+        <Text style={styles.chipLabel}>X</Text>
       </Pressable>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  scrim: {flex: 1, justifyContent: 'flex-start', padding: 16},
-  card: {backgroundColor: '#2d2d2d', borderRadius: 6, padding: 16, flexShrink: 1},
-  title: {color: '#fff', fontWeight: '700'},
-  reason: {color: '#aaa', fontSize: 13, marginBottom: 12},
-  input: {
-    backgroundColor: '#1e1e1e',
-    color: '#fff',
-    minHeight: 44,
-    paddingHorizontal: 10,
-    borderRadius: 4,
-    marginBottom: 8,
-  },
-  list: {flexGrow: 0},
-  header: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'},
-  back: {minHeight: 44, minWidth: 44, justifyContent: 'center'},
-  backLabel: {color: '#4daafc', fontSize: 16},
-  ok: {minHeight: 44, justifyContent: 'center', alignItems: 'center', backgroundColor: '#0e639c', marginTop: 8},
-  okDisabled: {opacity: 0.4},
-  okLabel: {color: '#fff', fontWeight: '700', fontSize: 16},
-  validation: {fontSize: 13, marginBottom: 8},
-  busy: {height: 2, backgroundColor: '#0e639c', marginBottom: 8},
-  separator: {color: '#aaa', fontSize: 11, letterSpacing: 1, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4},
-  row: {minHeight: 44, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16},
-  rowText: {flexShrink: 1, justifyContent: 'center'},
-  box: {width: 20, height: 20, borderRadius: 3, borderWidth: 2, borderColor: '#aaa', marginRight: 12},
-  boxChecked: {backgroundColor: '#0e639c', borderColor: '#0e639c'},
-  label: {color: '#eee', fontSize: 16},
-  detail: {color: '#aaa', fontSize: 13},
-  progress: {position: 'absolute', left: 0, right: 0, bottom: 28, backgroundColor: '#2d2d2d', paddingHorizontal: 16, paddingVertical: 8},
-  request: {
-    position: 'absolute',
-    right: CHIP_GAP,
-    minHeight: CHIP_SIZE,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#0e639c',
-    borderRadius: 4,
-    borderWidth: 1,
-    borderColor: '#ffffff33',
-    elevation: 8,
-  },
-  compact: {width: CHIP_SIZE, justifyContent: 'center', borderRadius: CHIP_SIZE / 2},
-  requestText: {minHeight: 44, justifyContent: 'center', paddingLeft: 16, flexShrink: 1},
-  dismiss: {width: 44, height: 44, alignItems: 'center', justifyContent: 'center'},
-});
+const makeStyles = ({tokens, z, tap}: Chrome) =>
+  StyleSheet.create({
+    scrim: {flex: 1, justifyContent: 'flex-start', padding: z(16)},
+    card: {backgroundColor: tokens.card, borderRadius: 6, padding: z(16), flexShrink: 1},
+    title: {color: tokens.fg, fontWeight: '700', fontSize: z(14)},
+    reason: {color: tokens.fgMuted, fontSize: z(13), marginBottom: z(12)},
+    input: {
+      backgroundColor: tokens.inputBg,
+      borderWidth: tokens.fieldBorderWidth,
+      borderColor: tokens.outline,
+      color: tokens.fg,
+      minHeight: tap,
+      paddingHorizontal: z(10),
+      borderRadius: 4,
+      marginBottom: z(8),
+    },
+    list: {flexGrow: 0},
+    header: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'},
+    back: {minHeight: tap, minWidth: tap, justifyContent: 'center'},
+    backLabel: {color: tokens.link, fontSize: z(16)},
+    ok: {minHeight: tap, justifyContent: 'center', alignItems: 'center', backgroundColor: tokens.primaryBg, marginTop: z(8)},
+    okDisabled: {opacity: 0.4},
+    okLabel: {color: tokens.buttonFg, fontWeight: '700', fontSize: z(16)},
+    validation: {fontSize: z(13), marginBottom: z(8)},
+    busy: {height: 2, backgroundColor: tokens.primaryBg, marginBottom: z(8)},
+    separator: {color: tokens.fgMuted, fontSize: z(11), letterSpacing: 1, paddingHorizontal: z(16), paddingTop: z(12), paddingBottom: z(4)},
+    row: {minHeight: tap, flexDirection: 'row', alignItems: 'center', paddingHorizontal: z(16)},
+    rowText: {flexShrink: 1, justifyContent: 'center'},
+    box: {width: z(20), height: z(20), borderRadius: 3, borderWidth: 2, borderColor: tokens.fgMuted, marginRight: z(12)},
+    boxChecked: {backgroundColor: tokens.primaryBg, borderColor: tokens.primaryBg},
+    label: {color: tokens.fgSoft, fontSize: z(16)},
+    chipLabel: {color: tokens.buttonFg, fontSize: z(16)},
+    detail: {color: tokens.fgMuted, fontSize: z(13)},
+    progress: {position: 'absolute', left: 0, right: 0, bottom: z(28), backgroundColor: tokens.card, paddingHorizontal: z(16), paddingVertical: z(8)},
+    request: {
+      position: 'absolute',
+      right: CHIP_GAP,
+      minHeight: tap,
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: tokens.primaryBg,
+      borderRadius: 4,
+      borderWidth: 1,
+      borderColor: tokens.chipBorder,
+      elevation: 8,
+    },
+    compact: {width: tap, justifyContent: 'center', borderRadius: tap / 2},
+    requestText: {minHeight: tap, justifyContent: 'center', paddingLeft: z(16), flexShrink: 1},
+    dismiss: {width: tap, height: tap, alignItems: 'center', justifyContent: 'center'},
+  });

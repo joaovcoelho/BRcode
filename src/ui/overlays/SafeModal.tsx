@@ -9,18 +9,31 @@ import {Modal, StyleSheet, View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {panelShown} from '../../services/panels';
 import {useKeyboardInset} from '../layout';
+import {useThemeTokens} from '../shell/useChrome';
 
-/** Transparent fade Modal whose content stays inside the safe area and above the keyboard (R10). */
+/**
+ * Transparent fade Modal whose content stays inside the safe area and above the keyboard (R10). Both bar
+ * flags make the dialog window edge to edge: otherwise RN wraps it in a fitsSystemWindows frame that already
+ * subtracts the bars and the resized keyboard, and the padding below counts them a second time.
+ */
 export function SafeModal(props: {visible: boolean; onRequestClose: () => void; children: ReactNode}) {
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardInset();
+  const {scrim} = useThemeTokens();
   useEffect(() => (props.visible ? panelShown() : undefined), [props.visible]);
   return (
-    <Modal visible={props.visible} animationType="fade" transparent onRequestClose={props.onRequestClose}>
+    <Modal
+      visible={props.visible}
+      animationType="fade"
+      transparent
+      statusBarTranslucent
+      navigationBarTranslucent
+      onRequestClose={props.onRequestClose}
+    >
       <View
         style={[
           styles.fill,
-          {paddingTop: insets.top, paddingBottom: insets.bottom + keyboard},
+          {backgroundColor: scrim, paddingTop: insets.top, paddingBottom: insets.bottom + keyboard},
         ]}
       >
         {props.children}
@@ -30,5 +43,5 @@ export function SafeModal(props: {visible: boolean; onRequestClose: () => void; 
 }
 
 const styles = StyleSheet.create({
-  fill: {flex: 1, backgroundColor: '#0008'},
+  fill: {flex: 1},
 });

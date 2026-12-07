@@ -57,12 +57,16 @@ const html = `<!doctype html>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"/>
 <style>
-html,body,#ed,#diff{height:100%;margin:0;background:#1e1e1e;overflow:hidden}
+html,body,#eds,#ed,#ed1,#diff{height:100%;margin:0;background:#1e1e1e;overflow:hidden}
+#eds{display:flex}
+#ed,#ed1{flex:1 1 0;min-width:0}
+#ed1,#gap{display:none}
+#gap{flex:0 0 44px;background:#1e1e1e}
 .brcode-breakpoint{background:#e51400;border-radius:50%;width:10px!important;height:10px!important;margin-left:6px;margin-top:6px}
 </style>
 </head>
 <body>
-<div id="ed"></div>
+<div id="eds"><div id="ed"></div><div id="gap"></div><div id="ed1"></div></div>
 <div id="diff" style="display:none"></div>
 <script>
 self.MonacoEnvironment = {
@@ -78,9 +82,8 @@ self.MonacoEnvironment = {
 <script>
 require.config({ paths: { vs: 'file:///android_asset/monaco/vs' } });
 require(['vs/editor/editor.main'], function () {
-  var model = monaco.editor.createModel('', 'plaintext');
-  var editor = monaco.editor.create(document.getElementById('ed'), {
-    model: model,
+  var editorTheme = 'vs-dark';
+  var EDITOR_OPTIONS = {
     theme: 'vs-dark',
     automaticLayout: true,
     minimap: { enabled: false },
@@ -93,11 +96,16 @@ require(['vs/editor/editor.main'], function () {
     mouseWheelZoom: false,
     // Pin the textarea input path: EditContext (WebView 121+) is untested with Gboard here.
     editContext: false
-  });
+  };
+  // Split editor: one editor per group (0 left, 1 right). Two groups that show the same uri share one
+  // text model, so the file is one buffer with two views. focused is the group that last took focus.
+  var groups = [];
+  var focused = 0;
+  // Page-wide, so a uri's versionId keeps increasing whichever group edits it (KTD9).
+  var versionClock = 0;
   var completeRequestId = 0;
   // requestId -> resolve of the provider promise waiting on the host's completions message.
   var pendingCompletions = {};
-  var breakpointDecorations = [];
   var completionKinds = {
     function: monaco.languages.CompletionItemKind.Function,
     method: monaco.languages.CompletionItemKind.Method,
@@ -112,7 +120,8 @@ require(['vs/editor/editor.main'], function () {
   var hostCompletions = {
     triggerCharacters: ['.'],
     provideCompletionItems: function (modelRef, position) {
-      if (modelRef !== model) {
+      var g = groupForModel(modelRef);
+      if (!g) {
         return { suggestions: [] };
       }
       var requestId = ++completeRequestId;
@@ -126,13 +135,13 @@ require(['vs/editor/editor.main'], function () {
           position: {
             line: position.lineNumber,
             column: position.column,
-            uri: bufferUri || undefined,
-            text: model.getValue(),
-            versionId: bufferVersion
+            uri: g.uri || undefined,
+            text: modelRef.getValue(),
+            versionId: g.version
           }
-        });
+        }, g);
       }).then(function (items) {
-        var word = model.getWordUntilPosition(position);
+        var word = modelRef.getWordUntilPosition(position);
         var range = {
           startLineNumber: position.lineNumber,
           startColumn: word.startColumn,
@@ -165,17 +174,24 @@ require(['vs/editor/editor.main'], function () {
   var featureRequestId = 0;
   var pendingFeatures = {};
   var hostProviders = [];
-  function hostFeature(name, args, timeoutMs) {
+  // m is the model the provider was asked about; commands that name none use the focused group's.
+  function hostFeature(m, name, args, timeoutMs) {
     var requestId = ++featureRequestId;
+    var g = (m && groupForModel(m)) || groups[focused];
     return new Promise(function (resolve) {
       var timer = setTimeout(function () { delete pendingFeatures[requestId]; resolve(null); }, timeoutMs || 3000);
       pendingFeatures[requestId] = function (result) { clearTimeout(timer); resolve(result); };
-      args.uri = bufferUri || undefined;
-      args.text = model.getValue();
-      args.versionId = bufferVersion;
-      post({ type: 'feature', requestId: requestId, name: name, args: args });
+      args.uri = g.uri || undefined;
+      args.text = g.model.getValue();
+      args.versionId = g.version;
+      post({ type: 'feature', requestId: requestId, name: name, args: args }, g);
     });
   }
+  function groupForModel(m) {
+    var all = groups.filter(function (g) { return g && g.model === m; });
+    return all.filter(function (g) { return g.index === focused; })[0] || all[0] || null;
+  }
+  function shows(m) { return groupForModel(m) !== null; }
   function atPosition(handle, position, extra) {
     var args = { handle: handle, line: position.lineNumber, column: position.column };
     Object.keys(extra || {}).forEach(function (key) { args[key] = extra[key]; });
@@ -187,7 +203,7 @@ require(['vs/editor/editor.main'], function () {
       return [monaco.languages.registerDocumentFormattingEditProvider, {
         displayName: 'Extension',
         provideDocumentFormattingEdits: function (m, options) {
-          return m === model ? hostFeature('provideDocumentFormattingEdits', { handle: h, options: options }) : null;
+          return shows(m) ? hostFeature(m, 'provideDocumentFormattingEdits', { handle: h, options: options }) : null;
         }
       }];
     }
@@ -195,7 +211,7 @@ require(['vs/editor/editor.main'], function () {
       return [monaco.languages.registerDocumentRangeFormattingEditProvider, {
         displayName: 'Extension',
         provideDocumentRangeFormattingEdits: function (m, range, options) {
-          return m === model ? hostFeature('provideDocumentRangeFormattingEdits', { handle: h, range: range, options: options }) : null;
+          return shows(m) ? hostFeature(m, 'provideDocumentRangeFormattingEdits', { handle: h, range: range, options: options }) : null;
         }
       }];
     }
@@ -203,34 +219,34 @@ require(['vs/editor/editor.main'], function () {
       return [monaco.languages.registerOnTypeFormattingEditProvider, {
         autoFormatTriggerCharacters: p.triggers || [],
         provideOnTypeFormattingEdits: function (m, position, ch, options) {
-          return m === model ? hostFeature('provideOnTypeFormattingEdits', atPosition(h, position, { ch: ch, options: options })) : null;
+          return shows(m) ? hostFeature(m, 'provideOnTypeFormattingEdits', atPosition(h, position, { ch: ch, options: options })) : null;
         }
       }];
     }
     if (p.kind === 'rename') {
       return [monaco.languages.registerRenameProvider, {
         provideRenameEdits: function (m, position, newName) {
-          return m === model ? hostFeature('provideRenameEdits', atPosition(h, position, { newName: newName }), 25000).then(function (r) { return r || undefined; }) : undefined;
+          return shows(m) ? hostFeature(m, 'provideRenameEdits', atPosition(h, position, { newName: newName }), 25000).then(function (r) { return r || undefined; }) : undefined;
         },
         resolveRenameLocation: function (m, position) {
-          return m === model ? hostFeature('resolveRenameLocation', atPosition(h, position)).then(function (r) { return r || undefined; }) : undefined;
+          return shows(m) ? hostFeature(m, 'resolveRenameLocation', atPosition(h, position)).then(function (r) { return r || undefined; }) : undefined;
         }
       }];
     }
     if (p.kind === 'codeAction') {
       return [monaco.languages.registerCodeActionProvider, {
         provideCodeActions: function (m, range, context) {
-          if (m !== model) { return undefined; }
+          if (!shows(m)) { return undefined; }
           // The host runs the edit and command itself, so each action only names its place in the list.
           var ctx = { only: context.only, trigger: context.trigger };
-          return hostFeature('provideCodeActions', { handle: h, range: range, codeContext: ctx }).then(function (list) {
+          return hostFeature(m, 'provideCodeActions', { handle: h, range: range, codeContext: ctx }).then(function (list) {
             if (!list) { return undefined; }
             return {
               actions: list.actions.map(function (action, index) {
                 action.command = { id: 'brcode.codeAction', title: action.title, arguments: [h, list.cacheId, index] };
                 return action;
               }),
-              dispose: function () { hostFeature('releaseCodeActions', { handle: h, cacheId: list.cacheId }); }
+              dispose: function () { hostFeature(m, 'releaseCodeActions', { handle: h, cacheId: list.cacheId }); }
             };
           });
         }
@@ -239,10 +255,10 @@ require(['vs/editor/editor.main'], function () {
     if (p.kind === 'references') {
       return [monaco.languages.registerReferenceProvider, {
         provideReferences: function (m, position, context) {
-          if (m !== model) { return undefined; }
-          return hostFeature('provideReferences', atPosition(h, position, { includeDeclaration: context.includeDeclaration })).then(function (list) {
+          if (!shows(m)) { return undefined; }
+          return hostFeature(m, 'provideReferences', atPosition(h, position, { includeDeclaration: context.includeDeclaration })).then(function (list) {
             // The host sends only locations in this buffer, so each one lives in the current model.
-            return (list || []).map(function (l) { return { uri: model.uri, range: l.range }; });
+            return (list || []).map(function (l) { return { uri: m.uri, range: l.range }; });
           });
         }
       }];
@@ -250,7 +266,7 @@ require(['vs/editor/editor.main'], function () {
     if (p.kind === 'documentHighlight') {
       return [monaco.languages.registerDocumentHighlightProvider, {
         provideDocumentHighlights: function (m, position) {
-          return m === model ? hostFeature('provideDocumentHighlights', atPosition(h, position)).then(function (list) { return list || undefined; }) : undefined;
+          return shows(m) ? hostFeature(m, 'provideDocumentHighlights', atPosition(h, position)).then(function (list) { return list || undefined; }) : undefined;
         }
       }];
     }
@@ -258,15 +274,15 @@ require(['vs/editor/editor.main'], function () {
       return [monaco.languages.registerDocumentSymbolProvider, {
         displayName: 'Extension',
         provideDocumentSymbols: function (m) {
-          return m === model ? hostFeature('provideDocumentSymbols', { handle: h }).then(function (list) { return list || undefined; }) : undefined;
+          return shows(m) ? hostFeature(m, 'provideDocumentSymbols', { handle: h }).then(function (list) { return list || undefined; }) : undefined;
         }
       }];
     }
     if (p.kind === 'foldingRange') {
       return [monaco.languages.registerFoldingRangeProvider, {
         provideFoldingRanges: function (m) {
-          if (m !== model) { return undefined; }
-          return hostFeature('provideFoldingRanges', { handle: h }).then(function (list) {
+          if (!shows(m)) { return undefined; }
+          return hostFeature(m, 'provideFoldingRanges', { handle: h }).then(function (list) {
             return list ? list.map(function (r) {
               return { start: r.start, end: r.end, kind: r.kind ? monaco.languages.FoldingRangeKind.fromValue(r.kind) : undefined };
             }) : undefined;
@@ -277,15 +293,15 @@ require(['vs/editor/editor.main'], function () {
     if (p.kind === 'documentLink') {
       return [monaco.languages.registerLinkProvider, {
         provideLinks: function (m) {
-          return m === model ? hostFeature('provideDocumentLinks', { handle: h }).then(function (list) { return { links: list || [] }; }) : undefined;
+          return shows(m) ? hostFeature(m, 'provideDocumentLinks', { handle: h }).then(function (list) { return { links: list || [] }; }) : undefined;
         }
       }];
     }
     if (p.kind === 'inlayHint') {
       return [monaco.languages.registerInlayHintsProvider, {
         provideInlayHints: function (m, range) {
-          if (m !== model) { return undefined; }
-          return hostFeature('provideInlayHints', { handle: h, range: range }).then(function (hints) {
+          if (!shows(m)) { return undefined; }
+          return hostFeature(m, 'provideInlayHints', { handle: h, range: range }).then(function (hints) {
             return { hints: hints || [], dispose: function () {} };
           });
         }
@@ -294,8 +310,8 @@ require(['vs/editor/editor.main'], function () {
     if (p.kind === 'codeLens') {
       return [monaco.languages.registerCodeLensProvider, {
         provideCodeLenses: function (m) {
-          if (m !== model) { return undefined; }
-          return hostFeature('provideCodeLenses', { handle: h }).then(function (list) {
+          if (!shows(m)) { return undefined; }
+          return hostFeature(m, 'provideCodeLenses', { handle: h }).then(function (list) {
             if (!list) { return undefined; }
             return {
               lenses: list.lenses.map(function (lens) {
@@ -303,12 +319,12 @@ require(['vs/editor/editor.main'], function () {
                 var command = lens.title === undefined ? undefined : lensCommand(h, list.cacheId, lens.index, lens.title);
                 return { range: lens.range, command: command, cacheId: list.cacheId, index: lens.index };
               }),
-              dispose: function () { hostFeature('releaseCodeLenses', { handle: h, cacheId: list.cacheId }); }
+              dispose: function () { hostFeature(m, 'releaseCodeLenses', { handle: h, cacheId: list.cacheId }); }
             };
           });
         },
         resolveCodeLens: function (m, lens) {
-          return hostFeature('resolveCodeLens', { handle: h, cacheId: lens.cacheId, index: lens.index }).then(function (resolved) {
+          return hostFeature(m, 'resolveCodeLens', { handle: h, cacheId: lens.cacheId, index: lens.index }).then(function (resolved) {
             return resolved ? { range: lens.range, command: lensCommand(h, lens.cacheId, lens.index, resolved.title) } : lens;
           });
         }
@@ -317,9 +333,9 @@ require(['vs/editor/editor.main'], function () {
     if (p.kind === 'selectionRange') {
       return [monaco.languages.registerSelectionRangeProvider, {
         provideSelectionRanges: function (m, positions) {
-          if (m !== model) { return undefined; }
+          if (!shows(m)) { return undefined; }
           var asked = positions.map(function (pos) { return { lineNumber: pos.lineNumber, column: pos.column }; });
-          return hostFeature('provideSelectionRanges', { handle: h, positions: asked }).then(function (list) { return list || undefined; });
+          return hostFeature(m, 'provideSelectionRanges', { handle: h, positions: asked }).then(function (list) { return list || undefined; });
         }
       }];
     }
@@ -327,8 +343,8 @@ require(['vs/editor/editor.main'], function () {
       return [monaco.languages.registerDocumentSemanticTokensProvider, {
         getLegend: function () { return p.legend; },
         provideDocumentSemanticTokens: function (m) {
-          if (m !== model) { return null; }
-          return hostFeature('provideDocumentSemanticTokens', { handle: h }).then(function (tokens) {
+          if (!shows(m)) { return null; }
+          return hostFeature(m, 'provideDocumentSemanticTokens', { handle: h }).then(function (tokens) {
             return tokens ? { data: new Uint32Array(tokens.data) } : null;
           });
         },
@@ -338,10 +354,10 @@ require(['vs/editor/editor.main'], function () {
     if (p.kind === 'inlineCompletion') {
       return [monaco.languages.registerInlineCompletionsProvider, {
         provideInlineCompletions: function (m, position, context) {
-          if (m !== model) { return undefined; }
+          if (!shows(m)) { return undefined; }
           var chosen = context.selectedSuggestionInfo;
           var inline = { triggerKind: context.triggerKind, selectedSuggestionInfo: chosen ? { range: chosen.range, text: chosen.text } : undefined };
-          return hostFeature('provideInlineCompletions', atPosition(h, position, { inline: inline })).then(function (list) {
+          return hostFeature(m, 'provideInlineCompletions', atPosition(h, position, { inline: inline })).then(function (list) {
             if (!list) { return undefined; }
             return {
               items: list.items.map(function (item) {
@@ -354,7 +370,7 @@ require(['vs/editor/editor.main'], function () {
           });
         },
         disposeInlineCompletions: function (list, reason) {
-          hostFeature('releaseInlineCompletions', { handle: h, pid: list.pid, reason: { kind: reason.kind } });
+          hostFeature(null, 'releaseInlineCompletions', { handle: h, pid: list.pid, reason: { kind: reason.kind } });
         }
       }];
     }
@@ -362,9 +378,9 @@ require(['vs/editor/editor.main'], function () {
       signatureHelpTriggerCharacters: p.triggers || [],
       signatureHelpRetriggerCharacters: p.retriggers || [],
       provideSignatureHelp: function (m, position, token, context) {
-        if (m !== model) { return undefined; }
+        if (!shows(m)) { return undefined; }
         var ctx = { triggerKind: context.triggerKind, triggerCharacter: context.triggerCharacter, isRetrigger: context.isRetrigger };
-        return hostFeature('provideSignatureHelp', atPosition(h, position, { context: ctx })).then(function (help) {
+        return hostFeature(m, 'provideSignatureHelp', atPosition(h, position, { context: ctx })).then(function (help) {
           return help ? { value: help, dispose: function () {} } : undefined;
         });
       }
@@ -372,18 +388,18 @@ require(['vs/editor/editor.main'], function () {
   }
   // Monaco runs this when the user picks a code action; its promise keeps the list alive until the host is done.
   monaco.editor.registerCommand('brcode.codeAction', function (_accessor, handle, cacheId, index) {
-    return hostFeature('applyCodeAction', { handle: handle, cacheId: cacheId, index: index }, 25000);
+    return hostFeature(null, 'applyCodeAction', { handle: handle, cacheId: cacheId, index: index }, 25000);
   });
   function lensCommand(handle, cacheId, index, title) {
     return { id: 'brcode.codeLens', title: title, arguments: [handle, cacheId, index] };
   }
   // Monaco runs this when a lens is tapped; the host runs the extension command behind it.
   monaco.editor.registerCommand('brcode.codeLens', function (_accessor, handle, cacheId, index) {
-    return hostFeature('runCodeLens', { handle: handle, cacheId: cacheId, index: index }, 25000);
+    return hostFeature(null, 'runCodeLens', { handle: handle, cacheId: cacheId, index: index }, 25000);
   });
   // Monaco runs this after it accepts ghost text; the host runs the extension command behind it.
   monaco.editor.registerCommand('brcode.inlineCompletion', function (_accessor, handle, pid, index) {
-    return hostFeature('runInlineCompletion', { handle: handle, pid: pid, index: index }, 25000);
+    return hostFeature(null, 'runInlineCompletion', { handle: handle, pid: pid, index: index }, 25000);
   });
   // Monaco runs a lens on mouse up only, and a finger tap sends none, so a tap on a lens replays it as a mouse press.
   var lensTouch = null;
@@ -406,13 +422,13 @@ require(['vs/editor/editor.main'], function () {
   // Monaco's own menu closes on touch before a pick lands, so Quick Fix and Refactor list the
   // actions in the app's pick list: the app asks here, then applies a pick with applyCodeAction.
   var codeActionProviders = [];
-  function collectCodeActions(only) {
-    var lang = model.getLanguageId();
-    var range = editor.getSelection();
+  function collectCodeActions(only, g) {
+    var lang = g.model.getLanguageId();
+    var range = g.editor.getSelection();
     var asking = codeActionProviders.filter(function (p) {
       return p.languages.indexOf(lang) >= 0 || p.languages.indexOf('*') >= 0;
     }).map(function (p) {
-      return hostFeature('provideCodeActions', { handle: p.handle, range: range, codeContext: { only: only, trigger: 1 } }).then(function (list) {
+      return hostFeature(g.model, 'provideCodeActions', { handle: p.handle, range: range, codeContext: { only: only, trigger: 1 } }).then(function (list) {
         var shown = [];
         (list ? list.actions : []).forEach(function (a, index) {
           // As VS Code: a provider may ignore the requested kind, so its other kinds are dropped here.
@@ -437,48 +453,45 @@ require(['vs/editor/editor.main'], function () {
       });
     });
   }
-  function post(msg) {
+  // g names the group an event came from; the app tells its groups apart by it.
+  function post(msg, g) {
+    if (g) { msg.group = g.index; }
     window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify(msg));
   }
   // Hot exit (R2): stream the dirty model's text, debounced, with a versionId that
   // increases on every change for the whole page lifetime (KTD9).
-  var bufferUri = null;
-  var bufferDirty = false;
-  var bufferVersion = 0;
-  var bufferTimer = null;
-  var loading = false;
-  function flushBuffer() {
-    if (!bufferTimer) { return; }
-    clearTimeout(bufferTimer);
-    bufferTimer = null;
-    if (bufferDirty && bufferUri) {
-      post({ type: 'bufferText', uri: bufferUri, text: model.getValue(), versionId: bufferVersion });
+  function flushBuffer(g) {
+    if (!g.timer) { return; }
+    clearTimeout(g.timer);
+    g.timer = null;
+    if (g.dirty && g.uri) {
+      post({ type: 'bufferText', uri: g.uri, text: g.model.getValue(), versionId: g.version }, g);
     }
   }
-  editor.onDidChangeModelContent(function () {
-    if (loading) { return; }
-    bufferVersion++;
-    bufferDirty = true;
-    post({ type: 'dirty', dirty: true });
-    clearTimeout(bufferTimer);
-    bufferTimer = setTimeout(flushBuffer, 300);
-  });
+  // The other shown groups that show the same text model as g.
+  function peers(g) {
+    return groups.filter(function (h) { return h && h !== g && h.shown && h.model === g.model; });
+  }
+  function postDirty(g) { post({ type: 'dirty', dirty: g.dirty }, g); }
+  function onContentChange(g) {
+    if (g.loading) { return; }
+    g.version = ++versionClock;
+    g.dirty = true;
+    post({ type: 'dirty', dirty: true }, g);
+    clearTimeout(g.timer);
+    g.timer = null;
+    // Sharers hold one buffer: only the lowest group streams its text.
+    if (!peers(g).some(function (h) { return h.index < g.index; })) {
+      g.timer = setTimeout(function () { flushBuffer(g); }, 300);
+    }
+  }
   document.addEventListener('visibilitychange', function () {
-    if (document.hidden) { flushBuffer(); }
-  });
-  editor.onDidFocusEditorText(function () { post({ type: 'focus', focused: true }); });
-  editor.onDidBlurEditorText(function () { post({ type: 'focus', focused: false }); });
-  editor.onDidChangeCursorPosition(function (e) {
-    post({ type: 'cursor', line: e.position.lineNumber, column: e.position.column });
+    if (document.hidden) { groups.forEach(function (g) { if (g) { flushBuffer(g); } }); }
   });
   // A1: the extension host sees the selection and the visible lines; the app throttles the stream.
   function toRange(r) {
     return { startLine: r.startLineNumber, startColumn: r.startColumn, endLine: r.endLineNumber, endColumn: r.endColumn };
   }
-  editor.onDidChangeCursorSelection(function () {
-    var visible = editor.getVisibleRanges()[0];
-    post({ type: 'selection', selection: toRange(editor.getSelection()), visibleRange: visible ? toRange(visible) : undefined });
-  });
   function monacoRange(r) {
     return new monaco.Range(r.startLine, r.startColumn, r.endLine, r.endColumn);
   }
@@ -492,54 +505,105 @@ require(['vs/editor/editor.main'], function () {
     var ta = document.activeElement;
     if (ta && ta.classList.contains('inputarea')) { ta.blur(); ta.focus(); }
   }
-  document.getElementById('ed').addEventListener('-monaco-gesturetap', function () {
-    if (document.hasFocus()) {
-      setTimeout(raiseKeyboard, 0);
-      return;
+  function takeFocus(g) {
+    if (focused !== g.index) {
+      focused = g.index;
+      post({ type: 'focusGroup' }, g);
     }
-    var tapAt = Date.now();
-    window.addEventListener('focus', function () {
-      if (Date.now() - tapAt < 1000) { raiseKeyboard(); }
-    }, {once: true});
-    post({ type: 'requestFocus' });
-  }, true);
-  // On Android Monaco mirrors only the current word into the textarea. With the caret at
-  // its start Gboard sends a real Backspace keydown, which Monaco drops while it thinks a
-  // composition is open (Gboard's composing region from the tap). The textarea has nothing
-  // to delete there anyway, so delete in the model.
-  var inputArea = editor.getDomNode().querySelector('textarea.inputarea');
-  inputArea.addEventListener('keydown', function (e) {
-    if (e.keyCode === 8 && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey
-        && inputArea.selectionStart === 0 && inputArea.selectionEnd === 0) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      editor.trigger('keyboard', 'deleteLeft', null);
-    }
-  }, true);
-  // Long-press selects the word under the finger; the context menu then copies/cuts it.
-  editor.onContextMenu(function (e) {
-    var p = e.target.position;
-    var word = p && model.getWordAtPosition(p);
-    if (word) {
-      editor.setSelection(new monaco.Selection(p.lineNumber, word.startColumn, p.lineNumber, word.endColumn));
-    }
-  });
-  editor.onMouseDown(function (e) {
-    if (e.target.type === monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN && e.target.position) {
-      post({ type: 'toggleBreakpoint', line: e.target.position.lineNumber });
-    }
-  });
-  editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Space, function () {
-    editor.trigger('brcode', 'editor.action.triggerSuggest', {});
-  });
+  }
+  function makeGroup(index, el) {
+    var inherited = groups[0] ? groups[0].editor.getRawOptions() : EDITOR_OPTIONS;
+    var model = monaco.editor.createModel('', 'plaintext');
+    var editor = monaco.editor.create(el, Object.assign({}, inherited, { model: model, theme: editorTheme }));
+    var g = {
+      index: index, el: el, editor: editor, model: model, shown: index === 0,
+      uri: null, dirty: false, version: 0, timer: null, loading: false,
+      breakpoints: [], decorations: editor.createDecorationsCollection([]),
+      input: editor.getDomNode().querySelector('textarea.inputarea')
+    };
+    editor.onDidChangeModelContent(function () { onContentChange(g); });
+    editor.onDidFocusEditorText(function () {
+      takeFocus(g);
+      post({ type: 'focus', focused: true }, g);
+    });
+    editor.onDidBlurEditorText(function () { post({ type: 'focus', focused: false }, g); });
+    editor.onDidChangeCursorPosition(function (e) {
+      post({ type: 'cursor', line: e.position.lineNumber, column: e.position.column }, g);
+    });
+    editor.onDidChangeCursorSelection(function () {
+      var visible = editor.getVisibleRanges()[0];
+      post({ type: 'selection', selection: toRange(editor.getSelection()), visibleRange: visible ? toRange(visible) : undefined }, g);
+    });
+    el.addEventListener('-monaco-gesturetap', function () {
+      if (document.hasFocus()) {
+        setTimeout(raiseKeyboard, 0);
+        return;
+      }
+      var tapAt = Date.now();
+      window.addEventListener('focus', function () {
+        if (Date.now() - tapAt < 1000) { raiseKeyboard(); }
+      }, {once: true});
+      post({ type: 'requestFocus' }, g);
+    }, true);
+    // On Android Monaco mirrors only the current word into the textarea. With the caret at
+    // its start Gboard sends a real Backspace keydown, which Monaco drops while it thinks a
+    // composition is open (Gboard's composing region from the tap). The textarea has nothing
+    // to delete there anyway, so delete in the model.
+    g.input.addEventListener('keydown', function (e) {
+      if (e.keyCode === 8 && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey
+          && g.input.selectionStart === 0 && g.input.selectionEnd === 0) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        editor.trigger('keyboard', 'deleteLeft', null);
+      }
+    }, true);
+    // Long-press selects the word under the finger; the context menu then copies/cuts it.
+    editor.onContextMenu(function (e) {
+      var p = e.target.position;
+      var word = p && g.model.getWordAtPosition(p);
+      if (word) {
+        editor.setSelection(new monaco.Selection(p.lineNumber, word.startColumn, p.lineNumber, word.endColumn));
+      }
+    });
+    editor.onMouseDown(function (e) {
+      if (e.target.type === monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN && e.target.position) {
+        // The tap may land in the unfocused group: the app must know whose file the breakpoint is in.
+        takeFocus(g);
+        post({ type: 'toggleBreakpoint', line: e.target.position.lineNumber }, g);
+      }
+    });
+    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Space, function () {
+      editor.trigger('brcode', 'editor.action.triggerSuggest', {});
+    });
+    return g;
+  }
+  function groupAt(index) {
+    var i = index === 1 ? 1 : 0;
+    if (!groups[i]) { groups[i] = makeGroup(i, document.getElementById(i ? 'ed1' : 'ed')); }
+    return groups[i];
+  }
+  // Swaps the group's model; the old one is disposed when no group shows it any more.
+  function useModel(g, next) {
+    var old = g.model;
+    if (old === next) { return; }
+    g.model = next;
+    g.editor.setModel(next);
+    if (!groups.some(function (h) { return h && h.model === old; })) { old.dispose(); }
+  }
+  // The group gets an empty model of its own, so what it showed before can go on in another group.
+  function detach(g) {
+    useModel(g, monaco.editor.createModel('', 'plaintext'));
+    g.uri = null;
+    g.dirty = false;
+  }
   function markerSeverity(sev) {
     if (sev === 'warning') { return monaco.MarkerSeverity.Warning; }
     if (sev === 'info') { return monaco.MarkerSeverity.Info; }
     if (sev === 'hint') { return monaco.MarkerSeverity.Hint; }
     return monaco.MarkerSeverity.Error;
   }
-  function updateBreakpointDecorations(lines) {
-    breakpointDecorations = editor.deltaDecorations(breakpointDecorations, lines.map(function (line) {
+  function updateBreakpointDecorations(g, lines) {
+    g.breakpoints = g.editor.deltaDecorations(g.breakpoints, lines.map(function (line) {
       return {
         range: new monaco.Range(line, 1, line, 1),
         options: {
@@ -555,7 +619,6 @@ require(['vs/editor/editor.main'], function () {
   var decorationSheet = document.createElement('style');
   document.head.appendChild(decorationSheet);
   var decorationClasses = {};
-  var decorationCollection = editor.createDecorationsCollection([]);
   // shortcut: a few fixed dark-theme colors stand in for ThemeColor ids and other ids are skipped; upgrade with a theme service.
   var themeColors = {
     'editorError.foreground': '#f14c4c',
@@ -599,7 +662,7 @@ require(['vs/editor/editor.main'], function () {
     return typeof c.contentText === 'string' ? { content: c.contentText, inlineClassName: styleClass(declarations(c, CONTENT_STYLE)) } : undefined;
   }
   var lastDecorationItems = [];
-  function updateExtensionDecorations(items) {
+  function updateExtensionDecorations(g, items) {
     lastDecorationItems = items;
     var all = [];
     items.forEach(function (item) {
@@ -621,7 +684,7 @@ require(['vs/editor/editor.main'], function () {
         });
       });
     });
-    decorationCollection.set(all);
+    g.decorations.set(all);
   }
   // SCM diff (U5): inline, read-only, shown over the hidden buffer editor so its model survives.
   var diffEditor = null;
@@ -635,20 +698,20 @@ require(['vs/editor/editor.main'], function () {
     models.original.dispose();
     models.modified.dispose();
     document.getElementById('diff').style.display = 'none';
-    document.getElementById('ed').style.display = '';
-    editor.layout();
+    document.getElementById('eds').style.display = '';
+    groups.forEach(function (g) { if (g && g.shown) { g.editor.layout(); } });
   }
   function openDiff(msg) {
     closeDiff();
-    document.getElementById('ed').style.display = 'none';
+    document.getElementById('eds').style.display = 'none';
     var host = document.getElementById('diff');
     host.style.display = '';
-    var fontSize = editor.getOption(monaco.editor.EditorOption.fontSize);
+    var fontSize = groups[0].editor.getOption(monaco.editor.EditorOption.fontSize);
     if (diffEditor) {
       diffEditor.updateOptions({ fontSize: fontSize });
     } else {
       diffEditor = monaco.editor.createDiffEditor(host, {
-        theme: 'vs-dark',
+        theme: editorTheme,
         automaticLayout: true,
         readOnly: true,
         renderSideBySide: false,
@@ -664,6 +727,76 @@ require(['vs/editor/editor.main'], function () {
   }
   ${applyKey}
   ${saveAcked}
+  function loadInto(g, msg) {
+    closeDiff();
+    flushBuffer(g);
+    var lang = msg.language || 'plaintext';
+    var uri = typeof msg.uri === 'string' ? msg.uri : null;
+    var sharers = peers(g);
+    var twin = uri === null || sharers.length ? null : groups.filter(function (h) { return h && h !== g && h.shown && h.uri === uri; })[0];
+    if (twin) {
+      // The file is open in the other group: join its buffer, whose live text beats the text sent.
+      useModel(g, twin.model);
+      g.uri = uri;
+      g.dirty = twin.dirty;
+      g.version = twin.version;
+    } else {
+      // Leaving a buffer another group still shows: start from a model of our own.
+      if (sharers.length && g.uri !== uri) { detach(g); }
+      monaco.editor.setModelLanguage(g.model, lang);
+      var sameDocument = msg.uri === g.uri;
+      var affected = [g].concat(peers(g));
+      affected.forEach(function (h) { h.loading = true; });
+      g.model.setValue(String(msg.text || ''));
+      affected.forEach(function (h) { h.loading = false; });
+      g.uri = uri;
+      // setValue drops every decoration, and the sidecar sends no new set when the document did not change.
+      if (sameDocument) { updateExtensionDecorations(g, lastDecorationItems); }
+      g.dirty = msg.dirty === true;
+      peers(g).forEach(function (h) { h.dirty = g.dirty; postDirty(h); });
+    }
+    if (msg.focus !== false) {
+      takeFocus(g);
+      g.editor.focus();
+    }
+    postDirty(g);
+  }
+  // Group 1 takes over group 0's place: its buffer moves to group 0's editor, whose old one is dropped.
+  function adopt(into, from) {
+    flushBuffer(into);
+    flushBuffer(from);
+    var view = from.editor.saveViewState();
+    if (into.model !== from.model) {
+      useModel(into, from.model);
+      into.uri = from.uri;
+      into.dirty = from.dirty;
+      into.version = from.version;
+      detach(from);
+    }
+    into.editor.restoreViewState(view);
+  }
+  function applySplit(msg) {
+    var second = groupAt(1);
+    var wasShown = second.shown;
+    if (msg.enabled) {
+      var f = Number.isFinite(msg.fraction) ? Math.min(0.95, Math.max(0.05, msg.fraction)) : 0.5;
+      document.getElementById('ed').style.flex = f + ' 1 0';
+      document.getElementById('ed1').style.flex = (1 - f) + ' 1 0';
+      second.shown = true;
+    } else {
+      if (wasShown) {
+        if (msg.keep === 1) { adopt(groups[0], second); }
+        flushBuffer(second);
+        detach(second);
+        second.shown = false;
+      }
+      focused = 0;
+    }
+    var display = second.shown ? 'block' : 'none';
+    document.getElementById('gap').style.display = second.shown ? 'block' : 'none';
+    document.getElementById('ed1').style.display = display;
+    groups.forEach(function (g) { if (g && g.shown) { g.editor.layout(); } });
+  }
   function onHost(raw) {
     var msg;
     try {
@@ -674,32 +807,27 @@ require(['vs/editor/editor.main'], function () {
     if (!msg || typeof msg.type !== 'string') {
       return;
     }
-    if (msg.type === 'load') {
-      closeDiff();
-      flushBuffer();
-      var lang = msg.language || 'plaintext';
-      monaco.editor.setModelLanguage(model, lang);
-      var sameDocument = msg.uri === bufferUri;
-      loading = true;
-      model.setValue(String(msg.text || ''));
-      loading = false;
-      bufferUri = typeof msg.uri === 'string' ? msg.uri : null;
-      // setValue drops every decoration, and the sidecar sends no new set when the document did not change.
-      if (sameDocument) { updateExtensionDecorations(lastDecorationItems); }
-      bufferDirty = msg.dirty === true;
-      editor.focus();
-      post({ type: 'dirty', dirty: bufferDirty });
+    // Absent group means group 0; a hidden group 1 still answers, its editor exists once asked for.
+    var g = groupAt(msg.group);
+    var editor = g.editor;
+    if (msg.type === 'split') {
+      applySplit(msg);
+    } else if (msg.type === 'load') {
+      loadInto(g, msg);
     } else if (msg.type === 'saveRequest') {
-      post({ type: 'text', text: model.getValue(), uri: bufferUri, versionId: bufferVersion });
+      post({ type: 'text', text: g.model.getValue(), uri: g.uri, versionId: g.version }, g);
     } else if (msg.type === 'saveResult') {
-      if (saveAcked(msg, bufferUri, bufferVersion)) {
-        clearTimeout(bufferTimer);
-        bufferTimer = null;
-        bufferDirty = false;
+      var saved = [g].concat(peers(g));
+      if (saveAcked(msg, g.uri, g.version)) {
+        saved.forEach(function (h) {
+          clearTimeout(h.timer);
+          h.timer = null;
+          h.dirty = false;
+        });
       }
-      post({ type: 'dirty', dirty: bufferDirty });
+      saved.forEach(postDirty);
     } else if (msg.type === 'bufferUri' && typeof msg.uri === 'string') {
-      bufferUri = msg.uri;
+      [g].concat(peers(g)).forEach(function (h) { h.uri = msg.uri; });
     } else if (msg.type === 'find') {
       var action = editor.getAction('actions.find');
       if (action) { action.run(); }
@@ -707,7 +835,7 @@ require(['vs/editor/editor.main'], function () {
       var editorAction = editor.getAction(msg.id);
       if (editorAction) { editor.focus(); editorAction.run(); }
     } else if (msg.type === 'codeActions' && typeof msg.requestId === 'number') {
-      collectCodeActions(msg.only).then(function (items) { post({ type: 'codeActions', requestId: msg.requestId, items: items }); });
+      collectCodeActions(msg.only, g).then(function (items) { post({ type: 'codeActions', requestId: msg.requestId, items: items }, g); });
     } else if (msg.type === 'replace') {
       var replace = editor.getAction('editor.action.startFindReplaceAction');
       if (replace) { replace.run(); }
@@ -733,7 +861,7 @@ require(['vs/editor/editor.main'], function () {
           severity: markerSeverity(item.severity)
         };
       });
-      monaco.editor.setModelMarkers(model, 'brcode', markers);
+      monaco.editor.setModelMarkers(g.model, 'brcode', markers);
     } else if (msg.type === 'completions' && typeof msg.requestId === 'number' && Array.isArray(msg.items)) {
       var answer = pendingCompletions[msg.requestId];
       delete pendingCompletions[msg.requestId];
@@ -751,7 +879,7 @@ require(['vs/editor/editor.main'], function () {
     } else if (msg.type === 'key') {
       // Gboard keeps a composing region on the word at the caret. A model edit inside it leaves
       // Monaco drawing the stale composed word; blur+focus in one task commits it and keeps the IME up.
-      if (document.activeElement === inputArea) { inputArea.blur(); inputArea.focus(); }
+      if (document.activeElement === g.input) { g.input.blur(); g.input.focus(); }
       applyKey(editor, msg.key);
     } else if (msg.type === 'blur') {
       if (document.activeElement) { document.activeElement.blur(); }
@@ -771,13 +899,19 @@ require(['vs/editor/editor.main'], function () {
       editor.setSelection(target);
       if (msg.reveal) { editor.revealRangeInCenterIfOutsideViewport(target); }
     } else if (msg.type === 'decorations' && Array.isArray(msg.items)) {
-      updateExtensionDecorations(msg.items);
+      updateExtensionDecorations(g, msg.items);
+    } else if (msg.type === 'theme' && (msg.theme === 'vs' || msg.theme === 'vs-dark')) {
+      // The standalone setTheme is global: the diff editor follows too, and later diff editors reuse editorTheme.
+      editorTheme = msg.theme;
+      monaco.editor.setTheme(editorTheme);
+      document.documentElement.style.background = editorTheme === 'vs' ? '#ffffff' : '#1e1e1e';
     } else if (msg.type === 'breakpoints' && Array.isArray(msg.lines)) {
-      updateBreakpointDecorations(msg.lines.filter(function (line) { return typeof line === 'number'; }));
+      updateBreakpointDecorations(g, msg.lines.filter(function (line) { return typeof line === 'number'; }));
     }
   }
   document.addEventListener('message', function (e) { onHost(e.data); });
   window.addEventListener('message', function (e) { onHost(e.data); });
+  groupAt(0);
   post({ type: 'ready' });
 });
 </script>
