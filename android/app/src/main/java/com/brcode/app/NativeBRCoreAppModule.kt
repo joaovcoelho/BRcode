@@ -16,6 +16,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.core.view.WindowCompat
 import com.brcode.specs.NativeBRCoreAppSpec
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
@@ -149,6 +150,14 @@ class NativeBRCoreAppModule(reactContext: ReactApplicationContext) :
   override fun moveTaskToBack() {
     val activity = reactApplicationContext.currentActivity ?: return
     activity.runOnUiThread { activity.moveTaskToBack(true) }
+  }
+
+  override fun setLightNavigationBar(light: Boolean) {
+    val activity = reactApplicationContext.currentActivity ?: return
+    activity.runOnUiThread {
+      WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+        .isAppearanceLightNavigationBars = light
+    }
   }
 
   companion object {

@@ -29,7 +29,7 @@ jest.mock('../specs/NativeBRCoreProc', () => ({
 }));
 jest.mock('../specs/NativeBRCoreApp', () => ({
   __esModule: true,
-  default: {clipboard: jest.fn(), share: jest.fn(), openExternal: jest.fn(), appDirs: () => ({})},
+  default: {clipboard: jest.fn(), share: jest.fn(), openExternal: jest.fn(), appDirs: () => ({}), setLightNavigationBar: jest.fn()},
 }));
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
 jest.mock('react-native-webview', () => ({
@@ -45,7 +45,8 @@ test('renders correctly', async () => {
   });
 });
 
-test('status bar icons follow the theme: light icons on dark, dark icons on light', async () => {
+test('status and navigation bar icons follow the theme: light icons on dark, dark icons on light', async () => {
+  const nav = (require('../specs/NativeBRCoreApp').default as {setLightNavigationBar: jest.Mock}).setLightNavigationBar;
   const barStyle = async () => {
     let tree!: ReactTestRenderer.ReactTestRenderer;
     await ReactTestRenderer.act(() => {
@@ -58,8 +59,10 @@ test('status bar icons follow the theme: light icons on dark, dark icons on ligh
   const scheme = jest.spyOn(Appearance, 'getColorScheme');
   scheme.mockReturnValue('dark');
   expect(await barStyle()).toBe('light-content');
+  expect(nav).toHaveBeenLastCalledWith(false);
   scheme.mockReturnValue('light');
   refreshChrome();
   expect(await barStyle()).toBe('dark-content');
+  expect(nav).toHaveBeenLastCalledWith(true);
   scheme.mockRestore();
 });
