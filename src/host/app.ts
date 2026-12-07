@@ -4,10 +4,12 @@
  * See LICENSE file in the project root for details.
  */
 
+import {getConfiguration} from './configuration';
+
 function loadApp(): {
   clipboard(text?: string): string;
   share(title: string, text: string): Promise<void>;
-  openExternal(url: string): Promise<void>;
+  openExternal(url: string, inApp: boolean): Promise<void>;
   moveTaskToBack(): void;
 } {
   return require('../../specs/NativeBRCoreApp').default;
@@ -28,7 +30,16 @@ export async function openExternal(url: string): Promise<void> {
   if (!EXTERNAL_URL.test(url)) {
     throw new Error(`openExternal: '${url.split(':')[0]}' links are not allowed`);
   }
-  await loadApp().openExternal(url);
+  await loadApp().openExternal(url, openLinksInApp());
+}
+
+/** brcode.openLinks: web links open in a Custom Tab unless set to "browser"; mail links always go to the mail app. */
+function openLinksInApp(): boolean {
+  try {
+    return getConfiguration('brcode.openLinks') !== 'browser';
+  } catch {
+    return true;
+  }
 }
 
 export function moveTaskToBack(): void {

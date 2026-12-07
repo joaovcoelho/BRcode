@@ -42,6 +42,7 @@ const SETTINGS: SettingRow[] = [
     title: 'Files: Auto Save',
     control: { kind: 'choice', options: ['off', 'afterDelay', 'onFocusChange'] },
   },
+  { id: 'brcode.openLinks', title: 'BRcode: Open Links', control: { kind: 'choice', options: ['inApp', 'browser'] } },
 ];
 
 export function filterSettings(query: string): SettingRow[] {
