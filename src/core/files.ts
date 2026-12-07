@@ -116,6 +116,31 @@ export function asFileUri(abs: string): string {
   return `file://${abs.startsWith('/') ? abs : `/${abs}`}`;
 }
 
+const EXTERNAL_STORAGE_TREE = /^content:\/\/com\.android\.externalstorage\.documents\/tree\/([^/]+)$/;
+
+/**
+ * The workspace uri (tab, dirty and save key) of a file:// uri inside the mirror; any other uri comes
+ * back unchanged.
+ * shortcut: only the external-storage provider has path-based document ids, so other providers
+ * keep the file:// uri; upgrade when a provider can map a path to a document id.
+ */
+export function toWorkspaceUri(uri: string): string {
+  const identity = getPublishedIdentity();
+  const treeId = identity?.safTreeUri?.match(EXTERNAL_STORAGE_TREE)?.[1];
+  if (!identity?.safTreeUri || !treeId || identity.policy !== 'mirror' || !uri.startsWith('file://')) {
+    return uri;
+  }
+  const root = posixRootPath(identity);
+  const abs = toAbs(uri);
+  if (!abs.startsWith(`${root}/`) || abs.split('/').includes('..')) {
+    return uri;
+  }
+  const base = safeDecode(treeId);
+  // A volume-root tree id ends with ':' and its children follow it without a slash.
+  const docId = `${base}${base.endsWith(':') ? '' : '/'}${abs.slice(root.length + 1)}`;
+  return `${identity.safTreeUri}/document/${encodeURIComponent(docId)}`;
+}
+
 export function memoryPosix(root: string): PosixFs {
   const files = new Map<string, string>();
   const dirs = new Set<string>([norm(root)]);
@@ -231,16 +256,15 @@ export class FileService implements IFileService {
     } catch {
       // file
     }
-    const text = await this.readSaf(target.tree, target.doc, uri);
+    const text = await this.readChecked(uri, () => this.saf.readFile(target.tree, target.doc));
     return {uri, type: 'file', mtime: 0, ctime: 0, size: utf8Bytes(text)};
   }
 
   async read(uri: string): Promise<ReadResultDTO> {
     const target = this.locate(uri);
-    const text =
-      target.kind === 'posix'
-        ? await this.posix.read(target.abs)
-        : await this.readSaf(target.tree, target.doc, uri);
+    const text = await this.readChecked(uri, () =>
+      target.kind === 'posix' ? this.posix.read(target.abs) : this.saf.readFile(target.tree, target.doc),
+    );
     return {uri, encoding: 'utf8', text};
   }
 
@@ -311,9 +335,10 @@ export class FileService implements IFileService {
     }
   }
 
-  private async readSaf(tree: string, doc: string, uri: string): Promise<string> {
+  // Native rejects a binary or oversize file with a bare Error; callers (search) skip only a FileError.
+  private async readChecked(uri: string, read: () => Promise<string>): Promise<string> {
     try {
-      const text = await this.saf.readFile(tree, doc);
+      const text = await read();
       if (utf8Bytes(text) > MAX_FILE_BYTES) {
         throw new FileError('OVERSIZE', 'file larger than 2 MiB', uri);
       }
@@ -323,10 +348,12 @@ export class FileService implements IFileService {
         throw err;
       }
       const message = err instanceof Error ? err.message : String(err);
-      if (message.includes('BINARY') || message.includes('non-utf8')) {
+      // React Native puts the Kotlin reject code in `code`, not in the message.
+      const reason = `${(err as {code?: unknown} | null)?.code ?? ''} ${message}`;
+      if (reason.includes('BINARY') || reason.includes('non-utf8')) {
         throw new FileError('NOT_UTF8', message, uri);
       }
-      if (message.includes('OVERSIZE')) {
+      if (reason.includes('OVERSIZE')) {
         throw new FileError('OVERSIZE', message, uri);
       }
       throw new FileError('IO', message, uri);

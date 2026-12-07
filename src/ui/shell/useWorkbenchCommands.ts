@@ -201,7 +201,6 @@ export function useWorkbenchCommands(ctx: Context) {
     return searchSymbols('');
   };
 
-  // shortcut: a hit in another file keeps the sidecar's file:// mirror uri, as Go to Definition does; map it back when SAF-only workspaces matter.
   const pickSymbol = async (hit: WorkspaceSymbolHit) => {
     setSymbolOpen(false);
     const current = selectedUriRef.current;
