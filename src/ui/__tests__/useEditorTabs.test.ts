@@ -55,6 +55,14 @@ describe('useEditorTabs', () => {
     expect(tabs().dirty[B]).toBeUndefined();
   });
 
+  test('markStale blocks save on an open tab only', () => {
+    tabs().restore('ws1', null, []);
+    tabs().open({uri: A, name: 'a.ts'});
+    tabs().markStale(A);
+    tabs().markStale(B);
+    expect(tabs().stale).toEqual({[A]: true});
+  });
+
   test('bufferText records dirty text against the load-time base; save clears it', () => {
     tabs().restore('ws1', null, []);
     tabs().open({uri: A, name: 'a.ts'});

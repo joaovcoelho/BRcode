@@ -51,6 +51,8 @@ type EditorTabsState = {
    */
   saveDone(uri: string, text: string, before: HotExitDirty | undefined, base: FileBase | null): void;
   keepEdits(uri: string, base: FileBase | null): void;
+  /** The file changed on disk under a dirty buffer: save is blocked until the user picks. */
+  markStale(uri: string): void;
   reset(): void;
 };
 
@@ -139,6 +141,7 @@ export const useEditorTabs = create<EditorTabsState>((set, get) => ({
           : s.dirty,
       };
     }),
+  markStale: uri => set(s => (s.tabs.some(t => t.uri === uri) ? {stale: {...s.stale, [uri]: true}} : s)),
   reset: () => set(EMPTY),
 }));
 

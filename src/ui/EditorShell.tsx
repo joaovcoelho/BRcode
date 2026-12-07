@@ -69,6 +69,7 @@ import {
   backTarget,
   clampPanelHeight,
   dismissSidebarAfterPick,
+  isSecondBack,
   openExplorer,
   toLayoutDTO,
   useKeyboardInset,
@@ -108,7 +109,8 @@ import { dirtyNamesAmong, tabsToClose, type CloseMode } from './shell/tabMenu';
 import { TitleBar } from './shell/TitleBar';
 import { WorkbenchMenu } from './shell/WorkbenchMenu';
 import { useKeybindings } from './shell/useKeybindings';
-import { useToasts } from './shell/useToasts';
+import { changedOnDisk, isInternalPath, autoSaveMode, useAutoSave } from './shell/useAutoSave';
+import { STATUS_TOAST_MS, useToasts } from './shell/useToasts';
 import { useSettings } from './shell/useSettings';
 import { SettingsView } from './SettingsView';
 import { useWorkbenchFeeds } from './shell/useWorkbenchFeeds';
@@ -269,6 +271,45 @@ export function EditorShell() {
   activeTextRef.current = activeTextUri;
   const saveWaiter = useRef<((ok: boolean) => void) | null>(null);
   const onSaveRef = useRef<() => boolean>(() => false);
+  const silentSave = useRef(false);
+  const saveArmedRef = useRef(saveArmed);
+  saveArmedRef.current = saveArmed;
+  /** Every save starts here, so a silent (autosave) flag cannot outlive its request. */
+  const requestSave = (silent: boolean) => {
+    silentSave.current = silent;
+    saveArmedRef.current = true;
+    setSaveArmed(true);
+    monaco.current?.requestSave();
+  };
+  const autoSave = useAutoSave({
+    getState: () => {
+      const uri = activeTextRef.current;
+      return uri
+        ? {
+            dirty: useWorkspaceStore.getState().dirty,
+            stale: !!useEditorTabs.getState().stale[uri],
+            untitled: isUntitled(uri),
+            saving: saveArmedRef.current,
+            // settings.json refuses half-typed JSON, so autosave would raise an error every pause.
+            internal: isInternalPath(uri) || isUserSettingsUri(uri),
+          }
+        : null;
+    },
+    save: async () => {
+      const uri = activeTextRef.current;
+      if (!uri) {
+        return;
+      }
+      if (await changedOnDisk(uri, useEditorTabs.getState().dirty[uri], baseStat)) {
+        useEditorTabs.getState().markStale(uri);
+        return;
+      }
+      if (activeTextRef.current === uri && !saveArmedRef.current) {
+        requestSave(true);
+      }
+    },
+  });
+  const exitArmedAt = useRef<number | null>(null);
   const selectedName =
     entries.concat(Object.values(childrenByUri).flat()).find((e) => e.uri === selectedUri)?.name ??
     tabs.find((t) => t.uri === selectedUri)?.name;
@@ -394,6 +435,11 @@ export function EditorShell() {
   restoreRef.current = restoreSession;
 
   const loadFile = async (entry: { uri: string; name: string }, line?: number) => {
+    const outgoing = selectedUriRef.current;
+    // A closed tab is discarded, not saved.
+    if (outgoing && outgoing !== entry.uri && editorTabs().tabs.some((t) => t.uri === outgoing)) {
+      autoSave.flush();
+    }
     clearExtTabs();
     setDiffName(null); // the page drops its diff on the next load
     try {
@@ -483,6 +529,9 @@ export function EditorShell() {
       setActiveWebview(null);
     }
     const next = tabs.filter((t) => !uris.includes(t.uri));
+    if (selectedClosed) {
+      autoSave.cancel();
+    }
     uris.forEach((uri) => editorTabs().close(uri));
     if (!selectedUri || !selectedClosed) {
       return;
@@ -568,8 +617,7 @@ export function EditorShell() {
     if (!dirty) {
       return false;
     }
-    setSaveArmed(true);
-    monaco.current?.requestSave();
+    requestSave(false);
     return true;
   };
   onSaveRef.current = onSave;
@@ -584,10 +632,14 @@ export function EditorShell() {
   /** True when the file was written without a sync conflict. */
   const saveBuffer = async (text: string, ack: SaveAck): Promise<boolean> => {
     setSaveArmed(false);
-    if (!selectedUri) {
+    const silent = silentSave.current;
+    silentSave.current = false;
+    // The reply names the buffer it saved: a tab switch may have moved selectedUri on already.
+    // Autosave never guesses the file, and never writes one whose tab was closed meanwhile.
+    const uri = silent ? ack.uri : (ack.uri ?? selectedUri);
+    if (!uri || (silent && !editorTabs().tabs.some((t) => t.uri === uri))) {
       return false;
     }
-    const uri = selectedUri;
     // A bufferText newer than this (typed during the save) keeps the tab dirty.
     const before = editorTabs().dirty[uri];
     const runNext = runAfterSave.current === uri;
@@ -603,26 +655,36 @@ export function EditorShell() {
       if ('conflict' in result && result.conflict) {
         // The SAF copy was kept and the user's text went to the conflict file (SyncConflictToast
         // reports it): show what is on disk now so the next save cannot overwrite the kept copy.
-        editorTabs().saved(uri);
-        monaco.current?.saved(ack);
-        const tab = editorTabs().tabs.find((t) => t.uri === uri);
-        if (tab && selectedUriRef.current === uri) {
-          void loadFile(tab);
+        // Typed since a silent save started: reloading would drop it, so it stays as a stale buffer.
+        const typed = editorTabs().dirty[uri];
+        if (silent && typed && typed.text !== text) {
+          editorTabs().markStale(uri);
+        } else {
+          editorTabs().saved(uri);
+          monaco.current?.saved(ack);
+          const tab = editorTabs().tabs.find((t) => t.uri === uri);
+          if (tab && selectedUriRef.current === uri) {
+            void loadFile(tab);
+          }
         }
       } else {
         editorTabs().saveDone(uri, text, before, await baseStat(uri));
         monaco.current?.saved(ack);
         publishSaved(uri);
-        setStatus('Saved');
+        if (!silent) {
+          setStatus('Saved');
+        }
         if (runNext) {
           void onRunActive(uri);
         }
         saved = true;
       }
-      if (workspaceUri) {
-        await refresh(workspaceUri);
+      if (!(silent && saved)) {
+        if (workspaceUri) {
+          await refresh(workspaceUri);
+        }
+        void refreshScm();
       }
-      void refreshScm();
     } catch (err) {
       setError(formatFileError(err));
     }
@@ -731,8 +793,7 @@ export function EditorShell() {
           setLang(languageOf(name));
           editorTabs().rename(old, { uri: created.uri, name });
           monaco.current?.bufferUri(created.uri);
-          setSaveArmed(true);
-          monaco.current?.requestSave();
+          requestSave(false);
         } else {
           await loadFile(created);
         }
@@ -767,6 +828,7 @@ export function EditorShell() {
           void (async () => {
             try {
               await files().remove(workspaceUri, selectedUri);
+              autoSave.cancel();
               editorTabs().close(selectedUri);
               setSelectedUri(null);
               setLang('plaintext');
@@ -805,8 +867,7 @@ export function EditorShell() {
     // Run what the editor shows: save the dirty buffer (POSIX, then SAF) and run from onText.
     if (!savedUri && uri && useWorkspaceStore.getState().dirty && !isUntitled(uri)) {
       runAfterSave.current = uri;
-      setSaveArmed(true);
-      monaco.current?.requestSave();
+      requestSave(false);
       return;
     }
     const session = await runActive(uri ?? undefined);
@@ -869,10 +930,26 @@ export function EditorShell() {
 
   const overlayOpen =
     paletteOpen || quickOpen || menuOpen || statusItemsOpen || !!nameKind || settings.settingsOpen || settings.licensesOpen || commands.overlayOpen;
+  // A Modal consumes its own Back without reaching this handler: the next exit needs a fresh toast.
+  useEffect(() => {
+    if (overlayOpen) {
+      exitArmedAt.current = null;
+    }
+  }, [overlayOpen]);
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      // Overlays are Modals: Android routes Back to their onRequestClose. The drawer is a plain view.
-      switch (backTarget({ overlay: overlayOpen, drawer: sidebarOpen, diff: diffName !== null, panel: panelOpen })) {
+      // Overlays are Modals: Android routes Back to their onRequestClose. The drawer is a plain view,
+      // and a code-mode sidebar sits beside the editor, so it is not a layer.
+      const target = backTarget({
+        overlay: overlayOpen,
+        drawer: sidebarOpen && orientation === 'portrait',
+        diff: diffName !== null,
+        panel: panelOpen,
+      });
+      if (target !== 'background') {
+        exitArmedAt.current = null;
+      }
+      switch (target) {
         case 'drawer':
           setSidebarOpen(false);
           break;
@@ -883,15 +960,22 @@ export function EditorShell() {
           setPanelOpen(false);
           break;
         case 'background':
-          // Buffers are already in hot exit; never finish the activity.
-          void flushHotExit();
-          moveTaskToBack();
+          if (isSecondBack(exitArmedAt.current, Date.now(), STATUS_TOAST_MS)) {
+            exitArmedAt.current = null;
+            autoSave.flush();
+            // Buffers are already in hot exit; never finish the activity.
+            void flushHotExit();
+            moveTaskToBack();
+          } else {
+            exitArmedAt.current = Date.now();
+            setStatus('Swipe back again to exit');
+          }
           break;
       }
       return true;
     });
     return () => sub.remove();
-  }, [overlayOpen, sidebarOpen, panelOpen, diffName]);
+  }, [overlayOpen, sidebarOpen, orientation, panelOpen, diffName, autoSave, setStatus]);
 
   useEffect(() => watchEditorTabs(), []);
   useEffect(() => publishEditor({ uri: activeTextUri }, true), [activeTextUri]);
@@ -1100,6 +1184,9 @@ export function EditorShell() {
           onDirty={setDirty}
           onText={(text, ack) => void onText(text, ack)}
           onBufferText={(uri, text, versionId) => {
+            if (uri === activeTextRef.current) {
+              autoSave.touch();
+            }
             editorTabs().setText(uri, text);
             syncExtHostDocument(toFileUri(uri), text, versionId);
           }}
@@ -1111,7 +1198,12 @@ export function EditorShell() {
             publishEditor({ uri: activeTextRef.current, selection, visibleRange })
           }
           onToggleBreakpoint={commands.onToggleBreakpoint}
-          onFocusChange={setEditorFocused}
+          onFocusChange={(focused) => {
+            setEditorFocused(focused);
+            if (!focused && autoSaveMode() === 'onFocusChange') {
+              autoSave.flush();
+            }
+          }}
           onReady={() => {
             monaco.current?.wrap(wrapOn);
             monaco.current?.font(fontSize);
