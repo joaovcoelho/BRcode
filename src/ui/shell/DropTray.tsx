@@ -5,11 +5,12 @@
  */
 
 import {useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
-import {Animated, Easing, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View} from 'react-native';
+import {Animated, Easing, ScrollView, StyleSheet, Text, useWindowDimensions, View} from 'react-native';
+import {Pressable} from '../Pressable';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import type {ChromeTokens} from '../../host/themes';
 import {Icon} from '../Icon';
-import {TreeGuides} from '../TreeGuides';
+import {GUIDE_WIDTH, TreeGuides} from '../TreeGuides';
 import {SafeModal} from '../overlays/SafeModal';
 import {useShared} from './styles';
 import {useChrome} from './useChrome';
@@ -34,11 +35,27 @@ export function useTrayAnchor() {
 
 const EDGE = 8;
 
-/** Right edge under the button, inside the screen; at most down to the top of the navigation bar. */
-export function placeTray(anchor: TrayAnchor, width: number, screen: {width: number; height: number}, bottomInset = 0) {
+const MIN_BELOW = 240;
+
+/**
+ * Right edge on the anchor's, inside the screen. Under the anchor down to the navigation bar; above it
+ * (growing upward) when less than MIN_BELOW fits below and more fits above.
+ */
+export function placeTray(
+  anchor: TrayAnchor,
+  width: number,
+  screen: {width: number; height: number},
+  bottomInset = 0,
+  topInset = 0,
+): {left: number; top?: number; bottom?: number; maxHeight: number} {
   const left = Math.max(EDGE, Math.min(anchor.x + anchor.width - width, screen.width - width - EDGE));
   const top = anchor.y + anchor.height;
-  return {left, top, maxHeight: Math.max(0, screen.height - bottomInset - top - EDGE)};
+  const below = screen.height - bottomInset - top - EDGE;
+  const above = anchor.y - topInset - EDGE;
+  if (below < MIN_BELOW && above > below) {
+    return {left, bottom: screen.height - anchor.y, maxHeight: Math.max(0, above)};
+  }
+  return {left, top, maxHeight: Math.max(0, below)};
 }
 
 /** A card that unfolds downward from the button that opened it, sized to its rows. */
@@ -65,14 +82,14 @@ export function DropTray({
     }
   }, [anchor, unfold]);
   const width = Math.min(z(TRAY_WIDTH), screen.width - EDGE * 2);
-  const pos = anchor ? placeTray(anchor, width, screen, insets.bottom) : null;
+  const pos = anchor ? placeTray(anchor, width, screen, insets.bottom, insets.top) : null;
   return (
     <SafeModal visible={!!anchor} onRequestClose={onClose}>
-      <Pressable style={styles.scrim} onPress={onClose} accessibilityRole="button" accessibilityLabel="Dismiss menu">
+      <Pressable feedback={false} style={styles.scrim} onPress={onClose} accessibilityRole="button" accessibilityLabel="Dismiss menu">
         {pos ? (
           <Animated.View
             accessibilityLabel={label}
-            style={[styles.card, {width, ...pos}, {opacity: unfold, transform: [{scaleY: unfold}], transformOrigin: 'top'}]}>
+            style={[styles.card, {width, ...pos}, {opacity: unfold, transform: [{scaleY: unfold}], transformOrigin: pos.bottom === undefined ? 'top' : 'bottom'}]}>
             <ScrollView style={styles.scroll} keyboardShouldPersistTaps="handled">
               {children}
             </ScrollView>
@@ -84,6 +101,46 @@ export function DropTray({
 }
 
 export const TRAY_WIDTH = 260;
+
+export type MenuItem = {label: string; onPress: () => void; checked?: boolean};
+
+/** A long-press menu: `open(element, items)` measures the element; items may come in groups. */
+export function useActionTray() {
+  const tray = useTrayAnchor();
+  const [groups, setGroups] = useState<MenuItem[][]>([]);
+  const open = (target: Measurable, items: MenuItem[] | MenuItem[][]) => {
+    setGroups(Array.isArray(items[0]) ? (items as MenuItem[][]) : [items as MenuItem[]]);
+    tray.open(target);
+  };
+  return {anchor: tray.anchor, groups, open, close: tray.close};
+}
+
+/** The tray of a long-press menu: groups split by lines; a row closes the tray, then runs. */
+export function ActionTray({tray, label}: {tray: ReturnType<typeof useActionTray>; label: string}) {
+  if (!tray.anchor) {
+    return null;
+  }
+  return (
+    <DropTray anchor={tray.anchor} label={label} onClose={tray.close}>
+      {tray.groups.map((group, g) => (
+        <View key={g}>
+          {g > 0 ? <TraySeparator /> : null}
+          {group.map(item => (
+            <TrayRow
+              key={item.label}
+              title={item.label}
+              checked={item.checked}
+              onPress={() => {
+                tray.close();
+                item.onPress();
+              }}
+            />
+          ))}
+        </View>
+      ))}
+    </DropTray>
+  );
+}
 
 /** One tray row: a command, dimmed when it cannot run now, with a check for a toggle that is on. */
 export function TrayRow({
@@ -159,6 +216,6 @@ const makeStyles = (tokens: ChromeTokens) =>
     disabled: {opacity: 0.4},
     separatorBox: {paddingVertical: 4},
     separator: {height: StyleSheet.hairlineWidth, backgroundColor: tokens.border},
-    rail: {position: 'absolute', top: 0, bottom: 0, width: 1, backgroundColor: tokens.guide},
+    rail: {position: 'absolute', top: 0, bottom: 0, width: GUIDE_WIDTH, backgroundColor: tokens.guide},
   });
 

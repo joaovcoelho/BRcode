@@ -4,7 +4,8 @@
  * See LICENSE file in the project root for details.
  */
 
-import {Pressable, StyleSheet, Text, View} from 'react-native';
+import {StyleSheet, Text, View} from 'react-native';
+import {Pressable} from './Pressable';
 import {chromeTokens, type ChromeTokens} from '../host/themes';
 import {Icon} from './Icon';
 import {ACTIVITY_BAR_SIZE, ACTIVITY_ICON, ACTIVITY_IDS, ACTIVITY_LABEL, ICON_FONT_SIZE, type ActivityId} from './layout';

@@ -8,13 +8,13 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Image,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import {Pressable} from './Pressable';
 import {
   EXTENSION_CODE_WARNING,
   installExtension,
@@ -588,6 +588,7 @@ export function ExtensionsView(): React.JSX.Element {
       </ScrollView>
       {popup ? (
         <Pressable
+          feedback={false}
           testID="popup-layer"
           style={StyleSheet.absoluteFill}
           accessibilityRole="button"

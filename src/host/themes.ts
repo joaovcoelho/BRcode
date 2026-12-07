@@ -49,6 +49,7 @@ export type ChromeTokens = {
   outline: string;
   hover: string;
   scrim: string;
+  ripple: string;
   chipBorder: string;
   toastBg: string;
   terminalFg: string;
@@ -105,6 +106,7 @@ export const DARK_TOKENS: ChromeTokens = {
   outline: '#454545',
   hover: '#3a3d41',
   scrim: '#00000088',
+  ripple: '#FFFFFF1F',
   chipBorder: '#ffffff33',
   toastBg: '#252526',
   terminalFg: '#cccccc',
@@ -161,6 +163,7 @@ export const LIGHT_TOKENS: ChromeTokens = {
   outline: '#CECECE',
   hover: '#E8E8E8',
   scrim: '#00000088',
+  ripple: '#0000001A',
   chipBorder: '#ffffff33',
   toastBg: '#FFFFFF',
   terminalFg: '#3B3B3B',

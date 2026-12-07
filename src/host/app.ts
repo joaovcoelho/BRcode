@@ -12,6 +12,7 @@ function loadApp(): {
   openExternal(url: string, inApp: boolean): Promise<void>;
   moveTaskToBack(): void;
   setLightNavigationBar(light: boolean): void;
+  haptic?(kind: string): void;
 } {
   return require('../../specs/NativeBRCoreApp').default;
 }
@@ -55,6 +56,15 @@ export function moveTaskToBack(): void {
 
 export function setLightNavigationBar(light: boolean): void {
   loadApp().setLightNavigationBar(light);
+}
+
+/** A short system haptic. Feedback only: a native build without it, or no activity, does nothing. */
+export function haptic(kind: 'longPress' | 'confirm' | 'reject'): void {
+  try {
+    loadApp().haptic?.(kind);
+  } catch {
+    // no native module (tests) or an older native build
+  }
 }
 
 export type DeviceIssue = {

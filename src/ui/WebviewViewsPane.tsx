@@ -5,7 +5,8 @@
  */
 
 import React, {useEffect, useRef, useState} from 'react';
-import {Image, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {Image, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {Pressable} from './Pressable';
 import {disposeWebviewView, getExtWebview, resolveWebviewView, subscribeExtWebviews} from '../host/extWebviews';
 import {subscribeTreeViews} from '../host/extTreeViews';
 import {

@@ -135,7 +135,7 @@ async function run(): Promise<void> {
     };
     await helper(['discard', root]);
     for (const deb of DEBS) {
-      const dl = await downloadFirst(deb.path, `glibc-${deb.name}`).catch(err => {
+      const dl = await downloadFirst(deb.path, `glibc-${deb.name.replace(/\+/g, 'p')}`).catch(err => {
         throw new Error(`${deb.name}: ${err instanceof Error ? err.message : String(err)}`);
       });
       try {

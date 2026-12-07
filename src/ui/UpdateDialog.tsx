@@ -5,7 +5,8 @@
  */
 
 import {useState} from 'react';
-import {Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View} from 'react-native';
+import {ScrollView, StyleSheet, Text, useWindowDimensions, View} from 'react-native';
+import {Pressable} from './Pressable';
 import {openExternal} from '../host/app';
 import {BRCODE_VERSION} from '../host/version';
 import {startUpdate, useUpdateStore, type UpdateInfo} from '../host/updates';

@@ -5,7 +5,8 @@
  */
 
 import {useEffect, useState} from 'react';
-import {AppState, Pressable, StyleSheet, Text, View} from 'react-native';
+import {AppState, StyleSheet, Text, View} from 'react-native';
+import {Pressable} from './Pressable';
 import {deviceCheck, openDeviceSetting, type DeviceIssue} from '../host/app';
 import {storageGet, storageSet} from '../host/configuration';
 import {CardModal} from './overlays/CardModal';

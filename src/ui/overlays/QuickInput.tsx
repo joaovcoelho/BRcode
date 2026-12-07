@@ -5,7 +5,8 @@
  */
 
 import {useEffect, useRef, useState} from 'react';
-import {Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View} from 'react-native';
+import {ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View} from 'react-native';
+import {Pressable} from '../Pressable';
 import {dismissCard, useExtensionPrompts, type PickItem, type Prompt, type Separator} from '../../host/quickInput';
 import type {ChromeTokens} from '../../host/themes';
 import {useExtensionFocus} from '../../services/extensionFocus';
@@ -36,8 +37,8 @@ function Card(props: {extensionName: string; reason: string; onDismiss: () => vo
   const styles = useStyles(makeStyles);
   return (
     <SafeModal visible onRequestClose={props.onDismiss}>
-      <Pressable style={[styles.scrim, sheet.scrim]} onPress={props.onDismiss} accessibilityRole="button" accessibilityLabel={`Dismiss ${props.extensionName}`}>
-        <Pressable style={[styles.card, sheet.card]} onPress={() => undefined} accessible={false} accessibilityLabel={props.extensionName}>
+      <Pressable feedback={false} style={[styles.scrim, sheet.scrim]} onPress={props.onDismiss} accessibilityRole="button" accessibilityLabel={`Dismiss ${props.extensionName}`}>
+        <Pressable feedback={false} style={[styles.card, sheet.card]} onPress={() => undefined} accessible={false} accessibilityLabel={props.extensionName}>
           {props.header}
           <ExtensionName>{props.extensionName}</ExtensionName>
           <Text style={styles.reason}>{props.reason}</Text>

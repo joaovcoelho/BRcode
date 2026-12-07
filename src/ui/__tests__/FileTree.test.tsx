@@ -8,10 +8,11 @@ import {StyleSheet} from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import type {FileEntryDTO} from '../../host/files';
 import {useWorkspaceStore} from '../../services/workspaceStore';
-import {EXPLORER_HEADER, createNamed} from '../explorer';
+import {EXPLORER_HEADER, copyTree, createNamed, freeName} from '../explorer';
 import {chromeTokens} from '../../host/themes';
-import {ExplorerActions, FileTree, guideXs, guidesVisible, treePad} from '../FileTree';
+import {ExplorerActions, FileTree, guidesVisible} from '../FileTree';
 import {Icon} from '../Icon';
+import {GUIDE_WIDTH, guideXs, treePad} from '../TreeGuides';
 
 let mockSetting: unknown;
 jest.mock('../../host/configuration', () => ({
@@ -123,9 +124,9 @@ describe('indent guide rows', () => {
     expect(guidesIn(tree, 'src')).toHaveLength(0);
     const guides = guidesIn(tree, 'a.ts');
     expect(guides).toHaveLength(1);
-    expect(flat(guides[0])).toMatchObject({left: guideXs(1)[0], width: 1, bottom: '50%', backgroundColor: chromeTokens().guide});
+    expect(flat(guides[0])).toMatchObject({left: guideXs(1)[0], width: GUIDE_WIDTH, bottom: '50%', backgroundColor: chromeTokens().guide});
     const tick = tree.root.findByProps({accessibilityLabel: 'a.ts'}).findAll(n => typeof n.type === 'string' && n.props.testID === 'guide-tick');
-    expect(flat(tick[0])).toMatchObject({top: '50%', height: 1, left: guideXs(1)[0], width: treePad(1) - 2 - guideXs(1)[0]});
+    expect(flat(tick[0])).toMatchObject({top: '50%', height: GUIDE_WIDTH, left: guideXs(1)[0], width: treePad(1) - 2 - guideXs(1)[0]});
   });
 
   test('a middle child runs the line through its row; a rail continues under a parent that is not last', () => {
@@ -190,4 +191,65 @@ describe('reveal', () => {
     );
     expect(rowRef(tree, 'src')).toBeUndefined();
   });
+});
+
+test('long press reports the row and the folder that lists it', () => {
+  const onLongPress = jest.fn();
+  const NESTED: FileEntryDTO = {uri: 'file:///p/src/a.ts', name: 'a.ts', type: 'file'};
+  const tree = render(
+    <FileTree
+      entries={[DIR]}
+      childrenByUri={{[DIR.uri]: [NESTED]}}
+      expanded={{[DIR.uri]: true}}
+      onOpenFile={jest.fn()}
+      onOpenDir={jest.fn()}
+      rootUri="file:///p"
+      onLongPress={onLongPress}
+    />,
+  );
+  const row = (label: string) => tree.root.findAll(n => typeof n.type !== 'string' && n.props.accessibilityLabel === label && n.props.onLongPress)[0];
+  ReactTestRenderer.act(() => row('a.ts').props.onLongPress({nativeEvent: {pageX: 5}}));
+  ReactTestRenderer.act(() => row('src').props.onLongPress({nativeEvent: {pageX: 5}}));
+  expect(onLongPress.mock.calls.map(c => [c[0].name, c[1]])).toEqual([
+    ['a.ts', DIR.uri],
+    ['src', 'file:///p'],
+  ]);
+});
+
+test('freeName adds " copy" before the extension, then a number', () => {
+  expect(freeName('a.ts', new Set(['b.ts']))).toBe('a.ts');
+  expect(freeName('a.ts', new Set(['a.ts']))).toBe('a copy.ts');
+  expect(freeName('a.ts', new Set(['a.ts', 'a copy.ts']))).toBe('a copy 2.ts');
+  expect(freeName('Makefile', new Set(['Makefile']))).toBe('Makefile copy');
+  expect(freeName('.env', new Set(['.env']))).toBe('.env copy');
+});
+
+test('copyTree copies a folder with everything in it', async () => {
+  const W = 'file:///w';
+  const entry = (uri: string, type: 'file' | 'directory'): FileEntryDTO =>
+    ({uri, name: uri.split('/').pop()!, type}) as FileEntryDTO;
+  const tree: Record<string, FileEntryDTO[]> = {
+    [`${W}/src`]: [entry(`${W}/src/a.ts`, 'file'), entry(`${W}/src/sub`, 'directory')],
+    [`${W}/src/sub`]: [entry(`${W}/src/sub/b.ts`, 'file')],
+  };
+  const made: string[] = [];
+  const ops = {
+    list: async (dir: string) => tree[dir] ?? [],
+    mkdir: async (dir: string, name: string) => {
+      made.push(`${dir}/${name}/`);
+      return entry(`${dir}/${name}`, 'directory');
+    },
+    copyFile: async (_uri: string, dir: string, name: string) => {
+      made.push(`${dir}/${name}`);
+      return entry(`${dir}/${name}`, 'file');
+    },
+  };
+  const top = await copyTree(entry(`${W}/src`, 'directory'), `${W}/lib`, 'src copy', ops);
+  expect(top.uri).toBe(`${W}/lib/src copy`);
+  expect(made).toEqual([
+    `${W}/lib/src copy/`,
+    `${W}/lib/src copy/a.ts`,
+    `${W}/lib/src copy/sub/`,
+    `${W}/lib/src copy/sub/b.ts`,
+  ]);
 });

@@ -7,7 +7,7 @@
 import { StyleSheet, View, type HostInstance } from 'react-native';
 import { invokeMainThread } from '../host/extHost';
 import { useStatusEntries, type StatusEntry } from '../services/statusEntries';
-import type { MenuItem } from './shell/PopupMenu';
+import type { MenuItem } from './shell/DropTray';
 import { StatusItem } from './shell/StatusItem';
 
 // The vendor stripIcons (base/common/iconLabels) pulls the codicon registry; the app bundle does not load vendor TS.
@@ -22,7 +22,7 @@ export const sideEntries = (entries: StatusEntry[], alignLeft: boolean): StatusE
 type Props = {
   alignLeft: boolean;
   hidden?: string[];
-  openMenu?: (target: HostInstance | null, items: MenuItem[], touchX?: number) => void;
+  openMenu?: (target: HostInstance | null, items: MenuItem[]) => void;
   onHide?: (id: string) => void;
 };
 
@@ -49,12 +49,11 @@ export function StatusEntries({ alignLeft, hidden = [], openMenu, onHide }: Prop
             text={text}
             color={typeof e.color === 'string' && e.color[0] === '#' ? e.color : undefined}
             onPress={run}
-            onMenu={(target, touchX) =>
-              openMenu?.(
-                target,
-                [...(run ? [{ label: e.name || text, onPress: run }] : []), { label: 'Hide', onPress: () => onHide?.(e.id) }],
-                touchX,
-              )
+            onMenu={(target) =>
+              openMenu?.(target, [
+                ...(run ? [{ label: e.name || text, onPress: run }] : []),
+                { label: 'Hide', onPress: () => onHide?.(e.id) },
+              ])
             }
           />
         );

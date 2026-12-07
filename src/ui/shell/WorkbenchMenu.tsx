@@ -5,7 +5,8 @@
  */
 
 import {Fragment, useMemo, useState} from 'react';
-import {LayoutAnimation, Pressable, StyleSheet, Text} from 'react-native';
+import {LayoutAnimation, StyleSheet, Text} from 'react-native';
+import {Pressable} from '../Pressable';
 import type {ChromeTokens} from '../../host/themes';
 import {Icon} from '../Icon';
 import {DropTray, TrayRow, TraySeparator, type TrayAnchor} from './DropTray';

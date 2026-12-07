@@ -13,7 +13,7 @@ import { STATUS_BAR_HEIGHT } from '../layout';
 import { languageLabel } from '../languageOf';
 import { StatusEntries } from '../StatusEntries';
 import { SyncStatus } from '../SyncStatus';
-import { PopupMenu, useAnchoredMenu } from './PopupMenu';
+import { ActionTray, useActionTray } from './DropTray';
 import { StatusItem } from './StatusItem';
 import { useHiddenStatusItems } from './useStatusHidden';
 
@@ -34,7 +34,7 @@ type BuiltinId = (typeof BUILTIN_STATUS_ITEMS)[number]['id'];
 
 export function StatusBar({ tokens, hasFile, line, col, dirty, wrapOn, fontSize, lang, branch, onCommand }: Props) {
   const { hidden, setItemHidden } = useHiddenStatusItems();
-  const menu = useAnchoredMenu();
+  const menu = useActionTray();
   const styles = useMemo(() => makeStyles(tokens), [tokens]);
   const builtin: Array<{ id: BuiltinId; text: string; show: boolean; command?: [label: string, id: string] }> = [
     { id: 'brcode.position', text: `Ln ${line}, Col ${col}`, show: hasFile, command: ['Go to Line', 'workbench.action.gotoLine'] },
@@ -56,12 +56,11 @@ export function StatusBar({ tokens, hasFile, line, col, dirty, wrapOn, fontSize,
         label={`Status: ${entry.text}`}
         text={entry.text}
         onPress={run}
-        onMenu={(target, touchX) =>
-          menu.open(
-            target,
-            [...(run ? [{ label: entry.command![0], onPress: run }] : []), { label: 'Hide', onPress: () => setItemHidden(id, true) }],
-            touchX,
-          )
+        onMenu={(target) =>
+          menu.open(target, [
+            ...(run ? [{ label: entry.command![0], onPress: run }] : []),
+            { label: 'Hide', onPress: () => setItemHidden(id, true) },
+          ])
         }
       />
     );
@@ -80,7 +79,7 @@ export function StatusBar({ tokens, hasFile, line, col, dirty, wrapOn, fontSize,
         {item('brcode.branch')}
         <SyncStatus />
       </ScrollView>
-      <PopupMenu menu={menu.menu} label="Status item menu" onClose={menu.close} />
+      <ActionTray tray={menu} label="Status item menu" />
     </View>
   );
 }

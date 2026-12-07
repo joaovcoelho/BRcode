@@ -4,7 +4,8 @@
  * See LICENSE file in the project root for details.
  */
 
-import {Pressable, ScrollView, StyleSheet, Text, TextInput} from 'react-native';
+import {ScrollView, StyleSheet, Text, TextInput} from 'react-native';
+import {Pressable} from '../Pressable';
 import {filterCommands, paletteCommands} from '../commands';
 import {useChrome, useStyles, type Chrome} from '../shell/useChrome';
 import {SafeModal} from './SafeModal';
@@ -26,8 +27,8 @@ export function Palette(props: {
   const styles = useStyles(makeStyles);
   return (
     <SafeModal visible={visible} onRequestClose={onClose}>
-      <Pressable style={[styles.scrim, sheet.scrim]} onPress={onClose} accessibilityRole="button" accessibilityLabel="Dismiss command palette">
-        <Pressable style={[styles.card, sheet.card]} onPress={() => undefined} accessible={false} accessibilityLabel="Command palette">
+      <Pressable feedback={false} style={[styles.scrim, sheet.scrim]} onPress={onClose} accessibilityRole="button" accessibilityLabel="Dismiss command palette">
+        <Pressable feedback={false} style={[styles.card, sheet.card]} onPress={() => undefined} accessible={false} accessibilityLabel="Command palette">
           <Text style={styles.title}>{mark ? 'Origin' : 'Command Palette'}</Text>
           <TextInput
             value={query}

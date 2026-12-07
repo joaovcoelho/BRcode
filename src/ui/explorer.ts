@@ -44,3 +44,36 @@ export function formatFileError(err: unknown): string {
   }
   return err instanceof Error ? err.message : String(err);
 }
+
+/** `name` if no sibling has it, else VS Code's "a copy.txt", "a copy 2.txt", ... */
+export function freeName(name: string, taken: Set<string>): string {
+  if (!taken.has(name)) {
+    return name;
+  }
+  const dot = name.lastIndexOf('.');
+  const [base, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
+  for (let n = 1; ; n++) {
+    const next = `${base} copy${n > 1 ? ` ${n}` : ''}${ext}`;
+    if (!taken.has(next)) {
+      return next;
+    }
+  }
+}
+
+type TreeOps = {
+  list: (dirUri: string) => Promise<FileEntryDTO[]>;
+  mkdir: (dirUri: string, name: string) => Promise<FileEntryDTO>;
+  copyFile: (uri: string, destDirUri: string, name: string) => Promise<FileEntryDTO>;
+};
+
+/** Copies a file, or a folder with everything in it, into `destDir` as `name`. */
+export async function copyTree(entry: FileEntryDTO, destDir: string, name: string, ops: TreeOps): Promise<FileEntryDTO> {
+  if (entry.type === 'file') {
+    return ops.copyFile(entry.uri, destDir, name);
+  }
+  const made = await ops.mkdir(destDir, name);
+  for (const child of await ops.list(entry.uri)) {
+    await copyTree(child, made.uri, child.name, ops);
+  }
+  return made;
+}

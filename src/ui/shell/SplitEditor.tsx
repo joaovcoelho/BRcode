@@ -7,14 +7,13 @@
 import { useRef } from 'react';
 import {
   PanResponder,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
-  type GestureResponderEvent,
   type HostInstance,
 } from 'react-native';
+import {Pressable} from '../Pressable';
 import type { ChromeTokens } from '../../host/themes';
 import { Icon } from '../Icon';
 import {
@@ -129,7 +128,7 @@ type StripProps = {
   isDirty: (uri: string) => boolean;
   onOpen: (tab: Tab) => void;
   onClose: (tab: Tab, dirty: boolean) => void;
-  onMenu: (tab: Tab, node: HostInstance | null, touchX?: number) => void;
+  onMenu: (tab: Tab, node: HostInstance | null) => void;
   onCloseGroup: () => void;
 };
 
@@ -174,7 +173,7 @@ export function SecondStrip({
             >
               <Pressable
                 onPress={() => onOpen(tab)}
-                onLongPress={(e: GestureResponderEvent) => onMenu(tab, refs.current[tab.uri] ?? null, e?.nativeEvent?.pageX)}
+                onLongPress={() => onMenu(tab, refs.current[tab.uri] ?? null)}
                 accessibilityLabel={dirty ? `${tab.name}, unsaved` : tab.name}
                 accessibilityActions={[{ name: 'tabMenu', label: 'Tab menu' }]}
                 onAccessibilityAction={() => onMenu(tab, refs.current[tab.uri] ?? null)}

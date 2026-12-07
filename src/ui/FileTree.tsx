@@ -5,31 +5,17 @@
  */
 
 import {useEffect, useState} from 'react';
-import {Pressable, StyleSheet, Text, View, type HostInstance} from 'react-native';
+import {StyleSheet, Text, View, type GestureResponderEvent, type HostInstance} from 'react-native';
+import {Pressable} from './Pressable';
 import {getConfiguration, onConfigurationChange} from '../host/configuration';
 import type {FileEntryDTO} from '../host/files';
 import {EXPLORER_HEADER} from './explorer';
 import {Icon} from './Icon';
 import type {IconName} from './icons';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
-import {TreeGuides} from './TreeGuides';
+import {CHEVRON_SIZE, TreeGuides, guideXs, treePad} from './TreeGuides';
 
 export const INDENT_GUIDES_SETTING = 'workbench.tree.renderIndentGuides';
-const CHEVRON_SIZE = 16;
-
-const identity = (px: number) => px;
-
-// Wider than VS Code's 8 px so the L connector to each child shows on a phone.
-const INDENT = 16;
-
-export function treePad(depth: number, z: (px: number) => number = identity): number {
-  return z(12 + depth * INDENT);
-}
-
-/** One guide per ancestor level, centred under that level's chevron. */
-export function guideXs(depth: number, z: (px: number) => number = identity): number[] {
-  return Array.from({length: depth}, (_, level) => treePad(level, z) + z(CHEVRON_SIZE) / 2);
-}
 
 /** Touch has no hover, so `onHover` draws like `always`; only `none` hides the guides. */
 export function guidesVisible(setting: unknown): boolean {
@@ -62,6 +48,18 @@ type Props = {
   revealUri?: string | null;
   onReveal?: (row: HostInstance) => void;
   depth?: number;
+  /** Long press on a row, with the folder that lists it (`rootUri` for top-level rows). */
+  onLongPress?: (entry: FileEntryDTO, parentUri: string, event: GestureResponderEvent) => void;
+  rootUri?: string;
+  drag?: TreeDrag;
+};
+
+/** Long press and drag: rows report where they are, the held row lifts, the folder under the finger lights up. */
+export type TreeDrag = {
+  register: (uri: string, row: HostInstance | null, entry: FileEntryDTO, parentUri: string) => void;
+  onPressOut: () => void;
+  lifted: string | null;
+  target: string | null;
 };
 
 export function FileTree(props: Props) {
@@ -79,6 +77,9 @@ function TreeLevel({
   depth = 0,
   guides,
   rails = [],
+  onLongPress,
+  rootUri = '',
+  drag,
 }: Props & {guides: Guides; rails?: boolean[]}) {
   const {z} = useChrome();
   const styles = useStyles(makeStyles);
@@ -92,19 +93,30 @@ function TreeLevel({
           <View key={entry.uri}>
             <Pressable
               ref={
-                revealUri && entry.uri === revealUri
+                revealUri === entry.uri || drag
                   ? (row: HostInstance | null) => {
-                      if (row) {
+                      drag?.register(entry.uri, row, entry, rootUri);
+                      if (row && revealUri === entry.uri) {
                         onReveal?.(row);
                       }
                     }
                   : undefined
               }
+              onPressOut={drag?.onPressOut}
               onPress={() => (entry.type === 'directory' ? onOpenDir(entry) : onOpenFile(entry))}
+              onLongPress={onLongPress ? event => onLongPress(entry, rootUri, event) : undefined}
+              accessibilityActions={onLongPress ? [{name: 'longpress', label: 'File actions'}] : undefined}
+              onAccessibilityAction={onLongPress ? event => onLongPress(entry, rootUri, event as unknown as GestureResponderEvent) : undefined}
               accessibilityRole="button"
               accessibilityLabel={entry.name}
               accessibilityState={entry.type === 'directory' ? {expanded: open} : undefined}
-              style={[styles.row, {paddingLeft: treePad(depth, z)}]}>
+              style={({pressed}) => [
+                styles.row,
+                {paddingLeft: treePad(depth, z)},
+                pressed && styles.pressed,
+                drag?.lifted === entry.uri && styles.lifted,
+                drag?.target === entry.uri && styles.dropTarget,
+              ]}>
               {depth > 0 && xs.length ? (
                 <TreeGuides
                   rails={xs.slice(0, -1).filter((_, level) => rails[level + 1])}
@@ -140,6 +152,9 @@ function TreeLevel({
                 depth={depth + 1}
                 guides={guides}
                 rails={[...rails, !last]}
+                onLongPress={onLongPress}
+                rootUri={entry.uri}
+                drag={drag}
               />
             ) : null}
           </View>
@@ -188,6 +203,9 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     row: {flexDirection: 'row', alignItems: 'center', minHeight: tap, paddingRight: z(12), gap: z(6)},
     chevronGap: {width: z(CHEVRON_SIZE)},
     label: {color: tokens.fgDim, fontSize: z(16), flexShrink: 1},
+    pressed: {backgroundColor: tokens.menuTile},
+    lifted: {backgroundColor: tokens.menuTile, opacity: 0.5},
+    dropTarget: {backgroundColor: tokens.selection, borderWidth: 1, borderColor: tokens.accent},
     actions: {flexDirection: 'row', alignItems: 'center'},
     action: {minWidth: tap, minHeight: tap, alignItems: 'center', justifyContent: 'center'},
   });

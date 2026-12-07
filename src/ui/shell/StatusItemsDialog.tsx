@@ -4,7 +4,8 @@
  * See LICENSE file in the project root for details.
  */
 
-import {Pressable, StyleSheet, Text} from 'react-native';
+import {StyleSheet, Text} from 'react-native';
+import {Pressable} from '../Pressable';
 import {BUILTIN_STATUS_ITEMS, useStatusEntries} from '../../services/statusEntries';
 import {Icon} from '../Icon';
 import {CardModal} from '../overlays/CardModal';

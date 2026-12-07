@@ -12,6 +12,7 @@ jest.mock('../../../specs/NativeBRCoreApp', () => ({
     openExternal: jest.fn(),
     appDirs: jest.fn(),
     capabilities: jest.fn(),
+    haptic: jest.fn(),
   },
 }));
 
@@ -19,7 +20,7 @@ jest.mock('../configuration', () => ({getConfiguration: jest.fn()}));
 
 import {getConfiguration} from '../configuration';
 import NativeBRCoreApp from '../../../specs/NativeBRCoreApp';
-import {capabilities, clipboard, openExternal, resetCapabilities, share} from '../app';
+import {capabilities, clipboard, haptic, openExternal, resetCapabilities, share} from '../app';
 
 const app = NativeBRCoreApp as unknown as {
   clipboard: jest.Mock;
@@ -118,4 +119,14 @@ describe('capabilities', () => {
     });
     expect(capabilities()).toEqual({loader: false, abi: 'arm64-v8a'});
   });
+});
+
+test('haptic passes the kind to the platform, and does nothing on a native build without it', () => {
+  const native = NativeBRCoreApp as unknown as {haptic?: jest.Mock};
+  haptic('confirm');
+  expect(native.haptic).toHaveBeenCalledWith('confirm');
+  const saved = native.haptic;
+  delete native.haptic;
+  expect(() => haptic('reject')).not.toThrow();
+  native.haptic = saved;
 });
