@@ -28,8 +28,9 @@ export function LicensesView() {
   const {tokens, themeId} = useChrome();
   // A fixed-height box with a flex WebView: the WebView scrolls the license pages itself, and this
   // pattern mounts reliably inside the card (a bare height on the WebView did not render on Android).
+  // flexShrink keeps it inside the card's maxHeight once the title and padding are added.
   return (
-    <View style={{height: Math.round(height * 0.7)}}>
+    <View style={[styles.box, {height: Math.round(height * 0.7)}]}>
       <AnyWebView
         // The theme is injected at page load only: a new theme loads the page again.
         key={themeId}
@@ -49,5 +50,6 @@ export function LicensesView() {
 
 const makeStyles = ({tokens}: Chrome) =>
   StyleSheet.create({
+    box: {flexShrink: 1},
     web: {flex: 1, backgroundColor: tokens.bg},
   });
