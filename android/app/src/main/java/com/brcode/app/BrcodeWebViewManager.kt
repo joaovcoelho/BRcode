@@ -22,6 +22,11 @@ class BrcodeWebViewManager : RNCWebViewManager() {
   // The super call only sets a plain RNCWebViewClient, so it is skipped.
   override fun addEventEmitters(reactContext: ThemedReactContext, view: RNCWebViewWrapper) {
     view.webView.webViewClient = BrcodeWebViewClient()
+    // Older system WebViews (Chromium < 119, e.g. many emulator images) lack APIs that extension pages and
+    // their loopback frames call (Antigravity: Promise.withResolvers); every frame gets them before its scripts.
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+      WebViewCompat.addDocumentStartJavaScript(view.webView, POLYFILLS, setOf("*"))
+    }
   }
 
   // As in VS Code, acquireVsCodeApi must exist before the page's first script. The library runs this
@@ -43,6 +48,32 @@ class BrcodeWebViewManager : RNCWebViewManager() {
   }
 
   private companion object {
+    const val POLYFILLS = """
+if (!Promise.withResolvers) {
+  Promise.withResolvers = function () {
+    let resolve, reject;
+    const promise = new this((res, rej) => { resolve = res; reject = rej; });
+    return {promise, resolve, reject};
+  };
+}
+if (!Object.groupBy) {
+  Object.groupBy = function (items, key) {
+    const out = Object.create(null);
+    let i = 0;
+    for (const item of items) { const k = key(item, i++); (out[k] ??= []).push(item); }
+    return out;
+  };
+}
+if (!Map.groupBy) {
+  Map.groupBy = function (items, key) {
+    const out = new Map();
+    let i = 0;
+    for (const item of items) { const k = key(item, i++); if (!out.has(k)) out.set(k, []); out.get(k).push(item); }
+    return out;
+  };
+}
+"""
+
     // Must match WEBVIEW_ORIGIN in src/ui/ExtWebView.tsx.
     const val WEBVIEW_ORIGIN = "https://vscode-webview.vscode-cdn.net"
   }
