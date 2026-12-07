@@ -21,13 +21,16 @@
  *   - PT_INTERP .../ld-musl-<arch>.so.1   -> hand off to BRcode's musl loader, the sibling of the
  *     brexec it was called as (filesDir/bin, linked to nativeLibraryDir/libld-musl.so).
  *   - no PT_INTERP (static ELF, ET_EXEC or static PIE ET_DYN) -> map and start here.
- *   - any other PT_INTERP (glibc) -> refused; that needs its own loader.
+ *   - PT_INTERP .../ld-linux-<arch>.so.1 -> run the glibc runtime's loader (filesDir/glibc) mapped here.
+ *   - any other PT_INTERP -> refused.
+ * Usage: brexec --patch-so <file> patches a glibc loader or libc in place and prints "patched N sites".
  * On any error brexec prints "brexec: <what>" to stderr and exits 126.
  */
 
 #include <elf.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <signal.h>
 #include <ucontext.h>
 #include <stdint.h>
@@ -302,52 +305,133 @@ static _Noreturn void jump_to(uintptr_t entry, void *sp) {
   __builtin_unreachable();
 }
 
-/* A glibc loader would load our bionic preload (NEEDED libdl.so) and search the app's bionic lib dir.
- * shortcut: glibc programs then exec without the hook, so their children hit W^X; fix with a glibc preload if A8 is a go. */
-static char **glibc_env(char **envp) {
-  size_t n = 0;
-  while (envp[n]) n++;
-  char **out = calloc(n + 1, sizeof(char *));
-  if (!out) die("out of memory");
-  size_t k = 0;
-  for (size_t i = 0; i < n; i++)
-    if (strncmp(envp[i], "LD_PRELOAD=", 11) != 0 && strncmp(envp[i], "LD_LIBRARY_PATH=", 16) != 0) out[k++] = envp[i];
-  return out;
-}
+int brcode_patch_so(const char *path, size_t *total);
+char **brcode_glibc_env(char **envp, int tunables);
+char **brcode_glibc_argv(const char *loader, const char *libdir, const char *hook, const char *program,
+                         char **child_argv);
 
-int main(int argc, char **argv, char **envp) {
-  (void)argc;
-  page_size = sysconf(_SC_PAGESIZE);
-  if (!argv[1]) die("usage: brexec <program> [args...]");
-  const char *path = argv[1];
-  /* The program's argv is [path, args...]: argv[1] is both the file to load and the program's argv[0]. */
-  char **child_argv = &argv[1];
-
+/* Open an ELF for this build's architecture and read its headers; the caller frees *ph_out. */
+static int open_elf(const char *path, Elf64_Ehdr *eh, Elf64_Phdr **ph_out) {
   int fd = open(path, O_RDONLY | O_CLOEXEC);
   if (fd < 0) die("open program");
 
-  Elf64_Ehdr eh;
-  memset(&eh, 0, sizeof(eh));
-  ssize_t got = pread(fd, &eh, sizeof(eh), 0);
+  memset(eh, 0, sizeof(*eh));
+  ssize_t got = pread(fd, eh, sizeof(*eh), 0);
   if (got < 0) die("read ELF header");
-  if ((size_t)got < SELFMAG || memcmp(eh.e_ident, ELFMAG, SELFMAG) != 0) {
-    if (got >= 2 && eh.e_ident[0] == '#' && eh.e_ident[1] == '!') {
+  if ((size_t)got < SELFMAG || memcmp(eh->e_ident, ELFMAG, SELFMAG) != 0) {
+    if (got >= 2 && eh->e_ident[0] == '#' && eh->e_ident[1] == '!') {
       errno = 0;
       die("scripts are run by their interpreter, not brexec");
     }
     errno = 0;
     die("not an ELF program");
   }
-  if ((size_t)got < sizeof(eh)) die("truncated ELF header");
-  if (eh.e_ident[EI_CLASS] != ELFCLASS64 || eh.e_machine != BREXEC_EM) {
+  if ((size_t)got < sizeof(*eh)) die("truncated ELF header");
+  if (eh->e_ident[EI_CLASS] != ELFCLASS64 || eh->e_machine != BREXEC_EM) {
     errno = 0;
     die("wrong ELF class or machine");
   }
 
-  size_t ph_bytes = (size_t)eh.e_phnum * eh.e_phentsize;
+  size_t ph_bytes = (size_t)eh->e_phnum * eh->e_phentsize;
   Elf64_Phdr *ph = malloc(ph_bytes);
   if (!ph) die("out of memory");
-  if (pread(fd, ph, ph_bytes, eh.e_phoff) != (ssize_t)ph_bytes) die("read program headers");
+  if (pread(fd, ph, ph_bytes, eh->e_phoff) != (ssize_t)ph_bytes) die("read program headers");
+  *ph_out = ph;
+  return fd;
+}
+
+/* Map and start an ELF that needs no interpreter. path is its file and its AT_EXECFN. */
+static _Noreturn void run_mapped(int fd, const Elf64_Ehdr *eh, const Elf64_Phdr *ph, const char *path,
+                                 char **child_argv, char **envp) {
+  uintptr_t bias = map_segments(fd, eh, ph);
+
+  /* AT_PHDR: where the program headers sit in the loaded image. Prefer a PT_PHDR; else derive it. */
+  uintptr_t phdr_addr = 0;
+  for (int i = 0; i < eh->e_phnum; i++) {
+    if (ph[i].p_type == PT_PHDR) {
+      phdr_addr = bias + ph[i].p_vaddr;
+    }
+  }
+  if (!phdr_addr) {
+    for (int i = 0; i < eh->e_phnum; i++) {
+      if (ph[i].p_type == PT_LOAD && ph[i].p_offset == 0) {
+        phdr_addr = bias + ph[i].p_vaddr + eh->e_phoff;
+        break;
+      }
+    }
+  }
+
+  if (getenv("BREXEC_DEBUG")) {
+    fprintf(stderr, "brexec: patched %zu of %zu openat sites\n", patched_openat, found_openat);
+  }
+  const char *base = strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
+  /* A glibc loader would load our bionic preload (NEEDED libdl.so) and search the app's bionic lib dir. */
+  if (strncmp(base, "ld-linux-", 9) == 0 && !(envp = brcode_glibc_env(envp, 0))) die("out of memory");
+  void *sp = build_stack(eh, bias, phdr_addr, path, child_argv, envp);
+  close(fd);
+  reset_signals_like_exec();
+  struct sigaction sys = {.sa_sigaction = enosys_on_seccomp, .sa_flags = SA_SIGINFO | SA_RESTART};
+  sigaction(SIGSYS, &sys, NULL);
+  jump_to(bias + eh->e_entry, sp);
+}
+
+/*
+ * A glibc program runs under the glibc runtime's own loader (filesDir/glibc, installed by the app),
+ * mapped here like a static program so its syscall sites are patched and the SIGSYS handler is set.
+ */
+static _Noreturn void run_via_glibc(const char *interp, const char *path, char **child_argv, char **envp) {
+  const char *files = getenv("BRCODE_FILES");
+  size_t room = (files ? strlen(files) : 0) + strlen(interp) + 64;
+  char *version = malloc(room), *libdir = malloc(room), *loader = malloc(room);
+  if (!version || !libdir || !loader) die("out of memory");
+  snprintf(version, room, "%s/glibc/VERSION", files ? files : "");
+  if (!files || access(version, F_OK) != 0) {
+    errno = 0;
+    fprintf(stderr, "brexec: %s programs need the glibc runtime (BRCODE_GLIBC_MISSING)\n", interp);
+    _exit(126);
+  }
+  snprintf(libdir, room, "%s/glibc/lib", files);
+  snprintf(loader, room, "%s/%s", libdir, strrchr(interp, '/') + 1);
+
+  /* The exec hook sits next to brexec; without it the program still runs, its children just miss the hook. */
+  char self[PATH_MAX], *hook = NULL;
+  char *real = realpath("/proc/self/exe", self);
+  char *slash = real ? strrchr(self, '/') : NULL;
+  if (slash && (size_t)(slash - self) + sizeof("/libbrexec-glibc.so") < sizeof(self)) {
+    strcpy(slash, "/libbrexec-glibc.so");
+    if (access(self, F_OK) == 0) hook = self;
+  }
+
+  char **argv = brcode_glibc_argv(loader, libdir, hook, path, child_argv);
+  char **env = brcode_glibc_env(envp, 1);
+  if (!argv || !env) die("out of memory");
+  Elf64_Ehdr eh;
+  Elf64_Phdr *ph;
+  int fd = open_elf(loader, &eh, &ph);
+  run_mapped(fd, &eh, ph, loader, argv, env);
+}
+
+int main(int argc, char **argv, char **envp) {
+  (void)argc;
+  page_size = sysconf(_SC_PAGESIZE);
+  if (argv[1] && strcmp(argv[1], "--patch-so") == 0) {
+    size_t total;
+    if (!argv[2] || argv[3]) {
+      fprintf(stderr, "usage: brexec --patch-so <file>\n");
+      return 1;
+    }
+    if (brcode_patch_so(argv[2], &total) != 0) return 1;
+    printf("patched %zu sites\n", total);
+    return 0;
+  }
+  if (!argv[1]) die("usage: brexec <program> [args...]");
+  const char *path = argv[1];
+  /* The program's argv is [path, args...]: argv[1] is both the file to load and the program's argv[0]. */
+  char **child_argv = &argv[1];
+
+  Elf64_Ehdr eh;
+  Elf64_Phdr *ph;
+  int fd = open_elf(path, &eh, &ph);
 
   for (int i = 0; i < eh.e_phnum; i++) {
     if (ph[i].p_type != PT_INTERP) continue;
@@ -364,38 +448,14 @@ int main(int argc, char **argv, char **envp) {
       close(fd);
       run_via_musl(interp, path, child_argv);
     }
+    if (strstr(interp, "/ld-linux-")) {
+      close(fd);
+      run_via_glibc(interp, path, child_argv, envp);
+    }
     errno = 0;
     fprintf(stderr, "brexec: %s programs are not supported\n", interp);
     _exit(126);
   }
 
-  uintptr_t bias = map_segments(fd, &eh, ph);
-
-  /* AT_PHDR: where the program headers sit in the loaded image. Prefer a PT_PHDR; else derive it. */
-  uintptr_t phdr_addr = 0;
-  for (int i = 0; i < eh.e_phnum; i++) {
-    if (ph[i].p_type == PT_PHDR) {
-      phdr_addr = bias + ph[i].p_vaddr;
-    }
-  }
-  if (!phdr_addr) {
-    for (int i = 0; i < eh.e_phnum; i++) {
-      if (ph[i].p_type == PT_LOAD && ph[i].p_offset == 0) {
-        phdr_addr = bias + ph[i].p_vaddr + eh.e_phoff;
-        break;
-      }
-    }
-  }
-
-  if (getenv("BREXEC_DEBUG")) {
-    fprintf(stderr, "brexec: patched %zu of %zu openat sites\n", patched_openat, found_openat);
-  }
-  const char *base = strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
-  if (strncmp(base, "ld-linux-", 9) == 0) envp = glibc_env(envp);
-  void *sp = build_stack(&eh, bias, phdr_addr, path, child_argv, envp);
-  close(fd);
-  reset_signals_like_exec();
-  struct sigaction sys = {.sa_sigaction = enosys_on_seccomp, .sa_flags = SA_SIGINFO | SA_RESTART};
-  sigaction(SIGSYS, &sys, NULL);
-  jump_to(bias + eh.e_entry, sp);
+  run_mapped(fd, &eh, ph, path, child_argv, envp);
 }
