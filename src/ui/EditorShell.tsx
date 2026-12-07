@@ -18,7 +18,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createFileService } from '../services/HeadlessHost';
 import { useWorkspaceStore } from '../services/workspaceStore';
 import type { FileEntry } from '../services/vscode-types';
-import { SAVE_FILE_COMMAND_ID, executeCommand } from '../host/commands';
+import { EDITOR_MENU_COMMANDS, executeCommand, listCommands } from '../host/commands';
+import { SHOW_PALETTE_COMMAND_ID } from '../host/workbench';
 import { list, read, resolveOpenUri, type FileEntryDTO } from '../host/files';
 import { getMirrorStatus, subscribeMirror, syncWorkspace } from '../host/mirror';
 import {
@@ -74,7 +75,7 @@ import {
   toLayoutDTO,
   useKeyboardInset,
 } from './layout';
-import { isUserSettingsUri, onConfigurationChange, readUserSettings, userSettingsUri } from '../host/configuration';
+import { getConfiguration, isUserSettingsUri, onConfigurationChange, readUserSettings, userSettingsUri } from '../host/configuration';
 import { monacoOptionsFor, wordWrapSetting, wrapStateFor } from './layout/monacoOptions';
 import { useLayoutMode } from './layout/policy';
 import { Drawer } from './overlays/Drawer';
@@ -107,7 +108,8 @@ import { useShared } from './shell/styles';
 import { closeAfterConfirm, copyTabPath, revealAncestors } from './shell/tabActions';
 import { dirtyNamesAmong, tabsToClose, type CloseMode } from './shell/tabMenu';
 import { TitleBar } from './shell/TitleBar';
-import { WorkbenchMenu } from './shell/WorkbenchMenu';
+import { useTrayAnchor } from './shell/DropTray';
+import { WorkbenchMenu, type MenuCommands } from './shell/WorkbenchMenu';
 import { useKeybindings } from './shell/useKeybindings';
 import { changedOnDisk, isInternalPath, autoSaveMode, silentReplyMatches, useAutoSave } from './shell/useAutoSave';
 import { STATUS_TOAST_MS, useToasts } from './shell/useToasts';
@@ -168,7 +170,8 @@ export function EditorShell() {
     usableHeight,
     keyboard,
   );
-  const [menuOpen, setMenuOpen] = useState(false);
+  const menuTray = useTrayAnchor();
+  const menuOpen = !!menuTray.anchor;
   const [panelTab, setPanelTab] = useState<PanelTabId>('terminal');
   const panelDrag = useRef({ start: 0, height: 0 });
   panelDrag.current.height = panelHeight;
@@ -1097,7 +1100,45 @@ export function EditorShell() {
     onRunActive,
     bumpFont,
     openSettings: settings.openSettings,
+    openLicenses: settings.openLicenses,
+    openStatusItems: () => setStatusItemsOpen(true),
+    sidebarOpen,
+    fileAction: (kind) => {
+      if (kind === 'delete') {
+        deleteSelected();
+        return;
+      }
+      setNameKind(kind);
+      setNameValue(kind === 'rename' ? (selectedName ?? '') : selectedName ? `copy-${selectedName}` : 'copy.txt');
+    },
   });
+
+  const commandIds = new Set([...listCommands().map((cmd) => cmd.id), SHOW_PALETTE_COMMAND_ID]);
+  const editorIds = new Set(EDITOR_MENU_COMMANDS.map((cmd) => cmd.id));
+  const menuCommands: MenuCommands = {
+    has: (id) => commandIds.has(id),
+    run: (id) => void executeCommand(id),
+    checked: (id) =>
+      id === 'editor.action.toggleWordWrap'
+        ? wrapOn
+        : id === 'workbench.action.toggleSidebarVisibility'
+          ? sidebarOpen
+          : id === 'workbench.action.togglePanel'
+            ? panelOpen
+            : id === 'editor.action.toggleMinimap'
+              ? getConfiguration('editor.minimap.enabled') === true
+              : id === 'workbench.action.toggleAutoSave'
+                ? autoSaveMode() !== 'off'
+                : undefined,
+    enabled: (id) =>
+      editorIds.has(id) || id === 'editor.action.toggleWordWrap'
+        ? !!activeTextUri
+        : id === 'workbench.action.debug.continue'
+          ? !!debugStopped
+          : id.startsWith('brcode.') && id.endsWith('File')
+            ? !!selectedUri
+            : true,
+  };
 
   const overlayOpen =
     paletteOpen || quickOpen || menuOpen || statusItemsOpen || !!nameKind || settings.settingsOpen || settings.licensesOpen || commands.overlayOpen;
@@ -1345,12 +1386,8 @@ export function EditorShell() {
             setPaletteQuery('');
             setPaletteOpen(true);
           }}
+          commands={menuCommands}
           onRun={() => void onRunActive()}
-          onStartDebugging={() => void executeCommand('workbench.action.debug.start')}
-          onRunAndDebug={() => {
-            setActiveActivity('debug');
-            setSidebarOpen(true);
-          }}
           onContinueDebug={() => continueDebug()}
           onStopDebug={() => stopDebug()}
           onTerminal={() => {
@@ -1358,7 +1395,7 @@ export function EditorShell() {
             setPanelOpen(next.open);
             setPanelTab(next.tab);
           }}
-          onMenu={() => setMenuOpen(true)}
+          onMenu={menuTray.open}
         />
         <EditorArea
           tokens={tokens}
@@ -1553,34 +1590,7 @@ export function EditorShell() {
         />
       )}
 
-      <WorkbenchMenu
-        visible={menuOpen}
-        onClose={() => setMenuOpen(false)}
-        onSave={() => void executeCommand(SAVE_FILE_COMMAND_ID)}
-        onNewFile={() => onNewUntitled()}
-        onRename={() => {
-          setNameKind('rename');
-          setNameValue(selectedName ?? '');
-        }}
-        onCopy={() => {
-          setNameKind('copy');
-          setNameValue(selectedName ? `copy-${selectedName}` : 'copy.txt');
-        }}
-        onDelete={() => deleteSelected()}
-        onFind={() => monaco.current?.find()}
-        onReplace={() => monaco.current?.replace()}
-        onSearchInFiles={() => {
-          void executeCommand('workbench.action.findInFiles');
-        }}
-        onGoToFile={() => void openQuickOpen()}
-        onSettings={() => settings.openSettings()}
-        onStatusItems={() => setStatusItemsOpen(true)}
-        onGoToLine={() => {
-          setNameKind('goto');
-          setNameValue(String(line));
-        }}
-        onCloseFolder={() => closeFolder()}
-      />
+      <WorkbenchMenu anchor={menuTray.anchor} onClose={menuTray.close} commands={menuCommands} />
 
       <Palette
         visible={paletteOpen}

@@ -1,0 +1,146 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file in the project root for details.
+ */
+
+import {useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
+import {Animated, Easing, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View} from 'react-native';
+import type {ChromeTokens} from '../../host/themes';
+import {Icon} from '../Icon';
+import {SafeModal} from '../overlays/SafeModal';
+import {useShared} from './styles';
+import {useChrome} from './useChrome';
+
+/** The pressed button in window coordinates. */
+export type TrayAnchor = {x: number; y: number; width: number; height: number};
+
+type Measurable = {measureInWindow?: (done: (x: number, y: number, w: number, h: number) => void) => void} | null;
+
+/** Open state of a tray under a button: `open(ref.current)` measures the button first. */
+export function useTrayAnchor() {
+  const [anchor, setAnchor] = useState<TrayAnchor | null>(null);
+  const open = (target: Measurable) => {
+    if (!target?.measureInWindow) {
+      setAnchor({x: 0, y: 0, width: 0, height: 0});
+      return;
+    }
+    target.measureInWindow((x, y, width, height) => setAnchor({x, y, width, height}));
+  };
+  return {anchor, open, close: () => setAnchor(null)};
+}
+
+const EDGE = 8;
+
+/** Right edge under the button, inside the screen; at most down to the screen bottom. */
+export function placeTray(anchor: TrayAnchor, width: number, screen: {width: number; height: number}) {
+  const left = Math.max(EDGE, Math.min(anchor.x + anchor.width - width, screen.width - width - EDGE));
+  const top = anchor.y + anchor.height;
+  return {left, top, maxHeight: Math.max(0, screen.height - top - EDGE)};
+}
+
+/** A card that unfolds downward from the button that opened it, sized to its rows. */
+export function DropTray({
+  anchor,
+  label,
+  onClose,
+  children,
+}: {
+  anchor: TrayAnchor | null;
+  label: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const screen = useWindowDimensions();
+  const {tokens, z} = useChrome();
+  const styles = useMemo(() => makeStyles(tokens), [tokens]);
+  const unfold = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (anchor) {
+      unfold.setValue(0);
+      Animated.timing(unfold, {toValue: 1, duration: 180, easing: Easing.out(Easing.cubic), useNativeDriver: true}).start();
+    }
+  }, [anchor, unfold]);
+  const width = Math.min(z(TRAY_WIDTH), screen.width - EDGE * 2);
+  const pos = anchor ? placeTray(anchor, width, screen) : null;
+  return (
+    <SafeModal visible={!!anchor} onRequestClose={onClose}>
+      <Pressable style={styles.scrim} onPress={onClose} accessibilityRole="button" accessibilityLabel="Dismiss menu">
+        {pos ? (
+          <Animated.View
+            accessibilityLabel={label}
+            style={[styles.card, {width, ...pos}, {opacity: unfold, transform: [{scaleY: unfold}], transformOrigin: 'top'}]}>
+            <ScrollView style={styles.scroll} keyboardShouldPersistTaps="handled">
+              {children}
+            </ScrollView>
+          </Animated.View>
+        ) : null}
+      </Pressable>
+    </SafeModal>
+  );
+}
+
+export const TRAY_WIDTH = 260;
+
+/** One tray row: a command, dimmed when it cannot run now, with a check for a toggle that is on. */
+export function TrayRow({
+  title,
+  onPress,
+  checked,
+  disabled,
+  strong,
+  inset,
+}: {
+  title: string;
+  onPress: () => void;
+  checked?: boolean;
+  disabled?: boolean;
+  strong?: boolean;
+  /** Indented under a menu heading. */
+  inset?: boolean;
+}) {
+  const {tokens, z} = useChrome();
+  const shared = useShared();
+  const styles = useMemo(() => makeStyles(tokens), [tokens]);
+  return (
+    <Pressable
+      style={[shared.menuRow, styles.row, inset && {paddingLeft: z(32)}, disabled && styles.disabled]}
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      accessibilityState={{disabled: !!disabled, ...(checked === undefined ? {} : {checked})}}>
+      <Text numberOfLines={1} style={[shared.menuLabel, styles.grow, strong && styles.strong]}>
+        {title}
+      </Text>
+      {checked ? <Icon name="check" size={z(16)} color={tokens.menuFg} /> : null}
+    </Pressable>
+  );
+}
+
+export function TraySeparator() {
+  const {tokens} = useChrome();
+  const styles = useMemo(() => makeStyles(tokens), [tokens]);
+  return <View style={styles.separator} accessible={false} importantForAccessibility="no" />;
+}
+
+const makeStyles = (tokens: ChromeTokens) =>
+  StyleSheet.create({
+    scrim: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0},
+    card: {
+      position: 'absolute',
+      backgroundColor: tokens.menuBg,
+      borderRadius: 6,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: tokens.border,
+      paddingVertical: 4,
+      overflow: 'hidden',
+    },
+    scroll: {flexGrow: 0},
+    row: {flexDirection: 'row', alignItems: 'center', gap: 8},
+    grow: {flex: 1},
+    strong: {fontWeight: '600'},
+    disabled: {opacity: 0.4},
+    separator: {height: StyleSheet.hairlineWidth, backgroundColor: tokens.border, marginVertical: 4},
+  });
+

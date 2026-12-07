@@ -32,6 +32,48 @@ const LANGUAGE_COMMANDS: Array<CommandDTO> = [
   {id: 'editor.action.refactor', title: 'Refactor...'},
 ];
 
+/** Monaco editor commands the menu bar runs in the editor (src/ui/shell/menubar.ts). */
+export const EDITOR_MENU_COMMANDS: Array<CommandDTO> = [
+  {id: 'undo', title: 'Undo'},
+  {id: 'redo', title: 'Redo'},
+  {id: 'editor.action.commentLine', title: 'Toggle Line Comment'},
+  {id: 'editor.action.blockComment', title: 'Toggle Block Comment'},
+  {id: 'editor.action.selectAll', title: 'Select All'},
+  {id: 'editor.action.smartSelect.expand', title: 'Expand Selection'},
+  {id: 'editor.action.smartSelect.shrink', title: 'Shrink Selection'},
+  {id: 'editor.action.copyLinesUpAction', title: 'Copy Line Up'},
+  {id: 'editor.action.copyLinesDownAction', title: 'Copy Line Down'},
+  {id: 'editor.action.moveLinesUpAction', title: 'Move Line Up'},
+  {id: 'editor.action.moveLinesDownAction', title: 'Move Line Down'},
+  {id: 'editor.action.duplicateSelection', title: 'Duplicate Selection'},
+  {id: 'editor.action.insertCursorAbove', title: 'Add Cursor Above'},
+  {id: 'editor.action.insertCursorBelow', title: 'Add Cursor Below'},
+  {id: 'editor.action.jumpToBracket', title: 'Go to Bracket'},
+  {id: 'editor.action.marker.nextInFiles', title: 'Next Problem'},
+  {id: 'editor.action.marker.prevInFiles', title: 'Previous Problem'},
+];
+
+const VIEW_COMMANDS: Array<CommandDTO> = [
+  {id: 'workbench.view.explorer', title: 'Show Explorer'},
+  {id: 'workbench.view.search', title: 'Show Search'},
+  {id: 'workbench.view.scm', title: 'Show Source Control'},
+  {id: 'workbench.view.debug', title: 'Show Run and Debug'},
+  {id: 'workbench.view.extensions', title: 'Show Extensions'},
+  {id: 'workbench.action.toggleSidebarVisibility', title: 'Toggle Primary Side Bar Visibility'},
+  {id: 'workbench.action.togglePanel', title: 'Toggle Panel Visibility'},
+  {id: 'editor.action.toggleMinimap', title: 'Toggle Minimap'},
+  {id: 'workbench.action.zoomIn', title: 'Zoom In'},
+  {id: 'workbench.action.zoomOut', title: 'Zoom Out'},
+  {id: 'workbench.action.zoomReset', title: 'Reset Zoom'},
+  {id: 'workbench.action.toggleAutoSave', title: 'Toggle Auto Save'},
+  {id: 'workbench.action.terminal.runActiveFile', title: 'Run Active File In Active Terminal'},
+  {id: 'brcode.renameFile', title: 'Rename File'},
+  {id: 'brcode.copyFile', title: 'Copy File'},
+  {id: 'brcode.deleteFile', title: 'Delete File'},
+  {id: 'brcode.statusBarItems', title: 'Status Bar Items'},
+  {id: 'brcode.openLicenses', title: 'Open Source Licenses'},
+];
+
 const PANEL_COMMANDS: Array<CommandDTO> = [
   {id: 'workbench.actions.view.problems', title: 'Problems'},
   {id: 'workbench.action.output.show', title: 'Show Output'},
@@ -82,6 +124,8 @@ export function listCommands(): Array<CommandDTO> {
   return listed.concat(
     [
       ...LANGUAGE_COMMANDS,
+      ...EDITOR_MENU_COMMANDS,
+      ...VIEW_COMMANDS,
       ...PANEL_COMMANDS,
       ...SCM_COMMANDS,
       ...DEBUG_COMMANDS,

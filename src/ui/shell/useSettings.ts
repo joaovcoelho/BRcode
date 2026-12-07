@@ -43,6 +43,7 @@ export function useSettings(monaco: RefObject<MonacoHandle | null>, onEditSettin
     licensesOpen,
     bumpFont,
     openSettings,
+    openLicenses: () => setLicensesOpen(true),
     settingsProps,
     licensesProps: { visible: licensesOpen, onClose: () => setLicensesOpen(false) },
   };

@@ -517,9 +517,8 @@ describe('title and activity bars', () => {
       debugStopped={false}
       onFiles={noop}
       onPalette={noop}
+      commands={{has: () => true, run: noop, checked: () => undefined, enabled: () => true}}
       onRun={noop}
-      onStartDebugging={noop}
-      onRunAndDebug={noop}
       onContinueDebug={noop}
       onStopDebug={noop}
       onTerminal={noop}
@@ -536,7 +535,7 @@ describe('title and activity bars', () => {
     const bar = StyleSheet.flatten(render(title()).root.findByProps({testID: 'part-title'}).props.style);
     expect(bar.height).toBe(TITLE_BAR_HEIGHT);
     const button = render(title()).root.findByProps({accessibilityLabel: 'Files'});
-    expect(StyleSheet.flatten(button.props.style)).toMatchObject({minWidth: 44, minHeight: 44});
+    expect(StyleSheet.flatten(button.props.style)).toMatchObject({width: 36, height: 44});
     const rail = StyleSheet.flatten(render(activity()).root.findByProps({testID: 'part-activity'}).props.style);
     expect(rail.height).toBe(ACTIVITY_BAR_SIZE);
     const tab = render(activity()).root.findByProps({accessibilityLabel: 'Explorer'});

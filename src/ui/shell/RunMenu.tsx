@@ -4,58 +4,38 @@
  * See LICENSE file in the project root for details.
  */
 
-import {useMemo} from 'react';
-import {Pressable, StyleSheet, Text, View} from 'react-native';
-import type {ChromeTokens} from '../../host/themes';
-import {SafeModal} from '../overlays/SafeModal';
-import {useSheet} from '../overlays/sheet';
-import {useShared} from './styles';
-import {useChrome, type Chrome} from './useChrome';
+import {DropTray, TrayRow, TraySeparator, type TrayAnchor} from './DropTray';
+import type {MenuCommands} from './WorkbenchMenu';
 
-type Props = {
-  visible: boolean;
-  onClose: () => void;
-  onRunFile: () => void;
-  onStartDebugging: () => void;
-  onRunAndDebug: () => void;
-};
+// VS Code's editor Run button and Run menu: the file run first, then debugging, tasks and the Run view.
+const RUN_GROUPS: Array<Array<[string, string]>> = [
+  [['workbench.action.debug.run', 'Run File']],
+  [
+    ['workbench.action.debug.start', 'Start Debugging'],
+    ['workbench.action.tasks.runTask', 'Run Task...'],
+  ],
+  [['workbench.view.debug', 'Run and Debug']],
+];
 
-/** Menu of the title bar Run button: opened by its arrow, a long press or the accessibility action. */
-export function RunMenu({visible, onClose, onRunFile, onStartDebugging, onRunAndDebug}: Props) {
-  const items: Array<[string, () => void]> = [
-    ['Run File', onRunFile],
-    ['Start Debugging', onStartDebugging],
-    ['Run and Debug', onRunAndDebug],
-  ];
-  const sheet = useSheet();
-  const {tokens, z} = useChrome();
-  const shared = useShared();
-  const styles = useMemo(() => makeStyles(tokens, z), [tokens, z]);
+/** The tray under the title bar Run button. */
+export function RunMenu({anchor, onClose, commands}: {anchor: TrayAnchor | null; onClose: () => void; commands: MenuCommands}) {
   return (
-    <SafeModal visible={visible} onRequestClose={onClose}>
-      <Pressable style={sheet.scrim ?? styles.scrim} onPress={onClose} accessibilityRole="button" accessibilityLabel="Dismiss menu">
-        <View style={[styles.menu, sheet.card]}>
-          {items.map(([label, action]) => (
-            <Pressable
-              key={label}
-              style={shared.menuRow}
-              onPress={() => {
-                onClose();
-                action();
-              }}
-              accessibilityRole="button"
-              accessibilityLabel={label}>
-              <Text style={shared.menuLabel}>{label}</Text>
-            </Pressable>
-          ))}
-        </View>
-      </Pressable>
-    </SafeModal>
+    <DropTray anchor={anchor} label="Run menu" onClose={onClose}>
+      {RUN_GROUPS.map((group, i) => [
+        i > 0 ? <TraySeparator key={`sep${i}`} /> : null,
+        ...group.map(([command, title]) => (
+          <TrayRow
+            key={command}
+            title={title}
+            strong={i === 0}
+            disabled={!commands.enabled(command)}
+            onPress={() => {
+              onClose();
+              commands.run(command);
+            }}
+          />
+        )),
+      ])}
+    </DropTray>
   );
 }
-
-const makeStyles = (tokens: ChromeTokens, z: Chrome['z']) =>
-  StyleSheet.create({
-    scrim: {flex: 1, justifyContent: 'flex-start', alignItems: 'flex-end', paddingTop: z(48), paddingRight: z(8)},
-    menu: {backgroundColor: tokens.menuBg, minWidth: z(200), borderRadius: 4, paddingVertical: 4},
-  });

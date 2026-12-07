@@ -10,17 +10,27 @@ const mockHandlers: Record<string, () => Promise<unknown>> = {};
 
 jest.mock('../../host/commands', () => ({
   SAVE_FILE_COMMAND_ID: 'workbench.action.files.save',
+  EDITOR_MENU_COMMANDS: [],
   setSaveBridge: jest.fn(),
   bindCommand: (id: string, handler: () => Promise<unknown>) => {
     mockHandlers[id] = handler;
   },
   listCommands: () => [
+    {id: 'workbench.view.explorer', title: 'Show Explorer'},
+    {id: 'workbench.action.zoomIn', title: 'Zoom In'},
+    {id: 'workbench.action.toggleAutoSave', title: 'Toggle Auto Save'},
     {id: 'editor.action.goToReferences', title: 'Go to References'},
     {id: 'editor.action.quickOutline', title: 'Go to Symbol in Editor'},
     {id: 'workbench.action.showAllSymbols', title: 'Go to Symbol in Workspace'},
   ],
 }));
 jest.mock('../../host/app', () => ({clipboard: jest.fn()}));
+const mockUpdate = jest.fn(async (..._args: unknown[]) => {});
+const mockConfig: Record<string, unknown> = {};
+jest.mock('../../host/configuration', () => ({
+  getConfiguration: (key: string) => mockConfig[key],
+  updateConfiguration: (...args: unknown[]) => mockUpdate(...args),
+}));
 jest.mock('../../host/debug', () => ({}));
 jest.mock('../../host/extHost', () => ({}));
 jest.mock('../../host/extensions', () => ({}));
@@ -94,4 +104,25 @@ test('a symbol in the open file moves the cursor instead of reloading the file',
   const {loadFile, goto} = await pickWidget('content://saf/b.ts');
   expect(goto).toHaveBeenCalledWith(12);
   expect(loadFile).not.toHaveBeenCalled();
+});
+
+test('menu bar commands: a view opens its sidebar, zoom steps window.zoomLevel, Auto Save toggles files.autoSave', async () => {
+  const setActiveActivity = jest.fn();
+  const setSidebarOpen = jest.fn();
+  function Probe() {
+    useWorkbenchCommands({monaco: {current: null}, setActiveActivity, setSidebarOpen} as unknown as Parameters<typeof useWorkbenchCommands>[0]);
+    return null;
+  }
+  ReactTestRenderer.act(() => {
+    ReactTestRenderer.create(<Probe />);
+  });
+  await mockHandlers['workbench.view.explorer']();
+  expect(setActiveActivity).toHaveBeenCalledWith('explorer');
+  expect(setSidebarOpen).toHaveBeenCalledWith(true);
+  mockConfig['window.zoomLevel'] = 5;
+  await mockHandlers['workbench.action.zoomIn']();
+  expect(mockUpdate).toHaveBeenLastCalledWith('window.zoomLevel', 5, 'user');
+  mockConfig['files.autoSave'] = 'off';
+  await mockHandlers['workbench.action.toggleAutoSave']();
+  expect(mockUpdate).toHaveBeenLastCalledWith('files.autoSave', 'afterDelay', 'user');
 });
