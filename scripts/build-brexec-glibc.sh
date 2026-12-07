@@ -20,6 +20,7 @@ tc="$ndk/toolchains/llvm/prebuilt/$host/bin"
 c="$repo/android/app/src/full/c"
 out="$repo/android/app/src/full/jniLibs/arm64-v8a"
 base=https://deb.debian.org/debian
+snapshot=https://snapshot.debian.org/archive/debian/20261207T000000Z
 
 # name|pool path|sha256 (Debian bookworm Packages index, arm64)
 debs=(
@@ -36,7 +37,8 @@ trap 'rm -rf "$sysroot"' EXIT
 for entry in "${debs[@]}"; do
   IFS='|' read -r name path want <<<"$entry"
   deb="$cache/$(basename "$path")"
-  [ -f "$deb" ] && [ "$(sha256 "$deb")" = "$want" ] || curl -fsSL -o "$deb" "$base/$path"
+  # deb.debian.org drops a version once a newer point release replaces it; the snapshot keeps it.
+  [ -f "$deb" ] && [ "$(sha256 "$deb")" = "$want" ] || curl -fsSL -o "$deb" "$base/$path" || curl -fsSL -o "$deb" "$snapshot/$path"
   got="$(sha256 "$deb")"
   echo "$name $got"
   [ "$got" = "$want" ] || { echo "sha256 mismatch for $name (want $want)"; exit 1; }
