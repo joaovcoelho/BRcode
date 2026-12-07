@@ -100,6 +100,7 @@ import {
 } from './shell/Dialogs';
 import { PanelArea, PanelHandle } from './shell/PanelArea';
 import { SidebarPane } from './shell/SidebarPane';
+import { useOpenViews } from './shell/useOpenViews';
 import { StatusBar } from './shell/StatusBar';
 import { shared } from './shell/styles';
 import { TitleBar } from './shell/TitleBar';
@@ -238,8 +239,20 @@ export function EditorShell() {
   const feeds = useWorkbenchFeeds({ activeActivity, workspaceUri, selectedUri, monaco, selectedUriRef });
   const { scm, debugStopped, breakLines, setBreakLines } = feeds;
   const { webviewPanels, extPanelHandle, setExtPanelHandle } = feeds;
+  const openViews = useOpenViews();
+  const { select: selectOpenView } = openViews;
+  const clearExtTabs = () => {
+    setExtPanelHandle(null);
+    selectOpenView(null);
+  };
+  // A panel that takes focus (new, or picked) leaves no view tab active.
+  useEffect(() => {
+    if (extPanelHandle) {
+      selectOpenView(null);
+    }
+  }, [extPanelHandle, selectOpenView]);
   // The tab Monaco shows; the extension host sees no editor for the welcome page, a webview or a diff.
-  const activeTextUri = selectedUri && !activeWebview && !extPanelHandle && !diffName ? selectedUri : null;
+  const activeTextUri = selectedUri && !activeWebview && !extPanelHandle && !openViews.activeId && !diffName ? selectedUri : null;
   const activeTextRef = useRef(activeTextUri);
   activeTextRef.current = activeTextUri;
   const saveWaiter = useRef<((ok: boolean) => void) | null>(null);
@@ -361,7 +374,7 @@ export function EditorShell() {
   restoreRef.current = restoreSession;
 
   const loadFile = async (entry: { uri: string; name: string }, line?: number) => {
-    setExtPanelHandle(null);
+    clearExtTabs();
     setDiffName(null); // the page drops its diff on the next load
     try {
       const buffered = editorTabs().dirty[entry.uri];
@@ -414,7 +427,7 @@ export function EditorShell() {
   };
 
   const openDiff = async (change: ScmChangeDTO) => {
-    setExtPanelHandle(null);
+    clearExtTabs();
     try {
       const d = await scmDiff(change);
       const name = nameOf(change);
@@ -925,6 +938,11 @@ export function EditorShell() {
       onOpenFile={onOpenFile}
       onOpenDir={(entry) => void onOpenDir(entry)}
       onOpenDiff={(change) => void openDiff(change)}
+      onOpenView={(view) => {
+        setExtPanelHandle(null);
+        openViews.open(view);
+        setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
+      }}
       onStatus={setStatus}
     />
   );
@@ -947,6 +965,11 @@ export function EditorShell() {
             setPaletteOpen(true);
           }}
           onRun={() => void onRunActive()}
+          onStartDebugging={() => void executeCommand('workbench.action.debug.start')}
+          onRunAndDebug={() => {
+            setActiveActivity('debug');
+            setSidebarOpen(true);
+          }}
           onContinueDebug={() => continueDebug()}
           onStopDebug={() => stopDebug()}
           onTerminal={() => {
@@ -963,6 +986,8 @@ export function EditorShell() {
           diffName={diffName}
           webviewPanels={webviewPanels}
           extPanelHandle={extPanelHandle}
+          openViews={openViews.views}
+          activeViewId={openViews.activeId}
           selectedUri={selectedUri}
           dirty={dirty}
           dirtyBuffers={dirtyBuffers}
@@ -974,6 +999,11 @@ export function EditorShell() {
           saveArmed={saveArmed}
           onCloseDiff={closeDiff}
           onSelectPanel={setExtPanelHandle}
+          onSelectView={(viewType) => {
+            setExtPanelHandle(null);
+            openViews.select(viewType);
+          }}
+          onCloseView={openViews.close}
           onOpenTab={(tab) => onOpenFile({ ...tab, type: 'file' })}
           onCloseTab={(uri, isDirty) => confirmIfDirty(() => closeTab(uri), isDirty)}
           onKeepEdits={(uri) => void onKeepEdits(uri)}

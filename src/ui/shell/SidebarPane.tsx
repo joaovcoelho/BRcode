@@ -15,7 +15,7 @@ import { Icon } from '../Icon';
 import { ACTIVITY_LABEL, type ActivityId } from '../layout';
 import { ScmView } from '../ScmView';
 import type { SearchHit } from '../searchHits';
-import { RestartExtHostAction, WebviewViewsPane } from '../WebviewViewsPane';
+import { RestartExtHostAction, WebviewViewsPane, type ViewRow } from '../WebviewViewsPane';
 import { shared } from './styles';
 
 export type SearchPaneState = {
@@ -51,6 +51,7 @@ type Props = {
   onOpenFile: (entry: FileEntryDTO) => void;
   onOpenDir: (entry: FileEntryDTO) => void;
   onOpenDiff: (change: ScmChangeDTO) => void;
+  onOpenView: (view: ViewRow) => void;
   onStatus: (message: string) => void;
 };
 
@@ -74,6 +75,7 @@ export function SidebarPane({
   onOpenFile,
   onOpenDir,
   onOpenDiff,
+  onOpenView,
   onStatus,
 }: Props) {
   return (
@@ -183,7 +185,7 @@ export function SidebarPane({
           ))}
         </ScrollView>
       ) : activeActivity === 'webviews' ? (
-        <WebviewViewsPane />
+        <WebviewViewsPane onOpen={onOpenView} />
       ) : (
         <ExtensionsView />
       )}
