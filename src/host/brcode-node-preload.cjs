@@ -128,17 +128,21 @@ function linuxMuslForInstalls() {
     return exports;
   };
   if (['preinstall', 'install', 'postinstall'].includes(process.env.npm_lifecycle_event)) {
-    const arch = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
     process.env.BRCODE_REAL_PLATFORM = 'android';
     Object.defineProperty(process, 'platform', {value: 'linux', enumerable: true});
     require('os').platform = () => 'linux';
-    if (typeof process.report?.getReport === 'function') {
-      const getReport = process.report.getReport.bind(process.report);
-      process.report.getReport = (...args) => {
-        const report = getReport(...args);
-        report.sharedObjects = [...(report.sharedObjects ?? []), `/lib/ld-musl-${arch}.so.1`];
-        return report;
-      };
-    }
+  }
+  // libc probes (detect-libc, napi-postinstall) read this at run time too, not only in install scripts.
+  if (typeof process.report?.getReport === 'function') {
+    const arch = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
+    const getReport = process.report.getReport.bind(process.report);
+    process.report.getReport = (...args) => {
+      const report = getReport(...args);
+      if (report.header) {
+        delete report.header.glibcVersionRuntime;
+      }
+      report.sharedObjects = [...(report.sharedObjects ?? []), `/lib/ld-musl-${arch}.so.1`];
+      return report;
+    };
   }
 }
