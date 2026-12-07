@@ -5,7 +5,7 @@
  */
 
 import {useEffect, useState} from 'react';
-import {Pressable, StyleSheet, Text, View} from 'react-native';
+import {Pressable, StyleSheet, Text, View, type HostInstance} from 'react-native';
 import {getConfiguration, onConfigurationChange} from '../host/configuration';
 import type {FileEntryDTO} from '../host/files';
 import {chromeTokens, DEFAULT_COLOR_THEME} from '../host/themes';
@@ -56,6 +56,9 @@ type Props = {
   childrenByUri: Record<string, Array<FileEntryDTO>>;
   onOpenFile: (entry: FileEntryDTO) => void;
   onOpenDir: (entry: FileEntryDTO) => void;
+  /** Row to bring into view: its node goes to `onReveal` once the row is mounted. */
+  revealUri?: string | null;
+  onReveal?: (row: HostInstance) => void;
   depth?: number;
 };
 
@@ -69,6 +72,8 @@ function TreeLevel({
   childrenByUri,
   onOpenFile,
   onOpenDir,
+  revealUri,
+  onReveal,
   depth = 0,
   guides,
 }: Props & {guides: Guides}) {
@@ -80,6 +85,15 @@ function TreeLevel({
         return (
           <View key={entry.uri}>
             <Pressable
+              ref={
+                revealUri && entry.uri === revealUri
+                  ? (row: HostInstance | null) => {
+                      if (row) {
+                        onReveal?.(row);
+                      }
+                    }
+                  : undefined
+              }
               onPress={() => (entry.type === 'directory' ? onOpenDir(entry) : onOpenFile(entry))}
               accessibilityRole="button"
               accessibilityLabel={entry.name}
@@ -110,6 +124,8 @@ function TreeLevel({
                 childrenByUri={childrenByUri}
                 onOpenFile={onOpenFile}
                 onOpenDir={onOpenDir}
+                revealUri={revealUri}
+                onReveal={onReveal}
                 depth={depth + 1}
                 guides={guides}
               />

@@ -111,6 +111,7 @@ const area = (overrides: Partial<React.ComponentProps<typeof EditorArea>> = {}) 
       dirty={false}
       dirtyBuffers={{}}
       stale={{}}
+      pinned={{}}
       error={null}
       toasts={[]}
       activeWebview={null}
@@ -122,6 +123,11 @@ const area = (overrides: Partial<React.ComponentProps<typeof EditorArea>> = {}) 
       onSelectPanel={noop}
       onOpenTab={noop}
       onCloseTab={noop}
+      onCloseOthers={noop}
+      onCloseToRight={noop}
+      onTogglePin={noop}
+      onCopyPath={noop}
+      onRevealTab={noop}
       onKeepEdits={noop}
       onReloadFromDisk={noop}
       onWelcomeOpenFile={noop}

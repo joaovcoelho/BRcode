@@ -25,6 +25,7 @@ import {
   closeFolder as unpublishFolder,
   getWorkspaceIdentity,
   openFolder as publishFolder,
+  relativeToWorkspace,
   resumeFolder,
   toFileUri,
 } from '../host/workspace';
@@ -43,7 +44,7 @@ import { publishDirty, publishEditor, publishSaved, watchEditorTabs } from '../h
 import { setEditorBridge } from '../services/editorBridge';
 import { diff as scmDiff, refreshScm, type ScmChangeDTO } from '../host/scm';
 import { runActive, runFailureMessage } from '../host/run';
-import { moveTaskToBack } from '../host/app';
+import { clipboard, moveTaskToBack } from '../host/app';
 import { DeviceCheck, deviceCheckWillAutoOpen } from './DeviceCheck';
 import { UpdateDialog } from './UpdateDialog';
 import { checkForUpdates } from '../host/updates';
@@ -101,7 +102,10 @@ import { PanelArea, PanelHandle, stepPanelHeight } from './shell/PanelArea';
 import { SidebarPane } from './shell/SidebarPane';
 import { useOpenViews } from './shell/useOpenViews';
 import { StatusBar } from './shell/StatusBar';
+import { StatusItemsDialog } from './shell/StatusItemsDialog';
 import { shared } from './shell/styles';
+import { closeAfterConfirm, copyTabPath, revealAncestors } from './shell/tabActions';
+import { dirtyNamesAmong, tabsToClose, type CloseMode } from './shell/tabMenu';
 import { TitleBar } from './shell/TitleBar';
 import { WorkbenchMenu } from './shell/WorkbenchMenu';
 import { useKeybindings } from './shell/useKeybindings';
@@ -197,6 +201,9 @@ export function EditorShell() {
   const tabs = useEditorTabs((s) => s.tabs);
   const dirtyBuffers = useEditorTabs((s) => s.dirty);
   const stale = useEditorTabs((s) => s.stale);
+  const pinned = useEditorTabs((s) => s.pinned);
+  const [statusItemsOpen, setStatusItemsOpen] = useState(false);
+  const [revealUri, setRevealUri] = useState<string | null>(null);
   const editorTabs = useEditorTabs.getState;
   useHotExit();
   const restoreRef = useRef(async () => {});
@@ -514,20 +521,22 @@ export function EditorShell() {
   // Switching keeps the dirty buffer: the WebView flushes its bufferText before loading the next file.
   const onOpenFile = (entry: FileEntryDTO) => void loadFile(entry);
 
-  const closeTab = (uri: string) => {
-    if (activeWebview) {
+  /** `focus`: the tab to show when the active one is among the closed (Close Others keeps it in view). */
+  const closeTabs = (uris: string[], focus?: string) => {
+    const selectedClosed = !!selectedUri && uris.includes(selectedUri);
+    if (activeWebview && selectedClosed) {
       disposeWebview(activeWebview.id);
       setActiveWebview(null);
     }
-    const next = tabs.filter((t) => t.uri !== uri);
-    if (selectedUri === uri) {
+    const next = tabs.filter((t) => !uris.includes(t.uri));
+    if (selectedClosed) {
       autoSave.cancel();
     }
-    editorTabs().close(uri);
-    if (selectedUri !== uri) {
+    uris.forEach((uri) => editorTabs().close(uri));
+    if (!selectedUri || !selectedClosed) {
       return;
     }
-    const fallback = next[next.length - 1];
+    const fallback = next.find((t) => t.uri === focus) ?? next[next.length - 1];
     if (fallback) {
       void loadFile(fallback);
       return;
@@ -535,6 +544,47 @@ export function EditorShell() {
     setSelectedUri(null);
     setLang('plaintext');
     setDirty(false);
+  };
+  const closeTab = (uri: string) => closeTabs([uri]);
+
+  // One confirm lists every tab with unsaved edits; Keep Open tabs stay.
+  const closeMany = (uri: string, mode: CloseMode) => {
+    const uris = tabsToClose(tabs, pinned, uri, mode);
+    const dirtyNames = dirtyNamesAmong(tabs, uris, (u) => (u === selectedUri ? dirty : !!dirtyBuffers[u]));
+    closeAfterConfirm(
+      uris,
+      dirtyNames,
+      () => closeTabs(uris, uri),
+      (message, onDiscard) =>
+        Alert.alert('Discard changes?', message, [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Discard', style: 'destructive', onPress: onDiscard },
+        ]),
+    );
+  };
+
+  const revealTab = async (uri: string) => {
+    const identity = getWorkspaceIdentity();
+    let rel: string | null = null;
+    try {
+      rel = identity ? relativeToWorkspace(identity, uri) : null;
+    } catch {
+      rel = null;
+    }
+    if (!rel) {
+      setStatus('Not in the workspace');
+      return;
+    }
+    try {
+      const { dirs, target } = await revealAncestors(entries, rel.split('/'), list);
+      setChildrenByUri((prev) => ({ ...prev, ...Object.fromEntries(dirs.map((d) => [d.uri, d.kids])) }));
+      dirs.forEach((d) => setExpanded(d.uri, true));
+      setActiveActivity('explorer');
+      setSidebarOpen(true);
+      setRevealUri(target?.uri ?? null);
+    } catch (err) {
+      setError(formatFileError(err));
+    }
   };
 
   const onOpenDir = async (entry: FileEntryDTO) => {
@@ -879,7 +929,7 @@ export function EditorShell() {
   });
 
   const overlayOpen =
-    paletteOpen || quickOpen || menuOpen || !!nameKind || settings.settingsOpen || settings.licensesOpen || commands.overlayOpen;
+    paletteOpen || quickOpen || menuOpen || statusItemsOpen || !!nameKind || settings.settingsOpen || settings.licensesOpen || commands.overlayOpen;
   // A Modal consumes its own Back without reaching this handler: the next exit needs a fresh toast.
   useEffect(() => {
     if (overlayOpen) {
@@ -1036,6 +1086,8 @@ export function EditorShell() {
       }}
       debugStopped={debugStopped}
       breakLines={breakLines}
+      revealUri={revealUri}
+      onRevealed={() => setRevealUri(null)}
       onNew={(kind) => {
         setNameKind(kind);
         setNameValue('');
@@ -1101,6 +1153,7 @@ export function EditorShell() {
           dirty={dirty}
           dirtyBuffers={dirtyBuffers}
           stale={stale}
+          pinned={pinned}
           error={error}
           toasts={toasts}
           onDismissToast={dismissToast}
@@ -1115,6 +1168,11 @@ export function EditorShell() {
           onCloseView={openViews.close}
           onOpenTab={(tab) => onOpenFile({ ...tab, type: 'file' })}
           onCloseTab={(uri, isDirty) => confirmIfDirty(() => closeTab(uri), isDirty)}
+          onCloseOthers={(uri) => closeMany(uri, 'others')}
+          onCloseToRight={(uri) => closeMany(uri, 'right')}
+          onTogglePin={(uri) => editorTabs().togglePin(uri)}
+          onCopyPath={(uri) => setStatus(copyTabPath(uri, getWorkspaceIdentity(), relativeToWorkspace, clipboard))}
+          onRevealTab={(uri) => void revealTab(uri)}
           onKeepEdits={(uri) => void onKeepEdits(uri)}
           onReloadFromDisk={onReloadFromDisk}
           onWelcomeOpenFile={() => {
@@ -1188,6 +1246,7 @@ export function EditorShell() {
           fontSize={fontSize}
           lang={lang}
           branch={scm.branch}
+          onCommand={(id) => void executeCommand(id)}
         />
         {landscape ? null : <EdgeSwipe enabled={!layout.sidebarOpen} panelExtent={layout.panelOpen ? panelHeight + 14 : 0} onOpen={() => setSidebarOpen(true)} />}
         {landscape ? null : (
@@ -1253,6 +1312,7 @@ export function EditorShell() {
         }}
         onGoToFile={() => void openQuickOpen()}
         onSettings={() => settings.openSettings()}
+        onStatusItems={() => setStatusItemsOpen(true)}
         onGoToLine={() => {
           setNameKind('goto');
           setNameValue(String(line));
@@ -1297,6 +1357,7 @@ export function EditorShell() {
       <UpdateDialog autoReady={launchCardsDone} />
       <SettingsView {...settings.settingsProps} />
       <LicensesDialog {...settings.licensesProps} />
+      <StatusItemsDialog visible={statusItemsOpen} onClose={() => setStatusItemsOpen(false)} />
       <VsixDialog {...commands.vsixProps} />
       <TaskDialog {...commands.taskProps} />
       <SymbolDialog {...commands.symbolProps} />

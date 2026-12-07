@@ -133,3 +133,38 @@ test('collapseExpanded clears folder keys', () => {
   useWorkspaceStore.getState().collapseExpanded();
   expect(useWorkspaceStore.getState().expanded).toEqual({});
 });
+
+describe('reveal', () => {
+  const NESTED: FileEntryDTO = {uri: 'file:///p/src/a.ts', name: 'a.ts', type: 'file'};
+  const rowRef = (tree: ReactTestRenderer.ReactTestRenderer, label: string) =>
+    tree.root.findByProps({accessibilityLabel: label}).props.ref;
+
+  test('only the revealed nested row hands its node to onReveal', () => {
+    const onReveal = jest.fn();
+    const tree = render(
+      <FileTree
+        entries={[DIR, FILE]}
+        expanded={{[DIR.uri]: true}}
+        childrenByUri={{[DIR.uri]: [NESTED]}}
+        onOpenFile={jest.fn()}
+        onOpenDir={jest.fn()}
+        revealUri={NESTED.uri}
+        onReveal={onReveal}
+      />,
+    );
+    expect(rowRef(tree, 'src')).toBeUndefined();
+    expect(rowRef(tree, 'readme.md')).toBeUndefined();
+    expect(rowRef(tree, 'a.ts')).toEqual(expect.any(Function));
+    expect(onReveal).toHaveBeenCalledTimes(1);
+    onReveal.mockClear();
+    rowRef(tree, 'a.ts')(null);
+    expect(onReveal).not.toHaveBeenCalled();
+  });
+
+  test('without a reveal uri no row has a ref', () => {
+    const tree = render(
+      <FileTree entries={[DIR, FILE]} expanded={{}} childrenByUri={{}} onOpenFile={jest.fn()} onOpenDir={jest.fn()} onReveal={jest.fn()} />,
+    );
+    expect(rowRef(tree, 'src')).toBeUndefined();
+  });
+});
