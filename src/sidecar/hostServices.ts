@@ -19,6 +19,7 @@ import {Emitter} from '../../vendor/vscode/src/vs/base/common/event.js';
 import Severity from '../../vendor/vscode/src/vs/base/common/severity.js';
 import type {IAction} from '../../vendor/vscode/src/vs/base/common/actions.js';
 import type {IPrompt} from '../../vendor/vscode/src/vs/platform/dialogs/common/dialogs.js';
+import type {MainThreadMessageServiceShape} from '../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol.js';
 import type {INotification} from '../../vendor/vscode/src/vs/platform/notification/common/notification.js';
 import type {IProgress, IProgressOptions, IProgressStep} from '../../vendor/vscode/src/vs/platform/progress/common/progress.js';
 
@@ -126,18 +127,44 @@ export class NotificationAdapter {
   removeFilter(): void {}
 }
 
-/** Only what MainThreadMessageService calls: a modal prompt. The vendor class does not pass the source. */
+/** Only what MainThreadMessageService calls: a modal prompt. The vendor class does not pass the source: see ModalSourceMessages. */
 export class DialogAdapter {
   declare readonly _serviceBrand: undefined;
+  private source: {id?: string; label?: string} = {};
 
   constructor(private readonly ask: Ask) {}
 
+  /** `prompt` reads the source before its first await, so a synchronous `run` that calls it cannot mix up two overlapping modals. */
+  withSource<T>(source: {id?: string; label?: string}, run: () => T): T {
+    this.source = source;
+    try {
+      return run();
+    } finally {
+      this.source = {};
+    }
+  }
+
   async prompt<T>(prompt: IPrompt<T>): Promise<{result?: T}> {
+    const source = this.source;
     const buttons = prompt.buttons ?? [];
     const items = buttons.map(b => ({title: b.label, handle: b.run({checkboxChecked: false}) as unknown as number}));
-    const handle = await showMessage(this.ask, prompt.type as number, prompt.message, prompt.detail, {}, items);
+    const handle = await showMessage(this.ask, prompt.type as number, prompt.message, prompt.detail, source, items);
     const chosen = buttons.find((_, i) => items[i].handle === handle);
     return {result: await (chosen ?? prompt.cancelButton as {run: (r: unknown) => T} | undefined)?.run({checkboxChecked: false})};
+  }
+}
+
+/** The vendor MainThreadMessageService calls the dialog for a modal message with no sender: hand it the extension from `options.source`. */
+export class ModalSourceMessages implements MainThreadMessageServiceShape {
+  constructor(private readonly inner: MainThreadMessageServiceShape, private readonly dialog: DialogAdapter) {}
+
+  $showMessage(...args: Parameters<MainThreadMessageServiceShape['$showMessage']>) {
+    const source = args[2].source;
+    return this.dialog.withSource({id: source?.identifier.value, label: source?.label}, () => this.inner.$showMessage(...args));
+  }
+
+  dispose() {
+    this.inner.dispose();
   }
 }
 

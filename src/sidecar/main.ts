@@ -65,6 +65,7 @@ import {MainThreadFileSystemEventService} from '../../vendor/vscode/src/vs/workb
 import {MainThreadMessageService} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadMessageService.js';
 import {MainThreadProgress} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadProgress.js';
 import {createActors, type FallbackHit} from './mainThread.js';
+import {ModalSourceMessages} from './hostServices.js';
 import {MainThreadQuickOpen} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadQuickOpen.js';
 import {HostSchemeGuardFileSystem} from './fileSystem.js';
 import {searchHandlers} from './search.js';
@@ -201,7 +202,7 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
   adopt(MainContext.MainThreadSecretState, state.instantiation.createInstance(MainThreadSecretState, r as never));
   adopt(MainContext.MainThreadBulkEdits, state.instantiation.createInstance(MainThreadBulkEdits, r as never));
   adopt(MainContext.MainThreadCommands, state.instantiation.createInstance(MainThreadCommands, r as never));
-  adopt(MainContext.MainThreadMessageService, state.instantiation.createInstance(MainThreadMessageService, r as never));
+  adopt(MainContext.MainThreadMessageService, new ModalSourceMessages(state.instantiation.createInstance(MainThreadMessageService, r as never), state.dialog));
   adopt(MainContext.MainThreadProgress, state.instantiation.createInstance(MainThreadProgress, r as never));
   adopt(MainContext.MainThreadQuickOpen, state.instantiation.createInstance(MainThreadQuickOpen, r as never));
   // The vendor class sends $initializeConfiguration itself and $acceptConfigurationChanged on every change.

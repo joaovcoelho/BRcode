@@ -379,6 +379,7 @@ export function createServices({stateDir, posixRoot, ask, log, activateByEvent =
     logService,
   );
   const quickInput = new QuickInputAdapter(ask, callerOf(extensionName), log);
+  const dialog = new DialogAdapter(ask);
   const services = new ServiceCollection(
     [IStorageService, storage],
     [ILogService, logService],
@@ -389,7 +390,7 @@ export function createServices({stateDir, posixRoot, ask, log, activateByEvent =
     [IExtensionService, new ExtensionServiceAdapter(activateByEvent)],
     [ICommandService, new SyncDescriptor(CommandService)],
     [INotificationService, new NotificationAdapter(ask)],
-    [IDialogService, new DialogAdapter(ask)],
+    [IDialogService, dialog],
     [IProgressService, new ProgressAdapter(ask)],
     [IExtensionStorageService, new SyncDescriptor(ExtensionStorageService)],
     [IConfigurationService, configuration],
@@ -431,5 +432,5 @@ export function createServices({stateDir, posixRoot, ask, log, activateByEvent =
   services.set(ITextModelService, textFiles as never);
   services.set(ITextFileService, textFiles as never);
   configuration.setEditing(instantiation.createInstance(ConfigurationEditing, null));
-  return {instantiation, storage, configuration, quickInput};
+  return {instantiation, storage, configuration, quickInput, dialog};
 }
