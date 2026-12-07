@@ -20,8 +20,6 @@ export type ConfigFs = {
   read(path: string): string | null;
   write(path: string, contents: string): void | Promise<void>;
   mkdir(path: string): void;
-  /** Re-reads a path whose file changed outside this service. */
-  reload?(path: string): Promise<void>;
 };
 
 export type AsyncTextIo = {
@@ -88,12 +86,6 @@ export async function posixConfigFs(io: AsyncTextIo, paths: string[]): Promise<C
       return io.write(path, contents);
     },
     mkdir: () => {},
-    reload: async path => {
-      const text = await io.read(path).catch(() => null);
-      if (text != null) {
-        files.set(path, text);
-      }
-    },
   };
 }
 
@@ -193,8 +185,18 @@ export class ConfigurationService implements IConfigurationService {
     return this.userSettingsPath();
   }
 
-  async reloadUserSettings(): Promise<void> {
-    await this.fs.reload?.(this.userSettingsPath());
+  readUserSettingsText(): string {
+    return this.fs.read(this.userSettingsPath()) ?? '';
+  }
+
+  /** Raw text, as the settings.json editor saves it; the fs cache takes it, so the next read sees it. */
+  async writeUserSettingsText(text: string): Promise<void> {
+    const file = this.userSettingsPath();
+    if (!file) {
+      throw new Error('no user settings file');
+    }
+    this.fs.mkdir(dirname(file));
+    await this.fs.write(file, text);
   }
 
   private userSettingsPath(): string {
@@ -263,8 +265,16 @@ export function userSettingsFile(): string {
   return configurationService()?.userSettingsFile() ?? '';
 }
 
-export async function reloadUserSettings(): Promise<void> {
-  await configurationService()?.reloadUserSettings();
+export function readUserSettingsText(): string {
+  return configurationService()?.readUserSettingsText() ?? '';
+}
+
+export async function writeUserSettingsText(text: string): Promise<void> {
+  const service = configurationService();
+  if (!service) {
+    throw new Error('no user settings file');
+  }
+  await service.writeUserSettingsText(text);
 }
 
 export function registerConfiguration(init?: ConfigurationInit): void {

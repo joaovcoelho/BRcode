@@ -6,6 +6,7 @@
 
 import { bootServices, disposeServices, getServices } from '../../core';
 import { FileError, IFileService, registerFiles } from '../../core/files';
+import { memoryFs, registerConfiguration } from '../../core/configuration';
 import { registerWorkspace } from '../../core/workspace';
 import { registerWorkingCopy } from '../../core/workingCopy';
 import { closeFolder, openFolder } from '../workspace';
@@ -130,6 +131,18 @@ describe('working copy', () => {
     await expect(saveActive({ uri: outside, text: 'x' })).rejects.toThrow(/outside the workspace/);
     expect(spy).not.toHaveBeenCalled();
     expect(isDirty(outside)).toBe(true);
+  });
+
+  test('the user settings file saves through the configuration, never the file service', async () => {
+    const files = new Map<string, string>();
+    registerConfiguration({ fs: memoryFs(files), userDataPath: '/data/user', posixRoot: '' });
+    const spy = jest.spyOn(getServices().get(IFileService), 'write');
+    const uri = 'file:///data/user/user-settings.json';
+    markDirty(uri, true);
+    await expect(saveActive({ uri, text: '{"editor":{"tabSize":2}}' })).resolves.toEqual({ ok: true });
+    expect(files.get('/data/user/user-settings.json')).toBe('{"editor":{"tabSize":2}}');
+    expect(spy).not.toHaveBeenCalled();
+    expect(isDirty(uri)).toBe(false);
   });
 
   test('a SAF file inside the open folder still saves through the mirror', async () => {

@@ -73,7 +73,7 @@ import {
   toLayoutDTO,
   useKeyboardInset,
 } from './layout';
-import { onConfigurationChange, userSettingsUri } from '../host/configuration';
+import { isUserSettingsUri, onConfigurationChange, readUserSettings, userSettingsUri } from '../host/configuration';
 import { monacoOptionsFor } from './layout/monacoOptions';
 import { useLayoutMode } from './layout/policy';
 import { Drawer } from './overlays/Drawer';
@@ -382,7 +382,8 @@ export function EditorShell() {
     setDiffName(null); // the page drops its diff on the next load
     try {
       const buffered = editorTabs().dirty[entry.uri];
-      const loaded = buffered ?? (await read(entry.uri));
+      const loaded =
+        buffered ?? (isUserSettingsUri(entry.uri) ? { text: readUserSettings() } : await read(entry.uri));
       if (!buffered) {
         void baseStat(entry.uri).then((base) => editorTabs().setBase(entry.uri, base));
       }

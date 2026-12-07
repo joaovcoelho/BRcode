@@ -18,7 +18,7 @@ import {
 import {openExternal} from './app';
 import {authConsent, authContinue, authDeviceCode} from './auth';
 import {clipboardRead, clipboardWrite} from './clipboard';
-import {storageGet, storageSet} from './configuration';
+import {isUserSettingsUri, storageGet, storageSet} from './configuration';
 import {handleWebviewEvent, resetExtWebviews} from './extWebviews';
 import {handleTreeViewEvent, resetTreeViews} from './extTreeViews';
 import {setMarkers} from './markers';
@@ -142,7 +142,9 @@ export function invokeMainThread(name: string, args?: unknown): Promise<unknown>
 }
 
 export function syncExtHostDocument(uri: string, text: string, versionId: number): void {
-  getServices().get(IExtHostService).syncDocument(uri, text, versionId);
+  if (!isUserSettingsUri(uri)) {
+    getServices().get(IExtHostService).syncDocument(uri, text, versionId);
+  }
 }
 
 export function sendEditorEvent(event: {type: string} & Record<string, unknown>): void {

@@ -4,11 +4,12 @@
  * See LICENSE file in the project root for details.
  */
 
-import {asFileUri} from '../core/files';
+import {asFileUri, toAbs} from '../core/files';
 import {getServices} from '../core/instantiation';
 import {
   contributeConfigurationDefaults as contributeCoreDefaults,
-  reloadUserSettings as reloadCoreUserSettings,
+  readUserSettingsText as readCoreUserSettings,
+  writeUserSettingsText as writeCoreUserSettings,
   userSettingsFile,
   IConfigurationService,
   type ConfigScope,
@@ -44,9 +45,26 @@ export function userSettingsUri(): string {
   return file ? asFileUri(file) : '';
 }
 
-/** The user settings file was edited as a document: re-read it and tell the listeners. */
-export async function reloadUserSettings(): Promise<void> {
-  await reloadCoreUserSettings();
+export function isUserSettingsUri(uri: string): boolean {
+  const file = userSettingsFile();
+  return file !== '' && toAbs(uri) === file;
+}
+
+/** The sidecar must never see this file (API keys, terminal env): its requests and document events stop here. */
+export function refuseUserSettings(uri: string): void {
+  if (isUserSettingsUri(uri)) {
+    throw new Error('user settings are not available to extensions');
+  }
+}
+
+/** App-only open path of "Edit in settings.json": exactly this file, never through FileService. */
+export function readUserSettings(): string {
+  return readCoreUserSettings();
+}
+
+/** Saves the settings.json editor text and tells the listeners, as an update does. */
+export async function writeUserSettings(text: string): Promise<void> {
+  await writeCoreUserSettings(text);
   listeners.forEach(listener => listener());
 }
 

@@ -18,6 +18,8 @@ jest.mock('../workingCopy', () => ({
 }));
 jest.mock('../workspace', () => ({toFileUri: (uri: string) => uri.replace('content://tree', 'file:///w')}));
 
+import {bootServices, disposeServices} from '../../core';
+import {memoryFs, registerConfiguration} from '../../core/configuration';
 import {setEditorBridge, type EditorBridge} from '../../services/editorBridge';
 import {useEditorTabs} from '../../ui/useEditorTabs';
 import {
@@ -219,5 +221,42 @@ describe('events to the sidecar', () => {
     stop();
     tabs().close(B);
     expect(sent.mock.calls.map(c => c[0])).toEqual([{type: 'documentClosed', uri: FILE_A}]);
+  });
+});
+
+describe('the user settings file stays hidden from the sidecar', () => {
+  const SETTINGS = '/data/user/user-settings.json';
+  const SETTINGS_URI = `file://${SETTINGS}`;
+
+  beforeEach(() => {
+    bootServices();
+    registerConfiguration({fs: memoryFs(), userDataPath: '/data/user', posixRoot: ''});
+    tabs().open({uri: SETTINGS_URI, name: 'settings.json'});
+    active = SETTINGS_URI;
+  });
+
+  afterEach(() => disposeServices());
+
+  test('every request that names it is refused, with its tab open', async () => {
+    const edits = [{range: range(1, 1, 1, 1), text: 'x'}];
+    await expect(showDocumentRequest({uri: SETTINGS_URI})).rejects.toThrow('not available to extensions');
+    await expect(applyEditsRequest({uri: SETTINGS_URI, edits})).rejects.toThrow('not available to extensions');
+    await expect(setSelectionRequest({uri: SETTINGS_URI, selection: range(1, 1, 1, 1)})).rejects.toThrow(
+      'not available to extensions',
+    );
+    await expect(saveDocumentRequest({uri: SETTINGS_URI})).rejects.toThrow('not available to extensions');
+    expect(executeCommand).not.toHaveBeenCalled();
+    expect(bridge.applyEdits).not.toHaveBeenCalled();
+    expect(bridge.saveActive).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  test('its tab sends no editor, dirty, saved or closed event', () => {
+    const stop = watchEditorTabs();
+    publishEditor({uri: SETTINGS_URI, selection: range(1, 1, 1, 1)}, true);
+    publishDirty(SETTINGS_URI, true);
+    tabs().close(SETTINGS_URI);
+    stop();
+    expect(sent.mock.calls.map(c => c[0])).toEqual([{type: 'editor', uri: null, selection: range(1, 1, 1, 1)}]);
   });
 });

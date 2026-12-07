@@ -11,6 +11,7 @@ import {getEditorBridge} from '../services/editorBridge';
 import {useEditorTabs} from '../ui/useEditorTabs';
 import {parseRange, type RangeDTO, type TextEditDTO} from '../ui/monaco/protocol';
 import {executeCommand} from './commands';
+import {isUserSettingsUri, refuseUserSettings} from './configuration';
 import {sendEditorEvent} from './extHost';
 import {read} from './files';
 import {baseStat} from './hotExit';
@@ -26,7 +27,8 @@ let pending: EditorEvent | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
 const sentDirty = new Map<string, boolean>();
 
-const wireUri = (uri: string | null) => (uri && !isUntitled(uri) ? toFileUri(uri) : null);
+const wireUri = (uri: string | null) =>
+  uri && !isUntitled(uri) && !isUserSettingsUri(uri) ? toFileUri(uri) : null;
 
 function flushEditor(): void {
   clearTimeout(timer);
@@ -98,6 +100,7 @@ function parseUri(args: unknown): string {
   if (typeof uri !== 'string' || !uri.startsWith('file://')) {
     throw new Error('bad uri');
   }
+  refuseUserSettings(uri);
   return uri;
 }
 
