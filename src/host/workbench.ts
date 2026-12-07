@@ -8,6 +8,7 @@
 
 import {openExternal} from './app';
 import {executeCommand, setContext, type Json} from './commands';
+import {refuseUserSettings} from './configuration';
 import {RESTART_EXT_HOST_COMMAND_ID} from './extHost';
 
 export const OPEN_FILE_COMMAND_ID = 'brcode.openFile';
@@ -22,6 +23,7 @@ async function openUri(uri: unknown, columnAndOptions: unknown): Promise<void> {
   if (/^https?:/i.test(text)) {
     await openExternal(text);
   } else if (/^file:/i.test(text)) {
+    refuseUserSettings(text);
     const line = Number((columnAndOptions as Array<{selection?: {startLineNumber?: number}} | undefined> | undefined)?.[1]?.selection?.startLineNumber);
     await executeCommand(OPEN_FILE_COMMAND_ID, [text, line > 0 ? line : 0]);
   }

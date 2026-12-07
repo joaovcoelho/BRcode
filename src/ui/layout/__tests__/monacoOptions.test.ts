@@ -4,9 +4,25 @@
  * See LICENSE file in the project root for details.
  */
 
-import {monacoOptionsFor} from '../monacoOptions';
+import {monacoOptionsFor, wordWrapSetting, wrapStateFor} from '../monacoOptions';
 
 const unset = () => null;
+
+describe('toolbar wrap state follows editor.wordWrap', () => {
+  test('unset or empty reads as no setting and wraps by default', () => {
+    expect(wordWrapSetting(unset)).toBeUndefined();
+    expect(wordWrapSetting(() => '')).toBeUndefined();
+    expect(wrapStateFor(undefined)).toBe(true);
+  });
+
+  test('off turns it off, every other value wraps', () => {
+    expect(wordWrapSetting(() => 'off')).toBe('off');
+    expect(wrapStateFor('off')).toBe(false);
+    for (const value of ['on', 'wordWrapColumn', 'bounded']) {
+      expect(wrapStateFor(value)).toBe(true);
+    }
+  });
+});
 
 describe('monacoOptionsFor', () => {
   test('agent mode: no minimap, narrow gutter, glyph margin kept for breakpoints, no scroll past the end', () => {
@@ -48,3 +64,24 @@ describe('monacoOptionsFor', () => {
     expect(monacoOptionsFor('agent', user)).toMatchObject({glyphMargin: true});
   });
 });
+
+test('font, wrap, line number and tab size settings pass through; wrong types and empty strings do not', () => {
+  const user = (key: string) =>
+    ({
+      'editor.fontFamily': 'Fira Code',
+      'editor.wordWrap': 'bounded',
+      'editor.lineNumbers': 'relative',
+      'editor.tabSize': 2,
+    })[key];
+  expect(monacoOptionsFor('code', user)).toMatchObject({
+    fontFamily: 'Fira Code',
+    wordWrap: 'bounded',
+    lineNumbers: 'relative',
+    tabSize: 2,
+  });
+  const bad = (key: string) => ({'editor.fontFamily': '', 'editor.tabSize': '4'})[key];
+  const options = monacoOptionsFor('code', bad);
+  expect(options).not.toHaveProperty('fontFamily');
+  expect(options).not.toHaveProperty('tabSize');
+});
+

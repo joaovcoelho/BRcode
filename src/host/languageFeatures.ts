@@ -7,12 +7,15 @@
 import {asFileUri, toAbs} from '../core/files';
 import {getPublishedIdentity} from '../core/workspace';
 import type {CompletionDTO, DecorationDTO, FeatureArgs, FeatureName, ProviderDTO} from '../ui/monaco/protocol';
+import {isUserSettingsUri} from './configuration';
 import {invokeMainThread} from './extHost';
 
 export type DefinitionHit = {line: number; uri?: string};
 
 /** 1-based editor position; `text`/`versionId` flush the buffer before the request (KTD9). */
 export type FeaturePosition = {line: number; column: number; uri?: string; text?: string; versionId?: number};
+
+const isHidden = (uri?: string): boolean => !!uri && isUserSettingsUri(uri);
 
 // The extension host only sees the POSIX mirror: SAF uris map to their file:// twin.
 function forHost<T extends {uri?: string}>(position?: T): T | undefined {
@@ -61,6 +64,9 @@ export function onDecorationsChanged(listener: (items: DecorationDTO[]) => void)
 
 /** Formatting, rename and signature help requests from the page; null when nothing answers. */
 export async function requestFeature(name: FeatureName, args: FeatureArgs): Promise<unknown> {
+  if (isHidden(args.uri)) {
+    return null;
+  }
   try {
     return (await invokeMainThread(name, forHost(args))) ?? null;
   } catch {
@@ -80,6 +86,9 @@ export async function workspaceSymbols(query: string): Promise<WorkspaceSymbolHi
 }
 
 export async function completeItems(position?: FeaturePosition): Promise<CompletionDTO[]> {
+  if (isHidden(position?.uri)) {
+    return [];
+  }
   let ehItems: CompletionDTO[] = [];
   try {
     ehItems = mapCompletions(await invokeMainThread('provideCompletionItems', forHost(position)));
@@ -91,6 +100,9 @@ export async function completeItems(position?: FeaturePosition): Promise<Complet
 }
 
 export async function hoverAt(position?: FeaturePosition): Promise<string> {
+  if (isHidden(position?.uri)) {
+    return '';
+  }
   try {
     return mapHover(await invokeMainThread('provideHover', forHost(position)));
   } catch {
@@ -99,6 +111,9 @@ export async function hoverAt(position?: FeaturePosition): Promise<string> {
 }
 
 export async function definitionAt(position?: FeaturePosition): Promise<DefinitionHit | undefined> {
+  if (isHidden(position?.uri)) {
+    return undefined;
+  }
   try {
     const asked = forHost(position);
     const hit = mapDefinition(await invokeMainThread('provideDefinition', asked));
