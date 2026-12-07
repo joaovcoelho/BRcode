@@ -4,7 +4,8 @@
  * See LICENSE file in the project root for details.
  */
 
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useRef } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, type HostInstance, type ScrollViewInstance } from 'react-native';
 import type { DebugStoppedDTO } from '../../host/debug';
 import type { FileEntryDTO } from '../../host/files';
 import type { ScmChangeDTO, ScmStateDTO } from '../../host/scm';
@@ -44,6 +45,9 @@ type Props = {
   search: SearchPaneState;
   debugStopped: DebugStoppedDTO | undefined;
   breakLines: number[];
+  /** Explorer row to scroll to; `onRevealed` clears it. */
+  revealUri: string | null;
+  onRevealed: () => void;
   onNew: (kind: 'file' | 'folder') => void;
   onRefresh: () => void;
   onCollapse: () => void;
@@ -69,6 +73,8 @@ export function SidebarPane({
   search,
   debugStopped,
   breakLines,
+  revealUri,
+  onRevealed,
   onNew,
   onRefresh,
   onCollapse,
@@ -80,6 +86,24 @@ export function SidebarPane({
   onShowExtensions,
   onStatus,
 }: Props) {
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const contentRef = useRef<HostInstance>(null);
+  // A child ref attaches before its parent's, so the content view is only set on the next frame.
+  const scrollToRow = (row: HostInstance) =>
+    requestAnimationFrame(() => {
+      if (!contentRef.current) {
+        onRevealed();
+        return;
+      }
+      row.measureLayout(
+        contentRef.current,
+        (_x, y) => {
+          scrollRef.current?.scrollTo({ y: Math.max(0, y - 44), animated: true });
+          onRevealed();
+        },
+        onRevealed,
+      );
+    });
   return (
     <View
       testID="part-sidebar"
@@ -110,14 +134,18 @@ export function SidebarPane({
         </Pressable>
       </View>
       {activeActivity === 'explorer' ? (
-        <ScrollView>
-          <FileTree
-            entries={entries}
-            expanded={expanded}
-            childrenByUri={childrenByUri}
-            onOpenFile={onOpenFile}
-            onOpenDir={onOpenDir}
-          />
+        <ScrollView ref={scrollRef}>
+          <View ref={contentRef}>
+            <FileTree
+              entries={entries}
+              expanded={expanded}
+              childrenByUri={childrenByUri}
+              onOpenFile={onOpenFile}
+              onOpenDir={onOpenDir}
+              revealUri={revealUri}
+              onReveal={scrollToRow}
+            />
+          </View>
         </ScrollView>
       ) : activeActivity === 'scm' ? (
         <ScmView scm={scm} onOpenDiff={onOpenDiff} onStatus={onStatus} />

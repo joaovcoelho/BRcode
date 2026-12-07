@@ -121,4 +121,30 @@ describe('useEditorTabs', () => {
       expect(isStale(tabs().dirty[A], onDisk)).toBe(false);
     });
   });
+
+  describe('Keep Open', () => {
+    beforeEach(() => {
+      tabs().restore('ws1', null, []);
+      tabs().open({uri: A, name: 'a.ts'});
+      tabs().open({uri: B, name: 'b.ts'});
+    });
+
+    test('togglePin pins and unpins a tab', () => {
+      tabs().togglePin(A);
+      expect(tabs().pinned).toEqual({[A]: true});
+      tabs().togglePin(A);
+      expect(tabs().pinned).toEqual({});
+    });
+
+    test('closing, renaming and restoring keep the pin set in step', () => {
+      tabs().togglePin(A);
+      tabs().togglePin(B);
+      tabs().rename(A, {uri: 'content://tree/demo/document/c.ts', name: 'c.ts'});
+      expect(Object.keys(tabs().pinned).sort()).toEqual([B, 'content://tree/demo/document/c.ts'].sort());
+      tabs().close(B);
+      expect(tabs().pinned).toEqual({'content://tree/demo/document/c.ts': true});
+      tabs().restore('ws1', null, []);
+      expect(tabs().pinned).toEqual({});
+    });
+  });
 });
