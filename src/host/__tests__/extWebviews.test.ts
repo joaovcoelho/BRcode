@@ -145,6 +145,8 @@ describe('webviewRoots', () => {
   });
 
   test('uses file localResourceRoots and drops other schemes', () => {
+    (listExtensions as jest.Mock).mockReturnValue([{id: 'pub.ext', location: 'file:///data/ext'}]);
+    (getPublishedIdentity as jest.Mock).mockReturnValue(null);
     const roots = webviewRoots(
       dto({
         localResourceRoots: [
@@ -163,6 +165,22 @@ describe('webviewRoots', () => {
     ]);
     (getPublishedIdentity as jest.Mock).mockReturnValue({posixRoot: 'file:///data/ws'});
     expect(webviewRoots(dto())).toEqual(['/data/extensions/pub-1', '/data/ws']);
+  });
+
+  test('drops roots outside the extension folders and the workspace, such as the user settings folder', () => {
+    (listExtensions as jest.Mock).mockReturnValue([{id: 'pub.ext', location: 'file:///data/extensions/pub-1'}]);
+    (getPublishedIdentity as jest.Mock).mockReturnValue({posixRoot: 'file:///data/ws'});
+    const roots = webviewRoots(
+      dto({
+        localResourceRoots: [
+          {scheme: 'file', path: '/data/files/user'},
+          {scheme: 'file', path: '/data/extensions/pub-1/../../files/user'},
+          {scheme: 'file', path: '/data/extensions/pub-1/media'},
+          {scheme: 'file', path: '/data/ws'},
+        ],
+      }),
+    );
+    expect(roots).toEqual(['/data/extensions/pub-1/media', '/data/ws']);
   });
 
   test('drops what is missing', () => {

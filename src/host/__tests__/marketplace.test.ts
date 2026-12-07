@@ -32,8 +32,10 @@ import {
   REGISTRY_KEY,
   checkUpdates,
   getMarketplaceDetail,
+  muslBuildVersion,
   installFromMarketplace,
   marketplaceConsent,
+  pickPlatform,
   registerMarketplace,
   registryUrl,
   searchMarketplace,
@@ -330,6 +332,101 @@ test('a VSIX whose manifest id differs from the chosen one is refused after the 
   expect(modes).toEqual(['download', 'install', 'remove']);
   expect(fs.readdirSync(EXT_DIR)).toEqual([]);
   expect(listExtensions()).toEqual([]);
+});
+
+describe('pickPlatform', () => {
+  const ext = (targetPlatform: string, others: string[]) => ({
+    version: '1.0.0',
+    targetPlatform,
+    allTargetPlatformVersions: [
+      {version: '1.0.0', targetPlatforms: [targetPlatform, ...others]},
+      {version: '0.9.0', targetPlatforms: ['alpine-arm64']},
+    ],
+  });
+
+  test('alpine-arm64 wins over universal and linux-arm64', () => {
+    expect(pickPlatform(ext('linux-arm64', ['alpine-arm64', 'universal']))).toEqual({platform: 'alpine-arm64', separate: true});
+    expect(pickPlatform(ext('alpine-arm64', ['linux-arm64']))).toEqual({platform: 'alpine-arm64', separate: false});
+  });
+
+  test('without alpine, universal is taken, also when the default download is another platform', () => {
+    expect(pickPlatform(ext('universal', []))).toEqual({platform: 'universal', separate: false});
+    expect(pickPlatform(ext('linux-arm64', ['universal']))).toEqual({platform: 'universal', separate: true});
+    expect(pickPlatform({version: '1.0.0'})).toEqual({platform: 'universal', separate: false});
+  });
+
+  test('with only linux-arm64 the default download stays and names its platform; an older alpine build does not count', () => {
+    expect(pickPlatform(ext('linux-arm64', ['linux-x64']))).toEqual({platform: 'linux-arm64', separate: false});
+  });
+
+  test('a web build is never picked: it has no node main', () => {
+    const picked = pickPlatform({version: '1.0.0', targetPlatform: 'linux-arm64', downloads: {web: 'w', 'linux-arm64': 'l'}});
+    expect(picked).toEqual({platform: 'linux-arm64', separate: false});
+  });
+
+  test('the downloads map counts as well', () => {
+    expect(pickPlatform({targetPlatform: 'linux-arm64', downloads: {'linux-arm64': 'u', 'alpine-arm64': 'v'}}).platform).toBe('alpine-arm64');
+  });
+});
+
+test('an extension with an alpine-arm64 build installs that file, not the default one', async () => {
+  await allow();
+  fetchMock.mockImplementationOnce(async () =>
+    respond({
+      ...fixtureMeta('brcode.brcode-other', false),
+      targetPlatform: 'linux-arm64',
+      files: {download: `${DL}/missing.vsix`, sha256: `${REG}/sha/missing`},
+      allTargetPlatformVersions: [{version: '0.0.1', targetPlatforms: ['linux-arm64', 'alpine-arm64']}],
+    }),
+  );
+  fetchMock.mockImplementationOnce(async () => respond(fixtureMeta('brcode.brcode-snippets', false)));
+  await installFromMarketplace('brcode.brcode-snippets');
+  expect(fetchMock.mock.calls.map(c => String(c[0])).slice(0, 2)).toEqual([
+    `${REG}/api/brcode/brcode-snippets`,
+    `${REG}/api/brcode/brcode-snippets/alpine-arm64`,
+  ]);
+  expect(listExtensions().map(e => e.id)).toEqual(['brcode.brcode-snippets']);
+  expect(listExtensions()[0].targetPlatform).toBe('alpine-arm64');
+});
+
+describe('checkUpdates and the installed platform', () => {
+  const installed = (targetPlatform?: string): ExtensionDTO => ({
+    id: 'esbenp.prettier-vscode',
+    version: '12.3.0',
+    name: 'Prettier',
+    enablement: 'enabled',
+    location: '',
+    targetPlatform,
+  });
+  const latest = (platforms: string[]) =>
+    respond({...PRETTIER, targetPlatform: 'linux-arm64', downloads: Object.fromEntries(['linux-arm64', ...platforms].map(p => [p, 'u']))});
+
+  test('an alpine-arm64 install is not offered an update that has no alpine-arm64 build', async () => {
+    await allow();
+    fetchMock.mockImplementationOnce(async () => latest([]));
+    expect(await checkUpdates([installed('alpine-arm64')])).toEqual({});
+  });
+
+  test('an alpine-arm64 install is offered an update that has an alpine-arm64 build', async () => {
+    await allow();
+    fetchMock.mockImplementationOnce(async () => latest(['alpine-arm64']));
+    expect(await checkUpdates([installed('alpine-arm64')])).toEqual({'esbenp.prettier-vscode': '12.4.0'});
+  });
+
+  test('other installs are offered the update as before', async () => {
+    await allow();
+    fetchMock.mockImplementationOnce(async () => latest([]));
+    expect(await checkUpdates([installed('universal')])).toEqual({'esbenp.prettier-vscode': '12.4.0'});
+    fetchMock.mockImplementationOnce(async () => latest([]));
+    expect(await checkUpdates([installed()])).toEqual({'esbenp.prettier-vscode': '12.4.0'});
+  });
+});
+
+test('muslBuildVersion reads the registry metadata', async () => {
+  await allow();
+  expect(await muslBuildVersion('brcode.brcode-snippets')).toBeNull();
+  fetchMock.mockImplementationOnce(async () => respond({...fixtureMeta('brcode.brcode-snippets', false), targetPlatform: 'linux-arm64', downloads: {'alpine-arm64': 'u'}}));
+  expect(await muslBuildVersion('brcode.brcode-snippets')).toBe('0.0.1');
 });
 
 test('the palette commands change consent at once and notify the view', async () => {

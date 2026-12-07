@@ -36,7 +36,8 @@ export type ConfigurationInit = {
 
 export interface IConfigurationService {
   getConfiguration(section?: string, scope?: ConfigScope): Json;
-  updateConfiguration(key: string, value: Json, scope: ConfigScope): Promise<void>;
+  /** `undefined` removes the key. */
+  updateConfiguration(key: string, value: Json | undefined, scope: ConfigScope): Promise<void>;
   storageGet(key: string, scope: StorageScope): Json | null;
   storageSet(key: string, value: Json, scope: StorageScope): Promise<void>;
 }
@@ -46,10 +47,27 @@ export const IConfigurationService =
 
 const DEFAULTS: {[key: string]: Json} = {
   brcode: {layout: {mode: 'auto'}},
-  editor: {fontSize: 14},
+  editor: {fontSize: 14, tabSize: 4, lineNumbers: 'on', minimap: {enabled: false}},
+  files: {autoSave: 'afterDelay'},
   telemetry: {telemetryLevel: 'off'},
+  terminal: {integrated: {fontSize: 14}},
+  window: {autoDetectColorScheme: true, zoomLevel: 0},
   workbench: {colorTheme: 'Default Dark Modern', tree: {renderIndentGuides: 'always'}},
 };
+
+export const SETTINGS_ERRORS = 'settings.json has errors; not saved';
+
+/** True when the text is empty or a JSON object; the same rule readObject applies. */
+export function isValidSettingsText(text: string): boolean {
+  if (text.trim() === '') {
+    return true;
+  }
+  try {
+    return isObj(JSON.parse(text));
+  } catch {
+    return false;
+  }
+}
 
 export function memoryFs(files: Map<string, string> = new Map()): ConfigFs {
   return {
@@ -141,7 +159,7 @@ export class ConfigurationService implements IConfigurationService {
 
   async updateConfiguration(
     key: string,
-    value: Json,
+    value: Json | undefined,
     scope: ConfigScope,
   ): Promise<void> {
     if (scope === 'default') {
@@ -153,7 +171,7 @@ export class ConfigurationService implements IConfigurationService {
       this.log.warn('skip configuration write: no path for scope');
       return;
     }
-    const layer = this.readObject(file);
+    const layer = this.readObject(file, true);
     setPath(layer, key, value);
     await this.writeJson(file, layer);
   }
@@ -178,6 +196,27 @@ export class ConfigurationService implements IConfigurationService {
     await this.writeJson(file, bag);
   }
 
+  userSettingsFile(): string {
+    return this.userSettingsPath();
+  }
+
+  readUserSettingsText(): string {
+    return this.fs.read(this.userSettingsPath()) ?? '';
+  }
+
+  /** Raw text, as the settings.json editor saves it; the fs cache takes it, so the next read sees it. */
+  async writeUserSettingsText(text: string): Promise<void> {
+    const file = this.userSettingsPath();
+    if (!file) {
+      throw new Error('no user settings file');
+    }
+    if (!isValidSettingsText(text)) {
+      throw new Error(SETTINGS_ERRORS);
+    }
+    this.fs.mkdir(dirname(file));
+    await this.fs.write(file, text);
+  }
+
   private userSettingsPath(): string {
     return this.userDataPath ? join(this.userDataPath, 'user-settings.json') : '';
   }
@@ -193,7 +232,8 @@ export class ConfigurationService implements IConfigurationService {
     return this.posixRoot ? join(this.posixRoot, '.brcode', 'storage.json') : '';
   }
 
-  private readObject(file: string): {[key: string]: Json} {
+  /** Reads as empty when malformed; `strict` throws instead, so a write never replaces a file the user can still repair. */
+  private readObject(file: string, strict = false): {[key: string]: Json} {
     if (!file) {
       return {};
     }
@@ -203,15 +243,17 @@ export class ConfigurationService implements IConfigurationService {
     }
     try {
       const parsed: unknown = JSON.parse(raw);
-      if (!isObj(parsed)) {
-        this.log.warn(`malformed JSON ${file}`);
-        return {};
+      if (isObj(parsed)) {
+        return parsed;
       }
-      return parsed;
     } catch {
-      this.log.warn(`malformed JSON ${file}`);
-      return {};
+      // handled below
     }
+    this.log.warn(`malformed JSON ${file}`);
+    if (strict) {
+      throw new Error(SETTINGS_ERRORS);
+    }
+    return {};
   }
 
   private async writeJson(file: string, value: {[key: string]: Json}): Promise<void> {
@@ -228,6 +270,32 @@ export function contributeConfigurationDefaults(properties: {
       setPath(DEFAULTS, key, spec.default);
     }
   }
+}
+
+function configurationService(): ConfigurationService | undefined {
+  try {
+    const service = getServices().get(IConfigurationService);
+    return service instanceof ConfigurationService ? service : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Absolute path of the file updateConfiguration writes for the user scope; '' without one. */
+export function userSettingsFile(): string {
+  return configurationService()?.userSettingsFile() ?? '';
+}
+
+export function readUserSettingsText(): string {
+  return configurationService()?.readUserSettingsText() ?? '';
+}
+
+export async function writeUserSettingsText(text: string): Promise<void> {
+  const service = configurationService();
+  if (!service) {
+    throw new Error('no user settings file');
+  }
+  await service.writeUserSettingsText(text);
 }
 
 export function registerConfiguration(init?: ConfigurationInit): void {
@@ -326,7 +394,7 @@ function getPath(tree: {[key: string]: Json}, section?: string): Json {
   return cur;
 }
 
-function setPath(tree: {[key: string]: Json}, key: string, value: Json): void {
+function setPath(tree: {[key: string]: Json}, key: string, value: Json | undefined): void {
   const parts = key.split('.');
   let cur: {[key: string]: Json} = tree;
   for (let i = 0; i < parts.length - 1; i++) {
@@ -337,5 +405,9 @@ function setPath(tree: {[key: string]: Json}, key: string, value: Json): void {
     }
     cur = cur[part] as {[key: string]: Json};
   }
-  cur[parts[parts.length - 1]] = value;
+  if (value === undefined) {
+    delete cur[parts[parts.length - 1]];
+  } else {
+    cur[parts[parts.length - 1]] = value;
+  }
 }

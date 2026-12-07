@@ -45,6 +45,7 @@ fun resolveResource(path: String?, roots: List<String>, filesDir: String): File?
   val file = File(path).canonicalFile
   if (!file.isFile) return null
   val base = File(filesDir).canonicalPath + "/"
+  if (file.path.startsWith("${base}user/")) return null
   for (r in roots) {
     val root = File(r).canonicalPath
     if (root.startsWith(base) && file.path.startsWith("$root/")) return file

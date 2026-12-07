@@ -85,7 +85,7 @@ type Context = {
   loadFile: (entry: { uri: string; name: string }, line?: number) => Promise<void>;
   onRunActive: () => Promise<void>;
   bumpFont: (delta: number) => void;
-  openSettings: (clearError?: boolean) => void;
+  openSettings: () => void;
 };
 
 /** Command dispatch for the palette, keybindings and extensions, plus the dialogs only commands open. */
@@ -374,7 +374,7 @@ export function useWorkbenchCommands(ctx: Context) {
       // The effect below re-binds every listed command to dispatchCommand, replacing the host handler.
       return setMarketplaceConsent(id === 'brcode.marketplace.allowNetwork' ? 'allow' : 'deny');
     } else if (id === 'workbench.action.openSettings' || id === 'workbench.action.selectTheme') {
-      ctx.openSettings(true);
+      ctx.openSettings();
     }
   };
   dispatchRef.current = dispatchCommand;

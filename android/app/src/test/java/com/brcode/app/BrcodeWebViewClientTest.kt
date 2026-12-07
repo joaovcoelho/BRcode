@@ -66,6 +66,15 @@ class BrcodeWebViewClientTest {
   }
 
   @Test
+  fun userSettingsFolderIsRefusedEvenAsRoot() {
+    File(filesDir, "user").mkdirs()
+    val settings = File(filesDir, "user/user-settings.json")
+    settings.writeText("{}")
+    assertNull(resolve(settings.path, File(filesDir, "user")))
+    assertNull(resolve(settings.path, filesDir))
+  }
+
+  @Test
   fun nullPathIsRefused() {
     assertNull(resolveResource(null, listOf(filesDir.path), filesDir.path))
   }
