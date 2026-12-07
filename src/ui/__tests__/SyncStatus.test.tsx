@@ -64,6 +64,7 @@ test('the conflict toast still clears after its timeout when a later sync emptie
 });
 
 test('in a light theme the status item and the conflict toast use the light tokens', async () => {
+  jest.useFakeTimers();
   mockTheme = 'Default Light Modern';
   ReactTestRenderer.act(() => refreshChrome());
   let root!: ReactTestRenderer.ReactTestRenderer;
@@ -84,6 +85,10 @@ test('in a light theme the status item and the conflict toast use the light toke
   const toast = root.root.findAll(n => n.props?.accessibilityLabel?.startsWith('Sync conflict'))[0];
   expect(style(toast).backgroundColor).toBe(LIGHT_TOKENS.toastBg);
   expect(style(toast).borderLeftColor).toBe(LIGHT_TOKENS.warn);
+  // Every mounted toast (this test's and the previous test's) clears inside act, not after the run.
+  ReactTestRenderer.act(() => jest.runOnlyPendingTimers());
+  ReactTestRenderer.act(() => root.unmount());
+  jest.useRealTimers();
   mockTheme = undefined;
   ReactTestRenderer.act(() => refreshChrome());
 });
