@@ -4,10 +4,12 @@
  * See LICENSE file in the project root for details.
  */
 
+import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { ChromeTokens } from '../../host/themes';
 import { Icon } from '../Icon';
 import { titleFor } from '../layout';
+import { RunMenu } from './RunMenu';
 import { shared } from './styles';
 
 type Props = {
@@ -18,6 +20,8 @@ type Props = {
   onFiles: () => void;
   onPalette: () => void;
   onRun: () => void;
+  onStartDebugging: () => void;
+  onRunAndDebug: () => void;
   onContinueDebug: () => void;
   onStopDebug: () => void;
   onTerminal: () => void;
@@ -32,11 +36,14 @@ export function TitleBar({
   onFiles,
   onPalette,
   onRun,
+  onStartDebugging,
+  onRunAndDebug,
   onContinueDebug,
   onStopDebug,
   onTerminal,
   onMenu,
 }: Props) {
+  const [runMenuOpen, setRunMenuOpen] = useState(false);
   return (
     <View testID="part-title" style={[styles.toolbar, {backgroundColor: tokens.bg}]}>
       <Pressable onPress={onFiles} style={shared.iconBtn} accessibilityLabel="Files">
@@ -48,7 +55,7 @@ export function TitleBar({
       <Pressable onPress={onPalette} style={shared.iconBtn} accessibilityLabel="Command palette">
         <Icon name="keyboard" />
       </Pressable>
-      <Pressable testID="run-active" onPress={onRun} style={shared.iconBtn} accessibilityLabel="Run">
+      <Pressable testID="run-active" onPress={onRun} onLongPress={() => setRunMenuOpen(true)} style={shared.iconBtn} accessibilityLabel="Run">
         <Icon name="play" />
       </Pressable>
       {debugStopped ? (
@@ -67,6 +74,13 @@ export function TitleBar({
       <Pressable onPress={onMenu} style={shared.iconBtn} accessibilityLabel="Menu">
         <Icon name="kebab-vertical" />
       </Pressable>
+      <RunMenu
+        visible={runMenuOpen}
+        onClose={() => setRunMenuOpen(false)}
+        onRunFile={onRun}
+        onStartDebugging={onStartDebugging}
+        onRunAndDebug={onRunAndDebug}
+      />
     </View>
   );
 }
