@@ -13,6 +13,7 @@ import {
   toFontMessage,
   updateConfiguration,
   userSettingsUri,
+  writeUserSettings,
 } from '../configuration';
 
 type NodeFs = {
@@ -94,6 +95,36 @@ describe('G-CFG', () => {
     const file = path.join(paths.userDataPath, 'user-settings.json');
     expect(userSettingsUri()).toBe(`file://${file}`);
     expect(fs.existsSync(file)).toBe(true);
+  });
+
+  test('an update never replaces a settings file that does not parse', async () => {
+    const file = path.join(paths.userDataPath, 'user-settings.json');
+    fs.mkdirSync(paths.userDataPath, {recursive: true});
+    fs.writeFileSync(file, '{"editor": {"fontSize": 20,', 'utf8');
+    await expect(updateConfiguration('editor.tabSize', 2, 'user')).rejects.toThrow('settings.json has errors; not saved');
+    expect(fs.readFileSync(file, 'utf8')).toBe('{"editor": {"fontSize": 20,');
+    fs.writeFileSync(file, '[1]', 'utf8');
+    await expect(updateConfiguration('editor.tabSize', 2, 'user')).rejects.toThrow('not saved');
+    expect(fs.readFileSync(file, 'utf8')).toBe('[1]');
+  });
+
+  test('settings.json text that does not parse is refused and the file keeps its content', async () => {
+    const file = path.join(paths.userDataPath, 'user-settings.json');
+    await writeUserSettings('{"editor":{"tabSize":2}}');
+    await expect(writeUserSettings('{"editor": ')).rejects.toThrow('settings.json has errors; not saved');
+    await expect(writeUserSettings('// note\n{}')).rejects.toThrow('not saved');
+    expect(fs.readFileSync(file, 'utf8')).toBe('{"editor":{"tabSize":2}}');
+    await writeUserSettings('');
+    expect(fs.readFileSync(file, 'utf8')).toBe('');
+  });
+
+  test('an undefined value removes the key', async () => {
+    await updateConfiguration('editor.fontFamily', 'Fira Code', 'user');
+    expect(getConfiguration('editor.fontFamily', 'user')).toBe('Fira Code');
+    await updateConfiguration('editor.fontFamily', undefined, 'user');
+    expect(getConfiguration('editor.fontFamily', 'user')).toBeNull();
+    const file = path.join(paths.userDataPath, 'user-settings.json');
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({editor: {}});
   });
 
   test('workspace update writes .brcode/settings.json and maps to font message', async () => {

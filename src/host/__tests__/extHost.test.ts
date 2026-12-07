@@ -456,6 +456,17 @@ describe('G-EH', () => {
     ).toEqual(['file:///tmp/brcode-ws/a.ts']);
   });
 
+  test('a file name with a bare percent sign syncs and does not throw', async () => {
+    registerConfiguration();
+    const { spawn, written } = mockSpawn();
+    setExtHostSpawn(spawn);
+    await startExtHost({ posixRoot: POSIX, execPath: EXEC });
+    expect(() => syncExtHostDocument('file:///tmp/brcode-ws/100%.md', 'x', 1)).not.toThrow();
+    expect(
+      written.map(w => JSON.parse(w)).filter(m => m.type === 'document').map(m => m.uri),
+    ).toEqual(['file:///tmp/brcode-ws/100%.md']);
+  });
+
   test('no node fails closed without Hermes fallback', async () => {
     const status = await startExtHost({ posixRoot: POSIX, extensionsDir: EXT_DIR });
     expect(status).toEqual({

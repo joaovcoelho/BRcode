@@ -147,12 +147,20 @@ describe('G-FILE', () => {
       await expect(posix.read(settings)).resolves.toBe('{}');
     });
 
+    test('a file name with a bare percent sign reads without a URIError', async () => {
+      await posix.write(`${POSIX}/100%.md`, 'pct');
+      await expect(read(`file://${POSIX}/100%.md`)).resolves.toMatchObject({text: 'pct'});
+    });
+
     test('the app-side open path reads and writes exactly that file, and the edit reaches the configuration', async () => {
       const changed = jest.fn();
       const off = onConfigurationChange(changed);
       expect(readUserSettings()).toBe('{}');
       expect(isUserSettingsUri(uri)).toBe(true);
       expect(isUserSettingsUri('file:///elsewhere/user/storage.json')).toBe(false);
+      expect(isUserSettingsUri('file:///elsewhere/user/100%.md')).toBe(false);
+      expect(isUserSettingsUri('file:///elsewhere//user/./user-settings.json')).toBe(true);
+      expect(isUserSettingsUri('FILE:///elsewhere/user/user-settings.json')).toBe(true);
       expect(getConfiguration('editor.fontSize')).toBe(14);
 
       await writeUserSettings('{"editor":{"fontSize":20}}');

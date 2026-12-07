@@ -15,7 +15,7 @@ jest.mock('../../host/configuration', () => ({
 import {Switch, TextInput} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import ReactTestRenderer from 'react-test-renderer';
-import {SettingsView} from '../SettingsView';
+import {filterSettings, SettingsView} from '../SettingsView';
 
 const METRICS = {frame: {x: 0, y: 0, width: 400, height: 800}, insets: {top: 0, left: 0, right: 0, bottom: 0}};
 
@@ -61,9 +61,17 @@ test('search filters rows by title or id', () => {
   expect(byLabel(tree, 'files.autoSave: off')).toHaveLength(1);
   expect(byLabel(tree, 'Increase editor.fontSize')).toHaveLength(0);
 
-  ReactTestRenderer.act(() => search.props.onChangeText('terminal.integrated'));
-  expect(byLabel(tree, 'Increase terminal.integrated.fontSize')).toHaveLength(1);
+  ReactTestRenderer.act(() => search.props.onChangeText('tab size'));
+  expect(byLabel(tree, 'Increase editor.tabSize')).toHaveLength(0);
+  expect(byLabel(tree, 'editor.tabSize: 4')).toHaveLength(1);
   expect(byLabel(tree, 'files.autoSave: off')).toHaveLength(0);
+});
+
+test('rows nothing reads yet are hidden', () => {
+  expect(filterSettings('terminal.integrated')).toHaveLength(0);
+  expect(filterSettings('zoom')).toHaveLength(0);
+  expect(filterSettings('autosave')).toHaveLength(1);
+  expect(filterSettings('auto save')).toHaveLength(1);
 });
 
 test('the stepper writes editor.fontSize to the user scope, clamped to 6..40', async () => {
@@ -92,6 +100,17 @@ test('a switch writes its boolean and the font family input writes its text', as
   const family = tree.root.findAllByType(TextInput).find(i => i.props.accessibilityLabel === 'editor.fontFamily')!;
   await ReactTestRenderer.act(async () => family.props.onEndEditing({nativeEvent: {text: 'Fira Code'}}));
   expect(mockUpdate).toHaveBeenLastCalledWith('editor.fontFamily', 'Fira Code', 'user');
+});
+
+test('a text row writes only a changed value, and an empty one removes the key', async () => {
+  mockValues['editor.fontFamily'] = 'Fira Code';
+  const tree = render();
+  const family = () => tree.root.findAllByType(TextInput).find(i => i.props.accessibilityLabel === 'editor.fontFamily')!;
+  mockUpdate.mockClear();
+  await ReactTestRenderer.act(async () => family().props.onEndEditing({nativeEvent: {text: 'Fira Code'}}));
+  expect(mockUpdate).not.toHaveBeenCalled();
+  await ReactTestRenderer.act(async () => family().props.onEndEditing({nativeEvent: {text: ''}}));
+  expect(mockUpdate).toHaveBeenCalledWith('editor.fontFamily', undefined, 'user');
 });
 
 test('the back control and the About entries call their handlers', () => {

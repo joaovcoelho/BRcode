@@ -33,6 +33,14 @@ test('the user settings file is never opened for the extension host', async () =
       'not available to extensions',
     );
   }
+  for (const uri of [
+    'file:///data//user/user-settings.json',
+    'file:///data/user/./user-settings.json',
+    'FILE:///data/user/user-settings.json',
+    'File://data/user/../user/user-settings.json',
+  ]) {
+    await expect(workbenchCommand({id: 'vscode.open', args: [uri]})).rejects.toThrow('not available to extensions');
+  }
   await expect(workbenchCommand({id: '_workbench.diff', args: ['file:///w/a', 'file:///data/user/user-settings.json']})).rejects.toThrow();
   expect(executeCommand).not.toHaveBeenCalled();
 });

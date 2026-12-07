@@ -145,6 +145,16 @@ describe('working copy', () => {
     expect(isDirty(uri)).toBe(false);
   });
 
+  test('malformed settings text is refused, the file keeps its content and the tab stays dirty', async () => {
+    const files = new Map<string, string>([['/data/user/user-settings.json', '{"editor":{"tabSize":2}}']]);
+    registerConfiguration({ fs: memoryFs(files), userDataPath: '/data/user', posixRoot: '' });
+    const uri = 'file:///data/user/user-settings.json';
+    markDirty(uri, true);
+    await expect(saveActive({ uri, text: '{"editor":' })).rejects.toThrow('settings.json has errors; not saved');
+    expect(files.get('/data/user/user-settings.json')).toBe('{"editor":{"tabSize":2}}');
+    expect(isDirty(uri)).toBe(true);
+  });
+
   test('a SAF file inside the open folder still saves through the mirror', async () => {
     const spy = jest.spyOn(getServices().get(IFileService), 'write');
     await expect(saveActive({ uri: NOTE, text: 'edited' })).resolves.toEqual({ ok: true });

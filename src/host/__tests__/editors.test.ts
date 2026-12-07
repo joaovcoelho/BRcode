@@ -251,6 +251,18 @@ describe('the user settings file stays hidden from the sidecar', () => {
     expect(read).not.toHaveBeenCalled();
   });
 
+  test('a spelling with // or /./ or a .. segment is refused too', async () => {
+    for (const uri of [
+      'file:///data//user/user-settings.json',
+      'file:///data/user/./user-settings.json',
+      'file:///data/./user//user-settings.json',
+      'file:///data/user/x/../user-settings.json',
+    ]) {
+      await expect(showDocumentRequest({uri})).rejects.toThrow('not available to extensions');
+    }
+    expect(executeCommand).not.toHaveBeenCalled();
+  });
+
   test('its tab sends no editor, dirty, saved or closed event', () => {
     const stop = watchEditorTabs();
     publishEditor({uri: SETTINGS_URI, selection: range(1, 1, 1, 1)}, true);

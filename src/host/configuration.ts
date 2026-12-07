@@ -32,7 +32,7 @@ export function onConfigurationChange(listener: () => void): () => void {
 
 export async function updateConfiguration(
   key: string,
-  value: Json,
+  value: Json | undefined,
   scope: ConfigScope,
 ): Promise<void> {
   await getServices().get(IConfigurationService).updateConfiguration(key, value, scope);
@@ -45,9 +45,20 @@ export function userSettingsUri(): string {
   return file ? asFileUri(file) : '';
 }
 
+function segments(uri: string): string[] {
+  return toAbs(uri.replace(/^file:\/\//i, 'file://'))
+    .split('/')
+    .filter(part => part !== '' && part !== '.');
+}
+
+/** A `..` segment cannot be resolved here, so it counts as a match: the caller refuses. */
 export function isUserSettingsUri(uri: string): boolean {
   const file = userSettingsFile();
-  return file !== '' && toAbs(uri) === file;
+  if (file === '') {
+    return false;
+  }
+  const parts = segments(uri);
+  return parts.includes('..') || parts.join('/') === segments(file).join('/');
 }
 
 /** The sidecar must never see this file (API keys, terminal env): its requests and document events stop here. */

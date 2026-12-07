@@ -34,12 +34,6 @@ const SETTINGS: SettingRow[] = [
   { id: 'editor.minimap.enabled', title: 'Editor > Minimap: Enabled', control: { kind: 'switch' } },
   { id: 'workbench.colorTheme', title: 'Workbench: Color Theme', control: { kind: 'choice', options: COLOR_THEME_IDS } },
   { id: 'window.autoDetectColorScheme', title: 'Window: Auto Detect Color Scheme', control: { kind: 'switch' } },
-  { id: 'window.zoomLevel', title: 'Window: Zoom Level', control: { kind: 'stepper', min: -2, max: 3, step: 1 } },
-  {
-    id: 'terminal.integrated.fontSize',
-    title: 'Terminal > Integrated: Font Size',
-    control: { kind: 'stepper', min: 6, max: 40, step: 1 },
-  },
   {
     id: 'files.autoSave',
     title: 'Files: Auto Save',
@@ -49,7 +43,7 @@ const SETTINGS: SettingRow[] = [
 
 export function filterSettings(query: string): SettingRow[] {
   const needle = query.trim().toLowerCase();
-  return SETTINGS.filter((row) => !needle || row.title.toLowerCase().includes(needle) || row.id.includes(needle));
+  return SETTINGS.filter((row) => !needle || row.title.toLowerCase().includes(needle) || row.id.toLowerCase().includes(needle));
 }
 
 function read(id: string): Json | undefined {
@@ -60,7 +54,7 @@ function read(id: string): Json | undefined {
   }
 }
 
-function SettingControl(props: { row: SettingRow; onWrite: (value: Json) => void }) {
+function SettingControl(props: { row: SettingRow; onWrite: (value: Json | undefined) => void }) {
   const { row, onWrite } = props;
   const { control } = row;
   const value = read(row.id);
@@ -120,7 +114,12 @@ function SettingControl(props: { row: SettingRow; onWrite: (value: Json) => void
   return (
     <TextInput
       defaultValue={typeof value === 'string' ? value : ''}
-      onEndEditing={(event) => onWrite(event.nativeEvent.text)}
+      onEndEditing={(event) => {
+        const text = event.nativeEvent.text;
+        if (text !== (typeof value === 'string' ? value : '')) {
+          onWrite(text === '' ? undefined : text);
+        }
+      }}
       autoCapitalize="none"
       autoCorrect={false}
       placeholder="Default"
@@ -143,7 +142,7 @@ export function SettingsView(props: {
   const [query, setQuery] = useState('');
   const [error, setError] = useState('');
 
-  const write = (id: string, value: Json) => {
+  const write = (id: string, value: Json | undefined) => {
     updateConfiguration(id, value, 'user').then(
       () => setError(''),
       (err: unknown) => setError(err instanceof Error ? err.message : String(err)),

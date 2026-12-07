@@ -92,8 +92,16 @@ export interface IFileService {
 
 export const IFileService = createDecorator<IFileService>('fileService');
 
+function safeDecode(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
 export function toAbs(uri: string): string {
-  return uri.startsWith('file://') ? decodeURIComponent(uri.slice('file://'.length)) : uri;
+  return uri.startsWith('file://') ? safeDecode(uri.slice('file://'.length)) : uri;
 }
 
 /** Absolute posixRoot path without a trailing slash. */

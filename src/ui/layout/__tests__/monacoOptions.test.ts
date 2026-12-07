@@ -4,9 +4,25 @@
  * See LICENSE file in the project root for details.
  */
 
-import {monacoOptionsFor} from '../monacoOptions';
+import {monacoOptionsFor, wordWrapSetting, wrapStateFor} from '../monacoOptions';
 
 const unset = () => null;
+
+describe('toolbar wrap state follows editor.wordWrap', () => {
+  test('unset or empty reads as no setting and wraps by default', () => {
+    expect(wordWrapSetting(unset)).toBeUndefined();
+    expect(wordWrapSetting(() => '')).toBeUndefined();
+    expect(wrapStateFor(undefined)).toBe(true);
+  });
+
+  test('off turns it off, every other value wraps', () => {
+    expect(wordWrapSetting(() => 'off')).toBe('off');
+    expect(wrapStateFor('off')).toBe(false);
+    for (const value of ['on', 'wordWrapColumn', 'bounded']) {
+      expect(wrapStateFor(value)).toBe(true);
+    }
+  });
+});
 
 describe('monacoOptionsFor', () => {
   test('agent mode: no minimap, narrow gutter, glyph margin kept for breakpoints, no scroll past the end', () => {
