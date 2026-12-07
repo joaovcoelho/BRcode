@@ -32,7 +32,7 @@ import {
   REGISTRY_KEY,
   checkUpdates,
   getMarketplaceDetail,
-  hasMuslBuild,
+  muslBuildVersion,
   installFromMarketplace,
   marketplaceConsent,
   pickPlatform,
@@ -383,11 +383,11 @@ test('an extension with an alpine-arm64 build installs that file, not the defaul
   expect(listExtensions().map(e => e.id)).toEqual(['brcode.brcode-snippets']);
 });
 
-test('hasMuslBuild reads the registry metadata', async () => {
+test('muslBuildVersion reads the registry metadata', async () => {
   await allow();
-  expect(await hasMuslBuild('brcode.brcode-snippets')).toBe(false);
+  expect(await muslBuildVersion('brcode.brcode-snippets')).toBeNull();
   fetchMock.mockImplementationOnce(async () => respond({...fixtureMeta('brcode.brcode-snippets', false), targetPlatform: 'linux-arm64', downloads: {'alpine-arm64': 'u'}}));
-  expect(await hasMuslBuild('brcode.brcode-snippets')).toBe(true);
+  expect(await muslBuildVersion('brcode.brcode-snippets')).toBe('0.0.1');
 });
 
 test('the palette commands change consent at once and notify the view', async () => {

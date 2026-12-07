@@ -5,26 +5,37 @@
  */
 
 const mockList = jest.fn();
-const mockHasMusl = jest.fn();
+const mockMuslVersion = jest.fn();
 const mockInstall = jest.fn();
 const mockShow = jest.fn();
 
 jest.mock('../extensions', () => ({listExtensions: () => mockList()}));
-jest.mock('../marketplace', () => ({hasMuslBuild: (id: string) => mockHasMusl(id), installFromMarketplace: (id: string) => mockInstall(id)}));
+jest.mock('../marketplace', () => ({muslBuildVersion: (id: string) => mockMuslVersion(id), installFromMarketplace: (id: string) => mockInstall(id)}));
 jest.mock('../messages', () => ({showMessage: (args: unknown) => mockShow(args)}));
 
 import {glibcNotice, glibcProgramRequest, USE_MUSL} from '../glibcNotice';
 
 const OUT = 'brexec: /lib/ld-linux-aarch64.so.1 programs are not supported\n';
-const BASE = 'Pub started a program built for glibc, which BRcode cannot run yet.';
+const BASE = 'Pub (pub.name 1.2.0) started a program built for glibc, which BRcode cannot run yet.';
+const EXT = {extName: 'Pub', extId: 'pub.name', installed: '1.2.0'};
 
 describe('glibcNotice', () => {
-  test('a glibc refusal with a musl build offers the reinstall', () => {
-    expect(glibcNotice({exitCode: 126, output: OUT, extName: 'Pub', hasMusl: true})).toEqual({message: BASE, actions: [USE_MUSL]});
+  test('a musl build of the installed version offers the reinstall', () => {
+    expect(glibcNotice({exitCode: 126, output: OUT, ...EXT, muslVersion: '1.2.0'})).toEqual({
+      message: `${BASE} The registry has an alpine-arm64 build of 1.2.0.`,
+      actions: [USE_MUSL],
+    });
+  });
+
+  test('a musl build of another version is named but not offered', () => {
+    expect(glibcNotice({exitCode: 126, output: OUT, ...EXT, muslVersion: '1.3.0'})).toEqual({
+      message: `${BASE} The registry has an alpine-arm64 build only for 1.3.0.`,
+      actions: [],
+    });
   });
 
   test('without a musl build the text asks the publisher and has no action', () => {
-    expect(glibcNotice({exitCode: 126, output: OUT, extName: 'Pub', hasMusl: false})).toEqual({
+    expect(glibcNotice({exitCode: 126, output: OUT, ...EXT, muslVersion: null})).toEqual({
       message: `${BASE} Ask the publisher for an alpine-arm64 build.`,
       actions: [],
     });
@@ -36,15 +47,15 @@ describe('glibcNotice', () => {
     [126, undefined],
     [undefined, OUT],
   ])('exit %p with other output gives no notice', (exitCode, output) => {
-    expect(glibcNotice({exitCode, output, extName: 'Pub', hasMusl: true})).toBeNull();
+    expect(glibcNotice({exitCode, output, ...EXT, muslVersion: '1.2.0'})).toBeNull();
   });
 });
 
 describe('glibcProgramRequest', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockList.mockReturnValue([{id: 'pub.name', name: 'Pub'}, {id: 'pub.two', name: 'Two'}]);
-    mockHasMusl.mockResolvedValue(true);
+    mockList.mockReturnValue([{id: 'pub.name', name: 'Pub', version: '1.2.0'}, {id: 'pub.two', name: 'Two', version: '1.2.0'}]);
+    mockMuslVersion.mockResolvedValue('1.2.0');
     mockInstall.mockResolvedValue({});
   });
 
@@ -54,7 +65,9 @@ describe('glibcProgramRequest', () => {
     await glibcProgramRequest(args);
     await glibcProgramRequest(args);
     expect(mockShow).toHaveBeenCalledTimes(1);
-    expect(mockShow).toHaveBeenCalledWith(expect.objectContaining({message: BASE, items: [{title: USE_MUSL, handle: 0}]}));
+    expect(mockShow).toHaveBeenCalledWith(
+      expect.objectContaining({message: `${BASE} The registry has an alpine-arm64 build of 1.2.0.`, items: [{title: USE_MUSL, handle: 0}]}),
+    );
     expect(mockInstall).toHaveBeenCalledWith('pub.name');
   });
 

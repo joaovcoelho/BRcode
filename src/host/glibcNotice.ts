@@ -5,7 +5,7 @@
  */
 
 import {listExtensions} from './extensions';
-import {hasMuslBuild, installFromMarketplace} from './marketplace';
+import {installFromMarketplace, muslBuildVersion} from './marketplace';
 import {showMessage} from './messages';
 
 export const USE_MUSL = 'Use musl build';
@@ -15,17 +15,26 @@ export function isGlibcRefusal(exitCode: unknown, output: unknown): boolean {
   return exitCode === 126 && typeof output === 'string' && output.includes('programs are not supported');
 }
 
+/** The swap is offered only for the installed version, so it never doubles as a silent update. */
 export function glibcNotice(p: {
   exitCode: unknown;
   output: unknown;
   extName: string;
-  hasMusl: boolean;
+  extId: string;
+  installed: string;
+  muslVersion: string | null;
 }): {message: string; actions: string[]} | null {
   if (!isGlibcRefusal(p.exitCode, p.output)) {
     return null;
   }
-  const message = `${p.extName} started a program built for glibc, which BRcode cannot run yet.`;
-  return p.hasMusl ? {message, actions: [USE_MUSL]} : {message: `${message} Ask the publisher for an alpine-arm64 build.`, actions: []};
+  const message = `${p.extName} (${p.extId} ${p.installed}) started a program built for glibc, which BRcode cannot run yet.`;
+  if (p.muslVersion === p.installed) {
+    return {message: `${message} The registry has an alpine-arm64 build of ${p.installed}.`, actions: [USE_MUSL]};
+  }
+  if (p.muslVersion) {
+    return {message: `${message} The registry has an alpine-arm64 build only for ${p.muslVersion}.`, actions: []};
+  }
+  return {message: `${message} Ask the publisher for an alpine-arm64 build.`, actions: []};
 }
 
 const told = new Set<string>();
@@ -39,8 +48,8 @@ export async function glibcProgramRequest(args: unknown): Promise<void> {
     return;
   }
   told.add(id);
-  const hasMusl = await hasMuslBuild(ext.id).catch(() => false);
-  const notice = glibcNotice({exitCode: a.exitCode, output: a.output, extName: ext.name, hasMusl});
+  const muslVersion = await muslBuildVersion(ext.id).catch(() => null);
+  const notice = glibcNotice({exitCode: a.exitCode, output: a.output, extName: ext.name, extId: ext.id, installed: ext.version, muslVersion});
   if (!notice) {
     return;
   }

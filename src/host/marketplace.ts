@@ -185,9 +185,10 @@ export function pickPlatform(raw: Raw): {platform: string; separate: boolean} {
   return {platform, separate: platform !== current};
 }
 
-/** Whether the registry publishes an alpine-arm64 file for the extension. */
-export async function hasMuslBuild(id: string): Promise<boolean> {
-  return pickPlatform(await metadata(id)).platform === MUSL_PLATFORM;
+/** Version of the registry's latest alpine-arm64 file for the extension, or null when it has none. */
+export async function muslBuildVersion(id: string): Promise<string | null> {
+  const raw = await metadata(id);
+  return pickPlatform(raw).platform === MUSL_PLATFORM && typeof raw.version === 'string' ? raw.version : null;
 }
 
 /** PAGE rows from `offset`; an empty query browses every extension. `total` is the API's totalSize. */
