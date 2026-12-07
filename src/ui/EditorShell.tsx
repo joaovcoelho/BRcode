@@ -43,7 +43,7 @@ import { startExtHost, stopExtHost, syncExtHostDocument } from '../host/extHost'
 import { publishDirty, publishEditor, publishSaved, watchEditorTabs } from '../host/editors';
 import { setEditorBridge } from '../services/editorBridge';
 import { diff as scmDiff, refreshScm, type ScmChangeDTO } from '../host/scm';
-import { lastRunError, runActive } from '../host/run';
+import { runActive, runFailureMessage } from '../host/run';
 import { clipboard, moveTaskToBack } from '../host/app';
 import { DeviceCheck, deviceCheckWillAutoOpen } from './DeviceCheck';
 import { UpdateDialog } from './UpdateDialog';
@@ -813,7 +813,7 @@ export function EditorShell() {
     if (!session) {
       setPanelOpen(true);
       setPanelTab('terminal');
-      setStatus(lastRunError() || 'nothing to run');
+      setStatus(runFailureMessage());
       return;
     }
     terminal.attach(session);
@@ -1019,6 +1019,7 @@ export function EditorShell() {
         openViews.open(view);
         setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
       }}
+      onShowExtensions={() => setActiveActivity('extensions')}
       onStatus={setStatus}
     />
   );
