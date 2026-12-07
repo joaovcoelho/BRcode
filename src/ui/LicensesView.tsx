@@ -37,6 +37,8 @@ export function LicensesView() {
         allowFileAccess
         allowingReadAccessToURL="file:///android_asset/"
         injectedJavaScriptBeforeContentLoaded={licensesThemeJs(tokens)}
+        // The library runs the early script from onPageStarted, which can miss the new document.
+        injectedJavaScript={licensesThemeJs(tokens)}
         source={{uri: 'file:///android_asset/licenses/index.html'}}
       />
     </View>
