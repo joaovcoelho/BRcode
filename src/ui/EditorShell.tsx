@@ -455,6 +455,13 @@ export function EditorShell() {
 
   const loadFile = async (entry: { uri: string; name: string }, line?: number, groupArg?: GroupId) => {
     const group = groupArg ?? focusedGroupRef.current;
+    // Going to a line in the shown file must not reload it: the live buffer holds unsaved text.
+    if (line && line > 0 && group === focusedGroupRef.current && entry.uri === activeTextRef.current) {
+      withEditor((m) => m.goto(line));
+      setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
+      setQuickOpen(false);
+      return;
+    }
     const outgoing = selectedUriRef.current;
     // A closed tab is discarded, not saved.
     if (outgoing && outgoing !== entry.uri && editorTabs().tabs.some((t) => t.uri === outgoing)) {
