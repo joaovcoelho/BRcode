@@ -903,6 +903,8 @@ export function EditorShell() {
     }, dirty || Object.keys(dirtyBuffers).length > 0);
   };
 
+  const transferring = useRef(false);
+
   /** A file or folder now lives at `to`: its tabs (and every tab inside a folder) and the open file follow. */
   const movedTo = (from: string, to: { uri: string; name: string }) => {
     for (const tab of editorTabs().tabs) {
@@ -911,10 +913,11 @@ export function EditorShell() {
         editorTabs().rename(tab.uri, { ...tab, uri, name: tab.uri === from ? to.name : tab.name });
       }
     }
-    const open = selectedUri ? movedUri(selectedUri, from, to.uri) : null;
+    const current = selectedUriRef.current;
+    const open = current ? movedUri(current, from, to.uri) : null;
     if (open) {
       setSelectedUri(open);
-      if (selectedUri === from) {
+      if (current === from) {
         setLang(languageOf(to.name));
       }
       monaco.current?.bufferUri(open);
@@ -935,11 +938,11 @@ export function EditorShell() {
           void (async () => {
             try {
               await files().remove(workspaceUri, entry.uri);
-              if (editorTabs().tabs.some((t) => t.uri === entry.uri)) {
-                if (entry.uri === selectedUri) {
+              for (const tab of editorTabs().tabs.filter((t) => isInside(t.uri, entry.uri))) {
+                if (tab.uri === selectedUriRef.current) {
                   autoSave.cancel();
                 }
-                deleteEverywhere(entry.uri);
+                deleteEverywhere(tab.uri);
               }
               await reloadTree();
               setStatus(`Deleted ${entry.name}`);
@@ -961,17 +964,32 @@ export function EditorShell() {
       setStatus(`Cannot put ${entry.name} inside itself`);
       return;
     }
+    if (transferring.current) {
+      setStatus('Wait for the current move or copy to finish');
+      return;
+    }
+    transferring.current = true;
+    let partial: string | null = null;
     try {
       const siblings = dir === explorerRoot ? entries : (childrenByUri[dir] ?? (await list(dir)));
       if (cut && siblings.some((e) => e.uri === entry.uri)) {
         return;
       }
       const name = freeName(entry.name, new Set(siblings.map((e) => e.name)));
+      if (cut && selectedUriRef.current && isInside(selectedUriRef.current, entry.uri)) {
+        // An autosave mid-copy would write to the original; the dirty buffer follows the tab instead.
+        autoSave.cancel();
+      }
       const copied = await copyTree(entry, dir, name, {
         list,
-        mkdir,
+        mkdir: async (parent, folder) => {
+          const made = await mkdir(parent, folder);
+          partial ??= made.uri;
+          return made;
+        },
         copyFile: (uri, destDir, newName) => files().copy(workspaceUri, uri, destDir, newName),
       });
+      partial = null;
       if (cut) {
         // The copy exists before the original goes, so a failed copy loses nothing.
         await files().remove(workspaceUri, entry.uri);
@@ -981,7 +999,14 @@ export function EditorShell() {
       await reloadTree();
       setStatus(`${cut ? 'Moved' : 'Copied'} ${entry.name}${name === entry.name ? '' : ` as ${name}`}`);
     } catch (err) {
+      if (partial) {
+        // A folder copy that failed midway is removed, so no half copy is left behind.
+        await files().remove(workspaceUri, partial).catch(() => undefined);
+        await reloadTree();
+      }
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      transferring.current = false;
     }
   };
 

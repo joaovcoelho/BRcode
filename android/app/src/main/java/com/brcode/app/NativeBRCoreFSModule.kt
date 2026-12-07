@@ -405,23 +405,25 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
     promise: Promise,
   ) {
     try {
-      val bytes =
-        reactApplicationContext.contentResolver.openInputStream(requireTreeDoc(treeUri, fileUri))
-          ?.use { it.readBytes() } ?: throw IllegalStateException("unopenable")
-      if (bytes.size > MAX_BYTES) {
-        promise.reject("OVERSIZE", "file larger than 2 MiB")
+      posixOf(fileUri)?.let { file ->
+        val dir = posixOf(destDirUri) ?: throw SecurityException("destination outside the workspace")
+        val dest = file.copyTo(File(dir, newName))
+        promise.resolve(childMap(newName, "file://${dest.absolutePath}", false))
         return
       }
+      val resolver = reactApplicationContext.contentResolver
+      val source = requireTreeDoc(treeUri, fileUri)
       val created =
         DocumentsContract.createDocument(
-          reactApplicationContext.contentResolver,
+          resolver,
           requireTreeDoc(treeUri, destDirUri),
           "application/octet-stream",
           newName,
         ) ?: throw IllegalStateException("copy failed")
-      reactApplicationContext.contentResolver.openOutputStream(created, "wt")?.use { out ->
-        out.write(bytes)
-        out.flush()
+      // Streamed: folder moves copy files of any size without holding them in memory.
+      resolver.openInputStream(source)?.use { input ->
+        resolver.openOutputStream(created, "wt")?.use { out -> input.copyTo(out) }
+          ?: throw IllegalStateException("unopenable")
       } ?: throw IllegalStateException("unopenable")
       promise.resolve(childMap(displayNameOf(created) ?: newName, created.toString(), false))
     } catch (err: Exception) {
