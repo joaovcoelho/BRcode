@@ -36,6 +36,8 @@ export interface Spec extends TurboModule {
   capabilities(): Capabilities;
   // Back with nothing left to close: background the task instead of finishing it.
   moveTaskToBack(): void;
+  /** Dark navigation bar icons on a light theme; RN's StatusBar sets only the status bar. */
+  setLightNavigationBar(light: boolean): void;
   deviceCheck(): DeviceCheck;
   /** kind: notifications | battery | autostart | developer. Falls back to the app's info screen. */
   openDeviceSetting(kind: string): Promise<void>;

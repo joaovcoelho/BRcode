@@ -11,6 +11,7 @@ function loadApp(): {
   share(title: string, text: string): Promise<void>;
   openExternal(url: string, inApp: boolean): Promise<void>;
   moveTaskToBack(): void;
+  setLightNavigationBar(light: boolean): void;
 } {
   return require('../../specs/NativeBRCoreApp').default;
 }
@@ -50,6 +51,10 @@ function openLinksInApp(url: string): boolean {
 
 export function moveTaskToBack(): void {
   loadApp().moveTaskToBack();
+}
+
+export function setLightNavigationBar(light: boolean): void {
+  loadApp().setLightNavigationBar(light);
 }
 
 export type DeviceIssue = {

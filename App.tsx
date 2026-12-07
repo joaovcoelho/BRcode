@@ -12,6 +12,7 @@ import {useEffect, useState} from 'react';
 import {SafeAreaProvider, useSafeAreaInsets} from 'react-native-safe-area-context';
 import {StatusBar, StyleSheet, View} from 'react-native';
 import {bootHost} from './src/host';
+import {setLightNavigationBar} from './src/host/app';
 import {isLightTheme} from './src/host/themes';
 import {EditorShell} from './src/ui/EditorShell';
 import {TermsGate} from './src/ui/TermsGate';
@@ -32,6 +33,11 @@ function AppContent() {
   const keyboard = useKeyboardInset();
   const [ready, setReady] = useState(false);
   const {tokens, themeId} = useChrome();
+  const light = isLightTheme(themeId);
+
+  useEffect(() => {
+    setLightNavigationBar(light);
+  }, [light]);
 
   useEffect(() => {
     let alive = true;
@@ -49,7 +55,7 @@ function AppContent() {
 
   return (
     <View style={[styles.root, {backgroundColor: tokens.bg, paddingTop: insets.top, paddingBottom: insets.bottom + keyboard}]}>
-      <StatusBar barStyle={isLightTheme(themeId) ? 'dark-content' : 'light-content'} />
+      <StatusBar barStyle={light ? 'dark-content' : 'light-content'} />
       {ready ? (
         <TermsGate>
           <EditorShell />
