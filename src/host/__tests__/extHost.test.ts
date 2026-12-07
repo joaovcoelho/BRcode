@@ -17,6 +17,7 @@ import {
   isNoopActivated,
   isWorkspaceTrusted,
   onExtHostReady,
+  onExtHostStatus,
   RESTRICT_WORKSPACE_COMMAND_ID,
   registerExtHostCommands,
   setExtHostSpawn,
@@ -127,6 +128,21 @@ describe('G-EH', () => {
     off();
     await startExtHost({ posixRoot: POSIX, execPath: EXEC, extensionsDir: EXT_DIR });
     expect(ready).toHaveBeenCalledTimes(1);
+  });
+
+  test('status listeners see starting, ready, crashed and stopped, until removed', async () => {
+    const { spawn, crash } = mockSpawn();
+    setExtHostSpawn(spawn);
+    const states: string[] = [];
+    const off = onExtHostStatus(s => states.push(s.state));
+    await startExtHost({ posixRoot: POSIX, execPath: EXEC, extensionsDir: EXT_DIR });
+    crash(1);
+    await stopExtHost();
+    expect(states.slice(0, 4)).toEqual(['starting', 'ready', 'crashed', 'stopped']);
+    off();
+    const seen = states.length;
+    await startExtHost({ posixRoot: POSIX, execPath: EXEC, extensionsDir: EXT_DIR });
+    expect(states).toHaveLength(seen);
   });
 
   test('start with mock spawn reaches ready and activates noop', async () => {

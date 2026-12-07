@@ -8,7 +8,7 @@ import {bootServices, disposeServices} from '../../core';
 import {memoryPosix, registerFiles} from '../../core/files';
 import {registerWorkspace} from '../../core/workspace';
 import {closeFolder, openFolder} from '../workspace';
-import {RUN_UNSUPPORTED, cmdlineForFile, lastRunError, registerRun, runActive, runKeepsSidebarOpen} from '../run';
+import {RUN_UNSUPPORTED, cmdlineForFile, lastRunError, registerRun, runActive, runFailureMessage, runKeepsSidebarOpen} from '../run';
 
 const GRANT = 'content://com.android.externalstorage.documents/tree/primary%3AProj';
 const POSIX = '/data/user/0/com.brcode.app/files';
@@ -123,6 +123,18 @@ describe('run active file', () => {
   test('unknown extension with no tasks sets lastRunError', async () => {
     await expect(runActive(`file://${POSIX}/note.md`)).resolves.toBeUndefined();
     expect(lastRunError()).toBe(RUN_UNSUPPORTED);
+  });
+
+  test('nothing runnable gives the toast "No runnable file"', async () => {
+    await runActive(`file://${POSIX}/note.md`);
+    expect(runFailureMessage()).toBe('No runnable file');
+    await runActive();
+    expect(runFailureMessage()).toBe('No runnable file');
+  });
+
+  test('other failures keep their own message', async () => {
+    await runActive(`file://${POSIX}/bad\u0001.js`);
+    expect(runFailureMessage()).toMatch(/control characters/);
   });
 
   test('run does not open the debug sidebar', () => {
