@@ -56,6 +56,11 @@ test('status and navigation bar icons follow the theme: light icons on dark, dar
     tree.unmount();
     return style;
   };
+  const configuration = require('../src/host/configuration');
+  const real = configuration.getConfiguration;
+  const autoDetect = jest
+    .spyOn(configuration, 'getConfiguration')
+    .mockImplementation((...args: unknown[]) => (args[0] === 'window.autoDetectColorScheme' ? true : real(...args)));
   const scheme = jest.spyOn(Appearance, 'getColorScheme');
   scheme.mockReturnValue('dark');
   expect(await barStyle()).toBe('light-content');
@@ -64,5 +69,18 @@ test('status and navigation bar icons follow the theme: light icons on dark, dar
   refreshChrome();
   expect(await barStyle()).toBe('dark-content');
   expect(nav).toHaveBeenLastCalledWith(true);
+  scheme.mockRestore();
+  autoDetect.mockRestore();
+});
+
+test('the default theme is Dark Modern whatever the OS scheme', async () => {
+  const scheme = jest.spyOn(Appearance, 'getColorScheme').mockReturnValue('light');
+  refreshChrome();
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  await ReactTestRenderer.act(() => {
+    tree = ReactTestRenderer.create(<App />);
+  });
+  expect(tree.root.findAll(node => node.props.barStyle !== undefined)[0].props.barStyle).toBe('light-content');
+  tree.unmount();
   scheme.mockRestore();
 });
