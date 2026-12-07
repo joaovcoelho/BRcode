@@ -395,7 +395,7 @@ describe('G-EXT', () => {
 
     test('extensions installed before contributions were stored are backfilled from package.json', async () => {
       await install();
-      storageSet('extensions.contributes', {}, 'app');
+      await storageSet('extensions.contributes', {}, 'app');
       registerExtensions();
       await backfillContributes();
       expectContributed();
@@ -411,6 +411,16 @@ describe('G-EXT', () => {
       const bag = storageGet('extensions.contributes', 'app') as Record<string, unknown>;
       expect(bag['x.y']).toEqual(other);
       expect(Object.keys(bag).sort()).toEqual(['brcode.brcode-noop', 'x.y']);
+    });
+
+    test('backfill does not overwrite an entry a reinstall stored while it was reading manifests', async () => {
+      await install();
+      await storageSet('extensions.contributes', {}, 'app');
+      const backfill = backfillContributes();
+      const fresh = {publisher: 'brcode', name: 'brcode-noop', contributes: {commands: []}};
+      await storageSet('extensions.contributes', {'brcode.brcode-noop': fresh}, 'app');
+      await backfill;
+      expect((storageGet('extensions.contributes', 'app') as Record<string, unknown>)['brcode.brcode-noop']).toEqual(fresh);
     });
 
     describe('with %key% view names', () => {
@@ -432,7 +442,7 @@ describe('G-EXT', () => {
 
       test('backfill localizes view names from package.nls.json', async () => {
         await installLocalized();
-        storageSet('extensions.contributes', {}, 'app');
+        await storageSet('extensions.contributes', {}, 'app');
         registerExtensions();
         await backfillContributes();
         expectName();
@@ -441,7 +451,7 @@ describe('G-EXT', () => {
       test('backfill re-reads a stored entry that still has a placeholder', async () => {
         await installLocalized();
         const stale = {publisher: 'brcode', name: 'brcode-noop', contributes: placeholders};
-        storageSet('extensions.contributes', {'brcode.brcode-noop': stale}, 'app');
+        await storageSet('extensions.contributes', {'brcode.brcode-noop': stale}, 'app');
         registerExtensions();
         await backfillContributes();
         expectName();

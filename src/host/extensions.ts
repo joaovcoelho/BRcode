@@ -382,8 +382,18 @@ export function localizeManifest(value: unknown, nls: Record<string, unknown>): 
   return value;
 }
 
-/** Extensions stored without contributions, or with unlocalized %key% strings: read their package.json again. */
-export async function backfillContributes(): Promise<void> {
+let backfilling: Promise<void> | undefined;
+
+/**
+ * Extensions stored without contributions, or with unlocalized %key% strings: read their package.json again.
+ * A call while one runs shares it, so it resolves only once the contributions are applied.
+ */
+export function backfillContributes(): Promise<void> {
+  backfilling ??= runBackfill().finally(() => (backfilling = undefined));
+  return backfilling;
+}
+
+async function runBackfill(): Promise<void> {
   const stored = contributesBag();
   const found: {[id: string]: Record<string, unknown>} = {};
   for (const dto of installed) {
@@ -406,9 +416,11 @@ export async function backfillContributes(): Promise<void> {
       // unreadable manifest: leave it without contributions
     }
   }
-  // Re-read after the awaits: an install or uninstall meanwhile wrote the bag; keep its entries.
+  // Re-read after the awaits: an install, reinstall or uninstall meanwhile wrote the bag; keep its entries.
   const bag = contributesBag();
-  const ids = Object.keys(found).filter(id => installed.some(row => row.id === id));
+  const ids = Object.keys(found).filter(
+    id => installed.some(row => row.id === id) && JSON.stringify(bag[id]) === JSON.stringify(stored[id]),
+  );
   ids.forEach(id => (bag[id] = found[id]));
   if (ids.length) {
     await storageSet(CONTRIBUTES_KEY, bag as Json, 'app');

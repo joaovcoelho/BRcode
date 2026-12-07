@@ -30,11 +30,17 @@ export async function openExternal(url: string): Promise<void> {
   if (!EXTERNAL_URL.test(url)) {
     throw new Error(`openExternal: '${url.split(':')[0]}' links are not allowed`);
   }
-  await loadApp().openExternal(url, openLinksInApp());
+  await loadApp().openExternal(url, openLinksInApp(url));
 }
 
+// A plain VIEW intent lets the Play Store app take its own links; a Custom Tab would show the web page.
+const APP_LINK = /^https:\/\/play\.google\.com\//i;
+
 /** brcode.openLinks: web links open in a Custom Tab unless set to "browser"; mail links always go to the mail app. */
-function openLinksInApp(): boolean {
+function openLinksInApp(url: string): boolean {
+  if (APP_LINK.test(url)) {
+    return false;
+  }
   try {
     return getConfiguration('brcode.openLinks') !== 'browser';
   } catch {

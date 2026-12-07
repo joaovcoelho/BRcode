@@ -71,6 +71,12 @@ describe('G-APP', () => {
     expect(app.openExternal).toHaveBeenLastCalledWith('https://example.com', true);
   });
 
+  test('a Play Store link skips the Custom Tab so the Play app opens it', async () => {
+    (getConfiguration as jest.Mock).mockReturnValue('inApp');
+    await openExternal('https://play.google.com/store/apps/details?id=com.brcode.app');
+    expect(app.openExternal).toHaveBeenLastCalledWith('https://play.google.com/store/apps/details?id=com.brcode.app', false);
+  });
+
   test.each(['intent:#Intent;end', 'file:///sdcard/x', 'content://a/b', 'tel:123', 'vscode://a/b', 'brcode://a/b', 'javascript:x'])(
     'openExternal refuses %s and never reaches native',
     async url => {
