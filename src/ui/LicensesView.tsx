@@ -8,7 +8,7 @@ import React from 'react';
 import {StyleSheet, useWindowDimensions, View} from 'react-native';
 import {WebView} from 'react-native-webview';
 import type {ChromeTokens} from '../host/themes';
-import {useStyles, useThemeTokens, type Chrome} from './shell/useChrome';
+import {useChrome, useStyles, type Chrome} from './shell/useChrome';
 
 const AnyWebView = WebView as unknown as React.ComponentType<Record<string, unknown>>;
 
@@ -25,12 +25,14 @@ export const licensesThemeJs = (tokens: ChromeTokens) => {
 export function LicensesView() {
   const {height} = useWindowDimensions();
   const styles = useStyles(makeStyles);
-  const tokens = useThemeTokens();
+  const {tokens, themeId} = useChrome();
   // A fixed-height box with a flex WebView: the WebView scrolls the license pages itself, and this
   // pattern mounts reliably inside the card (a bare height on the WebView did not render on Android).
   return (
     <View style={{height: Math.round(height * 0.7)}}>
       <AnyWebView
+        // The theme is injected at page load only: a new theme loads the page again.
+        key={themeId}
         testID="licenses-webview"
         style={styles.web}
         originWhitelist={['file://*']}
