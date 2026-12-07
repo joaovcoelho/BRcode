@@ -63,7 +63,7 @@ const DEFAULTS: {[key: string]: Json} = {
   },
   telemetry: {telemetryLevel: 'off'},
   terminal: {integrated: {fontSize: 14}},
-  window: {autoDetectColorScheme: true, zoomLevel: 0},
+  window: {autoDetectColorScheme: false, zoomLevel: 0},
   workbench: {colorTheme: 'Default Dark Modern', tree: {renderIndentGuides: 'always'}},
 };
 

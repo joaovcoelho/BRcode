@@ -81,7 +81,7 @@ describe('G-CFG', () => {
   });
 
   test('settings page ids have VS Code defaults', () => {
-    expect(getConfiguration('window.autoDetectColorScheme')).toBe(true);
+    expect(getConfiguration('window.autoDetectColorScheme')).toBe(false);
     expect(getConfiguration('window.zoomLevel')).toBe(0);
     expect(getConfiguration('files.autoSave')).toBe('afterDelay');
     expect(getConfiguration('terminal.integrated.fontSize')).toBe(14);

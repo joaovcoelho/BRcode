@@ -74,7 +74,7 @@ function recompute(): boolean {
   };
   const configured = read('workbench.colorTheme');
   const themeId = resolveColorTheme(
-    read('window.autoDetectColorScheme') !== false,
+    read('window.autoDetectColorScheme') === true,
     Appearance.getColorScheme(),
     typeof configured === 'string' && configured ? configured : DEFAULT_COLOR_THEME,
   );

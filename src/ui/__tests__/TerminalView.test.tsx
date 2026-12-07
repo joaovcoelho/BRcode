@@ -53,6 +53,7 @@ test('the native terminal gets the light colours on a light theme', () => {
     ReactTestRenderer.act(() => refreshChrome());
     return render(<TerminalView text="" nativeSessionId="s1" />).root.findByProps({testID: 'term-native'}).props.light;
   };
+  config.mockImplementation((key: string) => (key === 'window.autoDetectColorScheme' ? true : undefined));
   const scheme = jest.spyOn(Appearance, 'getColorScheme');
   scheme.mockReturnValue('dark');
   expect(lightProp()).toBe(false);
