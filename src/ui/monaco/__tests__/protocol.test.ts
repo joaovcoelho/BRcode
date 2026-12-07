@@ -424,7 +424,7 @@ describe('monaco protocol', () => {
     expect(JSON.parse(encodeHostMessage({type: 'theme', theme: 'vs-dark'}))).toEqual({type: 'theme', theme: 'vs-dark'});
     const {html} = require('../../../../scripts/copy-monaco') as {html: string};
     expect(html).toMatch(/msg\.type === 'theme' && \(msg\.theme === 'vs' \|\| msg\.theme === 'vs-dark'\)\) \{[^}]*editorTheme = msg\.theme;[^}]*monaco\.editor\.setTheme\(editorTheme\)/);
-    expect(html).toContain("var editorTheme = 'vs-dark';");
+    expect(html).toContain("var editorTheme = window.brcodeTheme === 'vs' ? 'vs' : 'vs-dark';");
     expect(html).toContain('theme: editorTheme,');
     expect(html).not.toMatch(/theme: 'vs-dark',\s*automaticLayout: true,\s*readOnly/);
   });

@@ -1,0 +1,52 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file in the project root for details.
+ */
+
+jest.mock('../../host/app', () => ({
+  deviceCheck: () => [
+    {id: 'battery', title: 'Battery is limited', detail: 'Allow background use.', fix: 'battery', blocking: true},
+  ],
+  openDeviceSetting: jest.fn(),
+}));
+jest.mock('../../host/configuration', () => ({
+  ...jest.requireActual('../../host/configuration'),
+  storageGet: () => null,
+  storageSet: jest.fn(),
+  getConfiguration: (key: string) => {
+    if (key === 'window.autoDetectColorScheme') {
+      return false;
+    }
+    return key === 'workbench.colorTheme' ? 'Default Light Modern' : undefined;
+  },
+}));
+
+import {StyleSheet, Text} from 'react-native';
+import {SafeAreaProvider} from 'react-native-safe-area-context';
+import ReactTestRenderer from 'react-test-renderer';
+import {DARK_TOKENS, LIGHT_TOKENS} from '../../host/themes';
+import {DeviceCheck} from '../DeviceCheck';
+import {refreshChrome} from '../shell/useChrome';
+
+const METRICS = {frame: {x: 0, y: 0, width: 400, height: 800}, insets: {top: 0, left: 0, right: 0, bottom: 0}};
+
+test('in a light theme the card, title, detail and button use the light tokens', () => {
+  ReactTestRenderer.act(() => refreshChrome());
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  ReactTestRenderer.act(() => {
+    tree = ReactTestRenderer.create(
+      <SafeAreaProvider initialMetrics={METRICS}>
+        <DeviceCheck forceOpen onClose={() => {}} />
+      </SafeAreaProvider>,
+    );
+  });
+  const color = (text: string) =>
+    StyleSheet.flatten(tree.root.findAllByType(Text).find(t => t.props.children === text)?.props.style).color;
+  const backgrounds = tree.root.findAll(n => !!n.props.style).map(n => StyleSheet.flatten(n.props.style)?.backgroundColor);
+  expect(backgrounds).toContain(LIGHT_TOKENS.card);
+  expect(backgrounds).toContain(LIGHT_TOKENS.buttonBg);
+  expect(backgrounds).not.toContain(DARK_TOKENS.card);
+  expect(color('Battery is limited')).toBe(LIGHT_TOKENS.fg);
+  expect(color('Allow background use.')).toBe(LIGHT_TOKENS.fgDim);
+});

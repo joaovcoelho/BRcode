@@ -57,11 +57,12 @@ const html = `<!doctype html>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"/>
 <style>
-html,body,#eds,#ed,#ed1,#diff{height:100%;margin:0;background:#1e1e1e;overflow:hidden}
+:root{--bg:#1e1e1e}
+html,body,#eds,#ed,#ed1,#diff{height:100%;margin:0;background:var(--bg);overflow:hidden}
 #eds{display:flex}
 #ed,#ed1{flex:1 1 0;min-width:0}
 #ed1,#gap{display:none}
-#gap{flex:0 0 44px;background:#1e1e1e}
+#gap{flex:0 0 44px;background:var(--bg)}
 .brcode-breakpoint{background:#e51400;border-radius:50%;width:10px!important;height:10px!important;margin-left:6px;margin-top:6px}
 </style>
 </head>
@@ -69,6 +70,8 @@ html,body,#eds,#ed,#ed1,#diff{height:100%;margin:0;background:#1e1e1e;overflow:h
 <div id="eds"><div id="ed"></div><div id="gap"></div><div id="ed1"></div></div>
 <div id="diff" style="display:none"></div>
 <script>
+// The host sets window.brcodeTheme ('vs' or 'vs-dark') before the page loads; the dark default CSS must not show first.
+document.documentElement.style.setProperty('--bg', window.brcodeTheme === 'vs' ? '#ffffff' : '#1e1e1e');
 self.MonacoEnvironment = {
   getWorkerUrl: function () {
     return URL.createObjectURL(new Blob([
@@ -82,9 +85,9 @@ self.MonacoEnvironment = {
 <script>
 require.config({ paths: { vs: 'file:///android_asset/monaco/vs' } });
 require(['vs/editor/editor.main'], function () {
-  var editorTheme = 'vs-dark';
+  var editorTheme = window.brcodeTheme === 'vs' ? 'vs' : 'vs-dark';
   var EDITOR_OPTIONS = {
-    theme: 'vs-dark',
+    theme: editorTheme,
     automaticLayout: true,
     minimap: { enabled: false },
     fontSize: 12,
@@ -904,7 +907,7 @@ require(['vs/editor/editor.main'], function () {
       // The standalone setTheme is global: the diff editor follows too, and later diff editors reuse editorTheme.
       editorTheme = msg.theme;
       monaco.editor.setTheme(editorTheme);
-      document.documentElement.style.background = editorTheme === 'vs' ? '#ffffff' : '#1e1e1e';
+      document.documentElement.style.setProperty('--bg', editorTheme === 'vs' ? '#ffffff' : '#1e1e1e');
     } else if (msg.type === 'breakpoints' && Array.isArray(msg.lines)) {
       updateBreakpointDecorations(g, msg.lines.filter(function (line) { return typeof line === 'number'; }));
     }

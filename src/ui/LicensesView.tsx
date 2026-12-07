@@ -7,11 +7,25 @@
 import React from 'react';
 import {StyleSheet, useWindowDimensions, View} from 'react-native';
 import {WebView} from 'react-native-webview';
+import type {ChromeTokens} from '../host/themes';
+import {useStyles, useThemeTokens, type Chrome} from './shell/useChrome';
 
 const AnyWebView = WebView as unknown as React.ComponentType<Record<string, unknown>>;
 
+/** The CSS variables the pages from scripts/copy-licenses.js read; the pages default to the dark values. */
+export const licensesThemeJs = (tokens: ChromeTokens) => {
+  const css = `--bg:${tokens.bg};--fg:${tokens.fgDim};--link:${tokens.link};--border:${tokens.outline};--card:${tokens.sidebar}`;
+  // At document start documentElement can still be null; then the variables go on at DOMContentLoaded.
+  return (
+    `(function(){var css=${JSON.stringify(css)};if(document.documentElement){document.documentElement.style.cssText=css;}` +
+    `else{document.addEventListener('DOMContentLoaded',function(){document.documentElement.style.cssText=css;});}})();true;`
+  );
+};
+
 export function LicensesView() {
   const {height} = useWindowDimensions();
+  const styles = useStyles(makeStyles);
+  const tokens = useThemeTokens();
   // A fixed-height box with a flex WebView: the WebView scrolls the license pages itself, and this
   // pattern mounts reliably inside the card (a bare height on the WebView did not render on Android).
   return (
@@ -22,12 +36,14 @@ export function LicensesView() {
         originWhitelist={['file://*']}
         allowFileAccess
         allowingReadAccessToURL="file:///android_asset/"
+        injectedJavaScriptBeforeContentLoaded={licensesThemeJs(tokens)}
         source={{uri: 'file:///android_asset/licenses/index.html'}}
       />
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  web: {flex: 1, backgroundColor: '#1e1e1e'},
-});
+const makeStyles = ({tokens}: Chrome) =>
+  StyleSheet.create({
+    web: {flex: 1, backgroundColor: tokens.bg},
+  });

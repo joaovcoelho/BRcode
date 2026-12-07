@@ -25,8 +25,21 @@ jest.mock('../../host/mirror', () => ({
 }));
 jest.mock('../../host/workspace', () => ({getWorkspaceIdentity: () => ({id: 'ws'})}));
 jest.mock('../overlays/SafeModal', () => ({SafeModal: () => null}));
+let mockTheme: string | undefined;
+jest.mock('../../host/configuration', () => ({
+  ...jest.requireActual('../../host/configuration'),
+  getConfiguration: (key: string) => {
+    if (key === 'window.autoDetectColorScheme') {
+      return false;
+    }
+    return key === 'workbench.colorTheme' ? mockTheme : undefined;
+  },
+}));
 
-import {SyncConflictToast} from '../SyncStatus';
+import {StyleSheet, Text, type StyleProp, type TextStyle, type ViewStyle} from 'react-native';
+import {LIGHT_TOKENS} from '../../host/themes';
+import {refreshChrome} from '../shell/useChrome';
+import {SyncConflictToast, SyncStatus} from '../SyncStatus';
 
 const emit = (conflicts: string[]) =>
   ReactTestRenderer.act(() => {
@@ -48,4 +61,29 @@ test('the conflict toast still clears after its timeout when a later sync emptie
   });
   expect(root?.toJSON()).toBeNull();
   jest.useRealTimers();
+});
+
+test('in a light theme the status item and the conflict toast use the light tokens', async () => {
+  mockTheme = 'Default Light Modern';
+  ReactTestRenderer.act(() => refreshChrome());
+  let root!: ReactTestRenderer.ReactTestRenderer;
+  await ReactTestRenderer.act(() => {
+    root = ReactTestRenderer.create(
+      <>
+        <SyncStatus />
+        <SyncConflictToast onOpen={() => {}} />
+      </>,
+    );
+  });
+  await emit(['src/a.ts.brcode-conflict']);
+  const style = (node: {props: {style?: StyleProp<ViewStyle & TextStyle>}}) => StyleSheet.flatten(node.props.style)!;
+  const texts = root.root.findAllByType(Text);
+  expect(style(texts.find(t => t.props.children === 'Synced')!).color).toBe(LIGHT_TOKENS.statusFg);
+  const toastText = texts.find(t => String(t.props.children).includes('Changed outside BRcode'))!;
+  expect(style(toastText).color).toBe(LIGHT_TOKENS.fg);
+  const toast = root.root.findAll(n => n.props?.accessibilityLabel?.startsWith('Sync conflict'))[0];
+  expect(style(toast).backgroundColor).toBe(LIGHT_TOKENS.toastBg);
+  expect(style(toast).borderLeftColor).toBe(LIGHT_TOKENS.warn);
+  mockTheme = undefined;
+  ReactTestRenderer.act(() => refreshChrome());
 });
