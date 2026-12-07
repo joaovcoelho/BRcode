@@ -14,9 +14,11 @@ import {StatusBar} from '../shell/StatusBar';
 import {StatusItemsDialog} from '../shell/StatusItemsDialog';
 
 let mockConfig: Record<string, unknown> = {};
+let mockWorkspaceConfig: Record<string, unknown> = {};
 const mockListeners = new Set<() => void>();
 jest.mock('../../host/configuration', () => ({
-  getConfiguration: (key: string) => mockConfig[key],
+  getConfiguration: (key: string, scope?: string) =>
+    scope === 'user' ? mockConfig[key] : (mockWorkspaceConfig[key] ?? mockConfig[key]),
   updateConfiguration: jest.fn(async (key: string, value: unknown) => {
     mockConfig[key] = value;
     mockListeners.forEach(l => l());
@@ -69,6 +71,7 @@ const nativeMethods = jest.requireActual('@react-native/jest-preset/jest/MockNat
 
 beforeEach(() => {
   mockConfig = {};
+  mockWorkspaceConfig = {};
   mockListeners.clear();
   jest.clearAllMocks();
   nativeMethods.measureInWindow.mockImplementation((done: (...r: number[]) => void) => done(30, 40, 100, 36));
@@ -233,6 +236,25 @@ describe('tab menu', () => {
     const tree = render(area({tabs: [one, two], selectedUri: one.uri}));
     const text = tree.root.findAllByType(Text).map(textOf);
     expect(text).toEqual(expect.arrayContaining(['api/index.ts', 'ui/index.ts']));
+    expect(labels(tree)).toEqual(expect.arrayContaining(['Close api/index.ts', 'Close ui/index.ts']));
+    expect(labels(tree)).not.toContain('Close index.ts');
+  });
+
+  test('a unique name keeps Close <name>; the tab names itself, plus unsaved when dirty', () => {
+    const tree = render(area({dirtyBuffers: {[B.uri]: {text: 'x', baseSize: 1, baseMtime: 1}}}));
+    expect(labels(tree)).toEqual(expect.arrayContaining(['a.ts', 'b.ts, unsaved', 'Close a.ts', 'Close b.ts']));
+    expect(labels(tree)).not.toContain('a.ts, unsaved');
+  });
+
+  test('the dirty dot is its own element, outside the truncated label', () => {
+    const tree = render(area({dirty: true}));
+    const hit = tabHits(tree)[0];
+    const [label, dot] = hit.findAllByType(Text);
+    expect(label.props.numberOfLines).toBe(1);
+    expect(textOf(label)).toBe('a.ts');
+    expect(textOf(dot)).toBe(' •');
+    expect(hit.findAllByType(Text)).toHaveLength(2);
+    expect(tabHits(tree)[1].findAllByType(Text)).toHaveLength(1);
   });
 });
 
@@ -327,6 +349,16 @@ describe('status bar', () => {
     press(tree, 'Hide');
     expect(updateConfiguration).toHaveBeenCalledWith('workbench.statusBar.hidden', ['ext.a'], 'user');
     expect(labels(tree)).not.toContain('Status: Lint ok');
+  });
+
+  test('a workspace-scope hidden id is not copied into the user write', () => {
+    mockConfig['workbench.statusBar.hidden'] = ['brcode.branch'];
+    mockWorkspaceConfig['workbench.statusBar.hidden'] = ['brcode.branch', 'brcode.fontSize'];
+    const tree = render(bar());
+    expect(labels(tree)).not.toContain('Status: 14px');
+    longPress(tree, 'Status: Wrap');
+    press(tree, 'Hide');
+    expect(updateConfiguration).toHaveBeenCalledWith('workbench.statusBar.hidden', ['brcode.branch', 'brcode.wrap'], 'user');
   });
 
   test('items without a file stay out of the bar', () => {

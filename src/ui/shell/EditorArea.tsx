@@ -200,30 +200,35 @@ export function EditorArea({
               </Pressable>
             </View>
           ))}
-          {tabs.map((tab) => (
-            <View key={tab.uri} ref={tabRef(tab.uri)} style={[styles.tab, !diffName && !extPanelHandle && !activeViewId && tab.uri === selectedUri && styles.tabActive]}>
-              <Pressable
-                onPress={() => {
-                  onSelectPanel(null);
-                  onOpenTab(tab);
-                }}
-                style={styles.tabHit}
-                {...menuProps(tab.uri, fileItems(tab))}
-              >
-                <Text style={[styles.tabLabel, pinned[tab.uri] && styles.tabPinned]} numberOfLines={1}>
-                  {labels[tab.uri]}
-                  {isDirty(tab.uri) ? ' •' : ''}
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => onCloseTab(tab.uri, isDirty(tab.uri))}
-                accessibilityLabel={`Close ${tab.name}`}
-                style={styles.tabClose}
-              >
-                <Icon name="close" size={16} color="#888888" />
-              </Pressable>
-            </View>
-          ))}
+          {tabs.map((tab) => {
+            const tabDirty = isDirty(tab.uri);
+            const closeName = labels[tab.uri] !== middleEllipsis(tab.name) ? labels[tab.uri] : tab.name;
+            return (
+              <View key={tab.uri} ref={tabRef(tab.uri)} style={[styles.tab, !diffName && !extPanelHandle && !activeViewId && tab.uri === selectedUri && styles.tabActive]}>
+                <Pressable
+                  onPress={() => {
+                    onSelectPanel(null);
+                    onOpenTab(tab);
+                  }}
+                  accessibilityLabel={tabDirty ? `${tab.name}, unsaved` : tab.name}
+                  style={[styles.tabHit, styles.tabLabelRow]}
+                  {...menuProps(tab.uri, fileItems(tab))}
+                >
+                  <Text style={[styles.tabLabel, styles.tabLabelText, pinned[tab.uri] && styles.tabPinned]} numberOfLines={1}>
+                    {labels[tab.uri]}
+                  </Text>
+                  {tabDirty ? <Text style={styles.tabLabel}> •</Text> : null}
+                </Pressable>
+                <Pressable
+                  onPress={() => onCloseTab(tab.uri, tabDirty)}
+                  accessibilityLabel={`Close ${closeName}`}
+                  style={styles.tabClose}
+                >
+                  <Icon name="close" size={16} color="#888888" />
+                </Pressable>
+              </View>
+            );
+          })}
         </ScrollView>
       ) : null}
       {error ? <Text style={shared.err}>{error}</Text> : null}
@@ -334,6 +339,8 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
   },
   tabHit: { maxWidth: 140, minHeight: 36, justifyContent: 'center' },
+  tabLabelRow: { flexDirection: 'row', alignItems: 'center' },
+  tabLabelText: { flexShrink: 1 },
   tabLabel: { color: '#ccc', fontSize: 13 },
   tabPinned: { fontWeight: '700' },
   tabClose: { minWidth: 32, minHeight: 36, alignItems: 'center', justifyContent: 'center' },

@@ -453,13 +453,14 @@ export function EditorShell() {
 
   /** `focus`: the tab to show when the active one is among the closed (Close Others keeps it in view). */
   const closeTabs = (uris: string[], focus?: string) => {
-    if (activeWebview) {
+    const selectedClosed = !!selectedUri && uris.includes(selectedUri);
+    if (activeWebview && selectedClosed) {
       disposeWebview(activeWebview.id);
       setActiveWebview(null);
     }
     const next = tabs.filter((t) => !uris.includes(t.uri));
     uris.forEach((uri) => editorTabs().close(uri));
-    if (!selectedUri || !uris.includes(selectedUri)) {
+    if (!selectedUri || !selectedClosed) {
       return;
     }
     const fallback = next.find((t) => t.uri === focus) ?? next[next.length - 1];
@@ -491,7 +492,12 @@ export function EditorShell() {
 
   const revealTab = async (uri: string) => {
     const identity = getWorkspaceIdentity();
-    const rel = identity ? relativeToWorkspace(identity, uri) : null;
+    let rel: string | null = null;
+    try {
+      rel = identity ? relativeToWorkspace(identity, uri) : null;
+    } catch {
+      rel = null;
+    }
     if (!rel) {
       setStatus('Not in the workspace');
       return;

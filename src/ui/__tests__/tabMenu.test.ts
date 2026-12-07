@@ -182,6 +182,15 @@ describe('Copy Path', () => {
     expect(copyTabPath('brcode-saf:/MyProject/a.ts', null, relativeOf, copy)).toBe('No path to copy');
     expect(copy).not.toHaveBeenCalled();
   });
+
+  test('a name with % that makes the relative path throw copies nothing and does not throw', () => {
+    const copy = jest.fn();
+    const throwing = () => {
+      throw new URIError('URI malformed');
+    };
+    expect(copyTabPath('brcode-saf:/MyProject/100%.txt', identity, throwing, copy)).toBe('No path to copy');
+    expect(copy).not.toHaveBeenCalled();
+  });
 });
 
 describe('Reveal in Explorer', () => {

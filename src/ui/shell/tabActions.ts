@@ -34,7 +34,12 @@ export function copyTabPath(
   relativeOf: RelativeOf,
   copy: (text: string) => void,
 ): string {
-  const rel = identity ? relativeOf(identity, uri) : null;
+  let rel: string | null = null;
+  try {
+    rel = identity ? relativeOf(identity, uri) : null;
+  } catch {
+    rel = null;
+  }
   if (!rel) {
     return 'No path to copy';
   }
