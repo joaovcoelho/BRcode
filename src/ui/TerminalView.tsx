@@ -14,6 +14,7 @@ import {
   type ScrollViewInstance,
 } from 'react-native';
 import BRTerminalView from '../../specs/BRTerminalViewNativeComponent';
+import {isLightTheme} from '../host/themes';
 import {useChrome} from './shell/useChrome';
 
 /**
@@ -33,7 +34,7 @@ export function TerminalView({
   ctrlArmed?: boolean;
   onCtrlUsed?: () => void;
 }) {
-  const {tokens, z, terminalFontSize} = useChrome();
+  const {themeId, tokens, z, terminalFontSize} = useChrome();
   const fontSize = z(terminalFontSize);
   const textStyle = useMemo(() => ({color: tokens.terminalFg, fontSize}), [tokens, fontSize]);
   const scroll = useRef<ScrollViewInstance>(null);
@@ -49,6 +50,7 @@ export function TerminalView({
         sessionId={nativeSessionId}
         editable={editable !== false}
         ctrlArmed={!!ctrlArmed}
+        light={isLightTheme(themeId)}
         onCtrlUsed={onCtrlUsed}
         style={styles.native}
       />
