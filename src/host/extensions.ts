@@ -338,6 +338,15 @@ export function registerExtensions(): void {
     return installExtension(path.trim());
   });
   void backfillContributes().catch(() => {});
+  void sweepStaging().catch(() => {});
+}
+
+/**
+ * At boot no install can still be waiting on its confirm, so staged unzips, downloads and picked
+ * copies are leftovers of an app killed mid-install (each can be hundreds of MB).
+ */
+export async function sweepStaging(): Promise<void> {
+  await runVsix(['sweep', extensionsDirAbs()]);
 }
 
 function reapplyContributes(): void {
