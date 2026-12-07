@@ -19,7 +19,7 @@ import { createFileService } from '../services/HeadlessHost';
 import { useWorkspaceStore } from '../services/workspaceStore';
 import type { FileEntry } from '../services/vscode-types';
 import { SAVE_FILE_COMMAND_ID, executeCommand } from '../host/commands';
-import { list, read, type FileEntryDTO } from '../host/files';
+import { list, read, toWorkspaceUri, type FileEntryDTO } from '../host/files';
 import { getMirrorStatus, subscribeMirror, syncWorkspace } from '../host/mirror';
 import {
   closeFolder as unpublishFolder,
@@ -443,7 +443,7 @@ export function EditorShell() {
     const changed = saved ? await staleUris(checked) : [];
     const active = saved?.tabs.find((t) => t.uri === saved.activeUri);
     if (active) {
-      setSelectedUri(active.uri);
+      setSelectedUri(toWorkspaceUri(active.uri));
     }
     editorTabs().restore(id, saved, changed);
     if (active) {
@@ -453,7 +453,9 @@ export function EditorShell() {
 
   restoreRef.current = restoreSession;
 
-  const loadFile = async (entry: { uri: string; name: string }, line?: number, groupArg?: GroupId) => {
+  const loadFile = async (opened: { uri: string; name: string }, line?: number, groupArg?: GroupId) => {
+    // Search, symbols, definitions and extensions name a mirrored file by its file:// uri; tabs, buffers and saves use the workspace uri.
+    const entry = { ...opened, uri: toWorkspaceUri(opened.uri) };
     const group = groupArg ?? focusedGroupRef.current;
     // Going to a line in the shown file must not reload it: the live buffer holds unsaved text.
     if (line && line > 0 && group === focusedGroupRef.current && entry.uri === activeTextRef.current) {

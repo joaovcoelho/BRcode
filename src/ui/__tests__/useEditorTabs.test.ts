@@ -4,6 +4,8 @@
  * See LICENSE file in the project root for details.
  */
 
+import {toWorkspaceUri} from '../../core/files';
+import {setPublishedIdentity, type WorkspaceIdentity} from '../../core/workspace';
 import {isStale} from '../../host/hotExit';
 import {groupUris, isSplit, MIN_SPLIT_FRACTION, useEditorTabs} from '../useEditorTabs';
 
@@ -317,6 +319,84 @@ describe('useEditorTabs', () => {
       tabs().reset();
       expect(isSplit(tabs())).toBe(false);
       expect(tabs().tabs).toEqual([]);
+    });
+  });
+
+  describe('mirror uri', () => {
+    const TREE = 'content://com.android.externalstorage.documents/tree/primary%3Abrcode_development';
+    const WS = `${TREE}/document/primary%3Abrcode_development%2FREADME.md`;
+    const ROOT = '/data/user/0/com.brcode.app/files/workspaces/56c1f0ff3cf5c1a0';
+    const MIRROR = `file://${ROOT}/README.md`;
+    const identity = (safTreeUri: string | null = TREE): WorkspaceIdentity => ({
+      id: '56c1f0ff3cf5c1a0',
+      folders: [{uri: 'brcode-saf:/brcode_development', name: 'brcode_development', index: 0}],
+      posixRoot: `file://${ROOT}`,
+      safTreeUri,
+      policy: 'mirror',
+    });
+    const dirty = (text: string) => ({text, baseSize: 3, baseMtime: 1});
+
+    beforeEach(() => setPublishedIdentity(identity()));
+    afterAll(() => setPublishedIdentity(null));
+
+    test('opening by the mirror file:// uri gives the workspace tab key', () => {
+      tabs().open({uri: WS, name: 'README.md'});
+      tabs().open({uri: MIRROR, name: 'README.md'});
+      expect(tabs().tabs).toEqual([{uri: WS, name: 'README.md'}]);
+      expect(toWorkspaceUri(`file://${ROOT}/src/my%20file.ts`)).toBe(
+        `${TREE}/document/primary%3Abrcode_development%2Fsrc%2Fmy%20file.ts`,
+      );
+    });
+
+    test('a uri outside the mirror, or a provider without path ids, stays as it is', () => {
+      expect(toWorkspaceUri('file:///data/user/0/com.brcode.app/files/other/a.ts')).toBe('file:///data/user/0/com.brcode.app/files/other/a.ts');
+      expect(toWorkspaceUri(`file://${ROOT}/../x.ts`)).toBe(`file://${ROOT}/../x.ts`);
+      setPublishedIdentity(identity('content://com.android.providers.downloads.documents/tree/downloads'));
+      expect(toWorkspaceUri(MIRROR)).toBe(MIRROR);
+    });
+
+    test('restore keeps one tab for a file saved under both uris; unsaved text in one is kept', () => {
+      tabs().restore(
+        'ws1',
+        {
+          tabs: [{uri: WS, name: 'README.md'}, {uri: MIRROR, name: 'README.md'}],
+          activeUri: MIRROR,
+          dirty: {[MIRROR]: dirty('typed')},
+        },
+        [MIRROR],
+      );
+      expect(tabs().tabs).toEqual([{uri: WS, name: 'README.md'}]);
+      expect(tabs().dirty).toEqual({[WS]: dirty('typed')});
+      expect(tabs().stale).toEqual({[WS]: true});
+    });
+
+    test('restore with two different unsaved texts keeps both in the workspace tab and blocks save', () => {
+      tabs().restore(
+        'ws1',
+        {
+          tabs: [{uri: MIRROR, name: 'README.md'}, {uri: WS, name: 'README.md'}],
+          activeUri: WS,
+          dirty: {[MIRROR]: dirty('from mirror'), [WS]: dirty('from workspace')},
+        },
+        [],
+      );
+      expect(tabs().tabs).toEqual([{uri: WS, name: 'README.md'}]);
+      expect(tabs().dirty[WS].text).toBe('<<<<<<< workspace\nfrom workspace\n=======\nfrom mirror\n>>>>>>> mirror\n');
+      expect(tabs().stale[WS]).toBe(true);
+    });
+
+    test('restore with the same unsaved text in both keeps it once', () => {
+      tabs().restore(
+        'ws1',
+        {
+          tabs: [{uri: WS, name: 'README.md'}, {uri: MIRROR, name: 'README.md'}],
+          activeUri: WS,
+          dirty: {[WS]: dirty('same'), [MIRROR]: dirty('same')},
+        },
+        [],
+      );
+      expect(tabs().dirty).toEqual({[WS]: dirty('same')});
+      expect(tabs().stale).toEqual({});
     });
   });
 });

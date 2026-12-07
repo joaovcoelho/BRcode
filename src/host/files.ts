@@ -22,7 +22,7 @@ export type {
   StatDTO,
   WriteRequestDTO,
 } from '../core/files';
-export {FileError, MAX_FILE_BYTES} from '../core/files';
+export {FileError, MAX_FILE_BYTES, toWorkspaceUri} from '../core/files';
 
 export function list(uri: string): Promise<FileEntryDTO[]> {
   return getServices().get(IFileService).list(uri);

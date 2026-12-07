@@ -7,6 +7,7 @@
 import {useEffect} from 'react';
 import {AppState} from 'react-native';
 import {create} from 'zustand';
+import {toWorkspaceUri} from '../core/files';
 import {
   flushHotExit,
   scheduleHotExit,
@@ -144,18 +145,50 @@ function without<T>(rec: Record<string, T>, key: string): Record<string, T> {
   return rest;
 }
 
+/** Two unsaved texts of one file: both stay in the buffer between conflict markers. */
+function joinTexts(workspace: string, mirror: string): string {
+  return `<<<<<<< workspace\n${workspace}\n=======\n${mirror}\n>>>>>>> mirror\n`;
+}
+
+/**
+ * A session saved before tabs were keyed by workspace uri can hold one file under both its workspace
+ * and its file:// mirror uri. Folds each pair into one tab and one buffer. Two different unsaved texts
+ * join in one buffer and the file is marked stale, so save waits for the user's pick.
+ */
+function foldMirrorUris(saved: HotExitState | null, stale: string[]) {
+  const tabs: Tab[] = [];
+  for (const t of saved?.tabs ?? []) {
+    const uri = toWorkspaceUri(t.uri);
+    const at = tabs.findIndex(x => x.uri === uri);
+    if (at < 0) {
+      tabs.push({uri, name: t.name});
+    } else if (t.uri === uri) {
+      tabs[at] = {uri, name: t.name};
+    }
+  }
+  const dirty: Record<string, HotExitDirty> = {};
+  const staleUris = new Set(stale.map(toWorkspaceUri));
+  // The workspace-uri entry goes first: its text and base win.
+  const entries = Object.entries(saved?.dirty ?? {}).sort(([a], [b]) => Number(toWorkspaceUri(a) !== a) - Number(toWorkspaceUri(b) !== b));
+  for (const [raw, d] of entries) {
+    const uri = toWorkspaceUri(raw);
+    const kept = dirty[uri];
+    if (!kept) {
+      dirty[uri] = d;
+    } else if (kept.text !== d.text) {
+      dirty[uri] = {...kept, text: joinTexts(kept.text, d.text)};
+      staleUris.add(uri);
+    }
+  }
+  return {tabs, dirty, stale: Object.fromEntries([...staleUris].map(uri => [uri, true as const]))};
+}
+
 export const useEditorTabs = create<EditorTabsState>((set, get) => ({
   ...EMPTY,
-  restore: (sessionId, saved, stale) =>
-    set({
-      ...EMPTY,
-      sessionId,
-      tabs: saved?.tabs ?? [],
-      dirty: saved?.dirty ?? {},
-      stale: Object.fromEntries(stale.map(uri => [uri, true as const])),
-    }),
-  open: (tab, group = 0) =>
+  restore: (sessionId, saved, stale) => set({...EMPTY, sessionId, ...foldMirrorUris(saved, stale)}),
+  open: (opened, group = 0) =>
     set(s => {
+      const tab = {...opened, uri: toWorkspaceUri(opened.uri)};
       const tabs = s.tabs.some(t => t.uri === tab.uri) ? s.tabs : [...s.tabs, tab];
       const second = group === 1 && !s.second.includes(tab.uri) ? [...s.second, tab.uri] : s.second;
       // Opened in group 0 while only group 1 had it: it shows in both.
