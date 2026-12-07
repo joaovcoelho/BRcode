@@ -10,12 +10,13 @@
 
 import {useEffect, useState} from 'react';
 import {SafeAreaProvider, useSafeAreaInsets} from 'react-native-safe-area-context';
-import {StyleSheet, View} from 'react-native';
+import {StatusBar, StyleSheet, View} from 'react-native';
 import {bootHost} from './src/host';
+import {isLightTheme} from './src/host/themes';
 import {EditorShell} from './src/ui/EditorShell';
 import {TermsGate} from './src/ui/TermsGate';
 import {useKeyboardInset} from './src/ui/layout';
-import {useThemeTokens} from './src/ui/shell/useChrome';
+import {useChrome} from './src/ui/shell/useChrome';
 
 function App() {
   return (
@@ -30,7 +31,7 @@ function AppContent() {
   // KTD14: edge-to-edge disables adjustResize, so the root lifts its content above the IME.
   const keyboard = useKeyboardInset();
   const [ready, setReady] = useState(false);
-  const tokens = useThemeTokens();
+  const {tokens, themeId} = useChrome();
 
   useEffect(() => {
     let alive = true;
@@ -48,6 +49,7 @@ function AppContent() {
 
   return (
     <View style={[styles.root, {backgroundColor: tokens.bg, paddingTop: insets.top, paddingBottom: insets.bottom + keyboard}]}>
+      <StatusBar barStyle={isLightTheme(themeId) ? 'dark-content' : 'light-content'} />
       {ready ? (
         <TermsGate>
           <EditorShell />
