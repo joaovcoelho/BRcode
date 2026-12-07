@@ -120,6 +120,16 @@ describe('title bar menu tray', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  test('unfolded rows hang from the heading on a tree line: ticks on every row, the last one ends it', () => {
+    const tree = render(menu(id => id === 'undo' || id === 'redo' || id === 'actions.find'));
+    press(tree, 'Edit');
+    const hostIn = (label: string, id: string) =>
+      tree.root.findByProps({accessibilityLabel: label}).findAll(n => typeof n.type === 'string' && n.props.testID === id);
+    ['Undo', 'Redo', 'Find'].forEach(label => expect(hostIn(label, 'guide-tick')).toHaveLength(1));
+    expect(StyleSheet.flatten(hostIn('Undo', 'indent-guide')[0].props.style).bottom).toBe(0);
+    expect(StyleSheet.flatten(hostIn('Find', 'indent-guide')[0].props.style).bottom).toBe('50%');
+  });
+
   test('commands BRcode lacks are left out, and so are menus they empty', () => {
     const tree = render(menu(id => id === 'workbench.action.files.save'));
     const heads = tree.root.findAll(n => typeof n.type === 'string' && typeof n.props.testID === 'string' && n.props.testID.startsWith('menubar-'));

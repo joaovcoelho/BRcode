@@ -4,6 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
+import {StyleSheet} from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import type {FileEntryDTO} from '../../host/files';
 import {useWorkspaceStore} from '../../services/workspaceStore';
@@ -86,8 +87,8 @@ test('directory children indent under the parent', () => {
 test('guideXs gives one x per ancestor level, centred under that level chevron', () => {
   expect(guideXs(0)).toEqual([]);
   expect(guideXs(1)).toEqual([20]);
-  expect(guideXs(2)).toEqual([20, 32]);
-  expect(guideXs(3)).toEqual([20, 32, 44]);
+  expect(guideXs(2)).toEqual([20, 36]);
+  expect(guideXs(3)).toEqual([20, 36, 52]);
 });
 
 test('only the none setting hides indent guides', () => {
@@ -115,15 +116,32 @@ describe('indent guide rows', () => {
     mockSetting = undefined;
   });
 
-  test('a nested row draws one guide, a top-level row none, in the default theme token', () => {
+  const flat = (node: ReactTestRenderer.ReactTestInstance) => StyleSheet.flatten(node.props.style);
+
+  test('a nested row draws an L connector in the theme token, a top-level row none', () => {
     const tree = render(<FileTree entries={[DIR]} {...props} />);
     expect(guidesIn(tree, 'src')).toHaveLength(0);
     const guides = guidesIn(tree, 'a.ts');
     expect(guides).toHaveLength(1);
-    expect(guides[0].props.style).toEqual([
-      expect.objectContaining({width: 1}),
-      {left: guideXs(1)[0], backgroundColor: chromeTokens().guide},
-    ]);
+    expect(flat(guides[0])).toMatchObject({left: guideXs(1)[0], width: 1, bottom: '50%', backgroundColor: chromeTokens().guide});
+    const tick = tree.root.findByProps({accessibilityLabel: 'a.ts'}).findAll(n => typeof n.type === 'string' && n.props.testID === 'guide-tick');
+    expect(flat(tick[0])).toMatchObject({top: '50%', height: 1, left: guideXs(1)[0], width: treePad(1) - 2 - guideXs(1)[0]});
+  });
+
+  test('a middle child runs the line through its row; a rail continues under a parent that is not last', () => {
+    const SUB: FileEntryDTO = {uri: 'file:///p/src/lib', name: 'lib', type: 'directory'};
+    const DEEP: FileEntryDTO = {uri: 'file:///p/src/lib/b.ts', name: 'b.ts', type: 'file'};
+    const tree = render(
+      <FileTree
+        entries={[DIR]}
+        {...props}
+        childrenByUri={{[DIR.uri]: [SUB, NESTED], [SUB.uri]: [DEEP]}}
+        expanded={{[DIR.uri]: true, [SUB.uri]: true}}
+      />,
+    );
+    const [lib] = guidesIn(tree, 'lib');
+    expect(flat(lib).bottom).toBe(0);
+    expect(guidesIn(tree, 'b.ts').map(n => flat(n).left)).toEqual([guideXs(2)[0], guideXs(2)[1]]);
   });
 
   test('none hides every guide', () => {
