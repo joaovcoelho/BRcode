@@ -63,7 +63,7 @@ import {
   freeName,
   listExplorerRoot,
 } from './explorer';
-import { isInside } from './shell/treeDrag';
+import { isInside, movedUri } from './shell/treeDrag';
 import { ActivityBar } from './ActivityBar';
 import { languageOf } from './languageOf';
 import {
@@ -111,7 +111,7 @@ import { StatusBar } from './shell/StatusBar';
 import { StatusItemsDialog } from './shell/StatusItemsDialog';
 import { useShared } from './shell/styles';
 import { closeAfterConfirm, copyTabPath, revealAncestors } from './shell/tabActions';
-import type { MenuItem } from './shell/PopupMenu';
+import type { MenuItem } from './shell/DropTray';
 import { dirtyNamesAmong, tabsToClose, type CloseMode } from './shell/tabMenu';
 import { TitleBar } from './shell/TitleBar';
 import { useTrayAnchor } from './shell/DropTray';
@@ -903,15 +903,21 @@ export function EditorShell() {
     }, dirty || Object.keys(dirtyBuffers).length > 0);
   };
 
-  /** A file now lives at `to`: its tab and, when it is the open file, the editor follow. */
+  /** A file or folder now lives at `to`: its tabs (and every tab inside a folder) and the open file follow. */
   const movedTo = (from: string, to: { uri: string; name: string }) => {
-    if (editorTabs().tabs.some((t) => t.uri === from)) {
-      editorTabs().rename(from, to);
+    for (const tab of editorTabs().tabs) {
+      const uri = movedUri(tab.uri, from, to.uri);
+      if (uri) {
+        editorTabs().rename(tab.uri, { ...tab, uri, name: tab.uri === from ? to.name : tab.name });
+      }
     }
-    if (from === selectedUri) {
-      setSelectedUri(to.uri);
-      setLang(languageOf(to.name));
-      monaco.current?.bufferUri(to.uri);
+    const open = selectedUri ? movedUri(selectedUri, from, to.uri) : null;
+    if (open) {
+      setSelectedUri(open);
+      if (selectedUri === from) {
+        setLang(languageOf(to.name));
+      }
+      monaco.current?.bufferUri(open);
     }
   };
 
@@ -969,7 +975,6 @@ export function EditorShell() {
       if (cut) {
         // The copy exists before the original goes, so a failed copy loses nothing.
         await files().remove(workspaceUri, entry.uri);
-        // shortcut: tabs of files inside a moved folder keep the old uri; follow them when folder moves are common.
         movedTo(entry.uri, { uri: copied.uri, name });
       }
       setExpanded(dir, true);

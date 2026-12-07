@@ -19,7 +19,7 @@ import {
   type HostInstance,
   type ScrollViewInstance,
 } from 'react-native';
-import {Pressable} from '../Pressable';
+import { Pressable } from '../Pressable';
 import type { DebugStoppedDTO } from '../../host/debug';
 import type { FileEntryDTO } from '../../host/files';
 import type { ScmChangeDTO, ScmStateDTO } from '../../host/scm';
@@ -41,8 +41,7 @@ import { ScmView } from '../ScmView';
 import type { SearchHit } from '../searchHits';
 import { AgentPane } from '../AgentPane';
 import { RestartExtHostAction, WebviewViewsPane, type ViewRow } from '../WebviewViewsPane';
-import { DropTray, TrayRow, TraySeparator, useTrayAnchor } from './DropTray';
-import type { MenuItem } from './PopupMenu';
+import { ActionTray, useActionTray, type MenuItem } from './DropTray';
 import { useTreeDrag } from './treeDrag';
 import { useShared } from './styles';
 import { useChrome, useStyles, type Chrome } from './useChrome';
@@ -169,15 +168,15 @@ export function SidebarPane({
     rerender();
   };
 
-  const rowTray = useTrayAnchor();
-  const [rowMenu, setRowMenu] = useState<MenuItem[][]>([]);
+  const rowTray = useActionTray();
   const treeDrag = useTreeDrag({
     rootUri: explorerRootUri ?? '',
     onMove: (entry, dir) => onMove?.(entry, dir),
-    onMenu: (entry, parentUri, row) => {
-      setRowMenu(explorerMenu?.(entry, parentUri) ?? []);
-      rowTray.open(row as Parameters<typeof rowTray.open>[0]);
-    },
+    onMenu: (entry, parentUri, row) =>
+      rowTray.open(
+        row as Parameters<typeof rowTray.open>[0],
+        explorerMenu?.(entry, parentUri) ?? [],
+      ),
   });
   const [refreshing, setRefreshing] = useState(false);
   const pullRefresh = () => {
@@ -237,7 +236,11 @@ export function SidebarPane({
         </Pressable>
       </View>
       {activeActivity === 'explorer' ? (
-        <View ref={treeDrag.container} style={styles.grow} {...treeDrag.responder}>
+        <View
+          ref={treeDrag.container}
+          style={[styles.grow, treeDrag.overRoot && styles.rootTarget]}
+          {...treeDrag.responder}
+        >
           <ScrollView
             ref={scrollRef}
             scrollEnabled={treeDrag.scrollEnabled}
@@ -267,7 +270,11 @@ export function SidebarPane({
           {treeDrag.dragging ? (
             <Animated.View
               pointerEvents="none"
-              style={[styles.ghost, { transform: treeDrag.ghost.getTranslateTransform() }]}
+              style={[
+                styles.ghost,
+                treeDrag.blocked && styles.ghostBlocked,
+                { transform: treeDrag.ghost.getTranslateTransform() },
+              ]}
             >
               <Icon
                 name={treeDrag.dragging.type === 'directory' ? 'folder' : 'file'}
@@ -278,25 +285,7 @@ export function SidebarPane({
               </Text>
             </Animated.View>
           ) : null}
-          {rowTray.anchor ? (
-            <DropTray anchor={rowTray.anchor} label="Explorer actions" onClose={rowTray.close}>
-              {rowMenu.map((group, g) => (
-                <View key={g}>
-                  {g > 0 ? <TraySeparator /> : null}
-                  {group.map((item) => (
-                    <TrayRow
-                      key={item.label}
-                      title={item.label}
-                      onPress={() => {
-                        rowTray.close();
-                        item.onPress();
-                      }}
-                    />
-                  ))}
-                </View>
-              ))}
-            </DropTray>
-          ) : null}
+          <ActionTray tray={rowTray} label="Explorer actions" />
         </View>
       ) : activeActivity === 'scm' ? (
         <ScmView scm={scm} onOpenDiff={onOpenDiff} onStatus={onStatus} />
@@ -432,6 +421,8 @@ const makeStyles = ({ tokens, z }: Chrome) =>
       borderColor: tokens.accent,
       elevation: 6,
     },
+    ghostBlocked: { opacity: 0.4, borderColor: tokens.outline },
+    rootTarget: { borderWidth: 1, borderColor: tokens.accent },
     ghostText: { color: tokens.menuFg, fontSize: z(13), maxWidth: z(200) },
     sidebarShut: { width: 0 },
     landscapeWrap: { zIndex: 1 },
