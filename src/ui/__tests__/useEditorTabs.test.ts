@@ -5,7 +5,7 @@
  */
 
 import {isStale} from '../../host/hotExit';
-import {useEditorTabs} from '../useEditorTabs';
+import {groupUris, isSplit, MIN_SPLIT_FRACTION, useEditorTabs} from '../useEditorTabs';
 
 const A = 'content://tree/demo/document/a.ts';
 const B = 'content://tree/demo/document/b.ts';
@@ -145,6 +145,146 @@ describe('useEditorTabs', () => {
       expect(tabs().pinned).toEqual({'content://tree/demo/document/c.ts': true});
       tabs().restore('ws1', null, []);
       expect(tabs().pinned).toEqual({});
+    });
+  });
+
+  describe('split groups', () => {
+    const C = 'content://tree/demo/document/c.ts';
+    const names = (group: 0 | 1) => groupUris(tabs(), group).map(uri => uri.split('/').pop());
+    beforeEach(() => {
+      tabs().restore('ws1', null, []);
+      [A, B, C].forEach(uri => tabs().open({uri, name: uri.split('/').pop() as string}));
+    });
+
+    test('group 0 is today\'s list and group 1 is empty until split', () => {
+      expect(names(0)).toEqual(['a.ts', 'b.ts', 'c.ts']);
+      expect(names(1)).toEqual([]);
+      expect(isSplit(tabs())).toBe(false);
+    });
+
+    test('moving a tab to group 1 splits; the source group keeps its other tabs', () => {
+      tabs().open({uri: B, name: 'b.ts'}, 0);
+      tabs().moveToGroup(B, 1);
+      expect(isSplit(tabs())).toBe(true);
+      expect(names(0)).toEqual(['a.ts', 'c.ts']);
+      expect(names(1)).toEqual(['b.ts']);
+      expect(tabs().active).toEqual([C, B]);
+      expect(tabs().tabs).toHaveLength(3);
+    });
+
+    test('the last tab of group 0 is copied, not moved', () => {
+      tabs().close(B);
+      tabs().close(C);
+      tabs().moveToGroup(A, 1);
+      expect(names(0)).toEqual(['a.ts']);
+      expect(names(1)).toEqual(['a.ts']);
+    });
+
+    test('the same file in both groups is one tab entry and one buffer', () => {
+      tabs().open({uri: A, name: 'a.ts'}, 1);
+      expect(tabs().tabs.filter(t => t.uri === A)).toHaveLength(1);
+      expect(names(0)).toContain('a.ts');
+      expect(names(1)).toEqual(['a.ts']);
+      tabs().setText(A, 'typed');
+      expect(tabs().dirty[A].text).toBe('typed');
+    });
+
+    test('opening in group 1 adds there and shows it; opening in group 0 a file only group 1 has shows it in both', () => {
+      tabs().moveToGroup(B, 1);
+      tabs().open({uri: B, name: 'b.ts'}, 0);
+      expect(names(0)).toContain('b.ts');
+      expect(names(1)).toEqual(['b.ts']);
+      expect(tabs().active[0]).toBe(B);
+    });
+
+    test('dropFromGroup leaves a file open in the other group and closes the last one', () => {
+      tabs().open({uri: A, name: 'a.ts'}, 1);
+      expect(tabs().dropFromGroup(A, 1)).toBe(true);
+      expect(isSplit(tabs())).toBe(false);
+      tabs().moveToGroup(B, 1);
+      expect(tabs().dropFromGroup(B, 1)).toBe(false);
+      expect(tabs().tabs.map(t => t.name)).toEqual(['a.ts', 'c.ts']);
+    });
+
+    test('closing group 1 moves its tabs to group 0, deduped', () => {
+      tabs().moveToGroup(B, 1);
+      tabs().open({uri: A, name: 'a.ts'}, 1);
+      tabs().closeGroup(1);
+      expect(isSplit(tabs())).toBe(false);
+      expect(names(0)).toEqual(['a.ts', 'c.ts', 'b.ts']);
+      expect(tabs().tabs).toHaveLength(3);
+      expect(tabs().keep).toBe(0);
+    });
+
+    test('closing group 0 makes group 1 the only group and keeps its buffer', () => {
+      tabs().moveToGroup(B, 1);
+      tabs().closeGroup(0);
+      expect(names(0)).toEqual(['b.ts', 'a.ts', 'c.ts']);
+      expect(tabs().active[0]).toBe(B);
+      expect(tabs().keep).toBe(1);
+      expect(isSplit(tabs())).toBe(false);
+    });
+
+    test('closing the last tab of group 1 ends the split; of group 0 hands over to group 1', () => {
+      tabs().moveToGroup(B, 1);
+      tabs().close(B);
+      expect(isSplit(tabs())).toBe(false);
+      expect(tabs().keep).toBe(0);
+      tabs().moveToGroup(C, 1);
+      tabs().close(A);
+      expect(names(0)).toEqual(['c.ts']);
+      expect(isSplit(tabs())).toBe(false);
+      expect(tabs().keep).toBe(1);
+    });
+
+    test('rename keeps both groups and the active tab in step', () => {
+      tabs().moveToGroup(B, 1);
+      tabs().rename(B, {uri: 'content://tree/demo/document/z.ts', name: 'z.ts'});
+      expect(names(1)).toEqual(['z.ts']);
+      expect(tabs().active[1]).toBe('content://tree/demo/document/z.ts');
+      expect(tabs().moved['content://tree/demo/document/z.ts']).toBe(true);
+    });
+
+    test('fraction is clamped', () => {
+      tabs().setFraction(0.01);
+      expect(tabs().fraction).toBe(MIN_SPLIT_FRACTION);
+      tabs().setFraction(2);
+      expect(tabs().fraction).toBe(1 - MIN_SPLIT_FRACTION);
+      tabs().setFraction(NaN);
+      expect(tabs().fraction).toBe(0.5);
+    });
+
+    test('portrait merges the groups into group 0 and landscape restores the split', () => {
+      tabs().moveToGroup(B, 1);
+      tabs().setFraction(0.3);
+      tabs().fold(1);
+      expect(isSplit(tabs())).toBe(false);
+      expect(names(0)).toEqual(['a.ts', 'b.ts', 'c.ts']);
+      expect(tabs().active[0]).toBe(B);
+      expect(tabs().keep).toBe(1);
+      tabs().open({uri: 'content://tree/demo/document/d.ts', name: 'd.ts'});
+      expect(tabs().unfold()).toBe(true);
+      expect(names(1)).toEqual(['b.ts']);
+      expect(names(0)).toEqual(['a.ts', 'c.ts', 'd.ts']);
+      expect(tabs().fraction).toBe(0.3);
+    });
+
+    test('a tab closed in portrait is gone after the restore; no group 1 left means no split', () => {
+      tabs().moveToGroup(B, 1);
+      tabs().fold(0);
+      tabs().close(B);
+      expect(tabs().unfold()).toBe(false);
+      expect(isSplit(tabs())).toBe(false);
+      expect(tabs().unfold()).toBe(false);
+    });
+
+    test('fold without a split and reset leave nothing behind', () => {
+      tabs().fold(0);
+      expect(tabs().folded).toBeNull();
+      tabs().moveToGroup(B, 1);
+      tabs().reset();
+      expect(isSplit(tabs())).toBe(false);
+      expect(tabs().tabs).toEqual([]);
     });
   });
 });

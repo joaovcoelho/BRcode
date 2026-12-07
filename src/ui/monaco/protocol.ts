@@ -25,8 +25,11 @@ export type CompletionDTO = {
   snippet?: boolean;
 };
 
+/** Editor group of a split page; a message without one means group 0. */
+export type Group = 0 | 1;
+
 /** The buffer and versionId a save reply was taken at; echoed in saveResult (#1). Never a save target. */
-export type SaveAck = {uri?: string; versionId?: number};
+export type SaveAck = {uri?: string; versionId?: number; group?: Group};
 
 /** 1-based range; the same shape as the A1 editor-model contract. */
 export type RangeDTO = {startLine: number; startColumn: number; endLine: number; endColumn: number};
@@ -100,9 +103,10 @@ export type DecorationDTO = {
   ranges: {range: RangeDTO; renderOptions?: Record<string, unknown>}[];
 };
 
-export type HostToWeb =
+type HostToWebMessage =
   // `uri` names the buffer for `bufferText`; `dirty` restores a hot-exit buffer as unsaved.
-  | {type: 'load'; text: string; language?: string; uri?: string; dirty?: boolean}
+  // `focus: false` loads without taking editor focus (a group filled in the background).
+  | {type: 'load'; text: string; language?: string; uri?: string; dirty?: boolean; focus?: boolean}
   | {type: 'saveRequest'}
   // `uri`/`versionId` echo the save reply's SaveAck; the page stays dirty if either moved on.
   | {type: 'saveResult'; ok: boolean; error?: string; uri?: string; versionId?: number}
@@ -139,9 +143,15 @@ export type HostToWeb =
   // The full decoration set of the shown document; the page replaces what it drew.
   | {type: 'decorations'; items: DecorationDTO[]};
 
+export type HostToWeb =
+  | (HostToWebMessage & {group?: Group})
+  // Show or hide the second editor. `fraction` is group 0's share of the width left after the fixed gap.
+  // Hiding with `keep: 1` moves group 1's buffer into group 0 first.
+  | {type: 'split'; enabled: boolean; fraction?: number; keep?: Group};
+
 export type CompletePosition = {line: number; column: number; uri?: string; text?: string; versionId?: number};
 
-export type WebToHost =
+type WebToHostMessage =
   | {type: 'ready'}
   | {type: 'dirty'; dirty: boolean}
   | ({type: 'text'; text: string} & SaveAck)
@@ -159,6 +169,11 @@ export type WebToHost =
   // Debounced full text of a dirty model; versionId increases on every change (KTD9).
   | {type: 'bufferText'; uri: string; text: string; versionId: number};
 
+/** Every page event names the group it came from; `focusGroup` says an editor gained focus. */
+export type WebToHost = (WebToHostMessage & {group?: Group}) | {type: 'focusGroup'; group: Group};
+
+export const parseGroup = (raw: unknown): Group | undefined => (raw === 0 || raw === 1 ? raw : undefined);
+
 export function parseRange(raw: unknown): RangeDTO | null {
   const r = raw as Partial<Record<keyof RangeDTO, unknown>> | null;
   const keys = ['startLine', 'startColumn', 'endLine', 'endColumn'] as const;
@@ -171,102 +186,111 @@ export function parseRange(raw: unknown): RangeDTO | null {
 export function parseWebMessage(raw: string): WebToHost | null {
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || !('type' in parsed)) {
-      return null;
+    const message = parsed && typeof parsed === 'object' && 'type' in parsed ? parseTyped(parsed) : null;
+    const group = parseGroup((parsed as {group?: unknown} | null)?.group);
+    if (message?.type === 'focusGroup') {
+      return group === undefined ? null : {type: 'focusGroup', group};
     }
-    const msg = parsed as {
-      type: string;
-      dirty?: boolean;
-      focused?: boolean;
-      text?: string;
-      uri?: string;
-      line?: number;
-      column?: number;
-      requestId?: number;
-      versionId?: number;
-      position?: {line?: number; column?: number; uri?: unknown; text?: unknown; versionId?: unknown};
-    };
-    if (msg.type === 'ready') {
-      return {type: 'ready'};
-    }
-    if (msg.type === 'dirty' && typeof msg.dirty === 'boolean') {
-      return {type: 'dirty', dirty: msg.dirty};
-    }
-    if (msg.type === 'text' && typeof msg.text === 'string') {
-      return {
-        type: 'text',
-        text: msg.text,
-        ...(typeof msg.uri === 'string' ? {uri: msg.uri} : {}),
-        ...(Number.isInteger(msg.versionId) ? {versionId: msg.versionId} : {}),
-      };
-    }
-    if (msg.type === 'cursor' && typeof msg.line === 'number' && typeof msg.column === 'number') {
-      return {type: 'cursor', line: msg.line, column: msg.column};
-    }
-    if (msg.type === 'selection') {
-      const selection = parseRange((msg as {selection?: unknown}).selection);
-      const visibleRange = parseRange((msg as {visibleRange?: unknown}).visibleRange);
-      return selection ? {type: 'selection', selection, ...(visibleRange ? {visibleRange} : {})} : null;
-    }
-    if (
-      msg.type === 'complete' &&
-      typeof msg.requestId === 'number' &&
-      msg.position &&
-      typeof msg.position.line === 'number' &&
-      typeof msg.position.column === 'number'
-    ) {
-      return {
-        type: 'complete',
-        requestId: msg.requestId,
-        position: {
-          line: msg.position.line,
-          column: msg.position.column,
-          ...(typeof msg.position.uri === 'string' ? {uri: msg.position.uri} : {}),
-          ...(typeof msg.position.text === 'string' ? {text: msg.position.text} : {}),
-          ...(Number.isInteger(msg.position.versionId) ? {versionId: msg.position.versionId as number} : {}),
-        },
-      };
-    }
-    const {name, args} = msg as {name?: unknown; args?: Partial<FeatureArgs>};
-    if (
-      msg.type === 'feature' &&
-      typeof msg.requestId === 'number' &&
-      FEATURE_NAMES.includes(name as FeatureName) &&
-      args &&
-      typeof args === 'object' &&
-      Number.isInteger(args.handle)
-    ) {
-      return {type: 'feature', requestId: msg.requestId, name: name as FeatureName, args: args as FeatureArgs};
-    }
-    const {items} = msg as {items?: unknown};
-    if (msg.type === 'codeActions' && typeof msg.requestId === 'number' && Array.isArray(items)) {
-      const valid = items.filter(
-        (i): i is CodeActionDTO =>
-          !!i && typeof i.title === 'string' && Number.isInteger(i.handle) && Number.isInteger(i.cacheId) && Number.isInteger(i.index),
-      );
-      return {type: 'codeActions', requestId: msg.requestId, items: valid};
-    }
-    if (msg.type === 'toggleBreakpoint' && typeof msg.line === 'number') {
-      return {type: 'toggleBreakpoint', line: msg.line};
-    }
-    if (msg.type === 'requestFocus') {
-      return {type: 'requestFocus'};
-    }
-    if (msg.type === 'focus' && typeof msg.focused === 'boolean') {
-      return {type: 'focus', focused: msg.focused};
-    }
-    if (
-      msg.type === 'bufferText' &&
-      typeof msg.uri === 'string' &&
-      typeof msg.text === 'string' &&
-      Number.isInteger(msg.versionId)
-    ) {
-      return {type: 'bufferText', uri: msg.uri, text: msg.text, versionId: msg.versionId as number};
-    }
-    return null;
+    return message && group !== undefined ? {...message, group} : message;
   } catch {
     return null;
   }
+}
+
+function parseTyped(parsed: object): WebToHostMessage | {type: 'focusGroup'} | null {
+  const msg = parsed as {
+    type: string;
+    dirty?: boolean;
+    focused?: boolean;
+    text?: string;
+    uri?: string;
+    line?: number;
+    column?: number;
+    requestId?: number;
+    versionId?: number;
+    position?: {line?: number; column?: number; uri?: unknown; text?: unknown; versionId?: unknown};
+  };
+  if (msg.type === 'ready') {
+    return {type: 'ready'};
+  }
+  if (msg.type === 'dirty' && typeof msg.dirty === 'boolean') {
+    return {type: 'dirty', dirty: msg.dirty};
+  }
+  if (msg.type === 'text' && typeof msg.text === 'string') {
+    return {
+      type: 'text',
+      text: msg.text,
+      ...(typeof msg.uri === 'string' ? {uri: msg.uri} : {}),
+      ...(Number.isInteger(msg.versionId) ? {versionId: msg.versionId} : {}),
+    };
+  }
+  if (msg.type === 'cursor' && typeof msg.line === 'number' && typeof msg.column === 'number') {
+    return {type: 'cursor', line: msg.line, column: msg.column};
+  }
+  if (msg.type === 'selection') {
+    const selection = parseRange((msg as {selection?: unknown}).selection);
+    const visibleRange = parseRange((msg as {visibleRange?: unknown}).visibleRange);
+    return selection ? {type: 'selection', selection, ...(visibleRange ? {visibleRange} : {})} : null;
+  }
+  if (
+    msg.type === 'complete' &&
+    typeof msg.requestId === 'number' &&
+    msg.position &&
+    typeof msg.position.line === 'number' &&
+    typeof msg.position.column === 'number'
+  ) {
+    return {
+      type: 'complete',
+      requestId: msg.requestId,
+      position: {
+        line: msg.position.line,
+        column: msg.position.column,
+        ...(typeof msg.position.uri === 'string' ? {uri: msg.position.uri} : {}),
+        ...(typeof msg.position.text === 'string' ? {text: msg.position.text} : {}),
+        ...(Number.isInteger(msg.position.versionId) ? {versionId: msg.position.versionId as number} : {}),
+      },
+    };
+  }
+  const {name, args} = msg as {name?: unknown; args?: Partial<FeatureArgs>};
+  if (
+    msg.type === 'feature' &&
+    typeof msg.requestId === 'number' &&
+    FEATURE_NAMES.includes(name as FeatureName) &&
+    args &&
+    typeof args === 'object' &&
+    Number.isInteger(args.handle)
+  ) {
+    return {type: 'feature', requestId: msg.requestId, name: name as FeatureName, args: args as FeatureArgs};
+  }
+  const {items} = msg as {items?: unknown};
+  if (msg.type === 'codeActions' && typeof msg.requestId === 'number' && Array.isArray(items)) {
+    const valid = items.filter(
+      (i): i is CodeActionDTO =>
+        !!i && typeof i.title === 'string' && Number.isInteger(i.handle) && Number.isInteger(i.cacheId) && Number.isInteger(i.index),
+    );
+    return {type: 'codeActions', requestId: msg.requestId, items: valid};
+  }
+  if (msg.type === 'toggleBreakpoint' && typeof msg.line === 'number') {
+    return {type: 'toggleBreakpoint', line: msg.line};
+  }
+  if (msg.type === 'requestFocus') {
+    return {type: 'requestFocus'};
+  }
+  if (msg.type === 'focus' && typeof msg.focused === 'boolean') {
+    return {type: 'focus', focused: msg.focused};
+  }
+  if (
+    msg.type === 'bufferText' &&
+    typeof msg.uri === 'string' &&
+    typeof msg.text === 'string' &&
+    Number.isInteger(msg.versionId)
+  ) {
+    return {type: 'bufferText', uri: msg.uri, text: msg.text, versionId: msg.versionId as number};
+  }
+  if (msg.type === 'focusGroup') {
+    return {type: 'focusGroup'};
+  }
+  return null;
 }
 
 export function encodeHostMessage(msg: HostToWeb): string {

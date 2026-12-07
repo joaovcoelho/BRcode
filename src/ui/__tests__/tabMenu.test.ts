@@ -106,6 +106,23 @@ describe('tab menu items per kind', () => {
 
   test('diff, panel and view tabs only close', () => {
     expect(tabMenuItems('other')).toEqual(['Close']);
+    expect(tabMenuItems('other', true)).toEqual(['Close']);
+  });
+
+  test('Split Editor shows in code mode only, never on portrait', () => {
+    expect(tabMenuItems('file')).not.toContain('Split Editor');
+    expect(tabMenuItems('untitled')).not.toContain('Split Editor');
+    expect(tabMenuItems('file', true)).toEqual([
+      'Close',
+      'Close Others',
+      'Close to the Right',
+      'Keep Open',
+      'Split Editor',
+      'Copy Path',
+      'Reveal in Explorer',
+    ]);
+    expect(tabMenuItems('untitled', true)).toContain('Split Editor');
+    expect(tabMenuItems('untitled', true)).not.toContain('Copy Path');
   });
 });
 

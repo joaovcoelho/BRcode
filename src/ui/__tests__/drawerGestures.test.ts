@@ -7,11 +7,44 @@
 import {
   claimsHorizontal,
   clampDrawerWidth,
+  clampSplitFirst,
   closesDrawer,
   opensDrawer,
   rememberDrawerWidth,
   sessionDrawerWidth,
+  SPLIT_GAP,
+  splitFirstWidth,
+  splitFractionFor,
+  stepWidth,
 } from '../overlays/drawerGestures';
+
+describe('split handle', () => {
+  test('each group keeps at least 240 dp', () => {
+    expect(clampSplitFirst(10, 1000)).toBe(240);
+    expect(clampSplitFirst(900, 1000)).toBe(1000 - SPLIT_GAP - 240);
+    expect(clampSplitFirst(500, 1000)).toBe(500);
+    expect(clampSplitFirst(NaN, 1000)).toBe(478);
+  });
+
+  test('a window too narrow for two groups splits evenly', () => {
+    expect(clampSplitFirst(100, 500)).toBe(228);
+    expect(clampSplitFirst(400, 500)).toBe(228);
+  });
+
+  test('the fraction is group 0 over the width left after the gap, and round-trips', () => {
+    expect(splitFractionFor(478, 1000)).toBe(0.5);
+    expect(splitFirstWidth(0.5, 1000)).toBe(478);
+    expect(splitFirstWidth(0.01, 1000)).toBe(240);
+    expect(splitFirstWidth(0.99, 1000)).toBe(1000 - SPLIT_GAP - 240);
+    expect(splitFractionFor(5, 1000)).toBeCloseTo(240 / 956);
+  });
+
+  test('an adjustable step moves the divider 5% of the width and stays clamped', () => {
+    expect(stepWidth(478, 1000, 1, clampSplitFirst)).toBe(528);
+    expect(stepWidth(478, 1000, -1, clampSplitFirst)).toBe(428);
+    expect(stepWidth(250, 1000, -1, clampSplitFirst)).toBe(240);
+  });
+});
 
 test('claimsHorizontal claims only a clearly horizontal drag', () => {
   expect(claimsHorizontal(11, 0)).toBe(true);

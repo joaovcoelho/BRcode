@@ -85,7 +85,7 @@ import { ExtensionProgress, ExtensionRequests, QuickInput } from './overlays/Qui
 import type { MonacoHandle } from './MonacoEditor';
 import { nameOf } from './ScmView';
 import { ExtraKeys } from './ExtraKeys';
-import { useEditorTabs, useHotExit } from './useEditorTabs';
+import { groupUris, isSplit, useEditorTabs, useHotExit, type GroupId, type Tab } from './useEditorTabs';
 import { toggleTerminalPanel, type PanelTabId } from './panelHost';
 import { EditorArea } from './shell/EditorArea';
 import {
@@ -202,6 +202,22 @@ export function EditorShell() {
   const dirtyBuffers = useEditorTabs((s) => s.dirty);
   const stale = useEditorTabs((s) => s.stale);
   const pinned = useEditorTabs((s) => s.pinned);
+  const splitOn = useEditorTabs(isSplit);
+  const second = useEditorTabs((s) => s.second);
+  const moved = useEditorTabs((s) => s.moved);
+  const groupActive = useEditorTabs((s) => s.active);
+  const splitFraction = useEditorTabs((s) => s.fraction);
+  // Split editor: selectedUri, dirty and the published editor follow the focused group.
+  const [focusedGroup, setFocusedGroup] = useState<GroupId>(0);
+  const focusedGroupRef = useRef<GroupId>(0);
+  const dirtyGroups = useRef<[boolean, boolean]>([false, false]);
+  const splitSent = useRef(false);
+  const focusGroup = (group: GroupId) => {
+    focusedGroupRef.current = group;
+    setFocusedGroup(group);
+  };
+  const group0Tabs = tabs.filter((t) => !moved[t.uri]);
+  const group1Tabs = second.flatMap((uri) => tabs.filter((t) => t.uri === uri));
   const [statusItemsOpen, setStatusItemsOpen] = useState(false);
   const [revealUri, setRevealUri] = useState<string | null>(null);
   const editorTabs = useEditorTabs.getState;
@@ -434,7 +450,8 @@ export function EditorShell() {
 
   restoreRef.current = restoreSession;
 
-  const loadFile = async (entry: { uri: string; name: string }, line?: number) => {
+  const loadFile = async (entry: { uri: string; name: string }, line?: number, groupArg?: GroupId) => {
+    const group = groupArg ?? focusedGroupRef.current;
     const outgoing = selectedUriRef.current;
     // A closed tab is discarded, not saved.
     if (outgoing && outgoing !== entry.uri && editorTabs().tabs.some((t) => t.uri === outgoing)) {
@@ -460,19 +477,21 @@ export function EditorShell() {
           dismissSidebarAfterPick(orientation, open),
         );
         setQuickOpen(false);
-        editorTabs().open(editorTab(entry));
+        editorTabs().open(editorTab(entry), group);
         setError(null);
         return;
       }
       setActiveWebview(null);
       const lines = getBreakpoints(entry.uri);
       withEditor((m) => {
-        m.load(loaded.text, nextLang, { uri: entry.uri, dirty: !!buffered });
+        m.load(loaded.text, nextLang, { uri: entry.uri, dirty: !!buffered }, group);
         if (line && line > 0) {
           m.goto(line);
         }
         m.breakpoints(lines);
       });
+      focusGroup(group);
+      dirtyGroups.current[group] = !!buffered;
       setLang(nextLang);
       setSelectedUri(entry.uri);
       setBreakLines(lines);
@@ -481,7 +500,7 @@ export function EditorShell() {
         dismissSidebarAfterPick(orientation, open),
       );
       setQuickOpen(false);
-      editorTabs().open(editorTab(entry));
+      editorTabs().open(editorTab(entry), group);
       setError(null);
     } catch (err) {
       setError(formatFileError(err));
@@ -522,45 +541,140 @@ export function EditorShell() {
   const onOpenFile = (entry: FileEntryDTO) => void loadFile(entry);
 
   /** `focus`: the tab to show when the active one is among the closed (Close Others keeps it in view). */
-  const closeTabs = (uris: string[], focus?: string) => {
-    const selectedClosed = !!selectedUri && uris.includes(selectedUri);
+  const closeTabs = (uris: string[], focus?: string, group: GroupId = focusedGroupRef.current) => {
+    const state = editorTabs();
+    const wasSplit = isSplit(state);
+    // A tab also open in the other group only leaves this group; its buffer stays.
+    const elsewhere = groupUris(state, group === 0 ? 1 : 0);
+    const groupTabs = groupUris(state, group);
+    const active = group === focusedGroupRef.current ? selectedUri : state.active[group];
+    const selectedClosed = !!active && uris.includes(active);
     if (activeWebview && selectedClosed) {
       disposeWebview(activeWebview.id);
       setActiveWebview(null);
     }
-    const next = tabs.filter((t) => !uris.includes(t.uri));
+    const next = tabs.filter((t) => groupTabs.includes(t.uri) && !uris.includes(t.uri));
     if (selectedClosed) {
       autoSave.cancel();
     }
-    uris.forEach((uri) => editorTabs().close(uri));
-    if (!selectedUri || !selectedClosed) {
+    uris.forEach((uri) => (elsewhere.includes(uri) ? editorTabs().dropFromGroup(uri, group) : editorTabs().close(uri)));
+    if (!active || !selectedClosed) {
       return;
     }
     const fallback = next.find((t) => t.uri === focus) ?? next[next.length - 1];
     if (fallback) {
-      void loadFile(fallback);
+      void loadFile(fallback, undefined, group);
+      return;
+    }
+    // A split that lost its last tab in a group ends; the effect on it picks the surviving group's tab.
+    if (wasSplit) {
       return;
     }
     setSelectedUri(null);
     setLang('plaintext');
     setDirty(false);
   };
-  const closeTab = (uri: string) => closeTabs([uri]);
+  const closeTab = (uri: string, group?: GroupId) => closeTabs([uri], undefined, group);
 
   // One confirm lists every tab with unsaved edits; Keep Open tabs stay.
-  const closeMany = (uri: string, mode: CloseMode) => {
-    const uris = tabsToClose(tabs, pinned, uri, mode);
-    const dirtyNames = dirtyNamesAmong(tabs, uris, (u) => (u === selectedUri ? dirty : !!dirtyBuffers[u]));
+  const closeMany = (uri: string, mode: CloseMode, group: GroupId = focusedGroupRef.current) => {
+    const inGroup = tabs.filter((t) => groupUris(editorTabs(), group).includes(t.uri));
+    const uris = tabsToClose(inGroup, pinned, uri, mode);
+    const elsewhere = groupUris(editorTabs(), group === 0 ? 1 : 0);
+    const dirtyNames = dirtyNamesAmong(
+      inGroup,
+      uris.filter((u) => !elsewhere.includes(u)),
+      (u) => (u === selectedUri ? dirty : !!dirtyBuffers[u]),
+    );
     closeAfterConfirm(
       uris,
       dirtyNames,
-      () => closeTabs(uris, uri),
+      () => closeTabs(uris, uri, group),
       (message, onDiscard) =>
         Alert.alert('Discard changes?', message, [
           { text: 'Cancel', style: 'cancel' },
           { text: 'Discard', style: 'destructive', onPress: onDiscard },
         ]),
     );
+  };
+
+  /** Tells the page to show or hide its second editor, once per change. */
+  const syncSplit = () => {
+    const s = editorTabs();
+    if (isSplit(s)) {
+      monaco.current?.split(true, s.fraction);
+      splitSent.current = true;
+    } else if (splitSent.current) {
+      monaco.current?.split(false, undefined, s.keep);
+      splitSent.current = false;
+      // The page kept group `keep`'s buffer in group 0: that group is the only one now.
+      const kept = dirtyGroups.current[s.keep];
+      dirtyGroups.current = [kept, false];
+      focusGroup(0);
+      const uri = s.active[0];
+      if (uri && uri !== selectedUriRef.current) {
+        selectedUriRef.current = uri;
+        setSelectedUri(uri);
+        const name = s.tabs.find((t) => t.uri === uri)?.name ?? '';
+        setLang(contributedLanguage(name) ?? languageOf(name));
+        setBreakLines(getBreakpoints(uri));
+      }
+      setDirty(kept);
+    }
+  };
+
+  /** Fills a group without taking focus or changing the selection (the other group stays as it is). */
+  const showInGroup = async (tab: Tab, group: GroupId) => {
+    try {
+      const buffered = editorTabs().dirty[tab.uri];
+      const loaded = buffered ?? (isUserSettingsUri(tab.uri) ? { text: readUserSettings() } : await read(tab.uri));
+      withEditor((m) =>
+        m.load(loaded.text, contributedLanguage(tab.name) ?? languageOf(tab.name), { uri: tab.uri, dirty: !!buffered }, group, false),
+      );
+      editorTabs().open(tab, group);
+    } catch (err) {
+      setError(formatFileError(err));
+    }
+  };
+
+  /** Split Editor: the tab moves to a second group beside the first (a copy when it was the only tab), and takes focus. */
+  const splitTab = async (uri: string) => {
+    const tab = editorTabs().tabs.find((t) => t.uri === uri);
+    if (!tab) {
+      return;
+    }
+    const shown0 = focusedGroupRef.current === 0 ? selectedUriRef.current : editorTabs().active[0];
+    editorTabs().moveToGroup(uri, 1);
+    syncSplit();
+    // Group 1 first: it joins the live buffer of group 0 before group 0 moves on.
+    await loadFile(tab, undefined, 1);
+    const next0 = editorTabs().active[0];
+    const showing = editorTabs().tabs.find((t) => t.uri === next0);
+    if (showing && next0 !== shown0) {
+      await showInGroup(showing, 0);
+    }
+  };
+
+  const closeGroupAt = (group: GroupId) => {
+    autoSave.flush();
+    editorTabs().closeGroup(group);
+  };
+
+  const onFocusGroup = (group: GroupId) => {
+    if (group === focusedGroupRef.current) {
+      return;
+    }
+    autoSave.flush();
+    focusGroup(group);
+    const uri = editorTabs().active[group];
+    if (uri) {
+      selectedUriRef.current = uri;
+      setSelectedUri(uri);
+      const name = editorTabs().tabs.find((t) => t.uri === uri)?.name ?? '';
+      setLang(contributedLanguage(name) ?? languageOf(name));
+      setBreakLines(getBreakpoints(uri));
+    }
+    setDirty(dirtyGroups.current[group]);
   };
 
   const revealTab = async (uri: string) => {
@@ -829,10 +943,14 @@ export function EditorShell() {
             try {
               await files().remove(workspaceUri, selectedUri);
               autoSave.cancel();
-              editorTabs().close(selectedUri);
-              setSelectedUri(null);
-              setLang('plaintext');
-              setDirty(false);
+              if (splitOn) {
+                closeTabs([selectedUri]);
+              } else {
+                editorTabs().close(selectedUri);
+                setSelectedUri(null);
+                setLang('plaintext');
+                setDirty(false);
+              }
               await refresh(workspaceUri);
             } catch (err) {
               setError(err instanceof Error ? err.message : String(err));
@@ -977,6 +1095,41 @@ export function EditorShell() {
     return () => sub.remove();
   }, [overlayOpen, sidebarOpen, orientation, panelOpen, diffName, autoSave, setStatus]);
 
+  useEffect(() => {
+    syncSplit();
+    // syncSplit reads the store and refs only
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [splitOn, splitFraction]);
+  // Portrait shows one group (the split is remembered); landscape brings the split back.
+  useEffect(() => {
+    if (orientation === 'portrait') {
+      editorTabs().fold(focusedGroupRef.current);
+      return;
+    }
+    if (!editorTabs().unfold()) {
+      return;
+    }
+    void (async () => {
+      syncSplit();
+      const state = editorTabs();
+      const [first, last] = state.active;
+      const tabOf = (uri: string | null) => state.tabs.find((t) => t.uri === uri);
+      const lastTab = tabOf(last);
+      const firstTab = tabOf(first);
+      // Group 1 first: it joins the live buffer of group 0 before group 0 moves on.
+      if (lastTab) {
+        await showInGroup(lastTab, 1);
+      }
+      if (firstTab && first !== selectedUriRef.current) {
+        await showInGroup(firstTab, 0);
+        selectedUriRef.current = firstTab.uri;
+        setSelectedUri(firstTab.uri);
+        setLang(contributedLanguage(firstTab.name) ?? languageOf(firstTab.name));
+      }
+    })();
+    // Only a rotation (or the layout setting) moves the groups.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orientation]);
   useEffect(() => watchEditorTabs(), []);
   useEffect(() => publishEditor({ uri: activeTextUri }, true), [activeTextUri]);
   useEffect(() => {
@@ -1143,7 +1296,21 @@ export function EditorShell() {
         <EditorArea
           tokens={tokens}
           monacoRef={monaco}
-          tabs={tabs}
+          tabs={group0Tabs}
+          splitUi={
+            landscape
+              ? {
+                  split: splitOn,
+                  tabs1: group1Tabs,
+                  active: groupActive,
+                  fraction: splitFraction,
+                  focused: focusedGroup,
+                  onSplitTab: (uri) => void splitTab(uri),
+                  onCloseGroup: closeGroupAt,
+                  onFraction: (fraction) => editorTabs().setFraction(fraction),
+                }
+              : undefined
+          }
           diffName={diffName}
           webviewPanels={webviewPanels}
           extPanelHandle={extPanelHandle}
@@ -1166,10 +1333,13 @@ export function EditorShell() {
             openViews.select(viewType);
           }}
           onCloseView={openViews.close}
-          onOpenTab={(tab) => onOpenFile({ ...tab, type: 'file' })}
-          onCloseTab={(uri, isDirty) => confirmIfDirty(() => closeTab(uri), isDirty)}
-          onCloseOthers={(uri) => closeMany(uri, 'others')}
-          onCloseToRight={(uri) => closeMany(uri, 'right')}
+          onOpenTab={(tab, group) => void loadFile(tab, undefined, group)}
+          onCloseTab={(uri, isDirty, group = focusedGroupRef.current) =>
+            // A file open in both groups only leaves this one: nothing is lost.
+            confirmIfDirty(() => closeTab(uri, group), isDirty && !groupUris(editorTabs(), group === 0 ? 1 : 0).includes(uri))
+          }
+          onCloseOthers={(uri, group) => closeMany(uri, 'others', group)}
+          onCloseToRight={(uri, group) => closeMany(uri, 'right', group)}
           onTogglePin={(uri) => editorTabs().togglePin(uri)}
           onCopyPath={(uri) => setStatus(copyTabPath(uri, getWorkspaceIdentity(), relativeToWorkspace, clipboard))}
           onRevealTab={(uri) => void revealTab(uri)}
@@ -1181,7 +1351,12 @@ export function EditorShell() {
           }}
           onQuickOpen={() => void openQuickOpen()}
           onNewFile={onNewUntitled}
-          onDirty={setDirty}
+          onDirty={(isDirty, group = 0) => {
+            dirtyGroups.current[group] = isDirty;
+            if (group === focusedGroupRef.current) {
+              setDirty(isDirty);
+            }
+          }}
           onText={(text, ack) => void onText(text, ack)}
           onBufferText={(uri, text, versionId) => {
             if (uri === activeTextRef.current) {
@@ -1190,13 +1365,17 @@ export function EditorShell() {
             editorTabs().setText(uri, text);
             syncExtHostDocument(toFileUri(uri), text, versionId);
           }}
-          onCursor={(nextLine, nextCol) => {
-            setLine(nextLine);
-            setCol(nextCol);
+          onCursor={(nextLine, nextCol, group = 0) => {
+            if (group === focusedGroupRef.current) {
+              setLine(nextLine);
+              setCol(nextCol);
+            }
           }}
-          onSelection={(selection, visibleRange) =>
-            publishEditor({ uri: activeTextRef.current, selection, visibleRange })
-          }
+          onSelection={(selection, visibleRange, group = 0) => {
+            if (group === focusedGroupRef.current) {
+              publishEditor({ uri: activeTextRef.current, selection, visibleRange });
+            }
+          }}
           onToggleBreakpoint={commands.onToggleBreakpoint}
           onFocusChange={(focused) => {
             setEditorFocused(focused);
@@ -1204,7 +1383,11 @@ export function EditorShell() {
               autoSave.flush();
             }
           }}
+          onFocusGroup={onFocusGroup}
           onReady={() => {
+            // A fresh page starts with one editor: say again if the groups are split.
+            splitSent.current = false;
+            syncSplit();
             monaco.current?.wrap(wrapOn);
             monaco.current?.font(fontSize);
             monaco.current?.options(monacoOptionsFor(layoutMode));

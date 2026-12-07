@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-import { useRef, type RefObject } from 'react';
+import { useRef, useState, type RefObject } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEvent, type HostInstance } from 'react-native';
 import type { ChromeTokens } from '../../host/themes';
 import type { ExtWebviewDTO } from '../../host/extWebviews';
@@ -18,10 +18,11 @@ import { Icon } from '../Icon';
 import type { RangeDTO, SaveAck } from '../monaco/protocol';
 import { MonacoEditor, type MonacoHandle } from '../MonacoEditor';
 import { SyncConflictToast } from '../SyncStatus';
-import type { Tab } from '../useEditorTabs';
+import type { GroupId, Tab } from '../useEditorTabs';
 import { WelcomeEditor } from '../WelcomeEditor';
 import { shared } from './styles';
 import { PopupMenu, useAnchoredMenu, type MenuItem } from './PopupMenu';
+import { CLOSE_GROUP_WIDTH, CloseGroupButton, SecondStrip, SplitHandle, splitGeometry, type SplitUi } from './SplitEditor';
 import { middleEllipsis, tabLabels } from './tabLabels';
 import { tabKind, tabMenuItems } from './tabMenu';
 import { ToastStack } from './ToastStack';
@@ -49,10 +50,12 @@ type Props = {
   onSelectPanel: (handle: string | null) => void;
   onSelectView: (viewType: string) => void;
   onCloseView: (viewType: string) => void;
-  onOpenTab: (tab: Tab) => void;
-  onCloseTab: (uri: string, isDirty: boolean) => void;
-  onCloseOthers: (uri: string) => void;
-  onCloseToRight: (uri: string) => void;
+  /** Code mode only: the second group, its drag handle and the Split Editor menu row. */
+  splitUi?: SplitUi;
+  onOpenTab: (tab: Tab, group?: GroupId) => void;
+  onCloseTab: (uri: string, isDirty: boolean, group?: GroupId) => void;
+  onCloseOthers: (uri: string, group?: GroupId) => void;
+  onCloseToRight: (uri: string, group?: GroupId) => void;
   onTogglePin: (uri: string) => void;
   onCopyPath: (uri: string) => void;
   onRevealTab: (uri: string) => void;
@@ -61,13 +64,14 @@ type Props = {
   onWelcomeOpenFile: () => void;
   onQuickOpen: () => void;
   onNewFile: () => void;
-  onDirty: (dirty: boolean) => void;
+  onDirty: (dirty: boolean, group?: GroupId) => void;
   onText: (text: string, ack: SaveAck) => void;
   onBufferText: (uri: string, text: string, versionId: number) => void;
-  onCursor: (line: number, col: number) => void;
-  onSelection: (selection: RangeDTO, visibleRange?: RangeDTO) => void;
-  onToggleBreakpoint: (line: number) => void;
-  onFocusChange: (focused: boolean) => void;
+  onCursor: (line: number, col: number, group?: GroupId) => void;
+  onSelection: (selection: RangeDTO, visibleRange?: RangeDTO, group?: GroupId) => void;
+  onToggleBreakpoint: (line: number, group?: GroupId) => void;
+  onFocusChange: (focused: boolean, group?: GroupId) => void;
+  onFocusGroup?: (group: GroupId) => void;
   onReady: () => void;
   onOpenConflict: (entry: { uri: string; name: string }) => void;
 };
@@ -95,6 +99,7 @@ export function EditorArea({
   onSelectPanel,
   onSelectView,
   onCloseView,
+  splitUi,
   onOpenTab,
   onCloseTab,
   onCloseOthers,
@@ -114,6 +119,7 @@ export function EditorArea({
   onSelection,
   onToggleBreakpoint,
   onFocusChange,
+  onFocusGroup,
   onReady,
   onOpenConflict,
 }: Props) {
@@ -121,17 +127,23 @@ export function EditorArea({
   const tabRefs = useRef<Record<string, HostInstance | null>>({});
   const labels = tabLabels(tabs);
   const isDirty = (uri: string) => (uri === selectedUri ? dirty : !!dirtyBuffers[uri]);
+  const [areaWidth, setAreaWidth] = useState(0);
+  const split = !!splitUi?.split;
+  const geo = split && splitUi ? splitGeometry(splitUi.fraction, areaWidth) : null;
+  const activeUri0 = split && splitUi ? splitUi.active[0] : selectedUri;
   const closeOnly = (onClose: () => void): MenuItem[] => tabMenuItems('other').map((label) => ({ label, onPress: onClose }));
-  const fileItems = (tab: Tab): MenuItem[] => {
+  const fileItems = (tab: Tab, group: GroupId = 0): MenuItem[] => {
     const actions: Record<string, () => void> = {
-      Close: () => onCloseTab(tab.uri, isDirty(tab.uri)),
-      'Close Others': () => onCloseOthers(tab.uri),
-      'Close to the Right': () => onCloseToRight(tab.uri),
+      Close: () => onCloseTab(tab.uri, isDirty(tab.uri), group),
+      'Close Others': () => onCloseOthers(tab.uri, group),
+      'Close to the Right': () => onCloseToRight(tab.uri, group),
       'Keep Open': () => onTogglePin(tab.uri),
+      'Split Editor': () => splitUi?.onSplitTab(tab.uri),
       'Copy Path': () => onCopyPath(tab.uri),
       'Reveal in Explorer': () => onRevealTab(tab.uri),
     };
-    return tabMenuItems(tabKind(tab.uri)).map((label) => ({
+    // A tab already in group 1 has nowhere to split to.
+    return tabMenuItems(tabKind(tab.uri), !!splitUi && group === 0).map((label) => ({
       label,
       onPress: actions[label],
       checked: label === 'Keep Open' ? !!pinned[tab.uri] : undefined,
@@ -147,9 +159,9 @@ export function EditorArea({
     tabRefs.current[key] = node;
   };
   return (
-    <View testID="part-editor" style={styles.editorCol}>
+    <View testID="part-editor" style={styles.editorCol} onLayout={(e) => setAreaWidth(e.nativeEvent.layout.width)}>
       {tabs.length || diffName || webviewPanels.length || openViews.length ? (
-        <ScrollView horizontal style={[styles.tabBar, {backgroundColor: tokens.sidebar}]} contentContainerStyle={styles.tabRow}>
+        <ScrollView horizontal style={[styles.tabBar, {backgroundColor: tokens.sidebar}, geo && {width: geo.first - CLOSE_GROUP_WIDTH}]} contentContainerStyle={styles.tabRow}>
           {/* First, so the transient tab is on screen however many tabs are open. */}
           {diffName ? (
             <View ref={tabRef('diff')} style={[styles.tab, styles.tabActive]}>
@@ -204,15 +216,15 @@ export function EditorArea({
             const tabDirty = isDirty(tab.uri);
             const closeName = labels[tab.uri] !== middleEllipsis(tab.name) ? labels[tab.uri] : tab.name;
             return (
-              <View key={tab.uri} ref={tabRef(tab.uri)} style={[styles.tab, !diffName && !extPanelHandle && !activeViewId && tab.uri === selectedUri && styles.tabActive]}>
+              <View key={tab.uri} ref={tabRef(tab.uri)} style={[styles.tab, !diffName && !extPanelHandle && !activeViewId && tab.uri === activeUri0 && styles.tabActive]}>
                 <Pressable
                   onPress={() => {
                     onSelectPanel(null);
-                    onOpenTab(tab);
+                    onOpenTab(tab, 0);
                   }}
                   accessibilityLabel={tabDirty ? `${tab.name}, unsaved` : tab.name}
                   style={[styles.tabHit, styles.tabLabelRow]}
-                  {...menuProps(tab.uri, fileItems(tab))}
+                  {...menuProps(tab.uri, fileItems(tab, 0))}
                 >
                   <Text style={[styles.tabLabel, styles.tabLabelText, pinned[tab.uri] && styles.tabPinned]} numberOfLines={1}>
                     {labels[tab.uri]}
@@ -220,7 +232,7 @@ export function EditorArea({
                   {tabDirty ? <Text style={styles.tabLabel}> •</Text> : null}
                 </Pressable>
                 <Pressable
-                  onPress={() => onCloseTab(tab.uri, tabDirty)}
+                  onPress={() => onCloseTab(tab.uri, tabDirty, 0)}
                   accessibilityLabel={`Close ${closeName}`}
                   style={styles.tabClose}
                 >
@@ -230,6 +242,30 @@ export function EditorArea({
             );
           })}
         </ScrollView>
+      ) : null}
+      {geo && splitUi ? (
+        <>
+          <View style={[styles.closeGroup0, { left: geo.first - CLOSE_GROUP_WIDTH }]}>
+            <CloseGroupButton group={0} onPress={() => splitUi.onCloseGroup(0)} />
+          </View>
+          <SecondStrip
+            tokens={tokens}
+            left={geo.secondLeft}
+            width={geo.secondWidth}
+            tabs={splitUi.tabs1}
+            labels={tabLabels(splitUi.tabs1)}
+            activeUri={splitUi.active[1]}
+            pinned={pinned}
+            isDirty={isDirty}
+            onOpen={(tab) => {
+              onSelectPanel(null);
+              onOpenTab(tab, 1);
+            }}
+            onClose={(tab, tabDirty) => onCloseTab(tab.uri, tabDirty, 1)}
+            onMenu={(tab, node, touchX) => menu.open(node, fileItems(tab, 1), touchX)}
+            onCloseGroup={() => splitUi.onCloseGroup(1)}
+          />
+        </>
       ) : null}
       {error ? <Text style={shared.err}>{error}</Text> : null}
       {selectedUri && stale[selectedUri] ? (
@@ -288,10 +324,14 @@ export function EditorArea({
               }}
               onToggleBreakpoint={onToggleBreakpoint}
               onFocusChange={onFocusChange}
+              onFocusGroup={onFocusGroup}
               onReady={onReady}
             />
           )}
         </View>
+        {geo && splitUi && !activeViewId && !extPanelHandle && !activeWebview && !diffName ? (
+          <SplitHandle first={geo.first} total={areaWidth} onFraction={splitUi.onFraction} />
+        ) : null}
       </View>
       <ToastStack toasts={toasts} onDismiss={onDismissToast} />
       <SyncConflictToast onOpen={onOpenConflict} />
@@ -315,6 +355,7 @@ const styles = StyleSheet.create({
   bannerBtn: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, backgroundColor: '#007acc' },
   bannerBtnLabel: { color: '#fff', fontWeight: '600' },
   editor: { flex: 1, minWidth: 0 },
+  closeGroup0: { position: 'absolute', top: 0 },
   viewShown: { flex: 1 },
   viewHidden: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0 },
   tabBar: {

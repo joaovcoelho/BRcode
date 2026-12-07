@@ -1,0 +1,208 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file in the project root for details.
+ */
+
+import { useRef } from 'react';
+import {
+  PanResponder,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  type GestureResponderEvent,
+  type HostInstance,
+} from 'react-native';
+import type { ChromeTokens } from '../../host/themes';
+import { Icon } from '../Icon';
+import {
+  SPLIT_GAP,
+  clampSplitFirst,
+  splitFirstWidth,
+  splitFractionFor,
+  stepWidth,
+} from '../overlays/drawerGestures';
+import type { GroupId, Tab } from '../useEditorTabs';
+import { middleEllipsis } from './tabLabels';
+
+export const TAB_STRIP_HEIGHT = 40;
+export const CLOSE_GROUP_WIDTH = 44;
+
+/** What the editor area needs to draw two groups; absent outside code mode. */
+export type SplitUi = {
+  split: boolean;
+  /** Tabs of group 1 (group 0 stays the `tabs` of the area). */
+  tabs1: Tab[];
+  active: [string | null, string | null];
+  fraction: number;
+  focused: GroupId;
+  onSplitTab: (uri: string) => void;
+  onCloseGroup: (group: GroupId) => void;
+  onFraction: (fraction: number) => void;
+};
+
+/** Where the groups sit in an area `total` dp wide: strip widths follow the page's two editors and its gap. */
+export function splitGeometry(fraction: number, total: number) {
+  const first = splitFirstWidth(fraction, total);
+  return { first, secondLeft: first + SPLIT_GAP, secondWidth: Math.max(0, total - first - SPLIT_GAP) };
+}
+
+export function CloseGroupButton({ group, onPress }: { group: GroupId; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`Close group ${group + 1}`}
+      style={styles.closeGroup}
+    >
+      <Icon name="close-all" size={16} />
+    </Pressable>
+  );
+}
+
+type HandleProps = {
+  first: number;
+  total: number;
+  onFraction: (fraction: number) => void;
+};
+
+/** The drag handle between the groups. It sits in the page's empty gap, so its full 44 dp covers no tab or text. */
+export function SplitHandle({ first, total, onFraction }: HandleProps) {
+  const live = useRef({ first, total });
+  live.current = { first, total };
+  const start = useRef(0);
+  const responder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: () => {
+        start.current = live.current.first;
+      },
+      onPanResponderMove: (_e, g) => onFraction(splitFractionFor(start.current + g.dx, live.current.total)),
+    }),
+  ).current;
+  const onAction = ({ nativeEvent: { actionName } }: { nativeEvent: { actionName: string } }) => {
+    if (actionName === 'increment' || actionName === 'decrement') {
+      const next = stepWidth(first, total, actionName === 'increment' ? 1 : -1, clampSplitFirst);
+      onFraction(splitFractionFor(next, total));
+    }
+  };
+  return (
+    <View
+      testID="split-resize"
+      accessibilityLabel="Resize editor groups"
+      accessibilityRole="adjustable"
+      accessibilityValue={{
+        min: clampSplitFirst(0, total),
+        max: clampSplitFirst(Number.MAX_SAFE_INTEGER, total),
+        now: first,
+      }}
+      accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+      onAccessibilityAction={onAction}
+      style={[styles.handle, { left: first, width: SPLIT_GAP }]}
+      {...responder.panHandlers}
+    >
+      <View style={styles.handleLine} />
+    </View>
+  );
+}
+
+type StripProps = {
+  tokens: ChromeTokens;
+  left: number;
+  width: number;
+  tabs: Tab[];
+  labels: Record<string, string>;
+  activeUri: string | null;
+  pinned: Record<string, true>;
+  isDirty: (uri: string) => boolean;
+  onOpen: (tab: Tab) => void;
+  onClose: (tab: Tab, dirty: boolean) => void;
+  onMenu: (tab: Tab, node: HostInstance | null, touchX?: number) => void;
+  onCloseGroup: () => void;
+};
+
+/** Group 1's tab strip: file tabs only, with the same open, close and long-press menu as group 0's. */
+export function SecondStrip({
+  tokens,
+  left,
+  width,
+  tabs,
+  labels,
+  activeUri,
+  pinned,
+  isDirty,
+  onOpen,
+  onClose,
+  onMenu,
+  onCloseGroup,
+}: StripProps) {
+  const refs = useRef<Record<string, HostInstance | null>>({});
+  return (
+    <View testID="tab-strip-1" style={[styles.strip, { left, width, backgroundColor: tokens.sidebar }]}>
+      <ScrollView horizontal style={styles.stripScroll} contentContainerStyle={styles.stripRow}>
+        {tabs.map((tab) => {
+          const dirty = isDirty(tab.uri);
+          return (
+            <View
+              key={tab.uri}
+              ref={(node) => {
+                refs.current[tab.uri] = node;
+              }}
+              style={[styles.tab, tab.uri === activeUri && { backgroundColor: tokens.bg, borderColor: tokens.accent }]}
+            >
+              <Pressable
+                onPress={() => onOpen(tab)}
+                onLongPress={(e: GestureResponderEvent) => onMenu(tab, refs.current[tab.uri] ?? null, e?.nativeEvent?.pageX)}
+                accessibilityLabel={dirty ? `${tab.name}, unsaved` : tab.name}
+                accessibilityActions={[{ name: 'tabMenu', label: 'Tab menu' }]}
+                onAccessibilityAction={() => onMenu(tab, refs.current[tab.uri] ?? null)}
+                style={styles.tabHit}
+              >
+                <Text style={[styles.tabLabel, pinned[tab.uri] && styles.tabPinned]} numberOfLines={1}>
+                  {labels[tab.uri] ?? middleEllipsis(tab.name)}
+                  {dirty ? ' •' : ''}
+                </Text>
+              </Pressable>
+              <Pressable onPress={() => onClose(tab, dirty)} accessibilityLabel={`Close ${tab.name}`} style={styles.tabClose}>
+                <Icon name="close" size={16} />
+              </Pressable>
+            </View>
+          );
+        })}
+      </ScrollView>
+      <CloseGroupButton group={1} onPress={onCloseGroup} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  handle: { position: 'absolute', top: 0, bottom: 0, alignItems: 'center' },
+  handleLine: { width: 2, flex: 1, backgroundColor: '#5a5a5a' },
+  strip: {
+    position: 'absolute',
+    top: 0,
+    height: TAB_STRIP_HEIGHT,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  stripScroll: { flex: 1 },
+  stripRow: { alignItems: 'center', paddingHorizontal: 4 },
+  closeGroup: { width: CLOSE_GROUP_WIDTH, minHeight: TAB_STRIP_HEIGHT, alignItems: 'center', justifyContent: 'center' },
+  tab: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 36,
+    paddingLeft: 10,
+    marginRight: 4,
+    borderRadius: 4,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'transparent',
+  },
+  tabHit: { maxWidth: 140, minHeight: 36, justifyContent: 'center' },
+  tabLabel: { color: '#ccc', fontSize: 13 },
+  tabPinned: { fontWeight: '700' },
+  tabClose: { minWidth: 32, minHeight: 36, alignItems: 'center', justifyContent: 'center' },
+});
