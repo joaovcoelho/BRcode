@@ -99,7 +99,7 @@ export function ExtTreeView({viewId, fallbackTitle, onBack}: {viewId: string; fa
   return (
     <View style={styles.frame}>
       <View style={styles.header}>
-        <Pressable testID="tree-back" accessibilityLabel="Back to extension views" style={styles.back} onPress={onBack}>
+        <Pressable testID="tree-back" accessibilityLabel={`Close ${view?.title ?? fallbackTitle}`} style={styles.back} onPress={onBack}>
           <Text style={styles.label}>Back</Text>
         </Pressable>
         <Text testID="tree-title" style={[styles.label, styles.title]} numberOfLines={1}>

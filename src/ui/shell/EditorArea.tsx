@@ -13,6 +13,7 @@ import type { HotExitDirty } from '../../host/hotExit';
 import { completeItems } from '../../host/languageFeatures';
 import type { WebviewDTO } from '../../host/webview';
 import { ExtHostWebView, ExtWebView } from '../ExtWebView';
+import { OpenViewContent, type ViewRow } from '../WebviewViewsPane';
 import { Icon } from '../Icon';
 import type { RangeDTO, SaveAck } from '../monaco/protocol';
 import { MonacoEditor, type MonacoHandle } from '../MonacoEditor';
@@ -29,6 +30,8 @@ type Props = {
   diffName: string | null;
   webviewPanels: ExtWebviewDTO[];
   extPanelHandle: string | null;
+  openViews: ViewRow[];
+  activeViewId: string | null;
   selectedUri: string | null;
   dirty: boolean;
   dirtyBuffers: Record<string, HotExitDirty>;
@@ -40,6 +43,8 @@ type Props = {
   saveArmed: boolean;
   onCloseDiff: () => void;
   onSelectPanel: (handle: string | null) => void;
+  onSelectView: (viewType: string) => void;
+  onCloseView: (viewType: string) => void;
   onOpenTab: (tab: Tab) => void;
   onCloseTab: (uri: string, isDirty: boolean) => void;
   onKeepEdits: (uri: string) => void;
@@ -65,6 +70,8 @@ export function EditorArea({
   diffName,
   webviewPanels,
   extPanelHandle,
+  openViews,
+  activeViewId,
   selectedUri,
   dirty,
   dirtyBuffers,
@@ -76,6 +83,8 @@ export function EditorArea({
   saveArmed,
   onCloseDiff,
   onSelectPanel,
+  onSelectView,
+  onCloseView,
   onOpenTab,
   onCloseTab,
   onKeepEdits,
@@ -95,7 +104,7 @@ export function EditorArea({
 }: Props) {
   return (
     <View testID="part-editor" style={styles.editorCol}>
-      {tabs.length || diffName || webviewPanels.length ? (
+      {tabs.length || diffName || webviewPanels.length || openViews.length ? (
         <ScrollView horizontal style={[styles.tabBar, {backgroundColor: tokens.sidebar}]} contentContainerStyle={styles.tabRow}>
           {/* First, so the transient tab is on screen however many tabs are open. */}
           {diffName ? (
@@ -124,8 +133,20 @@ export function EditorArea({
               </Pressable>
             </View>
           ))}
+          {openViews.map((v) => (
+            <View key={v.viewType} style={[styles.tab, v.viewType === activeViewId && styles.tabActive]}>
+              <Pressable onPress={() => onSelectView(v.viewType)} accessibilityLabel={v.title} style={styles.tabHit}>
+                <Text style={styles.tabLabel} numberOfLines={1}>
+                  {v.title}
+                </Text>
+              </Pressable>
+              <Pressable onPress={() => onCloseView(v.viewType)} accessibilityLabel={`Close ${v.title}`} style={styles.tabClose}>
+                <Icon name="close" size={16} color="#888888" />
+              </Pressable>
+            </View>
+          ))}
           {tabs.map((tab) => (
-            <View key={tab.uri} style={[styles.tab, !diffName && !extPanelHandle && tab.uri === selectedUri && styles.tabActive]}>
+            <View key={tab.uri} style={[styles.tab, !diffName && !extPanelHandle && !activeViewId && tab.uri === selectedUri && styles.tabActive]}>
               <Pressable
                 onPress={() => {
                   onSelectPanel(null);
@@ -164,35 +185,54 @@ export function EditorArea({
         </View>
       ) : null}
       <View style={styles.editor}>
-        {extPanelHandle ? (
-          <ExtHostWebView handle={extPanelHandle} />
-        ) : activeWebview ? (
-          <ExtWebView dto={activeWebview} />
-        ) : !selectedUri && !diffName ? (
-          <WelcomeEditor
-            onOpenFile={onWelcomeOpenFile}
-            onQuickOpen={onQuickOpen}
-            onNewFile={onNewFile}
-          />
-        ) : (
-          <MonacoEditor
-            ref={monacoRef}
-            saveArmed={saveArmed}
-            onDirty={onDirty}
-            onText={onText}
-            onBufferText={onBufferText}
-            onCursor={onCursor}
-            onSelection={onSelection}
-            onComplete={(requestId, position) => {
-              void completeItems(position).then((items) => {
-                monacoRef.current?.completions(items, requestId);
-              });
-            }}
-            onToggleBreakpoint={onToggleBreakpoint}
-            onFocusChange={onFocusChange}
-            onReady={onReady}
-          />
-        )}
+        {/* Mounted for as long as the tab is open: hiding keeps the size, so the WebView keeps its state and layout. */}
+        {openViews.map((v) => (
+          <View
+            key={v.viewType}
+            testID={`view-layer-${v.viewType}`}
+            style={v.viewType === activeViewId ? styles.viewShown : styles.viewHidden}
+            pointerEvents={v.viewType === activeViewId ? 'auto' : 'none'}
+            importantForAccessibility={v.viewType === activeViewId ? 'auto' : 'no-hide-descendants'}
+          >
+            <OpenViewContent view={v} onClose={() => onCloseView(v.viewType)} />
+          </View>
+        ))}
+        <View
+          testID="editor-main"
+          style={activeViewId ? styles.viewHidden : styles.viewShown}
+          pointerEvents={activeViewId ? 'none' : 'auto'}
+          importantForAccessibility={activeViewId ? 'no-hide-descendants' : 'auto'}
+        >
+          {extPanelHandle ? (
+            <ExtHostWebView handle={extPanelHandle} />
+          ) : activeWebview ? (
+            <ExtWebView dto={activeWebview} />
+          ) : !selectedUri && !diffName ? (
+            <WelcomeEditor
+              onOpenFile={onWelcomeOpenFile}
+              onQuickOpen={onQuickOpen}
+              onNewFile={onNewFile}
+            />
+          ) : (
+            <MonacoEditor
+              ref={monacoRef}
+              saveArmed={saveArmed}
+              onDirty={onDirty}
+              onText={onText}
+              onBufferText={onBufferText}
+              onCursor={onCursor}
+              onSelection={onSelection}
+              onComplete={(requestId, position) => {
+                void completeItems(position).then((items) => {
+                  monacoRef.current?.completions(items, requestId);
+                });
+              }}
+              onToggleBreakpoint={onToggleBreakpoint}
+              onFocusChange={onFocusChange}
+              onReady={onReady}
+            />
+          )}
+        </View>
       </View>
       <ToastStack toasts={toasts} onDismiss={onDismissToast} />
       <SyncConflictToast onOpen={onOpenConflict} />
@@ -215,6 +255,8 @@ const styles = StyleSheet.create({
   bannerBtn: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, backgroundColor: '#007acc' },
   bannerBtnLabel: { color: '#fff', fontWeight: '600' },
   editor: { flex: 1, minWidth: 0 },
+  viewShown: { flex: 1 },
+  viewHidden: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0 },
   tabBar: {
     maxHeight: 40,
     backgroundColor: '#252526',
