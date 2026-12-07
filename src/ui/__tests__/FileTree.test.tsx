@@ -8,7 +8,7 @@ import {StyleSheet} from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import type {FileEntryDTO} from '../../host/files';
 import {useWorkspaceStore} from '../../services/workspaceStore';
-import {EXPLORER_HEADER, createNamed} from '../explorer';
+import {EXPLORER_HEADER, createNamed, freeName} from '../explorer';
 import {chromeTokens} from '../../host/themes';
 import {ExplorerActions, FileTree, guideXs, guidesVisible, treePad} from '../FileTree';
 import {Icon} from '../Icon';
@@ -190,4 +190,35 @@ describe('reveal', () => {
     );
     expect(rowRef(tree, 'src')).toBeUndefined();
   });
+});
+
+test('long press reports the row and the folder that lists it', () => {
+  const onLongPress = jest.fn();
+  const NESTED: FileEntryDTO = {uri: 'file:///p/src/a.ts', name: 'a.ts', type: 'file'};
+  const tree = render(
+    <FileTree
+      entries={[DIR]}
+      childrenByUri={{[DIR.uri]: [NESTED]}}
+      expanded={{[DIR.uri]: true}}
+      onOpenFile={jest.fn()}
+      onOpenDir={jest.fn()}
+      rootUri="file:///p"
+      onLongPress={onLongPress}
+    />,
+  );
+  const row = (label: string) => tree.root.findAll(n => typeof n.type !== 'string' && n.props.accessibilityLabel === label && n.props.onLongPress)[0];
+  ReactTestRenderer.act(() => row('a.ts').props.onLongPress({nativeEvent: {pageX: 5}}));
+  ReactTestRenderer.act(() => row('src').props.onLongPress({nativeEvent: {pageX: 5}}));
+  expect(onLongPress.mock.calls.map(c => [c[0].name, c[1]])).toEqual([
+    ['a.ts', DIR.uri],
+    ['src', 'file:///p'],
+  ]);
+});
+
+test('freeName adds " copy" before the extension, then a number', () => {
+  expect(freeName('a.ts', new Set(['b.ts']))).toBe('a.ts');
+  expect(freeName('a.ts', new Set(['a.ts']))).toBe('a copy.ts');
+  expect(freeName('a.ts', new Set(['a.ts', 'a copy.ts']))).toBe('a copy 2.ts');
+  expect(freeName('Makefile', new Set(['Makefile']))).toBe('Makefile copy');
+  expect(freeName('.env', new Set(['.env']))).toBe('.env copy');
 });

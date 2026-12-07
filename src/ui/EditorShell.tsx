@@ -59,6 +59,7 @@ import {
   editorTab,
   explorerRootUri,
   formatFileError,
+  freeName,
   listExplorerRoot,
 } from './explorer';
 import { ActivityBar } from './ActivityBar';
@@ -108,6 +109,7 @@ import { StatusBar } from './shell/StatusBar';
 import { StatusItemsDialog } from './shell/StatusItemsDialog';
 import { useShared } from './shell/styles';
 import { closeAfterConfirm, copyTabPath, revealAncestors } from './shell/tabActions';
+import type { MenuItem } from './shell/PopupMenu';
 import { dirtyNamesAmong, tabsToClose, type CloseMode } from './shell/tabMenu';
 import { TitleBar } from './shell/TitleBar';
 import { useTrayAnchor } from './shell/DropTray';
@@ -250,6 +252,10 @@ export function EditorShell() {
   const wrapSetting = wordWrapSetting();
   const [wrapOn, setWrapOn] = useState(() => wrapStateFor(wrapSetting));
   const [selectedDirUri, setSelectedDirUri] = useState<string | null>(null);
+  // Explorer Cut/Copy: the file Paste copies (and, for Cut, removes from its folder).
+  const [explorerClip, setExplorerClip] = useState<{ entry: FileEntryDTO; cut: boolean } | null>(null);
+  // A rename started from an Explorer row; null renames the open file.
+  const renameTarget = useRef<FileEntryDTO | null>(null);
   const settings = useSettings(monaco, () => {
     const uri = userSettingsUri();
     if (uri) {
@@ -895,6 +901,113 @@ export function EditorShell() {
     }, dirty || Object.keys(dirtyBuffers).length > 0);
   };
 
+  /** A file now lives at `to`: its tab and, when it is the open file, the editor follow. */
+  const movedTo = (from: string, to: { uri: string; name: string }) => {
+    if (editorTabs().tabs.some((t) => t.uri === from)) {
+      editorTabs().rename(from, to);
+    }
+    if (from === selectedUri) {
+      setSelectedUri(to.uri);
+      setLang(languageOf(to.name));
+      monaco.current?.bufferUri(to.uri);
+    }
+  };
+
+  const deleteEntry = (entry: FileEntryDTO) => {
+    if (!workspaceUri) {
+      return;
+    }
+    const folder = entry.type === 'directory';
+    Alert.alert(folder ? 'Delete folder?' : 'Delete file?', folder ? `${entry.name} and its contents will be removed.` : entry.name, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: () => {
+          void (async () => {
+            try {
+              await files().remove(workspaceUri, entry.uri);
+              if (editorTabs().tabs.some((t) => t.uri === entry.uri)) {
+                if (entry.uri === selectedUri) {
+                  autoSave.cancel();
+                }
+                deleteEverywhere(entry.uri);
+              }
+              await reloadTree();
+            } catch (err) {
+              setError(err instanceof Error ? err.message : String(err));
+            }
+          })();
+        },
+      },
+    ]);
+  };
+
+  /** Paste the Explorer clip into `dir`; a name already there gets " copy" before its extension, like VS Code. */
+  const pasteInto = async (dir: string) => {
+    const clip = explorerClip;
+    if (!clip || !workspaceUri) {
+      return;
+    }
+    try {
+      const siblings = dir === explorerRoot ? entries : (childrenByUri[dir] ?? (await list(dir)));
+      const taken = new Set(siblings.map((e) => e.name));
+      if (clip.cut && siblings.some((e) => e.uri === clip.entry.uri)) {
+        return;
+      }
+      const name = freeName(clip.entry.name, taken);
+      const copied = await files().copy(workspaceUri, clip.entry.uri, dir, name);
+      if (clip.cut) {
+        // The copy exists before the original goes, so a failed copy loses nothing.
+        await files().remove(workspaceUri, clip.entry.uri);
+        movedTo(clip.entry.uri, { uri: copied.uri, name });
+        setExplorerClip(null);
+      }
+      await reloadTree();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const explorerRoot = (() => {
+    const identity = getWorkspaceIdentity();
+    return identity ? explorerRootUri(identity) : (workspaceUri ?? '');
+  })();
+
+  /** VS Code's Explorer context menu, limited to what the file service can do: files copy and move, folders do not. */
+  const explorerMenu = (entry: FileEntryDTO, parentUri: string): MenuItem[] => {
+    const dir = entry.type === 'directory' ? entry.uri : parentUri || explorerRoot;
+    const askName = (kind: 'file' | 'folder') => {
+      setSelectedDirUri(dir);
+      setNameKind(kind);
+      setNameValue('');
+    };
+    return [
+      { label: 'New File...', onPress: () => askName('file') },
+      { label: 'New Folder...', onPress: () => askName('folder') },
+      ...(entry.type === 'file'
+        ? [
+            { label: 'Cut', onPress: () => setExplorerClip({ entry, cut: true }) },
+            { label: 'Copy', onPress: () => setExplorerClip({ entry, cut: false }) },
+          ]
+        : []),
+      ...(explorerClip ? [{ label: `Paste ${explorerClip.entry.name}`, onPress: () => void pasteInto(dir) }] : []),
+      {
+        label: 'Copy Relative Path',
+        onPress: () => setStatus(copyTabPath(entry.uri, getWorkspaceIdentity(), relativeToWorkspace, clipboard)),
+      },
+      {
+        label: 'Rename...',
+        onPress: () => {
+          renameTarget.current = entry;
+          setNameKind('rename');
+          setNameValue(entry.name);
+        },
+      },
+      { label: 'Delete', onPress: () => deleteEntry(entry) },
+    ];
+  };
+
   const runNamed = async () => {
     const name = nameValue.trim();
     const kind = nameKind;
@@ -947,13 +1060,12 @@ export function EditorShell() {
           await loadFile(created);
         }
         await refresh(workspaceUri);
-      } else if (kind === 'rename' && selectedUri) {
-        const next = await files().rename(workspaceUri, selectedUri, name);
-        setSelectedUri(next);
-        setLang(languageOf(name));
-        editorTabs().rename(selectedUri, { uri: next, name });
-        monaco.current?.bufferUri(next);
-        await refresh(workspaceUri);
+      } else if (kind === 'rename' && (renameTarget.current || selectedUri)) {
+        const old = renameTarget.current?.uri ?? selectedUri!;
+        renameTarget.current = null;
+        const next = await files().rename(workspaceUri, old, name);
+        movedTo(old, { uri: next, name });
+        await reloadTree();
       } else if (kind === 'copy' && selectedUri) {
         await files().copy(workspaceUri, selectedUri, workspaceUri, name);
         await refresh(workspaceUri);
@@ -1108,6 +1220,7 @@ export function EditorShell() {
     openStatusItems: () => setStatusItemsOpen(true),
     sidebarOpen,
     fileAction: (kind) => {
+      renameTarget.current = null;
       if (kind === 'delete') {
         deleteSelected();
         return;
@@ -1358,7 +1471,9 @@ export function EditorShell() {
         setNameKind(kind);
         setNameValue('');
       }}
-      onRefresh={() => void reloadTree()}
+      onRefresh={reloadTree}
+      explorerMenu={explorerMenu}
+      explorerRootUri={explorerRoot}
       onCollapse={() => collapseExpanded()}
       onClose={() => setSidebarOpen(false)}
       onOpenFile={onOpenFile}

@@ -44,3 +44,18 @@ export function formatFileError(err: unknown): string {
   }
   return err instanceof Error ? err.message : String(err);
 }
+
+/** `name` if no sibling has it, else VS Code's "a copy.txt", "a copy 2.txt", ... */
+export function freeName(name: string, taken: Set<string>): string {
+  if (!taken.has(name)) {
+    return name;
+  }
+  const dot = name.lastIndexOf('.');
+  const [base, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
+  for (let n = 1; ; n++) {
+    const next = `${base} copy${n > 1 ? ` ${n}` : ''}${ext}`;
+    if (!taken.has(next)) {
+      return next;
+    }
+  }
+}

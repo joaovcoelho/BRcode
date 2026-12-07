@@ -8,6 +8,7 @@ import { useReducer, useRef, useState } from 'react';
 import {
   PanResponder,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -39,6 +40,7 @@ import { ScmView } from '../ScmView';
 import type { SearchHit } from '../searchHits';
 import { AgentPane } from '../AgentPane';
 import { RestartExtHostAction, WebviewViewsPane, type ViewRow } from '../WebviewViewsPane';
+import { PopupMenu, useAnchoredMenu, type MenuItem } from './PopupMenu';
 import { useShared } from './styles';
 import { useChrome, useStyles, type Chrome } from './useChrome';
 
@@ -74,8 +76,11 @@ type Props = {
   revealUri: string | null;
   onRevealed: () => void;
   onNew: (kind: 'file' | 'folder') => void;
-  onRefresh: () => void;
+  onRefresh: () => void | Promise<void>;
   onCollapse: () => void;
+  /** The Explorer context menu of a row, shown on a long press. */
+  explorerMenu?: (entry: FileEntryDTO, parentUri: string) => MenuItem[];
+  explorerRootUri?: string;
   onClose: () => void;
   onOpenFile: (entry: FileEntryDTO) => void;
   onOpenDir: (entry: FileEntryDTO) => void;
@@ -107,6 +112,8 @@ export function SidebarPane({
   onNew,
   onRefresh,
   onCollapse,
+  explorerMenu,
+  explorerRootUri,
   onClose,
   onOpenFile,
   onOpenDir,
@@ -154,6 +161,13 @@ export function SidebarPane({
       live.current.windowWidth,
     );
     rerender();
+  };
+
+  const rowMenu = useAnchoredMenu();
+  const [refreshing, setRefreshing] = useState(false);
+  const pullRefresh = () => {
+    setRefreshing(true);
+    void Promise.resolve(onRefresh()).finally(() => setRefreshing(false));
   };
 
   const scrollRef = useRef<ScrollViewInstance>(null);
@@ -206,7 +220,7 @@ export function SidebarPane({
         </Pressable>
       </View>
       {activeActivity === 'explorer' ? (
-        <ScrollView ref={scrollRef}>
+        <ScrollView ref={scrollRef} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={pullRefresh} />}>
           <View ref={contentRef}>
             <FileTree
               entries={entries}
@@ -216,8 +230,20 @@ export function SidebarPane({
               onOpenDir={onOpenDir}
               revealUri={revealUri}
               onReveal={scrollToRow}
+              rootUri={explorerRootUri}
+              onLongPress={
+                explorerMenu
+                  ? (entry, parentUri, event) =>
+                      rowMenu.open(
+                        event?.currentTarget as unknown as Parameters<typeof rowMenu.open>[0],
+                        explorerMenu(entry, parentUri),
+                        event?.nativeEvent?.pageX,
+                      )
+                  : undefined
+              }
             />
           </View>
+          {rowMenu.menu ? <PopupMenu menu={rowMenu.menu} label="Explorer actions" onClose={rowMenu.close} /> : null}
         </ScrollView>
       ) : activeActivity === 'scm' ? (
         <ScmView scm={scm} onOpenDiff={onOpenDiff} onStatus={onStatus} />
