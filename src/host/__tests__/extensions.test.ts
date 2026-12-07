@@ -35,6 +35,7 @@ import {
   registerExtensions,
   setEnablement,
   setVsixRunner,
+  sweepStaging,
   uninstallExtension,
 } from '../extensions';
 
@@ -164,6 +165,16 @@ describe('G-EXT', () => {
   });
 
   afterAll(() => fs.rmSync(mockFiles, {recursive: true, force: true}));
+
+  test('sweepStaging removes leftovers of a killed install and keeps installed extensions', async () => {
+    await installExtension(vsix(path.join(FIXTURES, 'brcode-noop'), 'noop.vsix'));
+    fs.mkdirSync(path.join(EXT_DIR, '.staging-123', 'dist'), {recursive: true});
+    fs.writeFileSync(path.join(EXT_DIR, '.download-a.b.vsix'), 'x');
+    fs.writeFileSync(path.join(EXT_DIR, '.download-a.b.vsix.progress'), '1 2');
+    fs.writeFileSync(path.join(EXT_DIR, '.picked-c.vsix'), 'x');
+    await sweepStaging();
+    expect(fs.readdirSync(EXT_DIR)).toEqual(['brcode.brcode-noop-0.0.1']);
+  });
 
   test('an installed vsix lists enabled, is added with no restart and survives a re-boot', async () => {
     const dto = await installExtension(vsix(path.join(FIXTURES, 'brcode-noop'), 'noop.vsix'));

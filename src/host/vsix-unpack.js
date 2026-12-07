@@ -8,6 +8,7 @@
  *   vsix-unpack.js commit <extensionsDir> <staging> <dir>
  *   vsix-unpack.js remove <extensionsDir> <dir>
  *   vsix-unpack.js download <url> <extensionsDir> <.download-name>  -> stdout {sha256}
+ *   vsix-unpack.js sweep <extensionsDir>  (removes .staging-*, .download-* and .picked-* entries)
  * Install only stages: it unzips extension/** into <extensionsDir>/.staging-<pid> (the sidecar
  * skips dot dirs). Commit, run after the user confirms, removes every installed dir of the same
  * id (older versions included) and renames staging to <publisher>.<name>-<version>; cancel is
@@ -48,6 +49,12 @@ try {
     commit(a, b, c);
   } else if (mode === 'remove' && a && b && safeName(b, true)) {
     fs.rmSync(path.join(a, b), {recursive: true, force: true});
+  } else if (mode === 'sweep' && a) {
+    for (const entry of fs.existsSync(a) ? fs.readdirSync(a) : []) {
+      if (/^\.(staging|download|picked)-/.test(entry)) {
+        fs.rmSync(path.join(a, entry), {recursive: true, force: true});
+      }
+    }
   } else if (mode === 'download' && /^https?:\/\//.test(a || '') && b && c && c.startsWith('.download-') && safeName(c, true)) {
     download(a, path.join(b, c)).then(
       sha256 => process.stdout.write(JSON.stringify({sha256})),
@@ -59,7 +66,7 @@ try {
       },
     );
   } else {
-    process.stderr.write('usage: vsix-unpack.js install <vsix> <extensionsDir> | commit <extensionsDir> <staging> <dir> | remove <extensionsDir> <dir> | download <url> <extensionsDir> <.download-name>\n');
+    process.stderr.write('usage: vsix-unpack.js install <vsix> <extensionsDir> | commit <extensionsDir> <staging> <dir> | remove <extensionsDir> <dir> | download <url> <extensionsDir> <.download-name> | sweep <extensionsDir>\n');
     process.exit(2);
   }
 } catch (err) {
