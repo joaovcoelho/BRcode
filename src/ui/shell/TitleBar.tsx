@@ -5,7 +5,8 @@
  */
 
 import { useMemo, useRef, type ElementRef } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
+import { ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
+import { Pressable } from '../Pressable';
 import type { ChromeTokens } from '../../host/themes';
 import { Icon } from '../Icon';
 import { TITLE_BAR_HEIGHT, titleFor } from '../layout';

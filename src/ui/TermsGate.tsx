@@ -5,7 +5,8 @@
  */
 
 import {useState, type ReactNode} from 'react';
-import {BackHandler, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {BackHandler, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {Pressable} from './Pressable';
 import {storageGet, storageSet} from '../host/configuration';
 import {useStyles, type Chrome} from './shell/useChrome';
 import {TERMS_TEXT, TERMS_VERSION} from './terms';

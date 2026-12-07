@@ -4,7 +4,8 @@
  * See LICENSE file in the project root for details.
  */
 
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ScrollView, Text, TextInput, View } from 'react-native';
+import { Pressable } from '../Pressable';
 import type { FileEntry } from '../../services/vscode-types';
 import type { TaskDTO } from '../../host/tasks';
 import type { WorkspaceSymbolHit } from '../../host/languageFeatures';

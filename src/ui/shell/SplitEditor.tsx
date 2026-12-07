@@ -7,7 +7,6 @@
 import { useRef } from 'react';
 import {
   PanResponder,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -15,6 +14,7 @@ import {
   type GestureResponderEvent,
   type HostInstance,
 } from 'react-native';
+import {Pressable} from '../Pressable';
 import type { ChromeTokens } from '../../host/themes';
 import { Icon } from '../Icon';
 import {

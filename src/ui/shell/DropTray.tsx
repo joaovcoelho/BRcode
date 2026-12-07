@@ -5,7 +5,8 @@
  */
 
 import {useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
-import {Animated, Easing, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View} from 'react-native';
+import {Animated, Easing, ScrollView, StyleSheet, Text, useWindowDimensions, View} from 'react-native';
+import {Pressable} from '../Pressable';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import type {ChromeTokens} from '../../host/themes';
 import {Icon} from '../Icon';
@@ -84,7 +85,7 @@ export function DropTray({
   const pos = anchor ? placeTray(anchor, width, screen, insets.bottom, insets.top) : null;
   return (
     <SafeModal visible={!!anchor} onRequestClose={onClose}>
-      <Pressable style={styles.scrim} onPress={onClose} accessibilityRole="button" accessibilityLabel="Dismiss menu">
+      <Pressable feedback={false} style={styles.scrim} onPress={onClose} accessibilityRole="button" accessibilityLabel="Dismiss menu">
         {pos ? (
           <Animated.View
             accessibilityLabel={label}

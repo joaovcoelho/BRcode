@@ -5,7 +5,8 @@
  */
 
 import { useMemo } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { Pressable } from '../Pressable';
 import type { ChromeTokens } from '../../host/themes';
 import { useChrome, type Chrome } from './useChrome';
 

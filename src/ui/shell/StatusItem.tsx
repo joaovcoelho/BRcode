@@ -5,7 +5,8 @@
  */
 
 import {useMemo, useRef} from 'react';
-import {Pressable, Text, type GestureResponderEvent, type HostInstance} from 'react-native';
+import {Text, type GestureResponderEvent, type HostInstance} from 'react-native';
+import {Pressable} from '../Pressable';
 import {contrastRatio} from '../../host/themes';
 import {useChrome} from './useChrome';
 

@@ -5,7 +5,8 @@
  */
 
 import {useEffect, useState} from 'react';
-import {Pressable, StyleSheet, Text, View, type GestureResponderEvent, type HostInstance} from 'react-native';
+import {StyleSheet, Text, View, type GestureResponderEvent, type HostInstance} from 'react-native';
+import {Pressable} from './Pressable';
 import {getConfiguration, onConfigurationChange} from '../host/configuration';
 import type {FileEntryDTO} from '../host/files';
 import {EXPLORER_HEADER} from './explorer';

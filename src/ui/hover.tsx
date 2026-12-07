@@ -4,7 +4,8 @@
  * See LICENSE file in the project root for details.
  */
 
-import {Pressable, StyleSheet, Text, TextInput} from 'react-native';
+import {StyleSheet, Text, TextInput} from 'react-native';
+import {Pressable} from './Pressable';
 import {Icon} from './Icon';
 import {SafeModal} from './overlays/SafeModal';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
@@ -19,8 +20,8 @@ export function HoverOverlay({text, onClose}: Props) {
   const styles = useStyles(makeStyles);
   return (
     <SafeModal visible={!!text} onRequestClose={onClose}>
-      <Pressable style={styles.scrim} onPress={onClose} accessibilityRole="button" accessibilityLabel="Dismiss hover">
-        <Pressable style={styles.card} onPress={() => undefined} accessible={false} accessibilityLabel="Hover details">
+      <Pressable feedback={false} style={styles.scrim} onPress={onClose} accessibilityRole="button" accessibilityLabel="Dismiss hover">
+        <Pressable feedback={false} style={styles.card} onPress={() => undefined} accessible={false} accessibilityLabel="Hover details">
           <Pressable onPress={onClose} style={styles.close} accessibilityRole="button" accessibilityLabel="Close hover">
             <Icon name="close" size={z(18)} />
           </Pressable>
