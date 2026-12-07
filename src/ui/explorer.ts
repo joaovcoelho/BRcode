@@ -59,3 +59,21 @@ export function freeName(name: string, taken: Set<string>): string {
     }
   }
 }
+
+type TreeOps = {
+  list: (dirUri: string) => Promise<FileEntryDTO[]>;
+  mkdir: (dirUri: string, name: string) => Promise<FileEntryDTO>;
+  copyFile: (uri: string, destDirUri: string, name: string) => Promise<FileEntryDTO>;
+};
+
+/** Copies a file, or a folder with everything in it, into `destDir` as `name`. */
+export async function copyTree(entry: FileEntryDTO, destDir: string, name: string, ops: TreeOps): Promise<FileEntryDTO> {
+  if (entry.type === 'file') {
+    return ops.copyFile(entry.uri, destDir, name);
+  }
+  const made = await ops.mkdir(destDir, name);
+  for (const child of await ops.list(entry.uri)) {
+    await copyTree(child, made.uri, child.name, ops);
+  }
+  return made;
+}

@@ -9,7 +9,7 @@ import {Animated, Easing, Pressable, ScrollView, StyleSheet, Text, useWindowDime
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import type {ChromeTokens} from '../../host/themes';
 import {Icon} from '../Icon';
-import {TreeGuides} from '../TreeGuides';
+import {GUIDE_WIDTH, TreeGuides} from '../TreeGuides';
 import {SafeModal} from '../overlays/SafeModal';
 import {useShared} from './styles';
 import {useChrome} from './useChrome';
@@ -34,11 +34,27 @@ export function useTrayAnchor() {
 
 const EDGE = 8;
 
-/** Right edge under the button, inside the screen; at most down to the top of the navigation bar. */
-export function placeTray(anchor: TrayAnchor, width: number, screen: {width: number; height: number}, bottomInset = 0) {
+const MIN_BELOW = 240;
+
+/**
+ * Right edge on the anchor's, inside the screen. Under the anchor down to the navigation bar; above it
+ * (growing upward) when less than MIN_BELOW fits below and more fits above.
+ */
+export function placeTray(
+  anchor: TrayAnchor,
+  width: number,
+  screen: {width: number; height: number},
+  bottomInset = 0,
+  topInset = 0,
+): {left: number; top?: number; bottom?: number; maxHeight: number} {
   const left = Math.max(EDGE, Math.min(anchor.x + anchor.width - width, screen.width - width - EDGE));
   const top = anchor.y + anchor.height;
-  return {left, top, maxHeight: Math.max(0, screen.height - bottomInset - top - EDGE)};
+  const below = screen.height - bottomInset - top - EDGE;
+  const above = anchor.y - topInset - EDGE;
+  if (below < MIN_BELOW && above > below) {
+    return {left, bottom: screen.height - anchor.y, maxHeight: Math.max(0, above)};
+  }
+  return {left, top, maxHeight: Math.max(0, below)};
 }
 
 /** A card that unfolds downward from the button that opened it, sized to its rows. */
@@ -65,14 +81,14 @@ export function DropTray({
     }
   }, [anchor, unfold]);
   const width = Math.min(z(TRAY_WIDTH), screen.width - EDGE * 2);
-  const pos = anchor ? placeTray(anchor, width, screen, insets.bottom) : null;
+  const pos = anchor ? placeTray(anchor, width, screen, insets.bottom, insets.top) : null;
   return (
     <SafeModal visible={!!anchor} onRequestClose={onClose}>
       <Pressable style={styles.scrim} onPress={onClose} accessibilityRole="button" accessibilityLabel="Dismiss menu">
         {pos ? (
           <Animated.View
             accessibilityLabel={label}
-            style={[styles.card, {width, ...pos}, {opacity: unfold, transform: [{scaleY: unfold}], transformOrigin: 'top'}]}>
+            style={[styles.card, {width, ...pos}, {opacity: unfold, transform: [{scaleY: unfold}], transformOrigin: pos.bottom === undefined ? 'top' : 'bottom'}]}>
             <ScrollView style={styles.scroll} keyboardShouldPersistTaps="handled">
               {children}
             </ScrollView>
@@ -159,6 +175,6 @@ const makeStyles = (tokens: ChromeTokens) =>
     disabled: {opacity: 0.4},
     separatorBox: {paddingVertical: 4},
     separator: {height: StyleSheet.hairlineWidth, backgroundColor: tokens.border},
-    rail: {position: 'absolute', top: 0, bottom: 0, width: 1, backgroundColor: tokens.guide},
+    rail: {position: 'absolute', top: 0, bottom: 0, width: GUIDE_WIDTH, backgroundColor: tokens.guide},
   });
 

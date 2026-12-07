@@ -65,6 +65,15 @@ type Props = {
   /** Long press on a row, with the folder that lists it (`rootUri` for top-level rows). */
   onLongPress?: (entry: FileEntryDTO, parentUri: string, event: GestureResponderEvent) => void;
   rootUri?: string;
+  drag?: TreeDrag;
+};
+
+/** Long press and drag: rows report where they are, the held row lifts, the folder under the finger lights up. */
+export type TreeDrag = {
+  register: (uri: string, row: HostInstance | null, entry: FileEntryDTO, parentUri: string) => void;
+  onPressOut: () => void;
+  lifted: string | null;
+  target: string | null;
 };
 
 export function FileTree(props: Props) {
@@ -84,6 +93,7 @@ function TreeLevel({
   rails = [],
   onLongPress,
   rootUri = '',
+  drag,
 }: Props & {guides: Guides; rails?: boolean[]}) {
   const {z} = useChrome();
   const styles = useStyles(makeStyles);
@@ -97,14 +107,16 @@ function TreeLevel({
           <View key={entry.uri}>
             <Pressable
               ref={
-                revealUri && entry.uri === revealUri
+                revealUri === entry.uri || drag
                   ? (row: HostInstance | null) => {
-                      if (row) {
+                      drag?.register(entry.uri, row, entry, rootUri);
+                      if (row && revealUri === entry.uri) {
                         onReveal?.(row);
                       }
                     }
                   : undefined
               }
+              onPressOut={drag?.onPressOut}
               onPress={() => (entry.type === 'directory' ? onOpenDir(entry) : onOpenFile(entry))}
               onLongPress={onLongPress ? event => onLongPress(entry, rootUri, event) : undefined}
               accessibilityActions={onLongPress ? [{name: 'longpress', label: 'File actions'}] : undefined}
@@ -112,7 +124,13 @@ function TreeLevel({
               accessibilityRole="button"
               accessibilityLabel={entry.name}
               accessibilityState={entry.type === 'directory' ? {expanded: open} : undefined}
-              style={({pressed}) => [styles.row, {paddingLeft: treePad(depth, z)}, pressed && styles.pressed]}>
+              style={({pressed}) => [
+                styles.row,
+                {paddingLeft: treePad(depth, z)},
+                pressed && styles.pressed,
+                drag?.lifted === entry.uri && styles.lifted,
+                drag?.target === entry.uri && styles.dropTarget,
+              ]}>
               {depth > 0 && xs.length ? (
                 <TreeGuides
                   rails={xs.slice(0, -1).filter((_, level) => rails[level + 1])}
@@ -150,6 +168,7 @@ function TreeLevel({
                 rails={[...rails, !last]}
                 onLongPress={onLongPress}
                 rootUri={entry.uri}
+                drag={drag}
               />
             ) : null}
           </View>
@@ -199,6 +218,8 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     chevronGap: {width: z(CHEVRON_SIZE)},
     label: {color: tokens.fgDim, fontSize: z(16), flexShrink: 1},
     pressed: {backgroundColor: tokens.menuTile},
+    lifted: {backgroundColor: tokens.menuTile, opacity: 0.5},
+    dropTarget: {backgroundColor: tokens.selection, borderWidth: 1, borderColor: tokens.accent},
     actions: {flexDirection: 'row', alignItems: 'center'},
     action: {minWidth: tap, minHeight: tap, alignItems: 'center', justifyContent: 'center'},
   });

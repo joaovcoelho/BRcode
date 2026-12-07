@@ -25,8 +25,11 @@ export function TreeGuides({rails, x, tickEnd, last}: {rails: number[]; x: numbe
   );
 }
 
+// 2 dp: 1 dp read as too faint on a phone.
+export const GUIDE_WIDTH = 2;
+
 const styles = StyleSheet.create({
-  rail: {position: 'absolute', top: 0, bottom: 0, width: 1},
+  rail: {position: 'absolute', top: 0, bottom: 0, width: GUIDE_WIDTH},
   half: {bottom: '50%'},
-  tick: {position: 'absolute', top: '50%', height: 1},
+  tick: {position: 'absolute', top: '50%', height: GUIDE_WIDTH, marginTop: -GUIDE_WIDTH / 2},
 });
