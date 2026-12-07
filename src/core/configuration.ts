@@ -48,7 +48,7 @@ const DEFAULTS: {[key: string]: Json} = {
   brcode: {layout: {mode: 'auto'}},
   editor: {fontSize: 14},
   telemetry: {telemetryLevel: 'off'},
-  workbench: {colorTheme: 'Default Dark Modern'},
+  workbench: {colorTheme: 'Default Dark Modern', tree: {renderIndentGuides: 'always'}},
 };
 
 export function memoryFs(files: Map<string, string> = new Map()): ConfigFs {

@@ -77,6 +77,7 @@ import { onConfigurationChange } from '../host/configuration';
 import { monacoOptionsFor } from './layout/monacoOptions';
 import { useLayoutMode } from './layout/policy';
 import { Drawer } from './overlays/Drawer';
+import { EdgeSwipe } from './overlays/EdgeSwipe';
 import { Palette } from './overlays/Palette';
 import { useExtensionFocus } from '../services/extensionFocus';
 import { ExtensionProgress, ExtensionRequests, QuickInput } from './overlays/QuickInput';
@@ -1064,6 +1065,7 @@ export function EditorShell() {
           lang={lang}
           branch={scm.branch}
         />
+        {landscape ? null : <EdgeSwipe enabled={!layout.sidebarOpen} panelExtent={layout.panelOpen ? panelHeight + 14 : 0} onOpen={() => setSidebarOpen(true)} />}
         {landscape ? null : (
           <Drawer open={layout.sidebarOpen} onClose={() => setSidebarOpen(false)}>
             {sidebarInner}

@@ -195,7 +195,7 @@ export function SidebarPane({
 
 const styles = StyleSheet.create({
   sidebarPane: { backgroundColor: '#252526', paddingTop: 12, overflow: 'hidden' },
-  sidebarPortrait: { width: '78%' },
+  sidebarPortrait: { flex: 1 },
   sidebarLandscape: { width: '36%' },
   sidebarShut: { width: 0 },
   drawerHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
