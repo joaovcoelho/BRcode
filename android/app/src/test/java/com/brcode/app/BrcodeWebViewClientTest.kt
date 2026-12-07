@@ -78,4 +78,12 @@ class BrcodeWebViewClientTest {
   fun nullPathIsRefused() {
     assertNull(resolveResource(null, listOf(filesDir.path), filesDir.path))
   }
+
+  @Test
+  fun onlyLoopbackHostsPassThrough() {
+    assertEquals(true, isLoopback("127.0.0.1"))
+    assertEquals(true, isLoopback("localhost"))
+    assertEquals(false, isLoopback("127.0.0.1.evil.com"))
+    assertEquals(false, isLoopback("example.com"))
+  }
 }
