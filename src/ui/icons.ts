@@ -19,6 +19,7 @@ export const CODICON = {
   'comment-discussion': 0xeac7,
   'chevron-up': 0xeab7,
   'chevron-down': 0xeab4,
+  'chevron-left': 0xeab5,
   'chevron-right': 0xeab6,
   menu: 0xeb94,
   play: 0xeb2c,
