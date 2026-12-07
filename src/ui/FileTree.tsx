@@ -121,7 +121,7 @@ function TreeLevel({
                 <TreeGuides
                   rails={xs.slice(0, -1).filter((_, level) => rails[level + 1])}
                   x={xs[depth - 1]}
-                  tickEnd={treePad(depth, z) - z(2)}
+                  tickEnd={treePad(depth, z) + (entry.type === 'directory' ? 0 : z(CHEVRON_SIZE)) - z(4)}
                   last={last}
                 />
               ) : null}

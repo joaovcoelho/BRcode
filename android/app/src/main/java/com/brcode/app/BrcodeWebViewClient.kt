@@ -70,8 +70,14 @@ fun installServiceWorkerBlock() {
 private fun forbidden() =
   WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0)))
 
+// Loopback is open, as in VS Code: extensions serve their UI from a local server (Antigravity's agy).
+private const val LOOPBACK = "http://127.0.0.1:* http://localhost:*"
 private const val WEBVIEW_CSP =
-  "connect-src https://*.vscode-cdn.net; frame-src https://*.vscode-cdn.net; worker-src https://*.vscode-cdn.net"
+  "connect-src https://*.vscode-cdn.net $LOOPBACK ws://127.0.0.1:* ws://localhost:*; " +
+    "frame-src https://*.vscode-cdn.net $LOOPBACK; worker-src https://*.vscode-cdn.net"
+
+/** The extension host can already reach these; the webview gets nothing new. */
+internal fun isLoopback(host: String) = host == "127.0.0.1" || host == "localhost"
 
 /** WebViewClient for every react-native-webview WebView: serves vscode-resource URLs from extension files. */
 class BrcodeWebViewClient : RNCWebViewClient() {
@@ -108,6 +114,7 @@ class BrcodeWebViewClient : RNCWebViewClient() {
       return serve(file)
     }
     if (host == WEBVIEW_HOST) return notFound()
+    if (isLoopback(host)) return super.shouldInterceptRequest(view, request)
     if (host != RESOURCE_HOST) {
       Log.w("BRWebView", "blocked $host")
       return forbidden()

@@ -126,7 +126,7 @@ describe('indent guide rows', () => {
     expect(guides).toHaveLength(1);
     expect(flat(guides[0])).toMatchObject({left: guideXs(1)[0], width: GUIDE_WIDTH, bottom: '50%', backgroundColor: chromeTokens().guide});
     const tick = tree.root.findByProps({accessibilityLabel: 'a.ts'}).findAll(n => typeof n.type === 'string' && n.props.testID === 'guide-tick');
-    expect(flat(tick[0])).toMatchObject({top: '50%', height: GUIDE_WIDTH, left: guideXs(1)[0], width: treePad(1) - 2 - guideXs(1)[0]});
+    expect(flat(tick[0])).toMatchObject({top: '50%', height: GUIDE_WIDTH, left: guideXs(1)[0], width: treePad(1) + 16 - 4 - guideXs(1)[0]});
   });
 
   test('a middle child runs the line through its row; a rail continues under a parent that is not last', () => {
