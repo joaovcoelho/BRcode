@@ -98,7 +98,7 @@ import {
   VsixDialog,
   type NameKind,
 } from './shell/Dialogs';
-import { PanelArea, PanelHandle } from './shell/PanelArea';
+import { PanelArea, PanelHandle, stepPanelHeight } from './shell/PanelArea';
 import { SidebarPane } from './shell/SidebarPane';
 import { useOpenViews } from './shell/useOpenViews';
 import { StatusBar } from './shell/StatusBar';
@@ -1041,7 +1041,12 @@ export function EditorShell() {
           }}
           onOpenConflict={(entry) => void loadFile(entry)}
         />
-        {layout.panelOpen ? <PanelHandle panHandlers={panelResponder.panHandlers} /> : null}
+        {layout.panelOpen ? (
+          <PanelHandle
+            panHandlers={panelResponder.panHandlers}
+            onStep={(direction) => setPanelPx(stepPanelHeight(panelHeight, usableHeight, direction))}
+          />
+        ) : null}
         <PanelArea
           tokens={tokens}
           panelOpen={layout.panelOpen}

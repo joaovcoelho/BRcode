@@ -4,7 +4,18 @@
  * See LICENSE file in the project root for details.
  */
 
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useReducer, useRef, useState } from 'react';
+import {
+  PanResponder,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  useWindowDimensions,
+  type AccessibilityActionEvent,
+} from 'react-native';
 import type { DebugStoppedDTO } from '../../host/debug';
 import type { FileEntryDTO } from '../../host/files';
 import type { ScmChangeDTO, ScmStateDTO } from '../../host/scm';
@@ -13,6 +24,13 @@ import { ExtensionsView } from '../ExtensionsView';
 import { ExplorerActions, FileTree } from '../FileTree';
 import { Icon } from '../Icon';
 import { ACTIVITY_LABEL, type ActivityId } from '../layout';
+import {
+  HANDLE_HIT_SIZE,
+  clampSidebarWidth,
+  rememberSidebarWidth,
+  sessionSidebarWidth,
+  stepWidth,
+} from '../overlays/drawerGestures';
 import { ScmView } from '../ScmView';
 import type { SearchHit } from '../searchHits';
 import { RestartExtHostAction, WebviewViewsPane, type ViewRow } from '../WebviewViewsPane';
@@ -78,18 +96,45 @@ export function SidebarPane({
   onOpenView,
   onStatus,
 }: Props) {
-  return (
+  const windowWidth = useWindowDimensions().width;
+  const [dragWidth, setDragWidth] = useState<number | null>(null);
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
+  const width = dragWidth ?? sessionSidebarWidth(windowWidth);
+  const live = useRef({width, windowWidth});
+  live.current = {width, windowWidth};
+  const startWidth = useRef(0);
+  const resizer = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: () => {
+        startWidth.current = live.current.width;
+      },
+      onPanResponderMove: (_e, g) =>
+        setDragWidth(clampSidebarWidth(startWidth.current + g.dx, live.current.windowWidth)),
+      onPanResponderEnd: (_e, g) => {
+        rememberSidebarWidth(startWidth.current + g.dx, live.current.windowWidth);
+        setDragWidth(null);
+      },
+    }),
+  ).current;
+  const onHandleAction = (event: AccessibilityActionEvent) => {
+    const direction = event.nativeEvent.actionName === 'increment' ? 1 : -1;
+    rememberSidebarWidth(
+      stepWidth(live.current.width, live.current.windowWidth, direction, clampSidebarWidth),
+      live.current.windowWidth,
+    );
+    rerender();
+  };
+
+  const pane = (
     <View
       testID="part-sidebar"
       pointerEvents={landscape && !sidebarOpen ? 'none' : 'auto'}
       style={[
         styles.sidebarPane,
         {backgroundColor: tokens.sidebar},
-        landscape
-          ? sidebarOpen
-            ? styles.sidebarLandscape
-            : styles.sidebarShut
-          : styles.sidebarPortrait,
+        landscape && !sidebarOpen ? styles.sidebarShut : styles.sidebarPortrait,
       ]}
     >
       <View style={styles.drawerHead}>
@@ -103,8 +148,13 @@ export function SidebarPane({
         ) : activeActivity === 'webviews' || activeActivity === 'extensions' ? (
           <RestartExtHostAction />
         ) : null}
-        <Pressable onPress={onClose} style={shared.iconBtn} accessibilityLabel="Close sidebar">
-          <Icon name="close" />
+        <Pressable
+          onPress={onClose}
+          style={shared.iconBtn}
+          accessibilityRole="button"
+          accessibilityLabel={landscape ? 'Collapse sidebar' : 'Close sidebar'}
+        >
+          <Icon name={landscape ? 'chevron-left' : 'close'} />
         </Pressable>
       </View>
       {activeActivity === 'explorer' ? (
@@ -191,13 +241,44 @@ export function SidebarPane({
       )}
     </View>
   );
+
+  if (!landscape) {
+    return pane;
+  }
+  return (
+    <View style={[styles.landscapeWrap, {width: sidebarOpen ? width : 0}]}>
+      {pane}
+      {sidebarOpen ? (
+        <View
+          testID="sidebar-resize"
+          accessibilityLabel="Resize sidebar"
+          accessibilityRole="adjustable"
+          accessibilityActions={[{name: 'increment'}, {name: 'decrement'}]}
+          onAccessibilityAction={onHandleAction}
+          style={styles.handle}
+          {...resizer.panHandlers}
+        >
+          <View style={styles.handleLine} />
+        </View>
+      ) : null}
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
   sidebarPane: { backgroundColor: '#252526', paddingTop: 12, overflow: 'hidden' },
   sidebarPortrait: { flex: 1 },
-  sidebarLandscape: { width: '36%' },
   sidebarShut: { width: 0 },
+  landscapeWrap: { zIndex: 1 },
+  handle: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    right: -HANDLE_HIT_SIZE / 2,
+    width: HANDLE_HIT_SIZE,
+    alignItems: 'center',
+  },
+  handleLine: { width: 2, flex: 1, backgroundColor: '#5a5a5a' },
   drawerHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   drawerTitle: {
     color: '#fff',
