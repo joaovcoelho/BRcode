@@ -37,6 +37,7 @@ import {
   backTarget,
   clampPanelHeight,
   dismissSidebarAfterPick,
+  isSecondBack,
   openExplorer,
   openSearchActivity,
   orientationOf,
@@ -159,6 +160,27 @@ describe('layout', () => {
     expect(backTarget({overlay: false, drawer: false, diff: false, panel: false})).toBe(
       'background',
     );
+  });
+
+  test('backTarget picks the topmost open layer for every combination', () => {
+    const order = ['overlay', 'drawer', 'diff', 'panel'] as const;
+    const flags = [false, true];
+    for (const overlay of flags) {
+      for (const drawer of flags) {
+        for (const diff of flags) {
+          for (const panel of flags) {
+            const open = {overlay, drawer, diff, panel};
+            expect(backTarget(open)).toBe(order.find(layer => open[layer]) ?? 'background');
+          }
+        }
+      }
+    }
+  });
+
+  test('a second Back inside the toast window exits; after the window the first Back re-arms', () => {
+    expect(isSecondBack(null, 5000, 4000)).toBe(false);
+    expect(isSecondBack(1000, 4999, 4000)).toBe(true);
+    expect(isSecondBack(1000, 5000, 4000)).toBe(false);
   });
 
   test('clampPanelHeight stays within 80 px and three quarters of the window on small and tall windows', () => {

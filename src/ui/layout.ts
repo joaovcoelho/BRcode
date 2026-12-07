@@ -189,7 +189,10 @@ export function dismissSidebarAfterPick(
 
 export type BackTarget = 'overlay' | 'drawer' | 'diff' | 'panel' | 'background';
 
-/** Hardware Back closes the topmost layer; with none open the app backgrounds (R2). */
+/**
+ * Hardware Back closes the topmost layer; with none open it is the exit gesture (see isSecondBack).
+ * 'overlay' covers popup menus, sheets, dialogs and today's Settings modal.
+ */
 export function backTarget(open: {
   overlay: boolean;
   drawer: boolean;
@@ -206,4 +209,9 @@ export function backTarget(open: {
     return 'diff';
   }
   return open.panel ? 'panel' : 'background';
+}
+
+/** On the plain editor the first Back arms an exit toast; a Back inside its window exits. */
+export function isSecondBack(armedAt: number | null, now: number, windowMs: number): boolean {
+  return armedAt !== null && now - armedAt < windowMs;
 }
