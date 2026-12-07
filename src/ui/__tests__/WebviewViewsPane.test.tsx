@@ -29,7 +29,7 @@ jest.mock('../../host/extHost', () => ({
 }));
 jest.mock('../../host/extensions', () => ({
   contributedViews: jest.fn(() => []),
-  listExtensions: jest.fn(() => [{id: 'pub.man', name: 'Man Ext'}]),
+  listExtensions: jest.fn(() => [{id: 'pub.man', name: 'Man Ext', location: 'file:///data/extensions/pub.man'}]),
   subscribeExtensions: jest.fn(() => () => {}),
 }));
 jest.mock('../../core/workspace', () => ({getPublishedIdentity: jest.fn(() => null)}));

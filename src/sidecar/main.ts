@@ -55,6 +55,7 @@ import {activationEventsOf, contributedCommands, scanExtensions} from './extensi
 import {decorationHandlers} from './decorations.js';
 import {editorHandlers, isEditorMessage, isShownEditor, onEditorMessage, startTabs} from './editors.js';
 import {featureHandlers, isFeatureRequest, isMirrored, languageCommands, learnLanguages, mirroredText, openLanguages, provide, syncDocument} from './features.js';
+import {parseProgramReport} from './callerTag.js';
 import {createHostRequests} from './hostRequest.js';
 import {IBulkEditService} from '../../vendor/vscode/src/vs/editor/browser/services/bulkEditService.js';
 import {IUriIdentityService} from '../../vendor/vscode/src/vs/platform/uriIdentity/common/uriIdentity.js';
@@ -272,7 +273,16 @@ function start(dto: StartDTO): void {
     });
     for (const stream of [host.stdout, host.stderr]) {
       stream?.setEncoding('utf8');
-      stream?.on('data', (chunk: string) => chunk.split('\n').filter(Boolean).forEach(line => log(`host: ${line}`)));
+      stream?.on('data', (chunk: string) =>
+        chunk.split('\n').filter(Boolean).forEach(line => {
+          const report = parseProgramReport(line);
+          if (report) {
+            hostRequest('glibcProgram', report, 10 * 60_000).catch(() => {});
+          } else {
+            log(`host: ${line}`);
+          }
+        }),
+      );
     }
     host.on('exit', (code, signal) => {
       log(`extension host exited (${code ?? signal})`);
