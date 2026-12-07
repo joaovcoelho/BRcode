@@ -64,7 +64,6 @@ import { languageOf } from './languageOf';
 import {
   DEFAULT_PANEL_FRACTION,
   DEFAULT_PANEL_HEIGHT,
-  WRAP_DEFAULT_ON,
   type ActivityId,
   backTarget,
   clampPanelHeight,
@@ -73,8 +72,8 @@ import {
   toLayoutDTO,
   useKeyboardInset,
 } from './layout';
-import { onConfigurationChange } from '../host/configuration';
-import { monacoOptionsFor } from './layout/monacoOptions';
+import { isUserSettingsUri, onConfigurationChange, readUserSettings, userSettingsUri } from '../host/configuration';
+import { monacoOptionsFor, wordWrapSetting, wrapStateFor } from './layout/monacoOptions';
 import { useLayoutMode } from './layout/policy';
 import { Drawer } from './overlays/Drawer';
 import { EdgeSwipe } from './overlays/EdgeSwipe';
@@ -92,7 +91,6 @@ import {
   LicensesDialog,
   NameDialog,
   QuickOpenDialog,
-  SettingsDialog,
   SymbolDialog,
   TaskDialog,
   VsixDialog,
@@ -108,6 +106,7 @@ import { WorkbenchMenu } from './shell/WorkbenchMenu';
 import { useKeybindings } from './shell/useKeybindings';
 import { useToasts } from './shell/useToasts';
 import { useSettings } from './shell/useSettings';
+import { SettingsView } from './SettingsView';
 import { useWorkbenchFeeds } from './shell/useWorkbenchFeeds';
 import { useTerminal } from './shell/useTerminal';
 import { useWorkbenchCommands } from './shell/useWorkbenchCommands';
@@ -218,9 +217,15 @@ export function EditorShell() {
   const [quickFiles, setQuickFiles] = useState<Array<FileEntry>>([]);
   const search = useWorkspaceSearch(workspaceUri, setError);
   const onHardwareKey = useKeybindings(workspaceUri);
-  const [wrapOn, setWrapOn] = useState(WRAP_DEFAULT_ON);
+  const wrapSetting = wordWrapSetting();
+  const [wrapOn, setWrapOn] = useState(() => wrapStateFor(wrapSetting));
   const [selectedDirUri, setSelectedDirUri] = useState<string | null>(null);
-  const settings = useSettings(monaco);
+  const settings = useSettings(monaco, () => {
+    const uri = userSettingsUri();
+    if (uri) {
+      void loadFile({ uri, name: 'settings.json' });
+    }
+  });
   const {fontSize, bumpFont} = settings;
   const [deviceCheckOpen, setDeviceCheckOpen] = useState(false);
   const [launchCardsDone, setLaunchCardsDone] = useState(() => !deviceCheckWillAutoOpen());
@@ -323,6 +328,13 @@ export function EditorShell() {
   }, [fontSize]);
 
   useEffect(() => {
+    setWrapOn(wrapStateFor(wrapSetting));
+    if (!wrapSetting) {
+      monaco.current?.wrap(wrapStateFor(undefined));
+    }
+  }, [wrapSetting]);
+
+  useEffect(() => {
     const send = () => monaco.current?.options(monacoOptionsFor(layoutMode));
     send();
     return onConfigurationChange(send);
@@ -360,7 +372,8 @@ export function EditorShell() {
       return;
     }
     const saved = await loadHotExit(id);
-    const changed = saved ? await staleUris(saved.dirty) : [];
+    const checked = Object.fromEntries(Object.entries(saved?.dirty ?? {}).filter(([uri]) => !isUserSettingsUri(uri)));
+    const changed = saved ? await staleUris(checked) : [];
     const active = saved?.tabs.find((t) => t.uri === saved.activeUri);
     if (active) {
       setSelectedUri(active.uri);
@@ -378,8 +391,9 @@ export function EditorShell() {
     setDiffName(null); // the page drops its diff on the next load
     try {
       const buffered = editorTabs().dirty[entry.uri];
-      const loaded = buffered ?? (await read(entry.uri));
-      if (!buffered) {
+      const isSettings = isUserSettingsUri(entry.uri);
+      const loaded = buffered ?? (isSettings ? { text: readUserSettings() } : await read(entry.uri));
+      if (!buffered && !isSettings) {
         void baseStat(entry.uri).then((base) => editorTabs().setBase(entry.uri, base));
       }
       const nextLang = contributedLanguage(entry.name) ?? languageOf(entry.name);
@@ -420,6 +434,16 @@ export function EditorShell() {
       setError(formatFileError(err));
     }
   };
+
+  // A write from the Settings page or a save changes the file under a clean settings.json tab.
+  useEffect(() =>
+    onConfigurationChange(() => {
+      const uri = userSettingsUri();
+      if (uri && selectedUri === uri && !editorTabs().dirty[uri]) {
+        void loadFile({ uri, name: 'settings.json' });
+      }
+    }),
+  );
 
   const closeDiff = () => {
     setDiffName(null);
@@ -1172,7 +1196,7 @@ export function EditorShell() {
         }}
       />
       <UpdateDialog autoReady={launchCardsDone} />
-      <SettingsDialog {...settings.settingsProps} />
+      <SettingsView {...settings.settingsProps} />
       <LicensesDialog {...settings.licensesProps} />
       <VsixDialog {...commands.vsixProps} />
       <TaskDialog {...commands.taskProps} />

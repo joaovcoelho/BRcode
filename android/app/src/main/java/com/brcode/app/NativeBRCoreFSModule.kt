@@ -608,13 +608,13 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
 
   override fun posixReadText(path: String, promise: Promise) =
     onIo(posixIo, promise, "READ_FAILED") {
-      val f = posixOf(path) ?: throw SecurityException("not a posix path")
+      val f = posixOf(path, allowUserData = true) ?: throw SecurityException("not a posix path")
       promise.resolve(if (f.isFile) f.readText(StandardCharsets.UTF_8) else null)
     }
 
   override fun posixWriteTextAtomic(path: String, text: String, promise: Promise) =
     onIo(posixIo, promise, "WRITE_FAILED") {
-      val f = posixOf(path) ?: throw SecurityException("not a posix path")
+      val f = posixOf(path, allowUserData = true) ?: throw SecurityException("not a posix path")
       f.parentFile?.mkdirs()
       val tmp = File("${f.path}.tmp")
       FileOutputStream(tmp).use { out ->
@@ -844,7 +844,8 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
     return digest.digest().joinToString("") { "%02x".format(it) }
   }
 
-  private fun posixOf(uri: String): File? {
+  /** filesDir/user holds the user settings; only the app's own configuration I/O (posixReadText, posixWriteTextAtomic) may reach it. */
+  private fun posixOf(uri: String, allowUserData: Boolean = false): File? {
     val path =
       when {
         uri.startsWith("file://") -> uri.removePrefix("file://")
@@ -854,6 +855,10 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
     val root = reactApplicationContext.filesDir?.canonicalFile ?: return null
     val file = File(path).canonicalFile
     if (file != root && !file.path.startsWith("${root.path}/")) {
+      throw SecurityException("foreign uri")
+    }
+    val userData = File(root, "user")
+    if (!allowUserData && (file == userData || file.path.startsWith("${userData.path}/"))) {
       throw SecurityException("foreign uri")
     }
     return file

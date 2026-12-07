@@ -23,6 +23,8 @@ export type ExtensionDTO = {
   location: string;
   /** Has a `main`: runs code with BRcode's access (install-time warning). */
   hasCode?: boolean;
+  /** Registry build installed from the marketplace (for example alpine-arm64); absent for a VSIX install. */
+  targetPlatform?: string;
 };
 
 export type ExtensionErrorCode = 'CorruptVsix' | 'Foreign' | 'Cancelled' | 'NotInstalled' | 'Network' | 'IdMismatch';
@@ -131,6 +133,7 @@ export async function installExtension(
   vsixPath: string,
   confirm?: (ext: ExtensionDTO) => Promise<boolean>,
   expectedId?: string,
+  targetPlatform?: string,
 ): Promise<ExtensionDTO> {
   const vsixAbs = toAbs(vsixPath);
   const destRoot = extensionsDirAbs();
@@ -157,6 +160,7 @@ export async function installExtension(
     enablement: 'enabled',
     location: asFileUri(`${destRoot}/${out.dir}`),
     hasCode: typeof pkg.main === 'string',
+    targetPlatform,
   };
   // Staged in a dot dir the sidecar never scans; only a confirmed install replaces what is on disk.
   if (dto.hasCode && confirm && !(await confirm({...dto}))) {

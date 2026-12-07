@@ -78,12 +78,12 @@ describe('KTD18 platform preload', () => {
           env: {...process.env, HOME: path.join(files, 'home'), npm_lifecycle_event: lifecycle ?? ''},
         }),
       );
-    // No musl loader (play, or x86_64): npm keeps Android's rules.
+    // No musl loader (play, or x86_64): npm keeps Android's rules and libc probes see no musl.
     expect(run()).toEqual(['android', false, '/system/bin/sh', '/system/bin/sh', 'rejected', 'rejected']);
     fs.writeFileSync(path.join(files, 'bin/ld-musl-aarch64.so.1'), '', {mode: 0o755});
     fs.writeFileSync(path.join(files, 'bin/ld-musl-x86_64.so.1'), '', {mode: 0o755});
-    // Run time: still android; npm accepts a Linux musl package (not a glibc one).
-    expect(run()).toEqual(['android', false, '/system/bin/sh', '/system/bin/sh', 'ok', 'rejected']);
+    // Run time: still android, libc probes see musl; npm accepts a Linux musl package (not a glibc one).
+    expect(run()).toEqual(['android', true, '/system/bin/sh', '/system/bin/sh', 'ok', 'rejected']);
     // An install script: linux + musl, and shell: true stays Android's shell (Node would pick /bin/sh).
     expect(run('postinstall')).toEqual(['linux', true, '/system/bin/sh', '/system/bin/sh', 'ok', 'rejected']);
   });

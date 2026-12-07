@@ -23,6 +23,7 @@ import {
   setExtHostSpawn,
   startExtHost,
   stopExtHost,
+  syncExtHostDocument,
 } from '../extHost';
 
 jest.mock('../../../specs/NativeBRCoreProc', () => ({
@@ -457,6 +458,29 @@ describe('G-EH', () => {
     await startExtHost({ posixRoot: POSIX, execPath: EXEC });
     expect(JSON.parse(written[0]).trusted).toBe(true);
     expect(isWorkspaceTrusted('file:///tmp/other-ws')).toBe(false);
+  });
+
+  test('the user settings file is never mirrored to the sidecar', async () => {
+    registerConfiguration();
+    const { spawn, written } = mockSpawn();
+    setExtHostSpawn(spawn);
+    await startExtHost({ posixRoot: POSIX, execPath: EXEC });
+    syncExtHostDocument(`file://${FILES}/user/user-settings.json`, '{"key":"secret"}', 1);
+    syncExtHostDocument('file:///tmp/brcode-ws/a.ts', 'x', 1);
+    expect(
+      written.map(w => JSON.parse(w)).filter(m => m.type === 'document').map(m => m.uri),
+    ).toEqual(['file:///tmp/brcode-ws/a.ts']);
+  });
+
+  test('a file name with a bare percent sign syncs and does not throw', async () => {
+    registerConfiguration();
+    const { spawn, written } = mockSpawn();
+    setExtHostSpawn(spawn);
+    await startExtHost({ posixRoot: POSIX, execPath: EXEC });
+    expect(() => syncExtHostDocument('file:///tmp/brcode-ws/100%.md', 'x', 1)).not.toThrow();
+    expect(
+      written.map(w => JSON.parse(w)).filter(m => m.type === 'document').map(m => m.uri),
+    ).toEqual(['file:///tmp/brcode-ws/100%.md']);
   });
 
   test('no node fails closed without Hermes fallback', async () => {
