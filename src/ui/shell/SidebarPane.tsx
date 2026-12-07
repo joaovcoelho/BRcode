@@ -25,7 +25,9 @@ import { ExplorerActions, FileTree } from '../FileTree';
 import { Icon } from '../Icon';
 import { ACTIVITY_LABEL, type ActivityId } from '../layout';
 import {
-  HANDLE_HIT_SIZE,
+  SASH_GUTTER,
+  SIDEBAR_MAX_FRACTION,
+  SIDEBAR_MIN_WIDTH,
   clampSidebarWidth,
   rememberSidebarWidth,
   sessionSidebarWidth,
@@ -48,6 +50,8 @@ export type SearchPaneState = {
   onRun: () => void;
   onOpenHit: (hit: SearchHit) => void;
 };
+
+const SIDEBAR_HEADER_HEIGHT = 48;
 
 type Props = {
   tokens: ChromeTokens;
@@ -119,7 +123,11 @@ export function SidebarPane({
     }),
   ).current;
   const onHandleAction = (event: AccessibilityActionEvent) => {
-    const direction = event.nativeEvent.actionName === 'increment' ? 1 : -1;
+    const {actionName} = event.nativeEvent;
+    if (actionName !== 'increment' && actionName !== 'decrement') {
+      return;
+    }
+    const direction = actionName === 'increment' ? 1 : -1;
     rememberSidebarWidth(
       stepWidth(live.current.width, live.current.windowWidth, direction, clampSidebarWidth),
       live.current.windowWidth,
@@ -134,7 +142,7 @@ export function SidebarPane({
       style={[
         styles.sidebarPane,
         {backgroundColor: tokens.sidebar},
-        landscape && !sidebarOpen ? styles.sidebarShut : styles.sidebarPortrait,
+        landscape ? (sidebarOpen ? {width} : styles.sidebarShut) : styles.sidebarPortrait,
       ]}
     >
       <View style={styles.drawerHead}>
@@ -246,15 +254,17 @@ export function SidebarPane({
     return pane;
   }
   return (
-    <View style={[styles.landscapeWrap, {width: sidebarOpen ? width : 0}]}>
+    <View style={[styles.landscapeWrap, {width: sidebarOpen ? width + SASH_GUTTER : 0}]}>
       {pane}
       {sidebarOpen ? (
         <View
           testID="sidebar-resize"
           accessibilityLabel="Resize sidebar"
           accessibilityRole="adjustable"
+          accessibilityValue={{min: SIDEBAR_MIN_WIDTH, max: Math.floor(windowWidth * SIDEBAR_MAX_FRACTION), now: width}}
           accessibilityActions={[{name: 'increment'}, {name: 'decrement'}]}
           onAccessibilityAction={onHandleAction}
+          hitSlop={{left: 16}}
           style={styles.handle}
           {...resizer.panHandlers}
         >
@@ -270,12 +280,13 @@ const styles = StyleSheet.create({
   sidebarPortrait: { flex: 1 },
   sidebarShut: { width: 0 },
   landscapeWrap: { zIndex: 1 },
+  // shortcut: 28 dp touch target instead of 44 dp so the sash never covers editor or header controls; TalkBack users resize with the adjustable actions.
   handle: {
     position: 'absolute',
-    top: 0,
+    top: SIDEBAR_HEADER_HEIGHT,
     bottom: 0,
-    right: -HANDLE_HIT_SIZE / 2,
-    width: HANDLE_HIT_SIZE,
+    right: 0,
+    width: SASH_GUTTER,
     alignItems: 'center',
   },
   handleLine: { width: 2, flex: 1, backgroundColor: '#5a5a5a' },

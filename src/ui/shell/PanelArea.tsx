@@ -8,11 +8,11 @@ import type { ComponentProps } from 'react';
 import { StyleSheet, View, type PanResponderInstance } from 'react-native';
 import type { ChromeTokens } from '../../host/themes';
 import { clampPanelHeight } from '../layout';
-import { HANDLE_HIT_SIZE, HANDLE_STEP_FRACTION } from '../overlays/drawerGestures';
+import { HANDLE_STEP_FRACTION } from '../overlays/drawerGestures';
 import { PanelHost } from '../panelHost';
 
 const HANDLE_BODY = 14;
-const HANDLE_SLOP = (HANDLE_HIT_SIZE - HANDLE_BODY) / 2;
+const HANDLE_SLOP_TOP = 30;
 
 /** One adjustable step: 5% of the window height, clamped like a drag. */
 export function stepPanelHeight(current: number, windowHeight: number, direction: 1 | -1): number {
@@ -23,17 +23,29 @@ type PanelHandleProps = {
   panHandlers: PanResponderInstance['panHandlers'];
   /** Adjustable action: 1 grows the panel by one step, -1 shrinks it. */
   onStep: (direction: 1 | -1) => void;
+  /** Current panel height and the usable height it is clamped against. */
+  height: number;
+  usableHeight: number;
 };
 
-export function PanelHandle({ panHandlers, onStep }: PanelHandleProps) {
+export function PanelHandle({ panHandlers, onStep, height, usableHeight }: PanelHandleProps) {
   return (
     <View
       testID="panel-resize"
       accessibilityLabel="Resize panel"
       accessibilityRole="adjustable"
+      accessibilityValue={{
+        min: clampPanelHeight(0, usableHeight),
+        max: clampPanelHeight(Number.MAX_SAFE_INTEGER, usableHeight),
+        now: height,
+      }}
       accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
-      onAccessibilityAction={(event) => onStep(event.nativeEvent.actionName === 'increment' ? 1 : -1)}
-      hitSlop={{ top: HANDLE_SLOP, bottom: HANDLE_SLOP }}
+      onAccessibilityAction={({ nativeEvent: { actionName } }) => {
+        if (actionName === 'increment' || actionName === 'decrement') {
+          onStep(actionName === 'increment' ? 1 : -1);
+        }
+      }}
+      hitSlop={{ top: HANDLE_SLOP_TOP }}
       style={styles.panelHandle}
       {...panHandlers}
     >
@@ -72,5 +84,5 @@ const styles = StyleSheet.create({
   },
   panelShut: { height: 0 },
   panelHandle: { height: HANDLE_BODY, alignItems: 'center', justifyContent: 'center', backgroundColor: '#252526' },
-  panelGrip: { width: 36, height: 2, backgroundColor: '#5a5a5a' },
+  panelGrip: { width: 36, height: 4, borderRadius: 2, backgroundColor: '#5a5a5a' },
 });

@@ -1044,6 +1044,8 @@ export function EditorShell() {
         {layout.panelOpen ? (
           <PanelHandle
             panHandlers={panelResponder.panHandlers}
+            height={panelHeight}
+            usableHeight={usableHeight}
             onStep={(direction) => setPanelPx(stepPanelHeight(panelHeight, usableHeight, direction))}
           />
         ) : null}

@@ -9,7 +9,7 @@ import {SIDEBAR_LANDSCAPE_MAX_FRACTION, SIDEBAR_PORTRAIT_FRACTION} from '../layo
 export const SIDEBAR_MIN_WIDTH = 200;
 export const SIDEBAR_MAX_FRACTION = 0.6;
 export const HANDLE_STEP_FRACTION = 0.05;
-export const HANDLE_HIT_SIZE = 44;
+export const SASH_GUTTER = 12;
 export const SWIPE_DISTANCE = 40;
 export const CLAIM_DISTANCE = 10;
 export const EDGE_STRIP_WIDTH = 16;

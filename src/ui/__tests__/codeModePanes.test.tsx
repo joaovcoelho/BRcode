@@ -10,6 +10,7 @@ import {chromeTokens} from '../../host/themes';
 import {ActivityBar} from '../ActivityBar';
 import {clampPanelHeight, PANEL_MIN_HEIGHT} from '../layout';
 import {
+  SASH_GUTTER,
   clampSidebarWidth,
   rememberSidebarWidth,
   sessionSidebarWidth,
@@ -82,10 +83,15 @@ function sidebar(landscape: boolean, sidebarOpen: boolean, onClose = noop) {
   );
 }
 
-const wrapWidth = (tree: ReactTestRenderer.ReactTestRenderer) =>
+const wrapStyle = (tree: ReactTestRenderer.ReactTestRenderer) =>
   StyleSheet.flatten(
     tree.root.findAll(n => typeof n.type === 'string' && StyleSheet.flatten(n.props.style)?.zIndex === 1)[0].props.style,
-  ).width;
+  );
+
+const paneWidth = (tree: ReactTestRenderer.ReactTestRenderer) =>
+  StyleSheet.flatten(tree.root.findByProps({testID: 'part-sidebar'}).props.style).width;
+
+const wrapWidth = (tree: ReactTestRenderer.ReactTestRenderer) => wrapStyle(tree).width - SASH_GUTTER;
 
 const handleOf = (tree: ReactTestRenderer.ReactTestRenderer) => tree.root.findByProps({accessibilityLabel: 'Resize sidebar'});
 
@@ -133,7 +139,7 @@ describe('landscape sidebar', () => {
     const tree = render(sidebar(true, true));
     expect(wrapWidth(tree)).toBe(DEFAULT_WIDTH);
     ReactTestRenderer.act(() => tree.update(sidebar(true, false)));
-    expect(wrapWidth(tree)).toBe(0);
+    expect(wrapStyle(tree).width).toBe(0);
     expect(tree.root.findAllByProps({accessibilityLabel: 'Resize sidebar'})).toHaveLength(0);
     ReactTestRenderer.act(() => tree.update(sidebar(true, true)));
     expect(wrapWidth(tree)).toBe(DEFAULT_WIDTH);
@@ -163,6 +169,34 @@ describe('landscape sidebar', () => {
       act(handleOf(tree), 'increment');
     }
     expect(wrapWidth(tree)).toBe(Math.floor(WINDOW_WIDTH * 0.6));
+  });
+
+  test('the handle sits in a reserved gutter beside the pane, below the header, and reaches only into the sidebar', () => {
+    const tree = render(sidebar(true, true));
+    expect(wrapStyle(tree).width).toBe(DEFAULT_WIDTH + SASH_GUTTER);
+    expect(paneWidth(tree)).toBe(DEFAULT_WIDTH);
+    const handle = handleOf(tree);
+    expect(StyleSheet.flatten(handle.props.style)).toMatchObject({
+      position: 'absolute',
+      top: 48,
+      bottom: 0,
+      right: 0,
+      width: SASH_GUTTER,
+    });
+    expect(handle.props.hitSlop).toEqual({left: 16});
+  });
+
+  test('the handle reports min, max and current width, and ignores unknown actions', () => {
+    const tree = render(sidebar(true, true));
+    expect(handleOf(tree).props.accessibilityValue).toEqual({
+      min: 200,
+      max: Math.floor(WINDOW_WIDTH * 0.6),
+      now: DEFAULT_WIDTH,
+    });
+    act(handleOf(tree), 'activate');
+    expect(wrapWidth(tree)).toBe(DEFAULT_WIDTH);
+    act(handleOf(tree), 'increment');
+    expect(handleOf(tree).props.accessibilityValue.now).toBe(DEFAULT_WIDTH + STEP);
   });
 
   test('a resized width is remembered when the pane remounts', () => {
@@ -195,11 +229,15 @@ describe('bottom panel', () => {
 
   test('the panel handle is adjustable and reports one step per action', () => {
     const onStep = jest.fn();
-    const handle = render(<PanelHandle panHandlers={{} as PanHandlers} onStep={onStep} />).root.findByProps({accessibilityLabel: 'Resize panel'});
+    const handle = render(
+      <PanelHandle panHandlers={{} as PanHandlers} onStep={onStep} height={200} usableHeight={800} />,
+    ).root.findByProps({accessibilityLabel: 'Resize panel'});
     expect(handle.props.accessibilityRole).toBe('adjustable');
-    expect(handle.props.hitSlop).toEqual({top: 15, bottom: 15});
+    expect(handle.props.hitSlop).toEqual({top: 30});
+    expect(handle.props.accessibilityValue).toEqual({min: PANEL_MIN_HEIGHT, max: 600, now: 200});
     act(handle, 'increment');
     act(handle, 'decrement');
+    act(handle, 'activate');
     expect(onStep.mock.calls).toEqual([[1], [-1]]);
   });
 
