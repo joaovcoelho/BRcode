@@ -5,7 +5,9 @@
  */
 
 import {searchInText, takeHits} from '../ui/searchHits';
+import {IConfigurationService, type Json} from './configuration';
 import {FileError, IFileService} from './files';
+import {createExcludeMatcher} from './glob';
 import {createDecorator, getServices} from './instantiation';
 import {getPublishedIdentity} from './workspace';
 
@@ -45,8 +47,33 @@ export class SearchService implements ISearchService {
       throw new FileError('PERM', 'no workspace');
     }
     const cap = Math.min(query.maxResults ?? DEFAULT_MAX_RESULTS, HARD_MAX_RESULTS);
-    return scan(getServices().get(IFileService), identity.posixRoot, query, cap);
+    return scan(
+      getServices().get(IFileService),
+      identity.posixRoot,
+      query,
+      cap,
+      createExcludeMatcher(excludeSettings()),
+    );
   }
+}
+
+const SCOPES = ['default', 'user', 'workspace'] as const;
+
+function settingLayers(section: string): {[glob: string]: Json} {
+  const config = getServices().get(IConfigurationService);
+  const merged: {[glob: string]: Json} = {};
+  for (const scope of SCOPES) {
+    const layer = config.getConfiguration(section, scope);
+    if (layer !== null && typeof layer === 'object' && !Array.isArray(layer)) {
+      Object.assign(merged, layer);
+    }
+  }
+  return merged;
+}
+
+/** search.exclude inherits files.exclude, as in VS Code; each layer merges per key, so a flat dotted user key keeps the defaults. */
+function excludeSettings(): {[glob: string]: Json} {
+  return {...settingLayers('files.exclude'), ...settingLayers('search.exclude')};
 }
 
 function basenameGlob(name: string, pattern: string): boolean {
@@ -68,6 +95,8 @@ async function scan(
   dir: string,
   query: SearchQueryDTO,
   cap: number,
+  isExcluded: (relPath: string) => boolean,
+  rel = '',
   acc: SearchHitDTO[] = [],
 ): Promise<SearchHitDTO[]> {
   if (acc.length >= cap) {
@@ -78,14 +107,15 @@ async function scan(
     if (acc.length >= cap) {
       break;
     }
+    const entryRel = rel ? `${rel}/${entry.name}` : entry.name;
     if (entry.type === 'directory') {
-      if (query.exclude && basenameGlob(entry.name, query.exclude)) {
+      if (isExcluded(entryRel) || (query.exclude && basenameGlob(entry.name, query.exclude))) {
         continue;
       }
-      acc = await scan(files, entry.uri, query, cap, acc);
+      acc = await scan(files, entry.uri, query, cap, isExcluded, entryRel, acc);
       continue;
     }
-    if (entry.type !== 'file') {
+    if (entry.type !== 'file' || isExcluded(entryRel)) {
       continue;
     }
     if (query.include && !basenameGlob(entry.name, query.include)) {

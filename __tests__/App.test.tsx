@@ -4,6 +4,7 @@
 
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
+import {Appearance} from 'react-native';
 
 jest.mock('../specs/NativeBRCore', () => ({
   __esModule: true,
@@ -30,14 +31,35 @@ jest.mock('../specs/NativeBRCoreApp', () => ({
   __esModule: true,
   default: {clipboard: jest.fn(), share: jest.fn(), openExternal: jest.fn(), appDirs: () => ({})},
 }));
+jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
 jest.mock('react-native-webview', () => ({
   WebView: () => null,
 }));
 
 import App from '../App';
+import {refreshChrome} from '../src/ui/shell/useChrome';
 
 test('renders correctly', async () => {
   await ReactTestRenderer.act(() => {
     ReactTestRenderer.create(<App />);
   });
+});
+
+test('status bar icons follow the theme: light icons on dark, dark icons on light', async () => {
+  const barStyle = async () => {
+    let tree!: ReactTestRenderer.ReactTestRenderer;
+    await ReactTestRenderer.act(() => {
+      tree = ReactTestRenderer.create(<App />);
+    });
+    const style = tree.root.findAll(node => node.props.barStyle !== undefined)[0].props.barStyle;
+    tree.unmount();
+    return style;
+  };
+  const scheme = jest.spyOn(Appearance, 'getColorScheme');
+  scheme.mockReturnValue('dark');
+  expect(await barStyle()).toBe('light-content');
+  scheme.mockReturnValue('light');
+  refreshChrome();
+  expect(await barStyle()).toBe('dark-content');
+  scheme.mockRestore();
 });

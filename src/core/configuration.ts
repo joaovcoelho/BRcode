@@ -48,7 +48,19 @@ export const IConfigurationService =
 const DEFAULTS: {[key: string]: Json} = {
   brcode: {layout: {mode: 'auto'}},
   editor: {fontSize: 14, tabSize: 4, lineNumbers: 'on', minimap: {enabled: false}},
-  files: {autoSave: 'afterDelay'},
+  files: {
+    autoSave: 'afterDelay',
+    exclude: {
+      '**/.git': true,
+      '**/.svn': true,
+      '**/.hg': true,
+      '**/.DS_Store': true,
+      '**/Thumbs.db': true,
+    },
+  },
+  search: {
+    exclude: {'**/node_modules': true, '**/bower_components': true, '**/*.code-search': true},
+  },
   telemetry: {telemetryLevel: 'off'},
   terminal: {integrated: {fontSize: 14}},
   window: {autoDetectColorScheme: true, zoomLevel: 0},
