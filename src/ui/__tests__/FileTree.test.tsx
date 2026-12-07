@@ -10,9 +10,9 @@ import type {FileEntryDTO} from '../../host/files';
 import {useWorkspaceStore} from '../../services/workspaceStore';
 import {EXPLORER_HEADER, copyTree, createNamed, freeName} from '../explorer';
 import {chromeTokens} from '../../host/themes';
-import {ExplorerActions, FileTree, guideXs, guidesVisible, treePad} from '../FileTree';
+import {ExplorerActions, FileTree, guidesVisible} from '../FileTree';
 import {Icon} from '../Icon';
-import {GUIDE_WIDTH} from '../TreeGuides';
+import {GUIDE_WIDTH, guideXs, treePad} from '../TreeGuides';
 
 let mockSetting: unknown;
 jest.mock('../../host/configuration', () => ({

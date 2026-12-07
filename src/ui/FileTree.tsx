@@ -13,24 +13,9 @@ import {EXPLORER_HEADER} from './explorer';
 import {Icon} from './Icon';
 import type {IconName} from './icons';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
-import {TreeGuides} from './TreeGuides';
+import {CHEVRON_SIZE, TreeGuides, guideXs, treePad} from './TreeGuides';
 
 export const INDENT_GUIDES_SETTING = 'workbench.tree.renderIndentGuides';
-const CHEVRON_SIZE = 16;
-
-const identity = (px: number) => px;
-
-// Wider than VS Code's 8 px so the L connector to each child shows on a phone.
-const INDENT = 16;
-
-export function treePad(depth: number, z: (px: number) => number = identity): number {
-  return z(12 + depth * INDENT);
-}
-
-/** One guide per ancestor level, centred under that level's chevron. */
-export function guideXs(depth: number, z: (px: number) => number = identity): number[] {
-  return Array.from({length: depth}, (_, level) => treePad(level, z) + z(CHEVRON_SIZE) / 2);
-}
 
 /** Touch has no hover, so `onHover` draws like `always`; only `none` hides the guides. */
 export function guidesVisible(setting: unknown): boolean {

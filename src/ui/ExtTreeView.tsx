@@ -15,9 +15,8 @@ import {
   subscribeTreeViews,
   type TreeItemDTO,
 } from '../host/extTreeViews';
-import {guideXs, treePad} from './FileTree';
 import {Icon} from './Icon';
-import {TreeGuides} from './TreeGuides';
+import {TreeGuides, guideXs, treePad} from './TreeGuides';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
 
 
