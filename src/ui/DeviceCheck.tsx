@@ -9,6 +9,7 @@ import {AppState, Pressable, StyleSheet, Text, View} from 'react-native';
 import {deviceCheck, openDeviceSetting, type DeviceIssue} from '../host/app';
 import {storageGet, storageSet} from '../host/configuration';
 import {CardModal} from './overlays/CardModal';
+import {useStyles, type Chrome} from './shell/useChrome';
 
 const HIDE_KEY = 'brcode.deviceCheck.hide';
 
@@ -26,6 +27,7 @@ export function deviceCheckWillAutoOpen(issues: DeviceIssue[] = safeCheck()): bo
 
 /** Opens on launch only for blocking issues, unless hidden; `forceOpen` comes from the palette. */
 export function DeviceCheck(props: {forceOpen: boolean; onClose: () => void}) {
+  const styles = useStyles(makeStyles);
   const [issues, setIssues] = useState<DeviceIssue[]>(() => safeCheck());
   const [auto, setAuto] = useState(() => deviceCheckWillAutoOpen(issues));
   // Re-check when the user comes back from a settings screen.
@@ -38,7 +40,7 @@ export function DeviceCheck(props: {forceOpen: boolean; onClose: () => void}) {
     props.onClose();
   };
   return (
-    <CardModal visible={auto || props.forceOpen} onClose={close} title="Device Check">
+    <CardModal themed visible={auto || props.forceOpen} onClose={close} title="Device Check">
       {issues.length === 0 ? <Text style={styles.detail}>Everything is set.</Text> : null}
       {issues.map(issue => (
         <View key={issue.id} style={styles.item}>
@@ -81,21 +83,22 @@ export function DeviceCheck(props: {forceOpen: boolean; onClose: () => void}) {
   );
 }
 
-const styles = StyleSheet.create({
-  item: {marginBottom: 14},
-  title: {color: '#fff', fontWeight: '600'},
-  detail: {color: '#ccc', marginTop: 4},
-  row: {flexDirection: 'row', justifyContent: 'flex-end', gap: 8},
-  btn: {
-    minHeight: 44,
-    paddingHorizontal: 14,
-    justifyContent: 'center',
-    backgroundColor: '#007acc',
-    borderRadius: 4,
-    alignSelf: 'flex-start',
-    marginTop: 8,
-  },
-  btnText: {color: '#fff', fontWeight: '600'},
-  btnPlain: {minHeight: 44, paddingHorizontal: 14, justifyContent: 'center', marginTop: 8},
-  plainText: {color: '#ccc'},
-});
+const makeStyles = ({tokens}: Chrome) =>
+  StyleSheet.create({
+    item: {marginBottom: 14},
+    title: {color: tokens.fg, fontWeight: '600'},
+    detail: {color: tokens.fgDim, marginTop: 4},
+    row: {flexDirection: 'row', justifyContent: 'flex-end', gap: 8},
+    btn: {
+      minHeight: 44,
+      paddingHorizontal: 14,
+      justifyContent: 'center',
+      backgroundColor: tokens.buttonBg,
+      borderRadius: 4,
+      alignSelf: 'flex-start',
+      marginTop: 8,
+    },
+    btnText: {color: tokens.buttonFg, fontWeight: '600'},
+    btnPlain: {minHeight: 44, paddingHorizontal: 14, justifyContent: 'center', marginTop: 8},
+    plainText: {color: tokens.fgDim},
+  });

@@ -291,6 +291,8 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
       hideKeyboardAccessoryView
       keyboardDisplayRequiresUserAction={false}
       textZoom={100}
+      // The page reads it for its first frame; the theme message covers later changes.
+      injectedJavaScriptBeforeContentLoaded={`window.brcodeTheme=${JSON.stringify(monacoTheme)};true;`}
       source={{uri: 'file:///android_asset/monaco/index.html'}}
       onMessage={onMessage}
     />

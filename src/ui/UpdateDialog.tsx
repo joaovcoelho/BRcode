@@ -11,6 +11,7 @@ import {BRCODE_VERSION} from '../host/version';
 import {startUpdate, useUpdateStore, type UpdateInfo} from '../host/updates';
 import {Markdown} from './ExtensionDetail';
 import {CardModal} from './overlays/CardModal';
+import {useStyles, type Chrome} from './shell/useChrome';
 
 const PLAY_URL = 'https://play.google.com/store/apps/details?id=com.brcode.app';
 
@@ -25,6 +26,7 @@ const ERRORS: Record<string, string> = {
 };
 
 function Available({update}: {update: UpdateInfo}) {
+  const styles = useStyles(makeStyles);
   const [status, setStatus] = useState('');
   const [running, setRunning] = useState(false);
   const {height} = useWindowDimensions();
@@ -76,11 +78,13 @@ function Available({update}: {update: UpdateInfo}) {
 
 /** `autoReady` holds back the startup card until no other launch card is open. */
 export function UpdateDialog({autoReady}: {autoReady: boolean}) {
+  const styles = useStyles(makeStyles);
   const {result, manual} = useUpdateStore();
   const close = () => useUpdateStore.setState({result: null});
   const visible = result !== null && (manual || autoReady);
   return (
     <CardModal
+      themed
       visible={visible}
       onClose={close}
       scroll={result?.kind !== 'available'}
@@ -97,26 +101,27 @@ export function UpdateDialog({autoReady}: {autoReady: boolean}) {
   );
 }
 
-const styles = StyleSheet.create({
-  line: {color: '#ccc', marginTop: 4},
-  header: {flexDirection: 'row', alignItems: 'center'},
-  versions: {flex: 1},
-  current: {color: '#4fc1ff'},
-  next: {color: '#4ec9b0', fontWeight: '600', marginTop: 2},
-  notesBody: {padding: 12},
-  section: {color: '#fff', fontWeight: '600', marginTop: 12},
-  notes: {marginTop: 6, backgroundColor: '#181818', borderRadius: 6},
-  row: {flexDirection: 'row', justifyContent: 'flex-end', marginTop: 8},
-  btn: {
-    minHeight: 44,
-    paddingHorizontal: 20,
-    justifyContent: 'center',
-    backgroundColor: '#0e639c',
-    borderRadius: 22,
-    marginLeft: 12,
-  },
-  btnOff: {opacity: 0.5},
-  btnText: {color: '#fff', fontWeight: '600'},
-  later: {minHeight: 44, paddingHorizontal: 14, justifyContent: 'center'},
-  laterText: {color: '#ccc'},
-});
+const makeStyles = ({tokens}: Chrome) =>
+  StyleSheet.create({
+    line: {color: tokens.fgDim, marginTop: 4},
+    header: {flexDirection: 'row', alignItems: 'center'},
+    versions: {flex: 1},
+    current: {color: tokens.extName},
+    next: {color: tokens.added, fontWeight: '600', marginTop: 2},
+    notesBody: {padding: 12},
+    section: {color: tokens.fg, fontWeight: '600', marginTop: 12},
+    notes: {marginTop: 6, backgroundColor: tokens.bg, borderRadius: 6},
+    row: {flexDirection: 'row', justifyContent: 'flex-end', marginTop: 8},
+    btn: {
+      minHeight: 44,
+      paddingHorizontal: 20,
+      justifyContent: 'center',
+      backgroundColor: tokens.primaryBg,
+      borderRadius: 22,
+      marginLeft: 12,
+    },
+    btnOff: {opacity: 0.5},
+    btnText: {color: tokens.buttonFg, fontWeight: '600'},
+    later: {minHeight: 44, paddingHorizontal: 14, justifyContent: 'center'},
+    laterText: {color: tokens.fgDim},
+  });

@@ -6,10 +6,23 @@
 
 jest.mock('../../host/app', () => ({openExternal: jest.fn(), installUpdate: jest.fn(), capabilities: jest.fn()}));
 
-import {Text} from 'react-native';
+let mockTheme: string | undefined;
+jest.mock('../../host/configuration', () => ({
+  ...jest.requireActual('../../host/configuration'),
+  getConfiguration: (key: string) => {
+    if (key === 'window.autoDetectColorScheme') {
+      return false;
+    }
+    return key === 'workbench.colorTheme' ? mockTheme : undefined;
+  },
+}));
+
+import {StyleSheet, Text} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import ReactTestRenderer from 'react-test-renderer';
+import {DARK_TOKENS, LIGHT_TOKENS} from '../../host/themes';
 import {useUpdateStore, type UpdateInfo} from '../../host/updates';
+import {refreshChrome} from '../shell/useChrome';
 import {UpdateDialog} from '../UpdateDialog';
 
 // The What's new notes render in a WebView.
@@ -99,4 +112,30 @@ test('an unconfirmed install shows the message and Update works again', async ()
   expect(tree.root.findAllByType(Text).map(t => [t.props.children].flat().join(''))).toContain(
     'Install not confirmed. Tap Update to try again.',
   );
+});
+
+test('in a light theme the card, headings, notes box and Update button use the light tokens', () => {
+  mockTheme = 'Default Light Modern';
+  ReactTestRenderer.act(() => refreshChrome());
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  ReactTestRenderer.act(() => {
+    useUpdateStore.setState({result: {kind: 'available', update: update('FULL')}, manual: true});
+    tree = ReactTestRenderer.create(
+      <SafeAreaProvider initialMetrics={METRICS}>
+        <UpdateDialog autoReady />
+      </SafeAreaProvider>,
+    );
+  });
+  const color = (text: string) =>
+    StyleSheet.flatten(tree.root.findAllByType(Text).find(t => t.props.children === text)?.props.style).color;
+  const backgrounds = tree.root.findAll(n => !!n.props.style).map(n => StyleSheet.flatten(n.props.style)?.backgroundColor);
+  expect(backgrounds).toContain(LIGHT_TOKENS.card);
+  expect(backgrounds).toContain(LIGHT_TOKENS.bg);
+  expect(backgrounds).toContain(LIGHT_TOKENS.primaryBg);
+  expect(backgrounds).not.toContain(DARK_TOKENS.card);
+  expect(color('There is a new version of BRcode')).toBe(LIGHT_TOKENS.fg);
+  expect(color("What's new")).toBe(LIGHT_TOKENS.fg);
+  expect(color('Later')).toBe(LIGHT_TOKENS.fgDim);
+  mockTheme = undefined;
+  ReactTestRenderer.act(() => refreshChrome());
 });

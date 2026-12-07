@@ -16,7 +16,7 @@ import {
 import { getWorkspaceIdentity } from '../host/workspace';
 import { useWorkspaceStore } from '../services/workspaceStore';
 import { SafeModal } from './overlays/SafeModal';
-import { useThemeTokens } from './shell/useChrome';
+import { useStyles, type Chrome } from './shell/useChrome';
 
 const TOAST_MS = 8000;
 
@@ -51,7 +51,7 @@ export function syncLabel(status: MirrorStatusDTO): string {
 export function SyncStatus() {
   const status = useMirrorStatus();
   const [listOpen, setListOpen] = useState(false);
-  const { statusFg } = useThemeTokens();
+  const styles = useStyles(makeStyles);
 
   useEffect(() => {
     // KTD4 sync point: app resume runs a full three-way sync.
@@ -77,7 +77,7 @@ export function SyncStatus() {
         hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
         onPress={() => (failing ? setListOpen(true) : void syncWorkspace())}
       >
-        <Text style={[styles.item, { color: statusFg }, failing && styles.itemError]}>{syncLabel(status)}</Text>
+        <Text style={[styles.item, failing && styles.itemError]}>{syncLabel(status)}</Text>
       </Pressable>
 
       <SafeModal visible={!!initial} onRequestClose={cancelSync}>
@@ -149,6 +149,7 @@ export function SyncConflictToast({
 }: {
   onOpen: (entry: { uri: string; name: string }) => void;
 }) {
+  const styles = useStyles(makeStyles);
   const status = useMirrorStatus();
   const [shown, setShown] = useState<string | null>(null);
   const conflicts = status?.conflicts;
@@ -190,37 +191,38 @@ export function SyncConflictToast({
   );
 }
 
-const styles = StyleSheet.create({
-  item: { color: '#fff', fontSize: 12 },
-  itemError: { fontWeight: '700' },
-  scrim: {
-    flex: 1,
-    justifyContent: 'center',
-    padding: 24,
-  },
-  card: { backgroundColor: '#252526', borderRadius: 6, padding: 16, maxHeight: '80%' },
-  title: { color: '#fff', fontSize: 16, fontWeight: '600', marginBottom: 8 },
-  body: { color: '#ccc', fontSize: 13 },
-  list: { flexGrow: 0 },
-  row: { paddingVertical: 6 },
-  path: { color: '#fff', fontSize: 13, fontFamily: 'monospace' },
-  actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 12 },
-  button: { minHeight: 44, minWidth: 64, justifyContent: 'center', alignItems: 'center' },
-  buttonLabel: { color: '#3794ff', fontSize: 14, fontWeight: '600' },
-  toast: {
-    position: 'absolute',
-    left: 12,
-    right: 12,
-    top: 8,
-    elevation: 6,
-    minHeight: 44,
-    justifyContent: 'center',
-    backgroundColor: '#252526',
-    borderLeftWidth: 3,
-    borderLeftColor: '#cca700',
-    borderRadius: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  toastText: { color: '#fff', fontSize: 13 },
-});
+const makeStyles = ({ tokens }: Chrome) =>
+  StyleSheet.create({
+    item: { color: tokens.statusFg, fontSize: 12 },
+    itemError: { fontWeight: '700' },
+    scrim: {
+      flex: 1,
+      justifyContent: 'center',
+      padding: 24,
+    },
+    card: { backgroundColor: tokens.card, borderRadius: 6, padding: 16, maxHeight: '80%' },
+    title: { color: tokens.fg, fontSize: 16, fontWeight: '600', marginBottom: 8 },
+    body: { color: tokens.fgDim, fontSize: 13 },
+    list: { flexGrow: 0 },
+    row: { paddingVertical: 6 },
+    path: { color: tokens.fg, fontSize: 13, fontFamily: 'monospace' },
+    actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 12 },
+    button: { minHeight: 44, minWidth: 64, justifyContent: 'center', alignItems: 'center' },
+    buttonLabel: { color: tokens.link, fontSize: 14, fontWeight: '600' },
+    toast: {
+      position: 'absolute',
+      left: 12,
+      right: 12,
+      top: 8,
+      elevation: 6,
+      minHeight: 44,
+      justifyContent: 'center',
+      backgroundColor: tokens.toastBg,
+      borderLeftWidth: 3,
+      borderLeftColor: tokens.warn,
+      borderRadius: 4,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+    },
+    toastText: { color: tokens.fg, fontSize: 13 },
+  });
