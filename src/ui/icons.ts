@@ -33,6 +33,7 @@ export const CODICON = {
   'collapse-all': 0xeac5,
   refresh: 0xeb37,
   close: 0xea76,
+  'close-all': 0xeac1,
   folder: 0xea83,
   'folder-opened': 0xeaf7,
   file: 0xea7b,

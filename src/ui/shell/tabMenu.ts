@@ -12,12 +12,16 @@ export const tabKind = (uri: string): TabKind => (uri.startsWith('untitled:') ? 
 
 const CLOSE_SET = ['Close', 'Close Others', 'Close to the Right', 'Keep Open'];
 
-/** Menu rows per tab kind. Diff, panel and view tabs only close; an untitled file has no path to copy or reveal. */
-export function tabMenuItems(kind: TabKind): string[] {
+/**
+ * Menu rows per tab kind. Diff, panel and view tabs only close; an untitled file has no path to copy or reveal.
+ * `code` (landscape code mode, where the editor can split) adds Split Editor to file tabs.
+ */
+export function tabMenuItems(kind: TabKind, code = false): string[] {
   if (kind === 'other') {
     return ['Close'];
   }
-  return kind === 'untitled' ? CLOSE_SET : [...CLOSE_SET, 'Copy Path', 'Reveal in Explorer'];
+  const rows = code ? [...CLOSE_SET, 'Split Editor'] : CLOSE_SET;
+  return kind === 'untitled' ? rows : [...rows, 'Copy Path', 'Reveal in Explorer'];
 }
 
 /** Uris a Close Others / Close to the Right closes: Keep Open tabs stay. */

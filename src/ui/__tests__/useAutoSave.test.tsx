@@ -33,6 +33,7 @@ import {
   changedOnDisk,
   isInternalPath,
   shouldAutoSave,
+  silentReplyMatches,
   useAutoSave,
   type AutoSaveState,
 } from '../shell/useAutoSave';
@@ -71,6 +72,17 @@ describe('shouldAutoSave decision table', () => {
     ['skips the app own .brcode files', {...ready, internal: true}, false],
   ])('%s', (_name, state, expected) => {
     expect(shouldAutoSave(state)).toBe(expected);
+  });
+});
+
+describe('silentReplyMatches', () => {
+  test('an autosave reply must name the file the request was for', () => {
+    expect(silentReplyMatches('content://a', 'content://a')).toBe(true);
+    expect(silentReplyMatches('content://a', 'content://b')).toBe(false);
+    expect(silentReplyMatches('content://a', null)).toBe(false);
+    expect(silentReplyMatches('content://a', undefined)).toBe(false);
+    expect(silentReplyMatches(null, undefined)).toBe(false);
+    expect(silentReplyMatches(null, null)).toBe(false);
   });
 });
 

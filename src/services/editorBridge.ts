@@ -4,16 +4,17 @@
  * See LICENSE file in the project root for details.
  */
 
-import type {RangeDTO, TextEditDTO} from '../ui/monaco/protocol';
+import type {Group, RangeDTO, TextEditDTO} from '../ui/monaco/protocol';
 
 /** What src/host/editors.ts needs from the mounted editor screen (EditorShell registers it). */
 export type EditorBridge = {
-  /** The tab shown by Monaco; null for the welcome page, a webview or a diff. */
-  activeTextUri(): string | null;
-  applyEdits(edits: TextEditDTO[]): void;
-  select(range: RangeDTO, reveal: boolean): void;
-  /** Runs the save path of the active tab; true when the file was written. */
-  saveActive(): Promise<boolean>;
+  /** The group whose live editor shows the uri; null when no group does (welcome page, webview, diff, closed). */
+  shownGroupOf(uri: string): Group | null;
+  /** `group`: the editor to edit; default the focused one. */
+  applyEdits(edits: TextEditDTO[], group?: Group): void;
+  select(range: RangeDTO, reveal: boolean, group?: Group): void;
+  /** Runs the save path of the tab shown in `group` (default the focused one); true when the file was written. */
+  saveActive(group?: Group): Promise<boolean>;
 };
 
 let current: EditorBridge | null = null;

@@ -17,6 +17,8 @@ import type {
   CodeActionKind,
   CompletePosition,
   CompletionDTO,
+  Group,
+  HostToWeb,
   MarkerDTO,
   RangeDTO,
   SaveAck,
@@ -25,9 +27,15 @@ import type {
 
 const AnyWebView = WebView as unknown as React.ComponentType<Record<string, unknown>>;
 
+/**
+ * Editor-scoped calls go to the focused group unless `group` names one. A load into another group
+ * makes it the focused one, as the page focuses the editor it loads.
+ */
 export type MonacoHandle = {
-  load: (text: string, language?: string, buffer?: {uri: string; dirty: boolean}) => void;
-  requestSave: () => void;
+  load: (text: string, language?: string, buffer?: {uri: string; dirty: boolean}, group?: Group, focus?: boolean) => void;
+  /** Show or hide the second editor. `fraction`: group 0's share of the width left after the gap. `keep`: the group whose buffer stays when hiding. */
+  split: (enabled: boolean, fraction?: number, keep?: Group) => void;
+  requestSave: (group?: Group) => void;
   /** Echo the SaveAck from onText; the page stays dirty if the buffer moved on (#1). */
   saved: (ack?: SaveAck) => void;
   /** The active buffer was renamed: keep hot-exit streaming under the new uri. */
@@ -49,20 +57,22 @@ export type MonacoHandle = {
   diff: (original: string, modified: string, language?: string) => void;
   closeDiff: () => void;
   /** All edits in one undoable step, against the current text. */
-  applyEdits: (edits: TextEditDTO[]) => void;
-  setSelection: (range: RangeDTO, reveal: boolean) => void;
+  applyEdits: (edits: TextEditDTO[], group?: Group) => void;
+  setSelection: (range: RangeDTO, reveal: boolean, group?: Group) => void;
 };
 
 type Props = {
   onReady?: () => void;
-  onDirty?: (dirty: boolean) => void;
+  onDirty?: (dirty: boolean, group?: Group) => void;
   onText?: (text: string, ack: SaveAck) => void;
   onBufferText?: (uri: string, text: string, versionId: number) => void;
-  onCursor?: (line: number, column: number) => void;
-  onSelection?: (selection: RangeDTO, visibleRange?: RangeDTO) => void;
+  onCursor?: (line: number, column: number, group?: Group) => void;
+  onSelection?: (selection: RangeDTO, visibleRange?: RangeDTO, group?: Group) => void;
   onComplete?: (requestId: number, position: CompletePosition) => void;
-  onToggleBreakpoint?: (line: number) => void;
-  onFocusChange?: (focused: boolean) => void;
+  onToggleBreakpoint?: (line: number, group?: Group) => void;
+  onFocusChange?: (focused: boolean, group?: Group) => void;
+  /** An editor of a split page gained focus. */
+  onFocusGroup?: (group: Group) => void;
   saveArmed: boolean;
 };
 
@@ -77,6 +87,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     onComplete,
     onToggleBreakpoint,
     onFocusChange,
+    onFocusGroup,
     saveArmed,
   },
   ref,
@@ -97,7 +108,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     web.current?.injectJavaScript(
       `window.dispatchEvent(new MessageEvent('message',{data:${JSON.stringify(payload)}})); true;`,
     );
-  const send = (msg: Parameters<typeof encodeHostMessage>[0]) => {
+  const send = (msg: HostToWeb) => {
     const payload = encodeHostMessage(msg);
     if (queued.current) {
       queued.current.push(payload);
@@ -105,41 +116,66 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
       inject(payload);
     }
   };
+  const focusedGroup = useRef<Group>(0);
+  const splitOn = useRef(false);
+  // Group 0 is the default of the protocol, so its messages carry no group (the single-editor wire format).
+  const sendTo = (msg: HostToWeb, group: Group = focusedGroup.current) =>
+    send(group === 1 ? ({...msg, group} as HostToWeb) : msg);
+  // Settings and layout reach every editor the page shows.
+  const sendAll = (msg: HostToWeb) => {
+    sendTo(msg, 0);
+    if (splitOn.current) {
+      sendTo(msg, 1);
+    }
+  };
 
   useImperativeHandle(ref, () => ({
-    load: (text: string, language = 'plaintext', buffer?: {uri: string; dirty: boolean}) => {
-      send({type: 'load', text, language, ...buffer});
+    load: (text: string, language = 'plaintext', buffer?: {uri: string; dirty: boolean}, group?: Group, focus = true) => {
+      if (group !== undefined && focus) {
+        focusedGroup.current = group;
+      }
+      sendTo({type: 'load', text, language, ...buffer, ...(focus ? {} : {focus: false})}, group);
     },
-    requestSave: () => send({type: 'saveRequest'}),
-    saved: (ack?: SaveAck) => send({type: 'saveResult', ok: true, ...ack}),
-    bufferUri: (uri: string) => send({type: 'bufferUri', uri}),
-    find: () => send({type: 'find'}),
+    split: (enabled: boolean, fraction?: number, keep?: Group) => {
+      if (!enabled && !splitOn.current) {
+        return;
+      }
+      splitOn.current = enabled;
+      if (!enabled) {
+        focusedGroup.current = 0;
+      }
+      send({type: 'split', enabled, ...(fraction !== undefined ? {fraction} : {}), ...(keep !== undefined ? {keep} : {})});
+    },
+    requestSave: (group?: Group) => sendTo({type: 'saveRequest'}, group),
+    saved: (ack?: SaveAck) => sendTo({type: 'saveResult', ok: true, ...ack}, ack?.group),
+    bufferUri: (uri: string) => sendTo({type: 'bufferUri', uri}),
+    find: () => sendTo({type: 'find'}),
     action: (id: string) => {
       // The rename box needs the soft keyboard, which needs Android focus on the WebView.
       web.current?.requestFocus?.();
-      send({type: 'action', id});
+      sendTo({type: 'action', id});
     },
     codeActions: (only: CodeActionKind) =>
       new Promise<CodeActionDTO[]>(resolve => {
         const requestId = ++codeActionId.current;
         codeActionRequests.current[requestId] = resolve;
-        send({type: 'codeActions', only, requestId});
+        sendTo({type: 'codeActions', only, requestId});
       }),
-    replace: () => send({type: 'replace'}),
-    goto: (line: number) => send({type: 'goto', line}),
-    wrap: (enabled: boolean) => send({type: 'wrap', enabled}),
-    font: (size: number) => send({type: 'font', size}),
-    options: (options: Record<string, unknown>) => send({type: 'options', options}),
-    diagnostics: (items: MarkerDTO[]) => send({type: 'diagnostics', items}),
+    replace: () => sendTo({type: 'replace'}),
+    goto: (line: number) => sendTo({type: 'goto', line}),
+    wrap: (enabled: boolean) => sendAll({type: 'wrap', enabled}),
+    font: (size: number) => sendAll({type: 'font', size}),
+    options: (options: Record<string, unknown>) => sendAll({type: 'options', options}),
+    diagnostics: (items: MarkerDTO[]) => sendTo({type: 'diagnostics', items}),
     completions: (items: CompletionDTO[], requestId: number) =>
       send({type: 'completions', items, requestId}),
-    breakpoints: (lines: number[]) => send({type: 'breakpoints', lines}),
-    key: (key: string) => send({type: 'key', key}),
+    breakpoints: (lines: number[]) => sendTo({type: 'breakpoints', lines}),
+    key: (key: string) => sendTo({type: 'key', key}),
     diff: (original: string, modified: string, language?: string) =>
       send({type: 'diff', original, modified, language}),
     closeDiff: () => send({type: 'diffClose'}),
-    applyEdits: (edits: TextEditDTO[]) => send({type: 'applyEdits', edits}),
-    setSelection: (range: RangeDTO, reveal: boolean) => send({type: 'setSelection', range, reveal}),
+    applyEdits: (edits: TextEditDTO[], group?: Group) => sendTo({type: 'applyEdits', edits}, group),
+    setSelection: (range: RangeDTO, reveal: boolean, group?: Group) => sendTo({type: 'setSelection', range, reveal}, group),
   }));
 
   // Callers pass an inline onReady: a ref keeps this to one call per ready transition.
@@ -158,7 +194,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
   );
 
   useEffect(
-    () => onDecorationsChanged(items => send({type: 'decorations', items})),
+    () => onDecorationsChanged(items => sendTo({type: 'decorations', items})),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- send only reads refs
     [],
   );
@@ -189,13 +225,18 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
         send({type: 'providers', items: getProviders()});
       }
       if (getDecorations().length) {
-        send({type: 'decorations', items: getDecorations()});
+        sendTo({type: 'decorations', items: getDecorations()});
       }
       setReady(true);
       return;
     }
+    if (msg.type === 'focusGroup') {
+      focusedGroup.current = msg.group;
+      onFocusGroup?.(msg.group);
+      return;
+    }
     if (msg.type === 'dirty') {
-      onDirty?.(msg.dirty);
+      onDirty?.(msg.dirty, msg.group);
       return;
     }
     if (msg.type === 'bufferText') {
@@ -205,13 +246,13 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
       return;
     }
     if (msg.type === 'text' && saveArmed) {
-      onText?.(msg.text, {uri: msg.uri, versionId: msg.versionId});
+      onText?.(msg.text, {uri: msg.uri, versionId: msg.versionId, ...(msg.group !== undefined ? {group: msg.group} : {})});
     }
     if (msg.type === 'cursor') {
-      onCursor?.(msg.line, msg.column);
+      onCursor?.(msg.line, msg.column, msg.group);
     }
     if (msg.type === 'selection') {
-      onSelection?.(msg.selection, msg.visibleRange);
+      onSelection?.(msg.selection, msg.visibleRange, msg.group);
     }
     if (msg.type === 'complete') {
       onComplete?.(msg.requestId, msg.position);
@@ -225,10 +266,10 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
       delete codeActionRequests.current[msg.requestId];
     }
     if (msg.type === 'focus') {
-      onFocusChange?.(msg.focused);
+      onFocusChange?.(msg.focused, msg.group);
     }
     if (msg.type === 'toggleBreakpoint') {
-      onToggleBreakpoint?.(msg.line);
+      onToggleBreakpoint?.(msg.line, msg.group);
     }
     if (msg.type === 'requestFocus') {
       // A tap on non-editable page content never gives the WebView Android focus, and
@@ -241,7 +282,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     <AnyWebView
       ref={web}
       style={styles.web}
-      onLayout={() => send({type: 'revealCaret'})}
+      onLayout={() => sendAll({type: 'revealCaret'})}
       originWhitelist={['file://*']}
       allowFileAccess
       allowingReadAccessToURL="file:///android_asset/"

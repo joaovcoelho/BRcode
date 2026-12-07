@@ -182,10 +182,10 @@ describe('tab menu', () => {
     expect(handlers.onRevealTab).toHaveBeenCalledWith(B.uri);
     longPress(tree, 1);
     press(tree, 'Close Others');
-    expect(handlers.onCloseOthers).toHaveBeenCalledWith(B.uri);
+    expect(handlers.onCloseOthers).toHaveBeenCalledWith(B.uri, 0);
     longPress(tree, 0);
     press(tree, 'Close to the Right');
-    expect(handlers.onCloseToRight).toHaveBeenCalledWith(A.uri);
+    expect(handlers.onCloseToRight).toHaveBeenCalledWith(A.uri, 0);
     longPress(tree, 0);
     press(tree, 'Keep Open');
     expect(handlers.onTogglePin).toHaveBeenCalledWith(A.uri);
@@ -195,10 +195,108 @@ describe('tab menu', () => {
     const tree = render(area({dirtyBuffers: {[B.uri]: {text: 'x', baseSize: 1, baseMtime: 1}}}));
     longPress(tree, 1);
     press(tree, 'Close');
-    expect(handlers.onCloseTab).toHaveBeenCalledWith(B.uri, true);
+    expect(handlers.onCloseTab).toHaveBeenCalledWith(B.uri, true, 0);
     longPress(tree, 0);
     press(tree, 'Close');
-    expect(handlers.onCloseTab).toHaveBeenLastCalledWith(A.uri, false);
+    expect(handlers.onCloseTab).toHaveBeenLastCalledWith(A.uri, false, 0);
+  });
+
+  describe('split editor', () => {
+    const second = jest.fn();
+    const closeGroup = jest.fn();
+    const splitUi = (over: Partial<NonNullable<React.ComponentProps<typeof EditorArea>['splitUi']>> = {}) => ({
+      split: false,
+      tabs1: [],
+      active: [A.uri, null] as [string | null, string | null],
+      fraction: 0.5,
+      focused: 0 as const,
+      onSplitTab: second,
+      onCloseGroup: closeGroup,
+      onFraction: jest.fn(),
+      ...over,
+    });
+
+    test('portrait menus have no Split Editor row; code mode has it', () => {
+      const portrait = render(area());
+      longPress(portrait, 0);
+      expect(labels(portrait)).not.toContain('Split Editor');
+      const code = render(area({splitUi: splitUi()}));
+      longPress(code, 0);
+      expect(labels(code)).toContain('Split Editor');
+      press(code, 'Split Editor');
+      expect(second).toHaveBeenCalledWith(A.uri);
+    });
+
+    test('one group shows no handle and no Close group button', () => {
+      const tree = render(area({splitUi: splitUi()}));
+      expect(labels(tree)).not.toContain('Resize editor groups');
+      expect(labels(tree)).not.toContain('Close group 1');
+    });
+
+    test('a split draws a strip per group, a handle between them and a Close group button each', () => {
+      const tree = render(area({tabs: [A], splitUi: splitUi({split: true, tabs1: [B], active: [A.uri, B.uri]})}));
+      act(() => tree.root.findByProps({testID: 'part-editor'}).props.onLayout({nativeEvent: {layout: {width: 1000}}}));
+      expect(labels(tree)).toEqual(expect.arrayContaining(['a.ts', 'b.ts', 'Close group 1', 'Close group 2', 'Resize editor groups']));
+      const handle = tree.root.findByProps({testID: 'split-resize'});
+      expect(handle.props.accessibilityRole).toBe('adjustable');
+      expect(handle.props.accessibilityValue).toMatchObject({min: 240, max: 1000 - 44 - 240, now: 478});
+      expect(handle.props.accessibilityActions.map((a: {name: string}) => a.name)).toEqual(['increment', 'decrement']);
+      expect(StyleSheet.flatten(handle.props.style)).toMatchObject({left: 478, width: 44});
+    });
+
+    test('the adjustable actions step the divider and the buttons close their group', () => {
+      const ui = splitUi({split: true, tabs1: [B], active: [A.uri, B.uri]});
+      const tree = render(area({tabs: [A], splitUi: ui}));
+      act(() => tree.root.findByProps({testID: 'part-editor'}).props.onLayout({nativeEvent: {layout: {width: 1000}}}));
+      act(() => tree.root.findByProps({testID: 'split-resize'}).props.onAccessibilityAction({nativeEvent: {actionName: 'increment'}}));
+      expect(ui.onFraction).toHaveBeenCalledWith(528 / 956);
+      press(tree, 'Close group 2');
+      expect(closeGroup).toHaveBeenLastCalledWith(1);
+      press(tree, 'Close group 1');
+      expect(closeGroup).toHaveBeenLastCalledWith(0);
+    });
+
+    test('the focused strip is underlined and selected; Close group buttons are 44 dp tall', () => {
+      const draw = (focused: 0 | 1) => {
+        const tree = render(area({tabs: [A], splitUi: splitUi({split: true, tabs1: [B], active: [A.uri, B.uri], focused})}));
+        act(() => tree.root.findByProps({testID: 'part-editor'}).props.onLayout({nativeEvent: {layout: {width: 1000}}}));
+        const strip = (n: 0 | 1) => tree.root.findByProps({testID: `tab-strip-${n}`});
+        return {
+          selected: (n: 0 | 1) => strip(n).props.accessibilityState,
+          underline: (n: 0 | 1) => StyleSheet.flatten(strip(n).props.style).borderBottomColor,
+          tree,
+        };
+      };
+      const first = draw(0);
+      expect(first.selected(0)).toEqual({selected: true});
+      expect(first.selected(1)).toEqual({selected: false});
+      expect(first.underline(1)).toBe('transparent');
+      expect(first.underline(0)).not.toBe('transparent');
+      const right = draw(1);
+      expect(right.selected(1)).toEqual({selected: true});
+      expect(right.underline(0)).toBe('transparent');
+      expect(right.underline(1)).toBe(first.underline(0));
+      for (const label of ['Close group 1', 'Close group 2']) {
+        const button = right.tree.root.findAllByProps({accessibilityLabel: label})[0];
+        expect(StyleSheet.flatten(button.props.style).minHeight).toBe(44);
+      }
+    });
+
+    test('a tab of group 1 opens and closes with group 1 and has no Split Editor row', () => {
+      const openTab = jest.fn();
+      const tree = render(area({tabs: [A], onOpenTab: openTab, splitUi: splitUi({split: true, tabs1: [B], active: [A.uri, B.uri]})}));
+      act(() => tree.root.findByProps({testID: 'part-editor'}).props.onLayout({nativeEvent: {layout: {width: 1000}}}));
+      press(tree, 'b.ts');
+      expect(openTab).toHaveBeenCalledWith(B, 1);
+      press(tree, 'Close b.ts');
+      expect(handlers.onCloseTab).toHaveBeenLastCalledWith(B.uri, false, 1);
+      const strip = tree.root.findByProps({testID: 'tab-strip-1'});
+      act(() => strip.findByProps({accessibilityLabel: 'b.ts'}).props.onLongPress({nativeEvent: {pageX: 600}}));
+      expect(labels(tree)).toContain('Tab menu');
+      expect(labels(tree)).not.toContain('Split Editor');
+      press(tree, 'Close Others');
+      expect(handlers.onCloseOthers).toHaveBeenLastCalledWith(B.uri, 1);
+    });
   });
 
   test('an untitled tab has no Copy Path or Reveal', () => {

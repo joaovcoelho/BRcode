@@ -68,6 +68,30 @@ export function clampSidebarWidth(px: number, windowWidth: number): number {
   );
 }
 
+export const SPLIT_MIN_GROUP_WIDTH = 240;
+/** The gap the Monaco page leaves between its two editors; the drag handle sits in it. */
+export const SPLIT_GAP = 44;
+
+/** Width of group 0 in dp: at least 240 dp per group; a window too narrow for that splits evenly. */
+export function clampSplitFirst(px: number, total: number): number {
+  const usable = total - SPLIT_GAP;
+  const even = Math.max(0, Math.floor(usable / 2));
+  if (usable < 2 * SPLIT_MIN_GROUP_WIDTH) {
+    return even;
+  }
+  return clampBetween(px, total, SPLIT_MIN_GROUP_WIDTH, usable - SPLIT_MIN_GROUP_WIDTH, even);
+}
+
+/** Group 0's share of the width left after the gap, as the page takes it. */
+export function splitFractionFor(px: number, total: number): number {
+  const usable = total - SPLIT_GAP;
+  return usable > 0 ? clampSplitFirst(px, total) / usable : 0.5;
+}
+
+export function splitFirstWidth(fraction: number, total: number): number {
+  return clampSplitFirst(fraction * (total - SPLIT_GAP), total);
+}
+
 /** Adjustable-handle step: 5% of the window width per increment or decrement. */
 export function stepWidth(current: number, windowWidth: number, direction: 1 | -1, clamp: WidthClamp): number {
   return clamp(current + direction * Math.round(windowWidth * HANDLE_STEP_FRACTION), windowWidth);
