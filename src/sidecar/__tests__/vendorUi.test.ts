@@ -49,6 +49,7 @@ ${body}`;
     const entry = path.join(tmp, 'entry.ts');
     const v = (p: string) => JSON.stringify(path.join(ROOT, 'vendor/vscode/src/vs', p));
     fs.writeFileSync(entry, `export * from ${JSON.stringify(path.join(ROOT, 'src/sidecar/services.ts'))};
+export {ModalSourceMessages} from ${JSON.stringify(path.join(ROOT, 'src/sidecar/hostServices.ts'))};
 export {ICommandService} from ${v('platform/commands/common/commands.js')};
 export {MainThreadCommands} from ${v('workbench/api/browser/mainThreadCommands.js')};
 export {MainThreadMessageService} from ${v('workbench/api/browser/mainThreadMessageService.js')};
@@ -106,6 +107,23 @@ const handle = await m.$showMessage(1, 'sure?', {modal: true, detail: 'd'}, [{ti
 console.log(JSON.stringify({handle, args: asked[0][1]}));`);
     expect(out.handle).toBe(7);
     expect(out.args).toMatchObject({severity: 1, message: 'sure?', detail: 'd', items: [{title: 'Yes', handle: 7}]});
+  });
+
+  test('a modal message carries its own extension, also when two overlap', () => {
+    const out = run('() => 7', `const m = new V.ModalSourceMessages(make(V.MainThreadMessageService), s.dialog);
+const from = (value, label) => ({modal: true, source: {identifier: {value}, label}});
+const cmds = [{title: 'Yes', isCloseAffordance: false, handle: 7}];
+await Promise.all([
+  m.$showMessage(2, 'Trust this folder in Claude Code?', from('anthropic.claude-code', 'Claude Code'), cmds),
+  m.$showMessage(2, 'other', from('pub.other', 'Other'), cmds),
+  m.$showMessage(2, 'none', {modal: true}, cmds),
+]);
+console.log(JSON.stringify(asked.map(([, a]) => [a.message, a.extensionId, a.extensionName])));`);
+    expect(out).toEqual([
+      ['Trust this folder in Claude Code?', 'anthropic.claude-code', 'Claude Code'],
+      ['other', 'pub.other', 'Other'],
+      ['none', null, null],
+    ]);
   });
 
   test('a failed ask answers undefined', () => {
