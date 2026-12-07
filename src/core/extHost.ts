@@ -21,6 +21,8 @@ export type ExtHostStartDTO = {
   disabledExtensionIds?: string[];
   /** Untrusted (default): restricted mode, extensions with a `main` are not activated. */
   trusted?: boolean;
+  /** Download rewrites the user picked in the glibc notice; scripts/eh-caller.cjs applies them. */
+  urlRewrites?: Array<{extensionId: string; from: string; to: string}>;
 };
 
 export type ExtHostState = 'stopped' | 'starting' | 'ready' | 'crashed';
@@ -359,6 +361,7 @@ class ExtHostSupervisor implements IExtHostService {
         stateDir: dirs.stateDir,
         trusted: dto?.trusted ?? false,
         disabledExtensionIds: dto?.disabledExtensionIds ?? [],
+        urlRewrites: dto?.urlRewrites ?? [],
         quality,
       }) + '\n';
 

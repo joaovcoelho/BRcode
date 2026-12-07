@@ -115,8 +115,11 @@ function tagTitleOf(box, id) {
 
 const REPORT = '\u0001glibc:';
 const TAIL_BYTES = 2048;
-// Keeps the report line under PIPE_BUF so concurrent writes to stderr stay whole.
 const MAX_OUTPUT = 1024;
+// shortcut: a report line above PIPE_BUF can interleave with another write; the parser drops a torn line, upgrade if reports go missing.
+const MAX_REPORT = 8192;
+const MAX_URLS = 30;
+const MAX_URL = 500;
 
 /** The extension whose code is on the stack, from the first frame under the extensions directory. */
 function callerOf(extensionsDir) {
@@ -131,6 +134,85 @@ function callerOf(extensionsDir) {
     }
   }
   return undefined;
+}
+
+const urlsByExtension = new Map();
+
+/** The URL without query and fragment: they can carry tokens. */
+const bare = url => String(url).replace(/[?#].*$/s, '');
+
+/** The last GET URLs (no query) an extension asked for. */
+function recentUrls(id) {
+  return urlsByExtension.get(id) ?? [];
+}
+
+function remember(id, url) {
+  const list = urlsByExtension.get(id) ?? [];
+  const clean = bare(url);
+  if (clean.length <= MAX_URL && /^https?:/i.test(clean)) {
+    list.push(clean);
+    urlsByExtension.set(id, list.slice(-MAX_URLS));
+  }
+}
+
+/** The URL of a node request(options) call. */
+function optionsUrl(o, defaultProtocol) {
+  const host = o?.hostname || o?.host;
+  return host ? `${o.protocol || defaultProtocol}//${host}${o.port ? `:${o.port}` : ''}${o.path || '/'}` : undefined;
+}
+
+/**
+ * Remembers the GET URLs each extension fetches (http, https, fetch) and sends a URL named in `rewrites`
+ * ({extensionId, from, to}) to `to` for that extension, keeping the query. The user picks these in the
+ * glibc notice ("Other builds"); the app passes them in BRCODE_URL_REWRITES.
+ */
+function watchDownloads(extensionsDir, rewrites, env = {}) {
+  const modules = {'http:': env.http ?? require('http'), 'https:': env.https ?? require('https')};
+  const originals = {};
+  const scope = env.global ?? globalThis;
+  const who = env.callerOf ?? callerOf;
+  // Returns the replacement URL for a rewritten GET; records every GET of an extension.
+  const see = (url, isGet) => {
+    const id = url && isGet && who(extensionsDir);
+    if (!id) {
+      return undefined;
+    }
+    const rule = rewrites.find(r => r.extensionId.toLowerCase() === id.toLowerCase() && r.from === bare(url));
+    remember(id, url);
+    return rule && rule.to + url.slice(bare(url).length);
+  };
+  for (const [protocol, mod] of Object.entries(modules)) {
+    originals[protocol] = {};
+    for (const name of ['request', 'get']) {
+      const original = (originals[protocol][name] = mod[name]);
+      mod[name] = function (...args) {
+        const hasUrl = typeof args[0] === 'string' || args[0] instanceof URL;
+        const rest = args.slice(hasUrl ? 1 : 0);
+        const options = typeof rest[0] === 'object' ? rest.shift() : undefined;
+        const url = hasUrl ? String(args[0]) : optionsUrl(options, protocol);
+        const to = see(url, name === 'get' || String(options?.method ?? 'GET').toUpperCase() === 'GET');
+        if (!to) {
+          return original.apply(this, args);
+        }
+        const target = new URL(to);
+        const moved = {...options, protocol: target.protocol, hostname: target.hostname, port: target.port, path: target.pathname + target.search};
+        delete moved.host;
+        return (originals[target.protocol] ?? originals[protocol])[name].call(this, moved, ...rest);
+      };
+    }
+  }
+  const originalFetch = scope.fetch;
+  if (typeof originalFetch === 'function') {
+    scope.fetch = function (input, init) {
+      const isRequest = typeof input === 'object' && input !== null && !(input instanceof URL);
+      const url = isRequest ? input.url : String(input);
+      const to = see(url, String(init?.method ?? (isRequest ? input.method : 'GET')).toUpperCase() === 'GET');
+      if (to) {
+        return originalFetch.call(this, isRequest ? new scope.Request(to, input) : to, init);
+      }
+      return originalFetch.apply(this, arguments);
+    };
+  }
 }
 
 /**
@@ -161,7 +243,11 @@ function watchPrograms(extensionsDir) {
           if (exitCode === 126 && !reported) {
             reported = true;
             const output = tail.toString('utf8').slice(-MAX_OUTPUT);
-            process.stderr.write(`${REPORT}${JSON.stringify({extensionId, exitCode, output})}\n`);
+            const payload = {extensionId, exitCode, output, program: String(this.spawnfile ?? '').slice(0, MAX_URL), urls: recentUrls(extensionId).slice()};
+            while (payload.urls.length && JSON.stringify(payload).length > MAX_REPORT) {
+              payload.urls.shift();
+            }
+            process.stderr.write(`${REPORT}${JSON.stringify(payload)}\n`);
           }
         };
         // 'close' needs a reader on stderr; 'exit' does not, but the last chunk may land just after it.
@@ -174,8 +260,18 @@ function watchPrograms(extensionsDir) {
   );
 }
 
+function parseRewrites(text) {
+  try {
+    const list = JSON.parse(text || '[]');
+    return list.filter(r => r && typeof r.extensionId === 'string' && typeof r.from === 'string' && /^https:\/\//.test(r.to));
+  } catch {
+    return [];
+  }
+}
+
 function install(extensionsDir) {
   watchPrograms(extensionsDir);
+  watchDownloads(extensionsDir, parseRewrites(process.env.BRCODE_URL_REWRITES));
   const Module = require('module');
   const intercept = load =>
     function (request, parent) {
@@ -188,4 +284,4 @@ function install(extensionsDir) {
   Object.defineProperty(Module, '_load', {get: () => current, set: load => (current = intercept(load)), configurable: true});
 }
 
-module.exports = {MARK, END, REPORT, tagTitle, untagTitle, extensionIdOf, callerOf, watchPrograms, install};
+module.exports = {MARK, END, REPORT, tagTitle, untagTitle, extensionIdOf, callerOf, watchPrograms, watchDownloads, recentUrls, install};
