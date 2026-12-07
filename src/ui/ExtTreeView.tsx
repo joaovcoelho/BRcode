@@ -15,7 +15,9 @@ import {
   subscribeTreeViews,
   type TreeItemDTO,
 } from '../host/extTreeViews';
+import {guideXs, treePad} from './FileTree';
 import {Icon} from './Icon';
+import {TreeGuides} from './TreeGuides';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
 
 
@@ -25,7 +27,6 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export function ExtTreeView({viewId, fallbackTitle, onBack}: {viewId: string; fallbackTitle: string; onBack: () => void}) {
   const {z} = useChrome();
   const styles = useStyles(makeStyles);
-  const indent = (depth: number) => z(12 + depth * 12);
   const [view, setView] = useState(() => getTreeView(viewId));
   const [kids, setKids] = useState<Record<string, TreeItemDTO[]>>({});
   const [open, setOpen] = useState<Record<string, boolean>>({});
@@ -69,14 +70,15 @@ export function ExtTreeView({viewId, fallbackTitle, onBack}: {viewId: string; fa
   };
 
   // shortcut: no icons (themeIcon is sent but not drawn), checkboxes, drag and drop, inline actions or context menus; add with the Icon set and a menu sheet.
-  const level = (handle: string, depth: number): React.ReactNode =>
-    (kids[handle] ?? []).map(item => (
+  // `rails` holds, per ancestor level, whether that ancestor has rows below it (its rail keeps going).
+  const level = (handle: string, depth: number, rails: boolean[]): React.ReactNode =>
+    (kids[handle] ?? []).map((item, i, items) => (
       <View key={item.handle}>
         <Pressable
           testID={`tree-row-${item.handle}`}
           accessibilityLabel={item.label}
           accessibilityState={item.collapsible ? {expanded: !!open[item.handle]} : undefined}
-          style={[styles.row, {paddingLeft: indent(depth)}]}
+          style={[styles.row, {paddingLeft: treePad(depth, z)}]}
           onPress={() => {
             if (item.collapsible) {
               toggle(item);
@@ -85,6 +87,16 @@ export function ExtTreeView({viewId, fallbackTitle, onBack}: {viewId: string; fa
               clickTreeItem(viewId, item.handle).catch((e: unknown) => setError(errorText(e)));
             }
           }}>
+          {depth > 0 ? (
+            <TreeGuides
+              rails={guideXs(depth, z)
+                .slice(0, -1)
+                .filter((_, l) => rails[l + 1])}
+              x={guideXs(depth, z)[depth - 1]}
+              tickEnd={treePad(depth, z) - z(2)}
+              last={i === items.length - 1}
+            />
+          ) : null}
           {item.collapsible ? <Icon name={open[item.handle] ? 'chevron-down' : 'chevron-right'} size={z(16)} /> : <View style={styles.gap} />}
           <Text style={styles.label} numberOfLines={1}>
             {item.label}
@@ -95,7 +107,7 @@ export function ExtTreeView({viewId, fallbackTitle, onBack}: {viewId: string; fa
             </Text>
           ) : null}
         </Pressable>
-        {item.collapsible && open[item.handle] ? level(item.handle, depth + 1) : null}
+        {item.collapsible && open[item.handle] ? level(item.handle, depth + 1, [...rails, i < items.length - 1]) : null}
       </View>
     ));
 
@@ -120,7 +132,7 @@ export function ExtTreeView({viewId, fallbackTitle, onBack}: {viewId: string; fa
           {error}
         </Text>
       ) : null}
-      <ScrollView>{level('', 0)}</ScrollView>
+      <ScrollView>{level('', 0, [])}</ScrollView>
     </View>
   );
 }
