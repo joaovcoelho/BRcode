@@ -176,6 +176,27 @@ describe('G-EXT', () => {
     expect(fs.readdirSync(EXT_DIR)).toEqual(['brcode.brcode-noop-0.0.1']);
   });
 
+  test('an install started during the boot sweep waits for it, so the sweep cannot delete its staging dir', async () => {
+    const order: string[] = [];
+    const real = path.join(ROOT, 'src/host/vsix-unpack.js');
+    setVsixRunner(
+      args =>
+        new Promise(resolve => {
+          order.push(`${args[0]} start`);
+          const run = () =>
+            execFile(process.execPath, [real, ...args], (err, stdout, stderr) => {
+              order.push(`${args[0]} end`);
+              resolve({stdout, stderr, exitCode: err ? Number(err.code) || 1 : 0});
+            });
+          return args[0] === 'sweep' ? setTimeout(run, 50) : run();
+        }),
+    );
+    registerExtensions();
+    await installExtension(vsix(path.join(FIXTURES, 'brcode-noop'), 'noop.vsix'));
+    expect(order.slice(0, 3)).toEqual(['sweep start', 'sweep end', 'install start']);
+    expect(fs.readdirSync(EXT_DIR)).toEqual(['brcode.brcode-noop-0.0.1']);
+  });
+
   test('an installed vsix lists enabled, is added with no restart and survives a re-boot', async () => {
     const dto = await installExtension(vsix(path.join(FIXTURES, 'brcode-noop'), 'noop.vsix'));
     expect(dto).toEqual({
