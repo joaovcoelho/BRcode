@@ -140,7 +140,8 @@ function callerOf(extensionsDir) {
  */
 function watchPrograms(extensionsDir) {
   const {ChildProcess} = require('child_process');
-  const spawn = ChildProcess.prototype.spawn.__brcodeOriginal ?? ChildProcess.prototype.spawn;
+  const {Buffer} = require('buffer');
+  const spawn =ChildProcess.prototype.spawn.__brcodeOriginal ?? ChildProcess.prototype.spawn;
   ChildProcess.prototype.spawn = Object.assign(
     function () {
       const result = spawn.apply(this, arguments);
