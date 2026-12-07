@@ -24,6 +24,7 @@ type Props = {
   onSearchInFiles: () => void;
   onGoToFile: () => void;
   onSettings: () => void;
+  onStatusItems: () => void;
   onGoToLine: () => void;
   onCloseFolder: () => void;
 };
@@ -41,6 +42,7 @@ export function WorkbenchMenu({
   onSearchInFiles,
   onGoToFile,
   onSettings,
+  onStatusItems,
   onGoToLine,
   onCloseFolder,
 }: Props) {
@@ -53,7 +55,7 @@ export function WorkbenchMenu({
   const groups: Array<[string, Array<[string, () => void]>]> = [
     ['FILE', [['Rename', onRename], ['Copy', onCopy], ['Delete', onDelete]]],
     ['SEARCH', [['Replace', onReplace], ['Search in Files', onSearchInFiles], ['Go to Line', onGoToLine]]],
-    ['APP', [['Settings', onSettings], ['Close folder', onCloseFolder]]],
+    ['APP', [['Settings', onSettings], ['Status Bar Items', onStatusItems], ['Close folder', onCloseFolder]]],
   ];
   const sheet = useSheet();
   const run = (action: () => void) => () => {

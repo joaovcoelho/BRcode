@@ -34,6 +34,9 @@ type EditorTabsState = {
   stale: Record<string, true>;
   /** Stat of each file when it was loaded, the base for a later dirty buffer. */
   bases: Record<string, FileBase>;
+  /** Keep Open tabs: Close Others and Close to the Right skip them. Not persisted. */
+  pinned: Record<string, true>;
+  togglePin(uri: string): void;
   restore(sessionId: string, saved: HotExitState | null, stale: string[]): void;
   open(tab: Tab): void;
   close(uri: string): void;
@@ -51,7 +54,7 @@ type EditorTabsState = {
   reset(): void;
 };
 
-const EMPTY = {sessionId: null, tabs: [], dirty: {}, stale: {}, bases: {}};
+const EMPTY = {sessionId: null, tabs: [], dirty: {}, stale: {}, bases: {}, pinned: {}};
 
 function without<T>(rec: Record<string, T>, key: string): Record<string, T> {
   if (!(key in rec)) {
@@ -80,7 +83,10 @@ export const useEditorTabs = create<EditorTabsState>((set, get) => ({
       dirty: without(s.dirty, uri),
       stale: without(s.stale, uri),
       bases: without(s.bases, uri),
+      pinned: without(s.pinned, uri),
     })),
+  togglePin: uri =>
+    set(s => ({pinned: uri in s.pinned ? without(s.pinned, uri) : {...s.pinned, [uri]: true as const}})),
   rename: (from, to) =>
     set(s => {
       const move = <T>(rec: Record<string, T>) =>
@@ -90,6 +96,7 @@ export const useEditorTabs = create<EditorTabsState>((set, get) => ({
         dirty: move(s.dirty),
         stale: move(s.stale),
         bases: move(s.bases),
+        pinned: move(s.pinned),
       };
     }),
   setBase: (uri, base) =>

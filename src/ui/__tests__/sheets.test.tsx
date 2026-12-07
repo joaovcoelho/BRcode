@@ -33,7 +33,7 @@ const CAP = Dimensions.get('window').height * 0.7;
 const GROUPS = {
   FILE: ['Rename', 'Copy', 'Delete'],
   SEARCH: ['Replace', 'Search in Files', 'Go to Line'],
-  APP: ['Settings', 'Close folder'],
+  APP: ['Settings', 'Status Bar Items', 'Close folder'],
 };
 const TILES = ['Save', 'New file', 'Find', 'Go to File'];
 const menu = (actions: Record<string, () => void> = {}, onClose = noop) => (
@@ -50,6 +50,7 @@ const menu = (actions: Record<string, () => void> = {}, onClose = noop) => (
     onSearchInFiles={actions['Search in Files'] ?? noop}
     onGoToFile={actions['Go to File'] ?? noop}
     onSettings={actions.Settings ?? noop}
+    onStatusItems={actions['Status Bar Items'] ?? noop}
     onGoToLine={actions['Go to Line'] ?? noop}
     onCloseFolder={actions['Close folder'] ?? noop}
   />

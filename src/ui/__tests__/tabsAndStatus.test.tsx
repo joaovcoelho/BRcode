@@ -1,0 +1,336 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file in the project root for details.
+ */
+
+import {ScrollView, StyleSheet, Text} from 'react-native';
+import {SafeAreaProvider} from 'react-native-safe-area-context';
+import ReactTestRenderer from 'react-test-renderer';
+import {chromeTokens} from '../../host/themes';
+import {useStatusEntries} from '../../services/statusEntries';
+import {EditorArea} from '../shell/EditorArea';
+import {StatusBar} from '../shell/StatusBar';
+import {StatusItemsDialog} from '../shell/StatusItemsDialog';
+
+let mockConfig: Record<string, unknown> = {};
+const mockListeners = new Set<() => void>();
+jest.mock('../../host/configuration', () => ({
+  getConfiguration: (key: string) => mockConfig[key],
+  updateConfiguration: jest.fn(async (key: string, value: unknown) => {
+    mockConfig[key] = value;
+    mockListeners.forEach(l => l());
+  }),
+  onConfigurationChange: (listener: () => void) => {
+    mockListeners.add(listener);
+    return () => mockListeners.delete(listener);
+  },
+}));
+jest.mock('../../host/extHost', () => ({invokeMainThread: jest.fn(async () => undefined)}));
+jest.mock('../../host/workbench', () => ({SHOW_PALETTE_COMMAND_ID: 'brcode.showPalette'}));
+jest.mock('../SyncStatus', () => ({SyncStatus: () => null, SyncConflictToast: () => null}));
+jest.mock('../MonacoEditor', () => ({MonacoEditor: () => null}));
+jest.mock('../ExtWebView', () => ({ExtHostWebView: () => null, ExtWebView: () => null}));
+jest.mock('../WebviewViewsPane', () => ({OpenViewContent: () => null}));
+jest.mock('../shell/ToastStack', () => ({ToastStack: () => null}));
+jest.mock('../WelcomeEditor', () => ({WelcomeEditor: () => null}));
+jest.mock('../../host/extWebviews', () => ({disposeExtWebviewPanel: jest.fn()}));
+jest.mock('../../host/languageFeatures', () => ({completeItems: jest.fn()}));
+jest.mock('../../host/hotExit', () => ({}));
+
+const {updateConfiguration} = jest.requireMock('../../host/configuration');
+const {invokeMainThread} = jest.requireMock('../../host/extHost');
+
+const METRICS = {frame: {x: 0, y: 0, width: 400, height: 800}, insets: {top: 0, left: 0, right: 0, bottom: 0}};
+const noop = jest.fn();
+const act = ReactTestRenderer.act;
+
+const trees: ReactTestRenderer.ReactTestRenderer[] = [];
+function render(el: React.ReactElement) {
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  act(() => {
+    tree = ReactTestRenderer.create(<SafeAreaProvider initialMetrics={METRICS}>{el}</SafeAreaProvider>);
+  });
+  trees.push(tree);
+  return tree;
+}
+
+const labels = (tree: ReactTestRenderer.ReactTestRenderer) =>
+  tree.root.findAll(n => typeof n.type === 'string' && n.props.accessibilityLabel).map(n => n.props.accessibilityLabel);
+const press = (tree: ReactTestRenderer.ReactTestRenderer, label: string) =>
+  act(() => tree.root.findByProps({accessibilityLabel: label}).props.onPress());
+const textOf = (node: ReactTestRenderer.ReactTestInstance): string => {
+  const children = node.props.children;
+  return (Array.isArray(children) ? children : [children]).join('');
+};
+
+// Every mocked View shares these native methods; the pressed element is 36 dp tall at y 40.
+const nativeMethods = jest.requireActual('@react-native/jest-preset/jest/MockNativeMethods').default;
+
+beforeEach(() => {
+  mockConfig = {};
+  mockListeners.clear();
+  jest.clearAllMocks();
+  nativeMethods.measureInWindow.mockImplementation((done: (...r: number[]) => void) => done(30, 40, 100, 36));
+  act(() => useStatusEntries.setState({entries: {}}));
+});
+
+afterEach(() => act(() => trees.splice(0).forEach(t => t.unmount())));
+
+describe('tab menu', () => {
+  const A = {uri: 'brcode-saf:/ws/a.ts', name: 'a.ts'};
+  const B = {uri: 'brcode-saf:/ws/b.ts', name: 'b.ts'};
+  const U = {uri: 'untitled:Untitled-1', name: 'Untitled-1'};
+  const handlers = {
+    onCloseTab: jest.fn(),
+    onCloseOthers: jest.fn(),
+    onCloseToRight: jest.fn(),
+    onTogglePin: jest.fn(),
+    onCopyPath: jest.fn(),
+    onRevealTab: jest.fn(),
+    onCloseView: jest.fn(),
+    onCloseDiff: jest.fn(),
+  };
+  const area = (over: Partial<React.ComponentProps<typeof EditorArea>> = {}) => (
+    <EditorArea
+      tokens={chromeTokens()}
+      monacoRef={{current: null}}
+      tabs={[A, B]}
+      diffName={null}
+      webviewPanels={[]}
+      extPanelHandle={null}
+      openViews={[]}
+      activeViewId={null}
+      selectedUri={A.uri}
+      dirty={false}
+      dirtyBuffers={{}}
+      stale={{}}
+      pinned={{}}
+      error={null}
+      toasts={[]}
+      activeWebview={null}
+      saveArmed={false}
+      onDismissToast={noop}
+      onSelectPanel={noop}
+      onSelectView={noop}
+      onOpenTab={noop}
+      onKeepEdits={noop}
+      onReloadFromDisk={noop}
+      onWelcomeOpenFile={noop}
+      onQuickOpen={noop}
+      onNewFile={noop}
+      onDirty={noop}
+      onText={noop}
+      onBufferText={noop}
+      onCursor={noop}
+      onSelection={noop}
+      onToggleBreakpoint={noop}
+      onFocusChange={noop}
+      onReady={noop}
+      onOpenConflict={noop}
+      {...handlers}
+      {...over}
+    />
+  );
+  const tabHits = (tree: ReactTestRenderer.ReactTestRenderer) =>
+    tree.root.findAll(n => typeof n.props.onLongPress === 'function' && !!n.props.accessibilityActions, {deep: false});
+  const longPress = (tree: ReactTestRenderer.ReactTestRenderer, index: number) =>
+    act(() => tabHits(tree)[index].props.onLongPress({nativeEvent: {pageX: 60}}));
+
+  test('a long press on a file tab opens the Tab menu with every row', () => {
+    const tree = render(area());
+    expect(labels(tree)).not.toContain('Tab menu');
+    longPress(tree, 0);
+    expect(labels(tree)).toEqual(
+      expect.arrayContaining(['Tab menu', 'Close', 'Close Others', 'Close to the Right', 'Keep Open', 'Copy Path', 'Reveal in Explorer']),
+    );
+  });
+
+  test('the menu sits under the tab at the touch x', () => {
+    const tree = render(area());
+    longPress(tree, 0);
+    expect(StyleSheet.flatten(tree.root.findByProps({accessibilityLabel: 'Tab menu'}).props.style)).toMatchObject({left: 60, top: 76});
+  });
+
+  test('the menu acts on the pressed tab, not the active one', () => {
+    const tree = render(area());
+    longPress(tree, 1);
+    press(tree, 'Copy Path');
+    expect(handlers.onCopyPath).toHaveBeenCalledWith(B.uri);
+    expect(labels(tree)).not.toContain('Tab menu');
+    longPress(tree, 1);
+    press(tree, 'Reveal in Explorer');
+    expect(handlers.onRevealTab).toHaveBeenCalledWith(B.uri);
+    longPress(tree, 1);
+    press(tree, 'Close Others');
+    expect(handlers.onCloseOthers).toHaveBeenCalledWith(B.uri);
+    longPress(tree, 0);
+    press(tree, 'Close to the Right');
+    expect(handlers.onCloseToRight).toHaveBeenCalledWith(A.uri);
+    longPress(tree, 0);
+    press(tree, 'Keep Open');
+    expect(handlers.onTogglePin).toHaveBeenCalledWith(A.uri);
+  });
+
+  test('Close in the menu passes the dirty state of the pressed tab', () => {
+    const tree = render(area({dirtyBuffers: {[B.uri]: {text: 'x', baseSize: 1, baseMtime: 1}}}));
+    longPress(tree, 1);
+    press(tree, 'Close');
+    expect(handlers.onCloseTab).toHaveBeenCalledWith(B.uri, true);
+    longPress(tree, 0);
+    press(tree, 'Close');
+    expect(handlers.onCloseTab).toHaveBeenLastCalledWith(A.uri, false);
+  });
+
+  test('an untitled tab has no Copy Path or Reveal', () => {
+    const tree = render(area({tabs: [U], selectedUri: U.uri}));
+    longPress(tree, 0);
+    expect(labels(tree)).toEqual(expect.arrayContaining(['Tab menu', 'Close', 'Close Others', 'Keep Open']));
+    expect(labels(tree)).not.toContain('Copy Path');
+    expect(labels(tree)).not.toContain('Reveal in Explorer');
+  });
+
+  test('a Keep Open tab shows the row checked', () => {
+    const tree = render(area({pinned: {[A.uri]: true}}));
+    longPress(tree, 0);
+    expect(tree.root.findByProps({accessibilityLabel: 'Keep Open'}).props.accessibilityState).toEqual({checked: true});
+    expect(tree.root.findByProps({accessibilityLabel: 'Close Others'}).props.accessibilityState).toBeUndefined();
+  });
+
+  test('view and diff tabs show only Close', () => {
+    const view = {viewType: 'chat.view', extensionId: 'pub.chat', title: 'Chat'};
+    const tree = render(area({tabs: [], selectedUri: null, openViews: [view], diffName: 'a.ts (Diff)'}));
+    longPress(tree, 0);
+    expect(labels(tree)).toEqual(expect.arrayContaining(['Tab menu', 'Close']));
+    expect(labels(tree)).not.toContain('Close Others');
+    press(tree, 'Close');
+    expect(handlers.onCloseDiff).toHaveBeenCalledTimes(1);
+    longPress(tree, 1);
+    expect(labels(tree)).not.toContain('Copy Path');
+    press(tree, 'Close');
+    expect(handlers.onCloseView).toHaveBeenCalledWith('chat.view');
+  });
+
+  test('the long press has an accessibility action of the same name', () => {
+    const tree = render(area());
+    const hit = tabHits(tree)[0];
+    expect(hit.props.accessibilityActions).toEqual([{name: 'tabMenu', label: 'Tab menu'}]);
+    act(() => hit.props.onAccessibilityAction({nativeEvent: {actionName: 'tabMenu'}}));
+    expect(labels(tree)).toContain('Tab menu');
+  });
+
+  test('tab labels are capped at 20 characters; Close keeps the full name', () => {
+    const long = {uri: 'brcode-saf:/ws/averylongcomponentfilename.tsx', name: 'averylongcomponentfilename.tsx'};
+    const tree = render(area({tabs: [long], selectedUri: long.uri}));
+    const text = tree.root.findAllByType(Text).map(textOf);
+    expect(text).toContain('averylongcomp…me.tsx');
+    expect(labels(tree)).toContain(`Close ${long.name}`);
+  });
+
+  test('two tabs with one name show the parent folder', () => {
+    const one = {uri: 'brcode-saf:/ws/api/index.ts', name: 'index.ts'};
+    const two = {uri: 'brcode-saf:/ws/ui/index.ts', name: 'index.ts'};
+    const tree = render(area({tabs: [one, two], selectedUri: one.uri}));
+    const text = tree.root.findAllByType(Text).map(textOf);
+    expect(text).toEqual(expect.arrayContaining(['api/index.ts', 'ui/index.ts']));
+  });
+});
+
+describe('status bar', () => {
+  const bar = (over: Partial<React.ComponentProps<typeof StatusBar>> = {}) => (
+    <StatusBar
+      tokens={chromeTokens()}
+      hasFile
+      line={3}
+      col={7}
+      dirty={false}
+      wrapOn
+      fontSize={14}
+      lang="typescript"
+      branch="main"
+      onCommand={noop}
+      {...over}
+    />
+  );
+  const longPress = (tree: ReactTestRenderer.ReactTestRenderer, label: string) =>
+    act(() => tree.root.findByProps({accessibilityLabel: label}).props.onLongPress({nativeEvent: {pageX: 20}}));
+
+  test('one outer horizontal ScrollView holds the items', () => {
+    const tree = render(bar());
+    const scrolls = tree.root.findAllByType(ScrollView);
+    expect(scrolls).toHaveLength(1);
+    expect(scrolls[0].props.horizontal).toBe(true);
+  });
+
+  test('built-in items run their command on tap', () => {
+    const tree = render(bar());
+    press(tree, 'Status: Ln 3, Col 7');
+    expect(noop).toHaveBeenLastCalledWith('workbench.action.gotoLine');
+    press(tree, 'Status: Wrap');
+    expect(noop).toHaveBeenLastCalledWith('editor.action.toggleWordWrap');
+    press(tree, 'Status: main');
+    expect(noop).toHaveBeenLastCalledWith('brcode.showPalette');
+  });
+
+  test('a long press shows the command and Hide; Hide stores the id in user settings', () => {
+    const tree = render(bar());
+    longPress(tree, 'Status: Wrap');
+    expect(labels(tree)).toEqual(expect.arrayContaining(['Status item menu', 'Toggle Word Wrap', 'Hide']));
+    press(tree, 'Hide');
+    expect(updateConfiguration).toHaveBeenCalledWith('workbench.statusBar.hidden', ['brcode.wrap'], 'user');
+    expect(labels(tree)).not.toContain('Status: Wrap');
+    expect(labels(tree)).toContain('Status: 14px');
+  });
+
+  test('a hidden item stays hidden after the bar is mounted again', () => {
+    const first = render(bar());
+    longPress(first, 'Status: 14px');
+    press(first, 'Hide');
+    act(() => first.unmount());
+    const second = render(bar());
+    expect(labels(second)).not.toContain('Status: 14px');
+    expect(labels(second)).toContain('Status: Wrap');
+  });
+
+  test('the Status Bar Items checklist shows a hidden item again', () => {
+    mockConfig['workbench.statusBar.hidden'] = ['brcode.wrap', 'brcode.branch'];
+    const tree = render(
+      <>
+        {bar()}
+        <StatusItemsDialog visible onClose={noop} />
+      </>,
+    );
+    expect(labels(tree)).not.toContain('Status: Wrap');
+    const row = (label: string) => tree.root.findByProps({accessibilityLabel: label});
+    expect(row('Word Wrap').props.accessibilityState).toEqual({checked: false});
+    expect(row('Font Size').props.accessibilityState).toEqual({checked: true});
+    press(tree, 'Word Wrap');
+    expect(updateConfiguration).toHaveBeenLastCalledWith('workbench.statusBar.hidden', ['brcode.branch'], 'user');
+    expect(labels(tree)).toContain('Status: Wrap');
+    expect(row('Word Wrap').props.accessibilityState).toEqual({checked: true});
+    press(tree, 'Font Size');
+    expect(updateConfiguration).toHaveBeenLastCalledWith('workbench.statusBar.hidden', ['brcode.branch', 'brcode.fontSize'], 'user');
+  });
+
+  test('extension items get the menu too, and their id is what is stored', () => {
+    act(() =>
+      useStatusEntries.setState({
+        entries: {'ext.a': {id: 'ext.a', name: 'Lint', text: 'Lint ok', alignLeft: true, command: {id: 'lint.run'}}},
+      }),
+    );
+    const tree = render(bar());
+    longPress(tree, 'Status: Lint ok');
+    expect(labels(tree)).toEqual(expect.arrayContaining(['Lint', 'Hide']));
+    press(tree, 'Lint');
+    expect(invokeMainThread).toHaveBeenCalledWith('executeContributedCommand', {id: 'lint.run', args: []});
+    longPress(tree, 'Status: Lint ok');
+    press(tree, 'Hide');
+    expect(updateConfiguration).toHaveBeenCalledWith('workbench.statusBar.hidden', ['ext.a'], 'user');
+    expect(labels(tree)).not.toContain('Status: Lint ok');
+  });
+
+  test('items without a file stay out of the bar', () => {
+    const tree = render(bar({hasFile: false, branch: null}));
+    expect(labels(tree)).toEqual(['Status: Wrap', 'Status: 14px']);
+  });
+});

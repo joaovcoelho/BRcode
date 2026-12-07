@@ -4,8 +4,8 @@
  * See LICENSE file in the project root for details.
  */
 
-import type { RefObject } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useRef, type RefObject } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEvent, type HostInstance } from 'react-native';
 import type { ChromeTokens } from '../../host/themes';
 import type { ExtWebviewDTO } from '../../host/extWebviews';
 import { disposeExtWebviewPanel } from '../../host/extWebviews';
@@ -21,6 +21,9 @@ import { SyncConflictToast } from '../SyncStatus';
 import type { Tab } from '../useEditorTabs';
 import { WelcomeEditor } from '../WelcomeEditor';
 import { shared } from './styles';
+import { PopupMenu, useAnchoredMenu, type MenuItem } from './PopupMenu';
+import { middleEllipsis, tabLabels } from './tabLabels';
+import { tabKind, tabMenuItems } from './tabMenu';
 import { ToastStack } from './ToastStack';
 
 type Props = {
@@ -36,6 +39,7 @@ type Props = {
   dirty: boolean;
   dirtyBuffers: Record<string, HotExitDirty>;
   stale: Record<string, true>;
+  pinned: Record<string, true>;
   error: string | null;
   toasts: string[];
   onDismissToast: (text: string) => void;
@@ -47,6 +51,11 @@ type Props = {
   onCloseView: (viewType: string) => void;
   onOpenTab: (tab: Tab) => void;
   onCloseTab: (uri: string, isDirty: boolean) => void;
+  onCloseOthers: (uri: string) => void;
+  onCloseToRight: (uri: string) => void;
+  onTogglePin: (uri: string) => void;
+  onCopyPath: (uri: string) => void;
+  onRevealTab: (uri: string) => void;
   onKeepEdits: (uri: string) => void;
   onReloadFromDisk: (uri: string) => void;
   onWelcomeOpenFile: () => void;
@@ -76,6 +85,7 @@ export function EditorArea({
   dirty,
   dirtyBuffers,
   stale,
+  pinned,
   error,
   toasts,
   onDismissToast,
@@ -87,6 +97,11 @@ export function EditorArea({
   onCloseView,
   onOpenTab,
   onCloseTab,
+  onCloseOthers,
+  onCloseToRight,
+  onTogglePin,
+  onCopyPath,
+  onRevealTab,
   onKeepEdits,
   onReloadFromDisk,
   onWelcomeOpenFile,
@@ -102,26 +117,61 @@ export function EditorArea({
   onReady,
   onOpenConflict,
 }: Props) {
+  const menu = useAnchoredMenu();
+  const tabRefs = useRef<Record<string, HostInstance | null>>({});
+  const labels = tabLabels(tabs);
+  const isDirty = (uri: string) => (uri === selectedUri ? dirty : !!dirtyBuffers[uri]);
+  const closeOnly = (onClose: () => void): MenuItem[] => tabMenuItems('other').map((label) => ({ label, onPress: onClose }));
+  const fileItems = (tab: Tab): MenuItem[] => {
+    const actions: Record<string, () => void> = {
+      Close: () => onCloseTab(tab.uri, isDirty(tab.uri)),
+      'Close Others': () => onCloseOthers(tab.uri),
+      'Close to the Right': () => onCloseToRight(tab.uri),
+      'Keep Open': () => onTogglePin(tab.uri),
+      'Copy Path': () => onCopyPath(tab.uri),
+      'Reveal in Explorer': () => onRevealTab(tab.uri),
+    };
+    return tabMenuItems(tabKind(tab.uri)).map((label) => ({
+      label,
+      onPress: actions[label],
+      checked: label === 'Keep Open' ? !!pinned[tab.uri] : undefined,
+    }));
+  };
+  // The menu opens under the touch point; the accessibility action has no touch, so it opens under the tab.
+  const menuProps = (key: string, items: MenuItem[]) => ({
+    onLongPress: (e: GestureResponderEvent) => menu.open(tabRefs.current[key] ?? null, items, e?.nativeEvent?.pageX),
+    accessibilityActions: [{ name: 'tabMenu', label: 'Tab menu' }],
+    onAccessibilityAction: () => menu.open(tabRefs.current[key] ?? null, items),
+  });
+  const tabRef = (key: string) => (node: HostInstance | null) => {
+    tabRefs.current[key] = node;
+  };
   return (
     <View testID="part-editor" style={styles.editorCol}>
       {tabs.length || diffName || webviewPanels.length || openViews.length ? (
         <ScrollView horizontal style={[styles.tabBar, {backgroundColor: tokens.sidebar}]} contentContainerStyle={styles.tabRow}>
           {/* First, so the transient tab is on screen however many tabs are open. */}
           {diffName ? (
-            <View style={[styles.tab, styles.tabActive]}>
-              <Text style={[styles.tabLabel, styles.tabHit]} numberOfLines={1}>
-                {diffName}
-              </Text>
+            <View ref={tabRef('diff')} style={[styles.tab, styles.tabActive]}>
+              <Pressable style={styles.tabHit} {...menuProps('diff', closeOnly(onCloseDiff))}>
+                <Text style={styles.tabLabel} numberOfLines={1}>
+                  {middleEllipsis(diffName)}
+                </Text>
+              </Pressable>
               <Pressable onPress={onCloseDiff} accessibilityLabel={`Close ${diffName}`} style={styles.tabClose}>
                 <Icon name="close" size={16} color="#888888" />
               </Pressable>
             </View>
           ) : null}
           {webviewPanels.map((p) => (
-            <View key={p.handle} style={[styles.tab, p.handle === extPanelHandle && styles.tabActive]}>
-              <Pressable onPress={() => onSelectPanel(p.handle)} style={styles.tabHit}>
+            <View key={p.handle} ref={tabRef(`panel:${p.handle}`)} style={[styles.tab, p.handle === extPanelHandle && styles.tabActive]}>
+              <Pressable
+                onPress={() => onSelectPanel(p.handle)}
+                style={styles.tabHit}
+                {...menuProps(`panel:${p.handle}`, closeOnly(() => disposeExtWebviewPanel(p.handle)))}
+              >
                 <Text style={styles.tabLabel} numberOfLines={1}>
-                  {p.title}
+                  {middleEllipsis(p.title)}
                 </Text>
               </Pressable>
               <Pressable
@@ -134,10 +184,15 @@ export function EditorArea({
             </View>
           ))}
           {openViews.map((v) => (
-            <View key={v.viewType} style={[styles.tab, v.viewType === activeViewId && styles.tabActive]}>
-              <Pressable onPress={() => onSelectView(v.viewType)} accessibilityLabel={v.title} style={styles.tabHit}>
+            <View key={v.viewType} ref={tabRef(`view:${v.viewType}`)} style={[styles.tab, v.viewType === activeViewId && styles.tabActive]}>
+              <Pressable
+                onPress={() => onSelectView(v.viewType)}
+                accessibilityLabel={v.title}
+                style={styles.tabHit}
+                {...menuProps(`view:${v.viewType}`, closeOnly(() => onCloseView(v.viewType)))}
+              >
                 <Text style={styles.tabLabel} numberOfLines={1}>
-                  {v.title}
+                  {middleEllipsis(v.title)}
                 </Text>
               </Pressable>
               <Pressable onPress={() => onCloseView(v.viewType)} accessibilityLabel={`Close ${v.title}`} style={styles.tabClose}>
@@ -146,23 +201,22 @@ export function EditorArea({
             </View>
           ))}
           {tabs.map((tab) => (
-            <View key={tab.uri} style={[styles.tab, !diffName && !extPanelHandle && !activeViewId && tab.uri === selectedUri && styles.tabActive]}>
+            <View key={tab.uri} ref={tabRef(tab.uri)} style={[styles.tab, !diffName && !extPanelHandle && !activeViewId && tab.uri === selectedUri && styles.tabActive]}>
               <Pressable
                 onPress={() => {
                   onSelectPanel(null);
                   onOpenTab(tab);
                 }}
                 style={styles.tabHit}
+                {...menuProps(tab.uri, fileItems(tab))}
               >
-                <Text style={styles.tabLabel} numberOfLines={1}>
-                  {tab.name}
-                  {(tab.uri === selectedUri ? dirty : !!dirtyBuffers[tab.uri]) ? ' •' : ''}
+                <Text style={[styles.tabLabel, pinned[tab.uri] && styles.tabPinned]} numberOfLines={1}>
+                  {labels[tab.uri]}
+                  {isDirty(tab.uri) ? ' •' : ''}
                 </Text>
               </Pressable>
               <Pressable
-                onPress={() =>
-                  onCloseTab(tab.uri, tab.uri === selectedUri ? dirty : !!dirtyBuffers[tab.uri])
-                }
+                onPress={() => onCloseTab(tab.uri, isDirty(tab.uri))}
                 accessibilityLabel={`Close ${tab.name}`}
                 style={styles.tabClose}
               >
@@ -236,6 +290,7 @@ export function EditorArea({
       </View>
       <ToastStack toasts={toasts} onDismiss={onDismissToast} />
       <SyncConflictToast onOpen={onOpenConflict} />
+      <PopupMenu menu={menu.menu} label="Tab menu" onClose={menu.close} />
     </View>
   );
 }
@@ -280,5 +335,6 @@ const styles = StyleSheet.create({
   },
   tabHit: { maxWidth: 140, minHeight: 36, justifyContent: 'center' },
   tabLabel: { color: '#ccc', fontSize: 13 },
+  tabPinned: { fontWeight: '700' },
   tabClose: { minWidth: 32, minHeight: 36, alignItems: 'center', justifyContent: 'center' },
 });
