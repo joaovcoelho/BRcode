@@ -23,6 +23,7 @@ function copyAsset(name) {
 }
 
 copyAsset('vsix-unpack.js');
+copyAsset('glibc-unpack.js');
 copyAsset('brcode-cli.js');
 copyAsset('brcode-pip.py');
 
