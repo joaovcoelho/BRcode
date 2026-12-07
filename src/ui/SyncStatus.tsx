@@ -16,6 +16,7 @@ import {
 import { getWorkspaceIdentity } from '../host/workspace';
 import { useWorkspaceStore } from '../services/workspaceStore';
 import { SafeModal } from './overlays/SafeModal';
+import { useThemeTokens } from './shell/useChrome';
 
 const TOAST_MS = 8000;
 
@@ -50,6 +51,7 @@ export function syncLabel(status: MirrorStatusDTO): string {
 export function SyncStatus() {
   const status = useMirrorStatus();
   const [listOpen, setListOpen] = useState(false);
+  const { statusFg } = useThemeTokens();
 
   useEffect(() => {
     // KTD4 sync point: app resume runs a full three-way sync.
@@ -75,7 +77,7 @@ export function SyncStatus() {
         hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
         onPress={() => (failing ? setListOpen(true) : void syncWorkspace())}
       >
-        <Text style={[styles.item, failing && styles.itemError]}>{syncLabel(status)}</Text>
+        <Text style={[styles.item, { color: statusFg }, failing && styles.itemError]}>{syncLabel(status)}</Text>
       </Pressable>
 
       <SafeModal visible={!!initial} onRequestClose={cancelSync}>

@@ -16,6 +16,7 @@ import {
   sessionDrawerWidth,
   stepDrawerWidth,
 } from './drawerGestures';
+import {useStyles, type Chrome} from '../shell/useChrome';
 
 /**
  * Portrait sidebar drawer. Not a Modal: it overlays its parent (title bar down to the status
@@ -25,6 +26,7 @@ import {
  */
 export function Drawer(props: {open: boolean; onClose: () => void; children: ReactNode}) {
   const windowWidth = useWindowDimensions().width;
+  const styles = useStyles(makeStyles);
   const [dragWidth, setDragWidth] = useState<number | null>(null);
   const [, bump] = useState(0);
   const width = dragWidth ?? sessionDrawerWidth(windowWidth);
@@ -88,11 +90,12 @@ export function Drawer(props: {open: boolean; onClose: () => void; children: Rea
   );
 }
 
-const styles = StyleSheet.create({
-  overlay: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 10, elevation: 10},
-  body: {flex: 1, flexDirection: 'row'},
-  panel: {flexDirection: 'row', zIndex: 1},
-  scrim: {flex: 1, backgroundColor: '#0008'},
-  handle: {position: 'absolute', top: 0, bottom: 0, width: HANDLE_TOUCH_WIDTH, zIndex: 2},
-  handleLine: {width: 2, flex: 1, backgroundColor: '#5a5a5a'},
-});
+const makeStyles = ({tokens}: Chrome) =>
+  StyleSheet.create({
+    overlay: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 10, elevation: 10},
+    body: {flex: 1, flexDirection: 'row'},
+    panel: {flexDirection: 'row', zIndex: 1},
+    scrim: {flex: 1, backgroundColor: tokens.scrim},
+    handle: {position: 'absolute', top: 0, bottom: 0, width: HANDLE_TOUCH_WIDTH, zIndex: 2},
+    handleLine: {width: 2, flex: 1, backgroundColor: tokens.grip},
+  });

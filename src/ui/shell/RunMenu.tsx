@@ -4,10 +4,13 @@
  * See LICENSE file in the project root for details.
  */
 
+import {useMemo} from 'react';
 import {Pressable, StyleSheet, Text, View} from 'react-native';
+import type {ChromeTokens} from '../../host/themes';
 import {SafeModal} from '../overlays/SafeModal';
 import {useSheet} from '../overlays/sheet';
-import {shared} from './styles';
+import {useShared} from './styles';
+import {useChrome, type Chrome} from './useChrome';
 
 type Props = {
   visible: boolean;
@@ -25,6 +28,9 @@ export function RunMenu({visible, onClose, onRunFile, onStartDebugging, onRunAnd
     ['Run and Debug', onRunAndDebug],
   ];
   const sheet = useSheet();
+  const {tokens, z} = useChrome();
+  const shared = useShared();
+  const styles = useMemo(() => makeStyles(tokens, z), [tokens, z]);
   return (
     <SafeModal visible={visible} onRequestClose={onClose}>
       <Pressable style={sheet.scrim ?? styles.scrim} onPress={onClose} accessibilityRole="button" accessibilityLabel="Dismiss menu">
@@ -48,7 +54,8 @@ export function RunMenu({visible, onClose, onRunFile, onStartDebugging, onRunAnd
   );
 }
 
-const styles = StyleSheet.create({
-  scrim: {flex: 1, justifyContent: 'flex-start', alignItems: 'flex-end', paddingTop: 48, paddingRight: 8},
-  menu: {backgroundColor: '#3c3c3c', minWidth: 200, borderRadius: 4, paddingVertical: 4},
-});
+const makeStyles = (tokens: ChromeTokens, z: Chrome['z']) =>
+  StyleSheet.create({
+    scrim: {flex: 1, justifyContent: 'flex-start', alignItems: 'flex-end', paddingTop: z(48), paddingRight: z(8)},
+    menu: {backgroundColor: tokens.menuBg, minWidth: z(200), borderRadius: 4, paddingVertical: 4},
+  });

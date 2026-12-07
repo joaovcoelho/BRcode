@@ -9,6 +9,8 @@ import {Keyboard, StyleSheet} from 'react-native';
 import {WebView} from 'react-native-webview';
 import type {WebViewMessageEvent} from 'react-native-webview';
 import {getDecorations, getProviders, onDecorationsChanged, onProvidersChanged, requestFeature} from '../host/languageFeatures';
+import {isLightTheme} from '../host/themes';
+import {useChrome, useStyles, type Chrome} from './shell/useChrome';
 import {acceptBufferVersion, encodeHostMessage, parseWebMessage} from './monaco/protocol';
 import type {
   CodeActionDTO,
@@ -79,6 +81,9 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
   },
   ref,
 ) {
+  const {themeId} = useChrome();
+  const styles = useStyles(makeStyles);
+  const monacoTheme = isLightTheme(themeId) ? 'vs' : 'vs-dark';
   const web = useRef<{injectJavaScript: (s: string) => void; requestFocus?: () => void} | null>(
     null,
   );
@@ -156,6 +161,12 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     () => onDecorationsChanged(items => send({type: 'decorations', items})),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- send only reads refs
     [],
+  );
+
+  useEffect(
+    () => send({type: 'theme', theme: monacoTheme}),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- send only reads refs
+    [monacoTheme],
   );
 
   useEffect(() => {
@@ -245,6 +256,6 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
   );
 });
 
-const styles = StyleSheet.create({
-  web: {flex: 1, backgroundColor: '#1e1e1e'},
+const makeStyles = ({tokens}: Chrome) => StyleSheet.create({
+  web: {flex: 1, backgroundColor: tokens.bg},
 });

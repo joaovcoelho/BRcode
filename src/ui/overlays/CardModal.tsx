@@ -6,19 +6,25 @@
 
 import type {ReactNode} from 'react';
 import {Pressable, ScrollView, StyleSheet, Text} from 'react-native';
+import {DARK_TOKENS} from '../../host/themes';
+import {useThemeTokens} from '../shell/useChrome';
 import {SafeModal} from './SafeModal';
 
 /**
  * Centered card over a scrim; tapping the scrim or Back closes it. `scroll={false}` drops the outer
  * ScrollView for content that scrolls itself (a WebView): on Android the outer one steals its drags.
+ * `themed` draws the card in the current theme; without it the card stays dark, for content with fixed light text.
  */
 export function CardModal(props: {
   visible: boolean;
   onClose: () => void;
   title?: string;
   scroll?: boolean;
+  themed?: boolean;
   children: ReactNode;
 }) {
+  const current = useThemeTokens();
+  const tokens = props.themed ? current : DARK_TOKENS;
   return (
     <SafeModal visible={props.visible} onRequestClose={props.onClose}>
       <Pressable
@@ -28,12 +34,12 @@ export function CardModal(props: {
         accessibilityLabel={props.title ? `Dismiss ${props.title}` : 'Dismiss dialog'}
       >
         <Pressable
-          style={styles.card}
+          style={[styles.card, {backgroundColor: tokens.card}]}
           onPress={() => undefined}
           accessible={false}
           accessibilityLabel={props.title ?? 'Dialog'}
         >
-          {props.title ? <Text style={styles.title}>{props.title}</Text> : null}
+          {props.title ? <Text style={[styles.title, {color: tokens.fg}]}>{props.title}</Text> : null}
           {props.scroll === false ? (
             props.children
           ) : (
@@ -56,6 +62,6 @@ export function onEscapeKey(close: () => void) {
 
 const styles = StyleSheet.create({
   scrim: {flex: 1, justifyContent: 'center', padding: 24},
-  card: {backgroundColor: '#2d2d2d', borderRadius: 6, padding: 16, maxHeight: '80%'},
-  title: {color: '#fff', fontWeight: '600', marginBottom: 12},
+  card: {borderRadius: 6, padding: 16, maxHeight: '80%'},
+  title: {fontWeight: '600', marginBottom: 12},
 });

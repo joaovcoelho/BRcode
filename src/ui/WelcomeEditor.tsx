@@ -5,6 +5,7 @@
  */
 
 import {Pressable, StyleSheet, Text, View} from 'react-native';
+import {useStyles, type Chrome} from './shell/useChrome';
 
 type Props = {
   onOpenFile: () => void;
@@ -14,6 +15,7 @@ type Props = {
 
 // Shown instead of Monaco when no file is open (R8): nothing here accepts typing.
 export function WelcomeEditor({onOpenFile, onQuickOpen, onNewFile}: Props) {
+  const styles = useStyles(makeStyles);
   const actions: Array<[string, () => void]> = [
     ['Open File…', onOpenFile],
     ['Go to File…', onQuickOpen],
@@ -31,9 +33,10 @@ export function WelcomeEditor({onOpenFile, onQuickOpen, onNewFile}: Props) {
   );
 }
 
-const styles = StyleSheet.create({
-  box: {flex: 1, justifyContent: 'center', backgroundColor: '#1e1e1e', paddingHorizontal: 28},
-  title: {color: '#ccc', fontSize: 18, fontWeight: '600', marginBottom: 16},
-  action: {minHeight: 44, justifyContent: 'center'},
-  label: {color: '#3794ff', fontSize: 16},
-});
+const makeStyles = ({tokens, z, tap}: Chrome) =>
+  StyleSheet.create({
+    box: {flex: 1, justifyContent: 'center', backgroundColor: tokens.bg, paddingHorizontal: z(28)},
+    title: {color: tokens.fgDim, fontSize: z(18), fontWeight: '600', marginBottom: z(16)},
+    action: {minHeight: tap, justifyContent: 'center'},
+    label: {color: tokens.link, fontSize: z(16)},
+  });

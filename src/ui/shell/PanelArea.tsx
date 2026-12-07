@@ -10,6 +10,7 @@ import type { ChromeTokens } from '../../host/themes';
 import { clampPanelHeight } from '../layout';
 import { HANDLE_STEP_FRACTION } from '../overlays/drawerGestures';
 import { PanelHost } from '../panelHost';
+import { useStyles, type Chrome } from './useChrome';
 
 const HANDLE_BODY = 14;
 const HANDLE_SLOP_TOP = 30;
@@ -29,6 +30,7 @@ type PanelHandleProps = {
 };
 
 export function PanelHandle({ panHandlers, onStep, height, usableHeight }: PanelHandleProps) {
+  const styles = useStyles(makeStyles);
   return (
     <View
       testID="panel-resize"
@@ -63,6 +65,7 @@ type Props = Omit<ComponentProps<typeof PanelHost>, 'open'> & {
 };
 
 export function PanelArea({ tokens, panelOpen, panelHeight, hostOpen, ...host }: Props) {
+  const styles = useStyles(makeStyles);
   const panelSize = panelOpen ? { height: panelHeight } : styles.panelShut;
   return (
     <View
@@ -75,14 +78,15 @@ export function PanelArea({ tokens, panelOpen, panelHeight, hostOpen, ...host }:
   );
 }
 
-const styles = StyleSheet.create({
-  panel: {
-    backgroundColor: '#1e1e1e',
-    overflow: 'hidden',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#111',
-  },
-  panelShut: { height: 0 },
-  panelHandle: { height: HANDLE_BODY, alignItems: 'center', justifyContent: 'center', backgroundColor: '#252526' },
-  panelGrip: { width: 36, height: 4, borderRadius: 2, backgroundColor: '#5a5a5a' },
-});
+const makeStyles = ({ tokens }: Chrome) =>
+  StyleSheet.create({
+    panel: {
+      backgroundColor: tokens.bg,
+      overflow: 'hidden',
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: tokens.border,
+    },
+    panelShut: { height: 0 },
+    panelHandle: { height: HANDLE_BODY, alignItems: 'center', justifyContent: 'center', backgroundColor: tokens.sidebar },
+    panelGrip: { width: 36, height: 4, borderRadius: 2, backgroundColor: tokens.grip },
+  });

@@ -6,6 +6,7 @@
 
 import {Pressable, ScrollView, StyleSheet, Text, TextInput} from 'react-native';
 import {filterCommands, paletteCommands} from '../commands';
+import {useChrome, useStyles, type Chrome} from '../shell/useChrome';
 import {SafeModal} from './SafeModal';
 import {isMark, markText} from './marks';
 import {useSheet} from './sheet';
@@ -21,6 +22,8 @@ export function Palette(props: {
   const {visible, query, onQuery, onClose, onRun} = props;
   const mark = visible && isMark(query);
   const sheet = useSheet();
+  const {tokens} = useChrome();
+  const styles = useStyles(makeStyles);
   return (
     <SafeModal visible={visible} onRequestClose={onClose}>
       <Pressable style={[styles.scrim, sheet.scrim]} onPress={onClose} accessibilityRole="button" accessibilityLabel="Dismiss command palette">
@@ -38,7 +41,7 @@ export function Palette(props: {
             autoCapitalize="none"
             autoCorrect={false}
             placeholder="Type a command"
-            placeholderTextColor="#777"
+            placeholderTextColor={tokens.placeholder}
             style={styles.input}
           />
           <ScrollView style={styles.list} keyboardShouldPersistTaps="handled">
@@ -69,20 +72,23 @@ export function Palette(props: {
   );
 }
 
-const styles = StyleSheet.create({
-  scrim: {flex: 1, justifyContent: 'flex-start', padding: 16},
-  card: {backgroundColor: '#2d2d2d', borderRadius: 6, padding: 16, flexShrink: 1},
-  title: {color: '#fff', fontWeight: '600', marginBottom: 12},
-  input: {
-    backgroundColor: '#1e1e1e',
-    color: '#fff',
-    minHeight: 44,
-    paddingHorizontal: 10,
-    borderRadius: 4,
-    marginBottom: 8,
-  },
-  list: {flexGrow: 0},
-  row: {minHeight: 44, justifyContent: 'center', paddingHorizontal: 16},
-  label: {color: '#eee', fontSize: 16},
-  mark: {color: '#ccc', fontSize: 15, lineHeight: 22, paddingHorizontal: 16, paddingVertical: 8},
-});
+const makeStyles = ({tokens, z, tap}: Chrome) =>
+  StyleSheet.create({
+    scrim: {flex: 1, justifyContent: 'flex-start', padding: z(16)},
+    card: {backgroundColor: tokens.card, borderRadius: 6, padding: z(16), flexShrink: 1},
+    title: {color: tokens.fg, fontWeight: '600', marginBottom: z(12), fontSize: z(14)},
+    input: {
+      backgroundColor: tokens.inputBg,
+      borderWidth: tokens.fieldBorderWidth,
+      borderColor: tokens.outline,
+      color: tokens.fg,
+      minHeight: tap,
+      paddingHorizontal: z(10),
+      borderRadius: 4,
+      marginBottom: z(8),
+    },
+    list: {flexGrow: 0},
+    row: {minHeight: tap, justifyContent: 'center', paddingHorizontal: z(16)},
+    label: {color: tokens.fgSoft, fontSize: z(16)},
+    mark: {color: tokens.fgDim, fontSize: z(15), lineHeight: z(22), paddingHorizontal: z(16), paddingVertical: z(8)},
+  });
