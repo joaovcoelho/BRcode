@@ -22,6 +22,7 @@ import {SidebarPane} from '../shell/SidebarPane';
 jest.mock('../ExtensionsView', () => ({ExtensionsView: () => null}));
 jest.mock('../FileTree', () => ({ExplorerActions: () => null, FileTree: () => null}));
 jest.mock('../ScmView', () => ({ScmView: () => null}));
+jest.mock('../AgentPane', () => ({AgentPane: () => null}));
 jest.mock('../WebviewViewsPane', () => ({RestartExtHostAction: () => null, WebviewViewsPane: () => null}));
 
 let mockHostMounts = 0;
@@ -78,6 +79,9 @@ function sidebar(landscape: boolean, sidebarOpen: boolean, onClose = noop) {
       onOpenDir={noop}
       onOpenDiff={noop}
       onOpenView={noop}
+      openViews={[]}
+      activeViewId={null}
+      onSelectView={noop}
       onShowExtensions={noop}
       revealUri={null}
       onRevealed={noop}
@@ -236,7 +240,7 @@ describe('bottom panel', () => {
       <PanelHandle panHandlers={{} as PanHandlers} onStep={onStep} height={200} usableHeight={800} />,
     ).root.findByProps({accessibilityLabel: 'Resize panel'});
     expect(handle.props.accessibilityRole).toBe('adjustable');
-    expect(handle.props.hitSlop).toEqual({top: 30});
+    expect(handle.props.hitSlop).toEqual({top: 12});
     expect(handle.props.accessibilityValue).toEqual({min: PANEL_MIN_HEIGHT, max: 600, now: 200});
     act(handle, 'increment');
     act(handle, 'decrement');

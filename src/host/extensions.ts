@@ -255,25 +255,53 @@ export async function readInstalledInfo(ext: ExtensionDTO): Promise<{description
   return {description: parseManifest(pkg, dir).description, readme: readme ?? ''};
 }
 
-function parseManifest(pkg: string | null, dir: string): {description: string; icon: string} {
-  let manifest: {description?: unknown; icon?: unknown} = {};
+function parseManifest(pkg: string | null, dir: string): RowInfo {
+  let manifest: {description?: unknown; icon?: unknown; categories?: unknown} = {};
   try {
     manifest = JSON.parse(pkg ?? '');
   } catch {
     // no readable manifest: no description, no icon
   }
-  const {description: d, icon} = manifest;
+  const {description: d, icon, categories} = manifest;
   return {
     // A %key% placeholder is localized in package.nls.json: not shown.
     description: typeof d === 'string' && !d.startsWith('%') ? d : '',
     icon: typeof icon === 'string' && icon && !icon.includes('..') ? asFileUri(`${dir}/${icon.replace(/^\.?\//, '')}`) : '',
+    categories: Array.isArray(categories) ? categories.filter((c): c is string => typeof c === 'string') : [],
   };
 }
 
-/** What an Installed row shows beyond the stored entry: manifest description and icon (a file URI, or ''). */
-export async function readRowInfo(ext: ExtensionDTO): Promise<{description: string; icon: string}> {
+export type RowInfo = {description: string; icon: string; categories: string[]};
+
+/** What an Installed row shows beyond the stored entry: manifest description, icon (a file URI, or '') and categories. */
+export async function readRowInfo(ext: ExtensionDTO): Promise<RowInfo> {
   const dir = toAbs(ext.location);
   return parseManifest(await readText(`${dir}/package.json`).catch(() => null), dir);
+}
+
+/** contributes.commands of an installed extension, titles localized from package.nls.json; empty when unreadable. */
+export async function readManifestCommands(ext: ExtensionDTO): Promise<{command: string; title: string}[]> {
+  const dir = toAbs(ext.location);
+  try {
+    const raw = JSON.parse((await readText(`${dir}/package.json`)) ?? '');
+    const nls = await readText(`${dir}/package.nls.json`).then(
+      t => JSON.parse(t ?? ''),
+      () => ({}),
+    );
+    const manifest = localizeManifest(raw, isObj(nls) ? nls : {});
+    const commands = isObj(manifest) && isObj(manifest.contributes) ? manifest.contributes.commands : undefined;
+    const out: {command: string; title: string}[] = [];
+    for (const c of Array.isArray(commands) ? commands : []) {
+      // A title is a string or {value, original}.
+      const title = isObj(c) && isObj(c.title) ? c.title.value : isObj(c) ? c.title : undefined;
+      if (isObj(c) && typeof c.command === 'string' && typeof title === 'string') {
+        out.push({command: c.command, title});
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
 }
 
 export async function discardDownload(path: string): Promise<void> {

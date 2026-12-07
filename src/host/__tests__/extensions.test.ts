@@ -32,6 +32,7 @@ import {
   installExtension,
   listExtensions,
   localizeManifest,
+  readManifestCommands,
   registerExtensions,
   setEnablement,
   setVsixRunner,
@@ -478,4 +479,19 @@ test('localizeManifest replaces whole-string placeholders deeply', () => {
     contributes: {views: [{name: 'Beta', other: 'x %a% y'}, {name: '%missing%'}], flag: true, count: 2},
     bad: '%n%',
   });
+});
+
+test('readManifestCommands localizes titles and skips malformed entries', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'brx-cmd-'));
+  fs.writeFileSync(
+    path.join(dir, 'package.json'),
+    JSON.stringify({contributes: {commands: [{command: 'a.new', title: '%new%'}, {command: 'a.obj', title: {value: 'New Chat'}}, {title: 'No id'}, 'junk']}}),
+  );
+  fs.writeFileSync(path.join(dir, 'package.nls.json'), JSON.stringify({new: 'New Session'}));
+  const ext = {id: 'p.a', version: '1', name: 'A', enablement: 'enabled' as const, location: `file://${dir}`};
+  expect(await readManifestCommands(ext)).toEqual([
+    {command: 'a.new', title: 'New Session'},
+    {command: 'a.obj', title: 'New Chat'},
+  ]);
+  expect(await readManifestCommands({...ext, location: `file://${dir}/missing`})).toEqual([]);
 });

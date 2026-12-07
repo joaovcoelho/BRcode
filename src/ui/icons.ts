@@ -17,6 +17,8 @@ export const CODICON = {
   extensions: 0xeae6,
   window: 0xeb7f,
   'comment-discussion': 0xeac7,
+  'layout-panel': 0xebf2,
+  'layout-panel-off': 0xec01,
   'chevron-up': 0xeab7,
   'chevron-down': 0xeab4,
   'chevron-left': 0xeab5,

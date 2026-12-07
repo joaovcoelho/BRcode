@@ -27,9 +27,13 @@ test('README.md wins over other spellings, and a missing README is empty', async
 });
 
 test('a row shows the manifest description and the icon as a file URI; a path with .. gives no icon', async () => {
-  files['/ext/d/package.json'] = JSON.stringify({description: 'D tool', icon: './images/icon.png'});
-  expect(await readRowInfo({location: 'file:///ext/d'} as never)).toEqual({description: 'D tool', icon: 'file:///ext/d/images/icon.png'});
+  files['/ext/d/package.json'] = JSON.stringify({description: 'D tool', icon: './images/icon.png', categories: ['AI', 7]});
+  expect(await readRowInfo({location: 'file:///ext/d'} as never)).toEqual({
+    description: 'D tool',
+    icon: 'file:///ext/d/images/icon.png',
+    categories: ['AI'],
+  });
   files['/ext/e/package.json'] = JSON.stringify({description: '%desc%', icon: '../x.png'});
-  expect(await readRowInfo({location: 'file:///ext/e'} as never)).toEqual({description: '', icon: ''});
-  expect(await readRowInfo({location: 'file:///ext/none'} as never)).toEqual({description: '', icon: ''});
+  expect(await readRowInfo({location: 'file:///ext/e'} as never)).toEqual({description: '', icon: '', categories: []});
+  expect(await readRowInfo({location: 'file:///ext/none'} as never)).toEqual({description: '', icon: '', categories: []});
 });

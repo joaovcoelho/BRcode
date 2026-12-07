@@ -5,15 +5,9 @@
  */
 
 import React, {useEffect, useRef, useState} from 'react';
-import {Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
-import {
-  disposeWebviewView,
-  getExtWebview,
-  listWebviewViewProviders,
-  resolveWebviewView,
-  subscribeExtWebviews,
-} from '../host/extWebviews';
-import {listTreeViews, subscribeTreeViews} from '../host/extTreeViews';
+import {Image, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {disposeWebviewView, getExtWebview, resolveWebviewView, subscribeExtWebviews} from '../host/extWebviews';
+import {subscribeTreeViews} from '../host/extTreeViews';
 import {
   describeExtHostStatus,
   getExtHostStatus,
@@ -24,7 +18,7 @@ import {
   setWorkspaceTrust,
 } from '../host/extHost';
 import {executeCommand} from '../host/commands';
-import {contributedViews, subscribeExtensions} from '../host/extensions';
+import {contributedViews, listExtensions, readRowInfo, subscribeExtensions, type RowInfo} from '../host/extensions';
 import {getPublishedIdentity} from '../core/workspace';
 import {ExtTreeView} from './ExtTreeView';
 import {ExtHostWebView} from './ExtWebView';
@@ -56,23 +50,28 @@ export function RestartExtHostAction() {
 
 export type ViewRow = {viewType: string; extensionId: string; title: string; tree?: boolean};
 
-/** Manifest views first (they carry the title), then runtime providers not already listed. */
+/** Only manifest-contributed views, like VS Code; a runtime-only provider has no place in the list. */
 function readRows(): ViewRow[] {
-  const rows = new Map<string, ViewRow>();
-  for (const v of contributedViews()) {
-    rows.set(v.id, {viewType: v.id, extensionId: v.extensionId, title: v.name, tree: v.type !== 'webview'});
-  }
-  for (const p of listWebviewViewProviders()) {
-    if (!rows.has(p.viewType)) {
-      rows.set(p.viewType, {viewType: p.viewType, extensionId: p.extensionId, title: p.viewType});
-    }
-  }
-  for (const id of listTreeViews()) {
-    if (!rows.has(id)) {
-      rows.set(id, {viewType: id, extensionId: '', title: id, tree: true});
-    }
-  }
-  return [...rows.values()];
+  return contributedViews().map(v => ({
+    viewType: v.id,
+    extensionId: v.extensionId,
+    title: v.name,
+    tree: v.type !== 'webview',
+  }));
+}
+
+export type ViewGroup = {extensionId: string; name: string; info?: RowInfo; views: ViewRow[]};
+
+/** The extension's icon at `size`, or the extensions codicon when it has none or fails to load. */
+export function ExtensionIcon({uri, size}: {uri?: string; size: number}) {
+  const {tokens} = useChrome();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [uri]);
+  return uri && !failed ? (
+    <Image source={{uri}} style={{width: size, height: size}} onError={() => setFailed(true)} />
+  ) : (
+    <Icon name="extensions" size={size} color={tokens.fgMuted} />
+  );
 }
 
 /** The body of a view tab: resolves the webview on mount and disposes it on unmount; a lost handle closes the tab. */
@@ -134,26 +133,56 @@ export function OpenViewContent({view, onClose}: {view: ViewRow; onClose: () => 
   return handle ? <ExtHostWebView handle={handle} /> : null;
 }
 
-/** The Agent drawer: every view an extension offers. Tapping one opens it as an editor tab. */
-export function WebviewViewsPane({onOpen, onShowExtensions}: {onOpen: (view: ViewRow) => void; onShowExtensions: () => void}) {
+/** Manifest info (icon, categories) of the installed extensions in `ids`, loaded as they appear. */
+export function useExtensionInfos(ids: string[]): Record<string, RowInfo> {
+  const [infos, setInfos] = useState<Record<string, RowInfo>>({});
+  const key = ids.join('|');
+  useEffect(() => {
+    let live = true;
+    for (const ext of listExtensions().filter(e => key.split('|').includes(e.id))) {
+      readRowInfo(ext).then(
+        info => live && setInfos(prev => ({...prev, [ext.id]: info})),
+        () => {},
+      );
+    }
+    return () => {
+      live = false;
+    };
+  }, [key]);
+  return infos;
+}
+
+/**
+ * Contributed views grouped by extension, with the restricted note and the starting, crashed and
+ * empty states. `accept` hides extensions by their manifest info; `renderGroup` draws one extension.
+ */
+export function ExtensionViewGroups(props: {
+  onShowExtensions: () => void;
+  emptyText: string;
+  accept?: (info: RowInfo | undefined) => boolean;
+  renderGroup: (group: ViewGroup) => React.ReactNode;
+  /** Above the groups, only when some are shown. */
+  renderHeader?: (groups: ViewGroup[]) => React.ReactNode;
+  /** Below the groups, or below the empty state. */
+  footer?: React.ReactNode;
+}) {
+  const {onShowExtensions, emptyText, accept, renderGroup, renderHeader, footer} = props;
   const styles = useStyles(makeStyles);
-  const [providers, setProviders] = useState(readRows);
+  const [rows, setRows] = useState(readRows);
   const [hostStatus, setHostStatus] = useState(getExtHostStatus);
   const [trusted, setTrusted] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const refresh = () => {
-      setProviders(readRows());
+      setRows(readRows());
       setHostStatus(getExtHostStatus());
     };
-    const offWebviews = subscribeExtWebviews(refresh);
     const offExtensions = subscribeExtensions(refresh);
     const offTrees = subscribeTreeViews(refresh);
     const offReady = onExtHostReady(refresh);
     const offStatus = onExtHostStatus(setHostStatus);
     return () => {
-      offWebviews();
       offExtensions();
       offTrees();
       offReady();
@@ -161,8 +190,23 @@ export function WebviewViewsPane({onOpen, onShowExtensions}: {onOpen: (view: Vie
     };
   }, []);
 
+  const infos = useExtensionInfos([...new Set(rows.map(r => r.extensionId))]);
+
   const posixRoot = getPublishedIdentity()?.posixRoot;
   const restricted = !!posixRoot && !trusted && !isWorkspaceTrusted(posixRoot);
+
+  const installed = listExtensions();
+  const groups: ViewGroup[] = [];
+  for (const row of rows) {
+    let group = groups.find(g => g.extensionId === row.extensionId);
+    if (!group) {
+      const ext = installed.find(e => e.id === row.extensionId);
+      group = {extensionId: row.extensionId, name: ext?.name || row.extensionId, info: infos[row.extensionId], views: []};
+      groups.push(group);
+    }
+    group.views.push(row);
+  }
+  const shown = groups.filter(g => !accept || accept(g.info));
 
   const note = restricted ? (
     <View testID="webview-restricted" style={styles.note}>
@@ -185,7 +229,7 @@ export function WebviewViewsPane({onOpen, onShowExtensions}: {onOpen: (view: Vie
       </Pressable>
     </View>
   ) : null;
-  if (providers.length === 0) {
+  if (shown.length === 0) {
     return (
       <View>
         {note}
@@ -199,7 +243,7 @@ export function WebviewViewsPane({onOpen, onShowExtensions}: {onOpen: (view: Vie
           </Text>
         ) : (
           <View testID="webview-empty">
-            <Text style={[styles.text, styles.row]}>No agent extensions installed</Text>
+            <Text style={[styles.text, styles.row]}>{emptyText}</Text>
             <Pressable
               testID="webview-open-extensions"
               accessibilityRole="button"
@@ -210,6 +254,7 @@ export function WebviewViewsPane({onOpen, onShowExtensions}: {onOpen: (view: Vie
             </Pressable>
           </View>
         )}
+        {footer}
       </View>
     );
   }
@@ -221,19 +266,45 @@ export function WebviewViewsPane({onOpen, onShowExtensions}: {onOpen: (view: Vie
           {error}
         </Text>
       ) : null}
-      {providers.map(p => (
-        <Pressable
-          key={p.viewType}
-          testID={`${p.tree ? 'tree' : 'webview'}-provider-${p.viewType}`}
-          accessibilityRole="button"
-          accessibilityLabel={`Open view ${p.title}`}
-          style={styles.row}
-          onPress={() => onOpen(p)}>
-          <Text style={styles.text}>{p.title}</Text>
-          <Text style={styles.muted}>{p.extensionId ? `${p.extensionId} · ${p.viewType}` : p.viewType}</Text>
-        </Pressable>
+      {renderHeader?.(shown)}
+      {shown.map(g => (
+        <React.Fragment key={g.extensionId}>{renderGroup(g)}</React.Fragment>
       ))}
+      {footer}
     </ScrollView>
+  );
+}
+
+/** The Extension Views drawer: the views extensions contribute, one header per extension. Tapping one opens it as an editor tab. */
+export function WebviewViewsPane({onOpen, onShowExtensions}: {onOpen: (view: ViewRow) => void; onShowExtensions: () => void}) {
+  const {z} = useChrome();
+  const styles = useStyles(makeStyles);
+  return (
+    <ExtensionViewGroups
+      onShowExtensions={onShowExtensions}
+      emptyText="No extension views"
+      renderGroup={g => (
+        <View testID={`extension-views-${g.extensionId}`}>
+          <View style={[styles.row, styles.header]}>
+            <ExtensionIcon uri={g.info?.icon} size={z(24)} />
+            <Text numberOfLines={1} style={[styles.text, styles.headerName]}>
+              {g.name}
+            </Text>
+          </View>
+          {g.views.map(v => (
+            <Pressable
+              key={v.viewType}
+              testID={`${v.tree ? 'tree' : 'webview'}-provider-${v.viewType}`}
+              accessibilityRole="button"
+              accessibilityLabel={`Open view ${v.title}`}
+              style={[styles.row, styles.viewRow]}
+              onPress={() => onOpen(v)}>
+              <Text style={styles.text}>{v.title}</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+    />
   );
 }
 
@@ -242,7 +313,9 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     action: {minWidth: tap, minHeight: tap, alignItems: 'center', justifyContent: 'center'},
     row: {minHeight: tap, paddingHorizontal: z(12), justifyContent: 'center'},
     text: {color: tokens.fgDim, fontSize: z(13)},
-    muted: {color: tokens.fgMuted, fontSize: z(13)},
+    header: {flexDirection: 'row', alignItems: 'center', gap: z(8)},
+    headerName: {flex: 1, fontWeight: '600'},
+    viewRow: {paddingLeft: z(44)},
     note: {margin: z(12), padding: z(12), gap: z(8), borderWidth: 1, borderColor: tokens.outline, borderRadius: 4},
     emptyAction: {marginHorizontal: z(12)},
     trust: {

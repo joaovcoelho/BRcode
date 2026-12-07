@@ -67,7 +67,7 @@ test('activity bar keeps VS Code order, with Agent before Extensions and the Pan
   const tree = render(
     <ActivityBar landscape={false} active="explorer" sidebarOpen={false} panelOpen={false} scmCount={0} onActivity={noop} onTogglePanel={noop} />,
   );
-  expect(labels(tree)).toEqual(['Explorer', 'Search', 'Source Control', 'Agent', 'Extensions', 'Panel']);
+  expect(labels(tree)).toEqual(['Explorer', 'Search', 'Source Control', 'Agent', 'Extension Views', 'Extensions', 'Panel']);
 });
 
 describe('open view list', () => {

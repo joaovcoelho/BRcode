@@ -34,6 +34,7 @@ jest.mock('../../host/extHost', () => ({
 jest.mock('../../host/extensions', () => ({
   contributedViews: jest.fn(() => []),
   listExtensions: jest.fn(() => [{id: 'pub.man', name: 'Man Ext', location: 'file:///data/extensions/pub.man'}]),
+  readRowInfo: jest.fn(async () => ({description: '', icon: '', categories: []})),
   subscribeExtensions: jest.fn(() => () => {}),
 }));
 jest.mock('../../core/workspace', () => ({getPublishedIdentity: jest.fn(() => null)}));
@@ -58,7 +59,7 @@ const onClose = jest.fn();
 const WEBVIEW_ROW: ViewRow = {viewType: 'x.view', extensionId: 'pub.ext', title: 'X View'};
 
 async function render() {
-  await ReactTestRenderer.act(() => {
+  await ReactTestRenderer.act(async () => {
     root = ReactTestRenderer.create(<WebviewViewsPane onOpen={onOpen} onShowExtensions={onShowExtensions} />);
   });
 }
@@ -97,10 +98,10 @@ test('shows the empty text with no providers', async () => {
   expect(find('webview-empty').length).toBeGreaterThan(0);
 });
 
-describe('empty Agent list', () => {
+describe('empty Extension Views list', () => {
   test('names the missing extensions and Open Extensions switches to the extensions activity', async () => {
     await render();
-    expect(JSON.stringify(root.toJSON())).toContain('No agent extensions installed');
+    expect(JSON.stringify(root.toJSON())).toContain('No extension views');
     expect(find('webview-starting')).toHaveLength(0);
     const button = root.root.findByProps({accessibilityLabel: 'Open Extensions'});
     expect(StyleSheet.flatten(button.props.style).minHeight).toBeGreaterThanOrEqual(44);
@@ -119,13 +120,13 @@ describe('empty Agent list', () => {
     });
     await render();
     expect(JSON.stringify(root.toJSON())).toContain('Starting extensions...');
-    expect(JSON.stringify(root.toJSON())).not.toContain('No agent extensions installed');
+    expect(JSON.stringify(root.toJSON())).not.toContain('No extension views');
     getExtHostStatus.mockReturnValue({state: 'ready'});
     await ReactTestRenderer.act(async () => {
       ready();
     });
     expect(find('webview-starting')).toHaveLength(0);
-    expect(JSON.stringify(root.toJSON())).toContain('No agent extensions installed');
+    expect(JSON.stringify(root.toJSON())).toContain('No extension views');
   });
 
   function captureStatus() {
@@ -172,24 +173,23 @@ describe('empty Agent list', () => {
   });
 });
 
-test('lists a provider sent by the sidecar', async () => {
+test('a runtime-only provider is not listed', async () => {
   await render();
   await ReactTestRenderer.act(() => {
     handleWebviewEvent(PROVIDER);
   });
-  expect(find('webview-provider-x.view').length).toBeGreaterThan(0);
-  expect(find('webview-empty')).toHaveLength(0);
+  expect(find('webview-provider-x.view')).toHaveLength(0);
+  expect(find('webview-empty').length).toBeGreaterThan(0);
+  expect(JSON.stringify(root.toJSON())).toContain('No extension views');
 });
 
-test('pressing a provider hands its row to onOpen', async () => {
+test('pressing a view hands its row to onOpen', async () => {
+  contributedViews.mockReturnValue([{id: 'x.view', name: 'X View', type: 'webview', extensionId: 'pub.ext'}]);
   await render();
-  await ReactTestRenderer.act(() => {
-    handleWebviewEvent(PROVIDER);
-  });
   await ReactTestRenderer.act(async () => {
     find('webview-provider-x.view')[0].props.onPress();
   });
-  expect(onOpen).toHaveBeenCalledWith({viewType: 'x.view', extensionId: 'pub.ext', title: 'x.view'});
+  expect(onOpen).toHaveBeenCalledWith({viewType: 'x.view', extensionId: 'pub.ext', title: 'X View', tree: false});
   expect(invokeMainThread).not.toHaveBeenCalled();
 });
 
@@ -228,17 +228,22 @@ test("lists a webview view from an installed extension's manifest before it acti
   expect(find('webview-provider-m.tree')).toHaveLength(0);
   expect(find('tree-provider-m.tree').length).toBeGreaterThan(0);
   expect(JSON.stringify(root.toJSON())).toContain('Manifest View');
-  expect(JSON.stringify(root.toJSON())).toContain('pub.man · m.view');
+  expect(JSON.stringify(root.toJSON())).not.toContain('pub.man · m.view');
 });
 
-test('a manifest view and a runtime provider with the same id show once', async () => {
-  contributedViews.mockReturnValue([{id: 'x.view', name: 'Pretty Title', type: 'webview', extensionId: 'pub.ext'}]);
+test('two views of one extension sit under one header with the extension name', async () => {
+  contributedViews.mockReturnValue([
+    {id: 'm.view', name: 'Manifest View', type: 'webview', extensionId: 'pub.man'},
+    {id: 'm.tree', name: 'Tree View', type: 'tree', extensionId: 'pub.man'},
+  ]);
   await render();
-  await ReactTestRenderer.act(() => {
-    handleWebviewEvent(PROVIDER);
-  });
-  expect(root.root.findAll(n => n.props.testID === 'webview-provider-x.view' && typeof n.type === 'string')).toHaveLength(1);
-  expect(JSON.stringify(root.toJSON())).toContain('Pretty Title');
+  const group = root.root.findAll(n => n.props.testID === 'extension-views-pub.man' && typeof n.type === 'string');
+  expect(group).toHaveLength(1);
+  const texts = group[0].findAll(n => String(n.type) === 'Text').map(n => n.props.children).filter(t => t.length > 1);
+  expect(texts).toEqual(['Man Ext', 'Manifest View', 'Tree View']);
+  expect(find('webview-provider-m.view').length).toBeGreaterThan(0);
+  expect(find('tree-provider-m.tree').length).toBeGreaterThan(0);
+  expect(JSON.stringify(root.toJSON()).split('Man Ext')).toHaveLength(2);
 });
 
 test('a restricted folder shows the trust note, and Trust this folder calls setWorkspaceTrust(true)', async () => {
@@ -309,14 +314,6 @@ describe('tree views', () => {
   async function openTree() {
     await renderContent({viewType: 'm.tree', extensionId: 'pub.man', title: 'Tree View', tree: true});
   }
-
-  test('a runtime tree provider is listed even without a manifest entry', async () => {
-    await render();
-    await ReactTestRenderer.act(() => {
-      handleTreeViewEvent({type: 'treeViewProvider', viewId: 'x.tree'});
-    });
-    expect(find('tree-provider-x.tree').length).toBeGreaterThan(0);
-  });
 
   test('opening a tree loads the roots, sets it visible and Back hides it', async () => {
     answer();

@@ -9,7 +9,7 @@ import {Keyboard} from 'react-native';
 import type {IconName} from './icons';
 
 export type PartId = 'activity' | 'sidebar' | 'editor' | 'panel' | 'status' | 'title';
-export type ActivityId = 'explorer' | 'search' | 'scm' | 'debug' | 'extensions' | 'webviews';
+export type ActivityId = 'explorer' | 'search' | 'scm' | 'debug' | 'extensions' | 'agent' | 'webviews';
 export type Orientation = 'portrait' | 'landscape';
 
 export type LayoutDTO = {
@@ -33,6 +33,7 @@ export const ACTIVITY_IDS: readonly ActivityId[] = [
   'explorer',
   'search',
   'scm',
+  'agent',
   'webviews',
   'extensions',
 ];
@@ -68,7 +69,8 @@ export const ACTIVITY_LABEL: Record<ActivityId, string> = {
   scm: 'Source Control',
   debug: 'Run and Debug',
   extensions: 'Extensions',
-  webviews: 'Agent',
+  agent: 'Agent',
+  webviews: 'Extension Views',
 };
 
 export const ACTIVITY_ICON: Record<ActivityId, IconName> = {
@@ -77,7 +79,8 @@ export const ACTIVITY_ICON: Record<ActivityId, IconName> = {
   scm: 'source-control',
   debug: 'debug-alt',
   extensions: 'extensions',
-  webviews: 'comment-discussion',
+  agent: 'comment-discussion',
+  webviews: 'window',
 };
 
 export const ICON_FONT_SIZE = 24;
