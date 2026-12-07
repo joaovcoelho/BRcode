@@ -209,8 +209,8 @@ describe('view tabs in the tab strip', () => {
 
 describe('title bar Run button', () => {
   const run = jest.fn();
-  const startDebugging = jest.fn();
-  const runAndDebug = jest.fn();
+  const runCommand = jest.fn();
+  const commands = {has: () => true, run: runCommand, checked: () => undefined, enabled: () => true};
   const bar = (debugStopped = false) =>
     render(
       <TitleBar
@@ -218,11 +218,10 @@ describe('title bar Run button', () => {
         workspaceName="ws"
         openFile={null}
         debugStopped={debugStopped}
+        commands={commands}
         onFiles={noop}
         onPalette={noop}
         onRun={run}
-        onStartDebugging={startDebugging}
-        onRunAndDebug={runAndDebug}
         onContinueDebug={noop}
         onStopDebug={noop}
         onTerminal={noop}
@@ -231,55 +230,45 @@ describe('title bar Run button', () => {
     );
   const runButton = (tree: ReactTestRenderer.ReactTestRenderer) => tree.root.findByProps({testID: 'run-active'});
 
-  beforeEach(() => jest.clearAllMocks());
+  // The tray measures the pressed button; the mocked native view never answers on its own.
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.requireActual('@react-native/jest-preset/jest/MockNativeMethods').default.measureInWindow.mockImplementation(
+      (done: (...n: number[]) => void) => done(300, 10, 36, 44),
+    );
+  });
 
-  test('tap runs the file and opens no menu', () => {
+  test('tap opens the Run tray with no separate arrow; each row runs its VS Code command', () => {
     const tree = bar();
+    expect(tree.root.findAll(n => n.props.name === 'chevron-down')).toHaveLength(0);
     ReactTestRenderer.act(() => runButton(tree).props.onPress());
-    expect(run).toHaveBeenCalledTimes(1);
-    expect(labels(tree)).not.toContain('Run File');
-  });
-
-  test('a 44 dp "Run menu" arrow next to Run opens the same menu and runs nothing', () => {
-    const tree = bar();
-    const arrow = tree.root.findByProps({testID: 'run-menu'});
-    expect(arrow.props.accessibilityLabel).toBe('Run menu');
-    expect(StyleSheet.flatten(arrow.props.style)).toMatchObject({minWidth: 44, minHeight: 44});
-    expect(tree.root.findAll(n => n.props.name === 'chevron-down').length).toBeGreaterThan(0);
-    ReactTestRenderer.act(() => arrow.props.onPress());
-    expect(labels(tree)).toEqual(expect.arrayContaining(['Run File', 'Start Debugging', 'Run and Debug']));
     expect(run).not.toHaveBeenCalled();
+    expect(labels(tree)).toEqual(expect.arrayContaining(['Run File', 'Start Debugging', 'Run Task...', 'Run and Debug']));
     ReactTestRenderer.act(() => tree.root.findByProps({accessibilityLabel: 'Start Debugging'}).props.onPress());
-    expect(startDebugging).toHaveBeenCalledTimes(1);
-  });
-
-  test('the "Run menu" arrow is hidden while debug controls show; long press still opens the menu', () => {
-    const tree = bar(true);
-    expect(tree.root.findAll(n => n.props.testID === 'run-menu')).toHaveLength(0);
-    expect(labels(tree)).toEqual(expect.arrayContaining(['Continue', 'Stop']));
-    ReactTestRenderer.act(() => runButton(tree).props.onLongPress());
-    expect(labels(tree)).toContain('Run and Debug');
-  });
-
-  test('the Run button has a longpress accessibility action that opens the menu', () => {
-    const tree = bar();
-    expect(runButton(tree).props.accessibilityActions).toEqual([{name: 'longpress', label: 'Run menu'}]);
-    ReactTestRenderer.act(() => runButton(tree).props.onAccessibilityAction({nativeEvent: {actionName: 'longpress'}}));
-    expect(labels(tree)).toContain('Run and Debug');
-  });
-
-  test('long press shows Run File, Start Debugging and Run and Debug, each wired', () => {
-    const tree = bar();
-    ReactTestRenderer.act(() => runButton(tree).props.onLongPress());
-    expect(labels(tree)).toEqual(expect.arrayContaining(['Run File', 'Start Debugging', 'Run and Debug']));
-    ReactTestRenderer.act(() => tree.root.findByProps({accessibilityLabel: 'Start Debugging'}).props.onPress());
-    expect(startDebugging).toHaveBeenCalledTimes(1);
+    expect(runCommand).toHaveBeenCalledWith('workbench.action.debug.start');
     expect(labels(tree)).not.toContain('Run File');
-    ReactTestRenderer.act(() => runButton(tree).props.onLongPress());
-    ReactTestRenderer.act(() => tree.root.findByProps({accessibilityLabel: 'Run and Debug'}).props.onPress());
-    expect(runAndDebug).toHaveBeenCalledTimes(1);
-    ReactTestRenderer.act(() => runButton(tree).props.onLongPress());
+    ReactTestRenderer.act(() => runButton(tree).props.onPress());
     ReactTestRenderer.act(() => tree.root.findByProps({accessibilityLabel: 'Run File'}).props.onPress());
-    expect(run).toHaveBeenCalledTimes(1);
+    expect(runCommand).toHaveBeenLastCalledWith('workbench.action.debug.run');
+  });
+
+  test('long press and its accessibility action run the file at once', () => {
+    const tree = bar();
+    expect(runButton(tree).props.accessibilityActions).toEqual([{name: 'longpress', label: 'Run File'}]);
+    ReactTestRenderer.act(() => runButton(tree).props.onLongPress());
+    ReactTestRenderer.act(() => runButton(tree).props.onAccessibilityAction({nativeEvent: {actionName: 'longpress'}}));
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  test('debug controls replace Run while stopped', () => {
+    const tree = bar(true);
+    expect(tree.root.findAll(n => n.props.testID === 'run-active')).toHaveLength(0);
+    expect(labels(tree)).toEqual(expect.arrayContaining(['Continue', 'Stop']));
+  });
+
+  test('buttons are 36 wide with a 4 dp slop each side: a 44 dp touch target', () => {
+    const tree = bar();
+    expect(StyleSheet.flatten(runButton(tree).props.style)).toMatchObject({width: 36, height: 44});
+    expect(runButton(tree).props.hitSlop).toEqual({left: 4, right: 4});
   });
 });

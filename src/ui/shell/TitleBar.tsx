@@ -4,103 +4,110 @@
  * See LICENSE file in the project root for details.
  */
 
-import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useMemo, useRef, type ElementRef } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import type { ChromeTokens } from '../../host/themes';
 import { Icon } from '../Icon';
 import { TITLE_BAR_HEIGHT, titleFor } from '../layout';
+import { useTrayAnchor } from './DropTray';
 import { RunMenu } from './RunMenu';
 import { useChrome, type Chrome } from './useChrome';
+import type { MenuCommands } from './WorkbenchMenu';
+
+type Target = ElementRef<typeof Pressable> | null;
 
 type Props = {
   tokens: ChromeTokens;
   workspaceName: string | undefined;
   openFile: { name: string; dirty: boolean } | null;
   debugStopped: boolean;
+  commands: MenuCommands;
   onFiles: () => void;
   onPalette: () => void;
   onRun: () => void;
-  onStartDebugging: () => void;
-  onRunAndDebug: () => void;
   onContinueDebug: () => void;
   onStopDebug: () => void;
   onTerminal: () => void;
-  onMenu: () => void;
+  /** Opens the menu tray under `target`. */
+  onMenu: (target: Target) => void;
 };
+
+// Narrow buttons with a hit slop: icons sit close together, each touch target stays 44 dp wide.
+const SLOP = { left: 4, right: 4 };
 
 export function TitleBar({
   tokens,
   workspaceName,
   openFile,
   debugStopped,
+  commands,
   onFiles,
   onPalette,
   onRun,
-  onStartDebugging,
-  onRunAndDebug,
   onContinueDebug,
   onStopDebug,
   onTerminal,
   onMenu,
 }: Props) {
-  const [runMenuOpen, setRunMenuOpen] = useState(false);
+  const runTray = useTrayAnchor();
+  const runRef = useRef<Target>(null);
+  const menuRef = useRef<Target>(null);
+  const titleRef = useRef<ScrollViewInstance>(null);
   const { zb } = useChrome();
   const styles = useMemo(() => makeStyles(tokens, zb), [tokens, zb]);
   const icon = zb(ICON_SIZE);
   return (
     <View testID="part-title" style={styles.toolbar}>
-      <Pressable onPress={onFiles} style={styles.iconBtn} accessibilityLabel="Files">
+      <Pressable onPress={onFiles} style={styles.iconBtn} hitSlop={SLOP} accessibilityLabel="Files">
         <Icon name="menu" size={icon} />
       </Pressable>
-      <Text testID="title-text" style={styles.title} numberOfLines={1} ellipsizeMode="head">
-        {titleFor(workspaceName, openFile)}
-      </Text>
-      <Pressable onPress={onPalette} style={styles.iconBtn} accessibilityLabel="Command palette">
+      {/* The whole title, scrolled to its end so the file name shows; swipe left for the folder. */}
+      <ScrollView
+        ref={titleRef}
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.titleScroll}
+        contentContainerStyle={styles.titleContent}
+        onContentSizeChange={() => titleRef.current?.scrollToEnd({ animated: false })}>
+        <Text testID="title-text" style={styles.title} numberOfLines={1}>
+          {titleFor(workspaceName, openFile)}
+        </Text>
+      </ScrollView>
+      <Pressable onPress={onPalette} style={styles.iconBtn} hitSlop={SLOP} accessibilityLabel="Command palette">
         <Icon name="keyboard" size={icon} />
       </Pressable>
-      <Pressable
-        testID="run-active"
-        onPress={onRun}
-        onLongPress={() => setRunMenuOpen(true)}
-        style={styles.iconBtn}
-        accessibilityLabel="Run"
-        accessibilityActions={[{name: 'longpress', label: 'Run menu'}]}
-        onAccessibilityAction={() => setRunMenuOpen(true)}>
-        <Icon name="play" size={icon} />
-      </Pressable>
-      {debugStopped ? null : (
-        <Pressable
-          testID="run-menu"
-          onPress={() => setRunMenuOpen(true)}
-          style={styles.iconBtn}
-          accessibilityRole="button"
-          accessibilityLabel="Run menu">
-          <Icon name="chevron-down" size={icon} />
-        </Pressable>
-      )}
       {debugStopped ? (
         <>
-          <Pressable onPress={onContinueDebug} style={styles.iconBtn} accessibilityLabel="Continue">
+          <Pressable onPress={onContinueDebug} style={styles.iconBtn} hitSlop={SLOP} accessibilityLabel="Continue">
             <Icon name="debug-continue" size={icon} />
           </Pressable>
-          <Pressable onPress={onStopDebug} style={styles.iconBtn} accessibilityLabel="Stop">
+          <Pressable onPress={onStopDebug} style={styles.iconBtn} hitSlop={SLOP} accessibilityLabel="Stop">
             <Icon name="debug-stop" size={icon} />
           </Pressable>
         </>
-      ) : null}
-      <Pressable onPress={onTerminal} style={styles.iconBtn} accessibilityLabel="Terminal">
+      ) : (
+        <Pressable
+          ref={runRef}
+          testID="run-active"
+          onPress={() => runTray.open(runRef.current)}
+          onLongPress={onRun}
+          style={styles.iconBtn}
+          hitSlop={SLOP}
+          accessibilityRole="button"
+          accessibilityLabel="Run"
+          accessibilityHint="Opens the run menu; long press runs the file"
+          accessibilityActions={[{ name: 'longpress', label: 'Run File' }]}
+          onAccessibilityAction={onRun}>
+          <Icon name="play" size={icon} />
+        </Pressable>
+      )}
+      <Pressable onPress={onTerminal} style={styles.iconBtn} hitSlop={SLOP} accessibilityLabel="Terminal">
         <Icon name="terminal" size={icon} />
       </Pressable>
-      <Pressable onPress={onMenu} style={styles.iconBtn} accessibilityLabel="Menu">
+      <Pressable ref={menuRef} onPress={() => onMenu(menuRef.current)} style={styles.iconBtn} hitSlop={SLOP} accessibilityLabel="Menu">
         <Icon name="kebab-vertical" size={icon} />
       </Pressable>
-      <RunMenu
-        visible={runMenuOpen}
-        onClose={() => setRunMenuOpen(false)}
-        onRunFile={onRun}
-        onStartDebugging={onStartDebugging}
-        onRunAndDebug={onRunAndDebug}
-      />
+      <RunMenu anchor={runTray.anchor} onClose={runTray.close} commands={commands} />
     </View>
   );
 }
@@ -114,12 +121,13 @@ const makeStyles = (tokens: ChromeTokens, zb: Chrome['zb']) =>
       flexDirection: 'row',
       alignItems: 'center',
       height: TITLE_BAR_HEIGHT,
-      paddingHorizontal: 4,
+      paddingHorizontal: 8,
       backgroundColor: tokens.titleBar,
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: tokens.border,
-      gap: 4,
     },
-    iconBtn: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-    title: { color: tokens.fg, fontSize: zb(15), fontWeight: '600', flex: 1 },
+    iconBtn: { width: 36, height: 44, alignItems: 'center', justifyContent: 'center' },
+    titleScroll: { flex: 1, marginHorizontal: 4 },
+    titleContent: { alignItems: 'center', flexGrow: 1 },
+    title: { color: tokens.fg, fontSize: zb(15), fontWeight: '600' },
   });

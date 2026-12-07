@@ -836,7 +836,9 @@ require(['vs/editor/editor.main'], function () {
       if (action) { action.run(); }
     } else if (msg.type === 'action' && typeof msg.id === 'string') {
       var editorAction = editor.getAction(msg.id);
-      if (editorAction) { editor.focus(); editorAction.run(); }
+      editor.focus();
+      // undo, redo and select all are editor commands, not actions: trigger runs them by id.
+      if (editorAction) { editorAction.run(); } else { editor.trigger('menu', msg.id, null); }
     } else if (msg.type === 'codeActions' && typeof msg.requestId === 'number') {
       collectCodeActions(msg.only, g).then(function (items) { post({ type: 'codeActions', requestId: msg.requestId, items: items }, g); });
     } else if (msg.type === 'replace') {

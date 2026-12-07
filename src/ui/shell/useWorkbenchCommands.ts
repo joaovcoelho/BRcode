@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState, type ComponentProps, type MutableRefObject, type RefObject } from 'react';
 import { clipboard } from '../../host/app';
 import {
+  EDITOR_MENU_COMMANDS,
   SAVE_FILE_COMMAND_ID,
   bindCommand,
   listCommands,
@@ -23,6 +24,7 @@ import {
   restartExtHost,
   setWorkspaceTrust,
 } from '../../host/extHost';
+import { getConfiguration, updateConfiguration, type Json } from '../../host/configuration';
 import { installExtension } from '../../host/extensions';
 import { definitionAt, hoverAt, workspaceSymbols, type WorkspaceSymbolHit } from '../../host/languageFeatures';
 import { setMarketplaceConsent } from '../../host/marketplace';
@@ -38,9 +40,11 @@ import type { CodeActionDTO } from '../monaco/protocol';
 import type { ActivityId } from '../layout';
 import type { MonacoHandle } from '../MonacoEditor';
 import { toggleTerminalPanel, type PanelTabId } from '../panelHost';
+import { autoSaveMode } from './useAutoSave';
 import { DEBUG_UNAVAILABLE, type useWorkbenchFeeds } from './useWorkbenchFeeds';
 import type { NameKind, SymbolDialog, TaskDialog, VsixDialog } from './Dialogs';
 import type { useTerminal } from './useTerminal';
+import { MAX_ZOOM_LEVEL, MIN_ZOOM_LEVEL } from './useChrome';
 
 // Palette commands that run the Monaco action of the same id, so extension providers answer them.
 const EDITOR_ACTIONS = [
@@ -48,7 +52,24 @@ const EDITOR_ACTIONS = [
   'editor.action.rename',
   'editor.action.goToReferences',
   'editor.action.quickOutline',
+  ...EDITOR_MENU_COMMANDS.map((cmd) => cmd.id),
 ];
+
+const VIEW_ACTIVITIES: Record<string, ActivityId> = {
+  'workbench.view.explorer': 'explorer',
+  'workbench.view.search': 'search',
+  'workbench.view.scm': 'scm',
+  'workbench.view.debug': 'debug',
+  'workbench.view.extensions': 'extensions',
+};
+
+const setUserSetting = (key: string, value: Json) => void updateConfiguration(key, value, 'user').catch(() => {});
+
+const zoomTo = (delta: number | null) => {
+  const level = getConfiguration('window.zoomLevel');
+  const current = typeof level === 'number' ? level : 0;
+  setUserSetting('window.zoomLevel', delta === null ? 0 : Math.min(MAX_ZOOM_LEVEL, Math.max(MIN_ZOOM_LEVEL, current + delta)));
+};
 
 type Context = {
   monaco: RefObject<MonacoHandle | null>;
@@ -59,6 +80,7 @@ type Context = {
   wrapOn: boolean;
   setWrapOn: (on: boolean) => void;
   panelOpen: boolean;
+  sidebarOpen: boolean;
   panelTab: PanelTabId;
   setPanelOpen: (open: boolean) => void;
   setPanelTab: (tab: PanelTabId) => void;
@@ -86,6 +108,9 @@ type Context = {
   onRunActive: () => Promise<void>;
   bumpFont: (delta: number) => void;
   openSettings: () => void;
+  openLicenses: () => void;
+  openStatusItems: () => void;
+  fileAction: (kind: 'rename' | 'copy' | 'delete') => void;
 };
 
 /** Command dispatch for the palette, keybindings and extensions, plus the dialogs only commands open. */
@@ -374,6 +399,27 @@ export function useWorkbenchCommands(ctx: Context) {
       return setMarketplaceConsent(id === 'brcode.marketplace.allowNetwork' ? 'allow' : 'deny');
     } else if (id === 'workbench.action.openSettings' || id === 'workbench.action.selectTheme') {
       ctx.openSettings();
+    } else if (VIEW_ACTIVITIES[id]) {
+      setActiveActivity(VIEW_ACTIVITIES[id]);
+      setSidebarOpen(true);
+    } else if (id === 'workbench.action.toggleSidebarVisibility') {
+      setSidebarOpen(!ctx.sidebarOpen);
+    } else if (id === 'workbench.action.togglePanel') {
+      setPanelOpen(!ctx.panelOpen);
+    } else if (id === 'editor.action.toggleMinimap') {
+      setUserSetting('editor.minimap.enabled', getConfiguration('editor.minimap.enabled') !== true);
+    } else if (id === 'workbench.action.zoomIn' || id === 'workbench.action.zoomOut' || id === 'workbench.action.zoomReset') {
+      zoomTo(id === 'workbench.action.zoomReset' ? null : id === 'workbench.action.zoomIn' ? 1 : -1);
+    } else if (id === 'workbench.action.toggleAutoSave') {
+      setUserSetting('files.autoSave', autoSaveMode() === 'off' ? 'afterDelay' : 'off');
+    } else if (id === 'workbench.action.terminal.runActiveFile') {
+      return ctx.onRunActive();
+    } else if (id === 'brcode.renameFile' || id === 'brcode.copyFile' || id === 'brcode.deleteFile') {
+      ctx.fileAction(id === 'brcode.renameFile' ? 'rename' : id === 'brcode.copyFile' ? 'copy' : 'delete');
+    } else if (id === 'brcode.statusBarItems') {
+      ctx.openStatusItems();
+    } else if (id === 'brcode.openLicenses') {
+      ctx.openLicenses();
     }
   };
   dispatchRef.current = dispatchCommand;

@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-import {Dimensions, ScrollView, StyleSheet, Text} from 'react-native';
+import {Dimensions, StyleSheet} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import ReactTestRenderer from 'react-test-renderer';
 import {useExtensionPrompts} from '../../host/quickInput';
@@ -30,31 +30,6 @@ const style = (tree: ReactTestRenderer.ReactTestRenderer, label: string) =>
 
 const noop = jest.fn();
 const CAP = Dimensions.get('window').height * 0.7;
-const GROUPS = {
-  FILE: ['Rename', 'Copy', 'Delete'],
-  SEARCH: ['Replace', 'Search in Files', 'Go to Line'],
-  APP: ['Settings', 'Status Bar Items', 'Close folder'],
-};
-const TILES = ['Save', 'New file', 'Find', 'Go to File'];
-const menu = (actions: Record<string, () => void> = {}, onClose = noop) => (
-  <WorkbenchMenu
-    visible
-    onClose={onClose}
-    onSave={actions.Save ?? noop}
-    onNewFile={actions['New file'] ?? noop}
-    onRename={actions.Rename ?? noop}
-    onCopy={actions.Copy ?? noop}
-    onDelete={actions.Delete ?? noop}
-    onFind={actions.Find ?? noop}
-    onReplace={actions.Replace ?? noop}
-    onSearchInFiles={actions['Search in Files'] ?? noop}
-    onGoToFile={actions['Go to File'] ?? noop}
-    onSettings={actions.Settings ?? noop}
-    onStatusItems={actions['Status Bar Items'] ?? noop}
-    onGoToLine={actions['Go to Line'] ?? noop}
-    onCloseFolder={actions['Close folder'] ?? noop}
-  />
-);
 const palette = () => <Palette visible query="" onQuery={noop} onClose={noop} onRun={noop} />;
 const pick = () => {
   ReactTestRenderer.act(() =>
@@ -75,14 +50,6 @@ describe('agent mode hangs the overlay from the bottom edge', () => {
     mockMode = 'agent';
   });
 
-  test('menu is a scrollable sheet capped at 70% of the window', () => {
-    const tree = render(menu());
-    expect(style(tree, 'Dismiss menu')).toMatchObject({flex: 1, justifyContent: 'flex-end', padding: 0});
-    expect(tree.root.findAllByType(ScrollView)).toHaveLength(1);
-    expect(style(tree, 'Menu')).toMatchObject({maxHeight: CAP, borderBottomLeftRadius: 0});
-    expect(style(tree, 'Menu').height).toBeUndefined();
-  });
-
   test('palette card sits at the bottom and is capped', () => {
     const tree = render(palette());
     expect(style(tree, 'Dismiss command palette')).toMatchObject({justifyContent: 'flex-end', padding: 0});
@@ -101,13 +68,6 @@ describe('code mode keeps today layout', () => {
     mockMode = 'code';
   });
 
-  test('menu stays a top-right popup', () => {
-    const tree = render(menu());
-    expect(style(tree, 'Dismiss menu')).toMatchObject({justifyContent: 'flex-start', alignItems: 'flex-end', paddingTop: 48});
-    expect(tree.root.findAllByType(ScrollView)).toHaveLength(1);
-    expect(style(tree, 'Menu').maxHeight).toBe(CAP);
-  });
-
   test('palette stays a top card', () => {
     const tree = render(palette());
     expect(style(tree, 'Dismiss command palette')).toMatchObject({justifyContent: 'flex-start', padding: 16});
@@ -121,41 +81,51 @@ describe('code mode keeps today layout', () => {
   });
 });
 
-describe('menu content', () => {
-  beforeEach(() => {
-    mockMode = 'agent';
+describe('title bar menu tray', () => {
+  const run = jest.fn();
+  const anchor = {x: 300, y: 10, width: 36, height: 44};
+  const menu = (has: (id: string) => boolean = () => true, onClose = noop) => (
+    <WorkbenchMenu
+      anchor={anchor}
+      onClose={onClose}
+      commands={{has, run, checked: id => (id === 'editor.action.toggleWordWrap' ? true : undefined), enabled: () => true}}
+    />
+  );
+  const press = (tree: ReactTestRenderer.ReactTestRenderer, label: string) =>
+    ReactTestRenderer.act(() => tree.root.findByProps({accessibilityLabel: label}).props.onPress());
+
+  beforeEach(() => jest.clearAllMocks());
+
+  test.each(['agent', 'code'])('in %s mode it hangs under the button, right-aligned, not from the screen bottom', mode => {
+    mockMode = mode;
+    const tree = render(menu());
+    expect(style(tree, 'Menu')).toMatchObject({position: 'absolute', top: 54, left: 336 - 260});
   });
 
-  test.each(TILES)('tile %s fires its action and closes the menu', label => {
-    const action = jest.fn();
+  test('lists the VS Code menu bar menus in order, folded', () => {
+    const tree = render(menu());
+    const heads = tree.root.findAll(n => typeof n.type === 'string' && typeof n.props.testID === 'string' && n.props.testID.startsWith('menubar-'));
+    expect(heads.map(n => n.props.accessibilityLabel)).toEqual(['File', 'Edit', 'Selection', 'View', 'Go', 'Run', 'Terminal', 'Help']);
+    expect(tree.root.findAll(n => n.props.accessibilityLabel === 'Word Wrap')).toHaveLength(0);
+  });
+
+  test('a menu unfolds its rows; a row runs its command id and closes the tray', () => {
     const onClose = jest.fn();
-    const tree = render(menu({[label]: action}, onClose));
-    ReactTestRenderer.act(() => tree.root.findByProps({accessibilityLabel: label}).props.onPress());
-    expect(action).toHaveBeenCalledTimes(1);
+    const tree = render(menu(undefined, onClose));
+    press(tree, 'View');
+    expect(tree.root.findByProps({accessibilityLabel: 'View'}).props.accessibilityState).toEqual({expanded: true});
+    expect(tree.root.findByProps({accessibilityLabel: 'Word Wrap'}).props.accessibilityState).toMatchObject({checked: true});
+    press(tree, 'Zoom In');
+    expect(run).toHaveBeenCalledWith('workbench.action.zoomIn');
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  test('tiles are at least 64 dp tall', () => {
-    const tree = render(menu());
-    TILES.forEach(label => expect(style(tree, label).minHeight).toBeGreaterThanOrEqual(64));
-  });
-
-  test.each(Object.entries(GROUPS).flatMap(([title, rows]) => rows.map(row => [title, row])))(
-    'group %s row %s fires its action',
-    (_title, label) => {
-      const action = jest.fn();
-      const tree = render(menu({[label]: action}));
-      ReactTestRenderer.act(() => tree.root.findByProps({accessibilityLabel: label}).props.onPress());
-      expect(action).toHaveBeenCalledTimes(1);
-    },
-  );
-
-  test('groups render their headers and rows', () => {
-    const tree = render(menu());
-    const texts = tree.root.findAllByType(Text).map(t => t.props.children);
-    Object.entries(GROUPS).forEach(([title, rows]) => {
-      expect(texts).toContain(title);
-      rows.forEach(label => expect(style(tree, label).minHeight).toBeGreaterThanOrEqual(44));
-    });
+  test('commands BRcode lacks are left out, and so are menus they empty', () => {
+    const tree = render(menu(id => id === 'workbench.action.files.save'));
+    const heads = tree.root.findAll(n => typeof n.type === 'string' && typeof n.props.testID === 'string' && n.props.testID.startsWith('menubar-'));
+    expect(heads.map(n => n.props.accessibilityLabel)).toEqual(['File']);
+    press(tree, 'File');
+    expect(tree.root.findAll(n => typeof n.type === 'string' && n.props.accessibilityLabel === 'Save')).toHaveLength(1);
+    expect(tree.root.findAll(n => n.props.accessibilityLabel === 'Close Editor')).toHaveLength(0);
   });
 });
