@@ -10,8 +10,8 @@ export const SWIPE_DISTANCE = 40;
 export const CLAIM_DISTANCE = 10;
 export const EDGE_STRIP_WIDTH = 16;
 export const HANDLE_TOUCH_WIDTH = 44;
-/** How far the handle's hit area reaches inside the panel; the rest lies over the scrim. */
-export const HANDLE_INSIDE = 8;
+/** How far the handle's hit area reaches inside the panel; 0 keeps it entirely over the scrim. */
+export const HANDLE_INSIDE = 0;
 export const DRAWER_STEP_FRACTION = 0.05;
 export const DRAWER_MIN_FRACTION = 0.6;
 export const DRAWER_MAX_FRACTION = 0.92;

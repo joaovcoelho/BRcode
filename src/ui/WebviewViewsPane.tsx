@@ -15,9 +15,11 @@ import {
 } from '../host/extWebviews';
 import {listTreeViews, subscribeTreeViews} from '../host/extTreeViews';
 import {
+  describeExtHostStatus,
   getExtHostStatus,
   isWorkspaceTrusted,
   onExtHostReady,
+  onExtHostStatus,
   RESTART_EXT_HOST_COMMAND_ID,
   setWorkspaceTrust,
 } from '../host/extHost';
@@ -128,29 +130,29 @@ export function OpenViewContent({view, onClose}: {view: ViewRow; onClose: () => 
   return handle ? <ExtHostWebView handle={handle} /> : null;
 }
 
-const isExtHostStarting = () => getExtHostStatus().state === 'starting';
-
 /** The Agent drawer: every view an extension offers. Tapping one opens it as an editor tab. */
 export function WebviewViewsPane({onOpen, onShowExtensions}: {onOpen: (view: ViewRow) => void; onShowExtensions: () => void}) {
   const [providers, setProviders] = useState(readRows);
-  const [starting, setStarting] = useState(isExtHostStarting);
+  const [hostStatus, setHostStatus] = useState(getExtHostStatus);
   const [trusted, setTrusted] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const refresh = () => {
       setProviders(readRows());
-      setStarting(isExtHostStarting());
+      setHostStatus(getExtHostStatus());
     };
     const offWebviews = subscribeExtWebviews(refresh);
     const offExtensions = subscribeExtensions(refresh);
     const offTrees = subscribeTreeViews(refresh);
     const offReady = onExtHostReady(refresh);
+    const offStatus = onExtHostStatus(setHostStatus);
     return () => {
       offWebviews();
       offExtensions();
       offTrees();
       offReady();
+      offStatus();
     };
   }, []);
 
@@ -182,9 +184,13 @@ export function WebviewViewsPane({onOpen, onShowExtensions}: {onOpen: (view: Vie
     return (
       <View>
         {note}
-        {starting ? (
+        {hostStatus.state === 'starting' ? (
           <Text testID="webview-starting" style={[styles.text, styles.row]}>
             Starting extensions...
+          </Text>
+        ) : hostStatus.state === 'crashed' ? (
+          <Text testID="webview-crashed" style={[styles.text, styles.row]}>
+            {describeExtHostStatus(hostStatus)}
           </Text>
         ) : (
           <View testID="webview-empty">

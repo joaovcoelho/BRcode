@@ -12,6 +12,7 @@ import {
   DRAWER_MAX_FRACTION,
   DRAWER_MIN_FRACTION,
   EDGE_STRIP_WIDTH,
+  HANDLE_INSIDE,
   HANDLE_TOUCH_WIDTH,
   rememberDrawerWidth,
   stepDrawerWidth,
@@ -90,6 +91,13 @@ describe('Drawer resize handle', () => {
     expect(StyleSheet.flatten(handle(tree).props.style).width).toBe(44);
     const line = handle(tree).findAll(n => typeof n.type === 'string' && StyleSheet.flatten(n.props.style)?.width === 2);
     expect(line.length).toBeGreaterThan(0);
+  });
+
+  test('the hit area starts at the panel edge and never covers panel content', () => {
+    const tree = drawer();
+    expect(HANDLE_INSIDE).toBe(0);
+    const panel = StyleSheet.flatten(panelWidth(tree).props.style).width;
+    expect(StyleSheet.flatten(handle(tree).props.style).left).toBe(panel);
   });
 
   test('increment and decrement actions resize and clamp to 60-92%', () => {

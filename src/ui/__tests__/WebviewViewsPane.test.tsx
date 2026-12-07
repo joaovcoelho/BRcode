@@ -28,6 +28,8 @@ jest.mock('../../host/extHost', () => ({
   setWorkspaceTrust: jest.fn(async () => ({})),
   getExtHostStatus: jest.fn(() => ({state: 'ready'})),
   onExtHostReady: jest.fn(() => () => {}),
+  onExtHostStatus: jest.fn(() => () => {}),
+  describeExtHostStatus: jest.fn((s: {state: string; lastError?: string}) => `Extension host ${s.state}: ${s.lastError}`),
 }));
 jest.mock('../../host/extensions', () => ({
   contributedViews: jest.fn(() => []),
@@ -41,7 +43,7 @@ import {handleTreeViewEvent, resetTreeViews} from '../../host/extTreeViews';
 import {getExtWebview, handleWebviewEvent, resetExtWebviews} from '../../host/extWebviews';
 import {OpenViewContent, RestartExtHostAction, WebviewViewsPane, type ViewRow} from '../WebviewViewsPane';
 
-const {getExtHostStatus, invokeMainThread, isWorkspaceTrusted, onExtHostReady, setWorkspaceTrust} =
+const {getExtHostStatus, invokeMainThread, isWorkspaceTrusted, onExtHostReady, onExtHostStatus, setWorkspaceTrust} =
   jest.requireMock('../../host/extHost');
 const {executeCommand} = jest.requireMock('../../host/commands');
 const {contributedViews} = jest.requireMock('../../host/extensions');
@@ -87,6 +89,7 @@ beforeEach(() => {
   getPublishedIdentity.mockReturnValue(null);
   getExtHostStatus.mockReturnValue({state: 'ready'});
   onExtHostReady.mockReturnValue(() => {});
+  onExtHostStatus.mockReturnValue(() => {});
 });
 
 test('shows the empty text with no providers', async () => {
@@ -123,6 +126,40 @@ describe('empty Agent list', () => {
     });
     expect(find('webview-starting')).toHaveLength(0);
     expect(JSON.stringify(root.toJSON())).toContain('No agent extensions installed');
+  });
+
+  function captureStatus() {
+    const listener: {fn: (s: {state: string; lastError?: string}) => void} = {fn: () => {}};
+    onExtHostStatus.mockImplementation((fn: typeof listener.fn) => {
+      listener.fn = fn;
+      return () => {};
+    });
+    return listener;
+  }
+
+  test('starting -> crashed swaps the starting text for the crash text', async () => {
+    getExtHostStatus.mockReturnValue({state: 'starting'});
+    const listener = captureStatus();
+    await render();
+    expect(find('webview-starting').length).toBeGreaterThan(0);
+    await ReactTestRenderer.act(async () => {
+      listener.fn({state: 'crashed', lastError: 'exited (1)'});
+    });
+    expect(find('webview-starting')).toHaveLength(0);
+    expect(find('webview-empty')).toHaveLength(0);
+    expect(JSON.stringify(root.toJSON())).toContain('Extension host crashed: exited (1)');
+  });
+
+  test('starting -> ready via the status listener shows the empty state', async () => {
+    getExtHostStatus.mockReturnValue({state: 'starting'});
+    const listener = captureStatus();
+    await render();
+    await ReactTestRenderer.act(async () => {
+      listener.fn({state: 'ready'});
+    });
+    expect(find('webview-starting')).toHaveLength(0);
+    expect(find('webview-crashed')).toHaveLength(0);
+    expect(find('webview-empty').length).toBeGreaterThan(0);
   });
 
   test('a listed view hides the empty state even while the host starts', async () => {

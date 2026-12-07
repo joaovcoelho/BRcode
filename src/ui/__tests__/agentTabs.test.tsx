@@ -205,13 +205,13 @@ describe('title bar Run button', () => {
   const run = jest.fn();
   const startDebugging = jest.fn();
   const runAndDebug = jest.fn();
-  const bar = () =>
+  const bar = (debugStopped = false) =>
     render(
       <TitleBar
         tokens={chromeTokens()}
         workspaceName="ws"
         openFile={null}
-        debugStopped={false}
+        debugStopped={debugStopped}
         onFiles={noop}
         onPalette={noop}
         onRun={run}
@@ -245,6 +245,14 @@ describe('title bar Run button', () => {
     expect(run).not.toHaveBeenCalled();
     ReactTestRenderer.act(() => tree.root.findByProps({accessibilityLabel: 'Start Debugging'}).props.onPress());
     expect(startDebugging).toHaveBeenCalledTimes(1);
+  });
+
+  test('the "Run menu" arrow is hidden while debug controls show; long press still opens the menu', () => {
+    const tree = bar(true);
+    expect(tree.root.findAll(n => n.props.testID === 'run-menu')).toHaveLength(0);
+    expect(labels(tree)).toEqual(expect.arrayContaining(['Continue', 'Stop']));
+    ReactTestRenderer.act(() => runButton(tree).props.onLongPress());
+    expect(labels(tree)).toContain('Run and Debug');
   });
 
   test('the Run button has a longpress accessibility action that opens the menu', () => {

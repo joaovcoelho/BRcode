@@ -93,6 +93,6 @@ const styles = StyleSheet.create({
   body: {flex: 1, flexDirection: 'row'},
   panel: {flexDirection: 'row', zIndex: 1},
   scrim: {flex: 1, backgroundColor: '#0008'},
-  handle: {position: 'absolute', top: 0, bottom: 0, width: HANDLE_TOUCH_WIDTH, zIndex: 2, paddingLeft: HANDLE_INSIDE - 1},
+  handle: {position: 'absolute', top: 0, bottom: 0, width: HANDLE_TOUCH_WIDTH, zIndex: 2},
   handleLine: {width: 2, flex: 1, backgroundColor: '#5a5a5a'},
 });

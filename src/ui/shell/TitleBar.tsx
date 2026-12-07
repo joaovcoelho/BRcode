@@ -65,14 +65,16 @@ export function TitleBar({
         onAccessibilityAction={() => setRunMenuOpen(true)}>
         <Icon name="play" />
       </Pressable>
-      <Pressable
-        testID="run-menu"
-        onPress={() => setRunMenuOpen(true)}
-        style={shared.iconBtn}
-        accessibilityRole="button"
-        accessibilityLabel="Run menu">
-        <Icon name="chevron-down" />
-      </Pressable>
+      {debugStopped ? null : (
+        <Pressable
+          testID="run-menu"
+          onPress={() => setRunMenuOpen(true)}
+          style={shared.iconBtn}
+          accessibilityRole="button"
+          accessibilityLabel="Run menu">
+          <Icon name="chevron-down" />
+        </Pressable>
+      )}
       {debugStopped ? (
         <>
           <Pressable onPress={onContinueDebug} style={shared.iconBtn} accessibilityLabel="Continue">

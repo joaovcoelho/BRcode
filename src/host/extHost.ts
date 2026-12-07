@@ -79,6 +79,10 @@ export function onExtHostReady(fn: () => void): () => void {
   return () => readyListeners.delete(fn);
 }
 
+export function onExtHostStatus(fn: (status: ExtHostStatusDTO) => void): () => void {
+  return getServices().get(IExtHostService).onStatus(fn);
+}
+
 export async function startExtHost(dto?: Partial<ExtHostStartDTO>): Promise<ExtHostStatusDTO> {
   let disabled = dto?.disabledExtensionIds;
   if (!disabled) {
