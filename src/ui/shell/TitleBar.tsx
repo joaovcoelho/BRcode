@@ -55,8 +55,23 @@ export function TitleBar({
       <Pressable onPress={onPalette} style={shared.iconBtn} accessibilityLabel="Command palette">
         <Icon name="keyboard" />
       </Pressable>
-      <Pressable testID="run-active" onPress={onRun} onLongPress={() => setRunMenuOpen(true)} style={shared.iconBtn} accessibilityLabel="Run">
+      <Pressable
+        testID="run-active"
+        onPress={onRun}
+        onLongPress={() => setRunMenuOpen(true)}
+        style={shared.iconBtn}
+        accessibilityLabel="Run"
+        accessibilityActions={[{name: 'longpress', label: 'Run menu'}]}
+        onAccessibilityAction={() => setRunMenuOpen(true)}>
         <Icon name="play" />
+      </Pressable>
+      <Pressable
+        testID="run-menu"
+        onPress={() => setRunMenuOpen(true)}
+        style={shared.iconBtn}
+        accessibilityRole="button"
+        accessibilityLabel="Run menu">
+        <Icon name="chevron-down" />
       </Pressable>
       {debugStopped ? (
         <>

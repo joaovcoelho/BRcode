@@ -7,23 +7,26 @@
 import {useRef, useState, type ReactNode} from 'react';
 import {PanResponder, Pressable, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {
+  HANDLE_INSIDE,
   HANDLE_TOUCH_WIDTH,
   claimsHorizontal,
   clampDrawerWidth,
   closesDrawer,
   rememberDrawerWidth,
   sessionDrawerWidth,
+  stepDrawerWidth,
 } from './drawerGestures';
 
 /**
  * Portrait sidebar drawer. Not a Modal: it overlays its parent (title bar down to the status
  * bar), so the activity bar below stays tappable and the root's safe-area padding applies (R10).
  * Hardware Back is handled by EditorShell's BackHandler (`backTarget` → 'drawer').
- * A left swipe closes it; the handle on its right edge resizes it for the rest of the session.
+ * A left swipe closes it; the handle on its right edge only resizes it, for the rest of the session.
  */
 export function Drawer(props: {open: boolean; onClose: () => void; children: ReactNode}) {
   const windowWidth = useWindowDimensions().width;
   const [dragWidth, setDragWidth] = useState<number | null>(null);
+  const [, bump] = useState(0);
   const width = dragWidth ?? sessionDrawerWidth(windowWidth);
   const live = useRef({onClose: props.onClose, width, windowWidth});
   live.current = {onClose: props.onClose, width, windowWidth};
@@ -56,30 +59,40 @@ export function Drawer(props: {open: boolean; onClose: () => void; children: Rea
     }),
   ).current;
 
+  const step = (direction: 1 | -1) => {
+    rememberDrawerWidth(stepDrawerWidth(live.current.width, direction, live.current.windowWidth), live.current.windowWidth);
+    bump(n => n + 1);
+  };
+
   if (!props.open) {
     return null;
   }
   return (
-    <View style={styles.overlay} {...closer.panHandlers}>
-      <View style={[styles.panel, {width}]}>
-        {props.children}
-        <View
-          style={styles.handle}
-          accessibilityLabel="Resize sidebar"
-          accessibilityRole="adjustable"
-          {...resizer.panHandlers}>
-          <View style={styles.handleLine} />
-        </View>
+    <View style={styles.overlay}>
+      <View style={styles.body} {...closer.panHandlers}>
+        <View style={[styles.panel, {width}]}>{props.children}</View>
+        <Pressable style={styles.scrim} onPress={props.onClose} accessibilityRole="button" accessibilityLabel="Dismiss sidebar" />
       </View>
-      <Pressable style={styles.scrim} onPress={props.onClose} accessibilityRole="button" accessibilityLabel="Dismiss sidebar" />
+      {/* Not inside the closing responder: a drag from the handle can only resize. */}
+      <View
+        style={[styles.handle, {left: width - HANDLE_INSIDE}]}
+        accessibilityLabel="Resize sidebar"
+        accessibilityRole="adjustable"
+        accessibilityValue={{text: `${Math.round((width / windowWidth) * 100)}%`}}
+        accessibilityActions={[{name: 'increment'}, {name: 'decrement'}]}
+        onAccessibilityAction={e => step(e.nativeEvent.actionName === 'increment' ? 1 : -1)}
+        {...resizer.panHandlers}>
+        <View style={styles.handleLine} />
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  overlay: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, flexDirection: 'row', zIndex: 10, elevation: 10},
+  overlay: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 10, elevation: 10},
+  body: {flex: 1, flexDirection: 'row'},
   panel: {flexDirection: 'row', zIndex: 1},
   scrim: {flex: 1, backgroundColor: '#0008'},
-  handle: {position: 'absolute', top: 0, bottom: 0, right: -HANDLE_TOUCH_WIDTH, width: HANDLE_TOUCH_WIDTH},
+  handle: {position: 'absolute', top: 0, bottom: 0, width: HANDLE_TOUCH_WIDTH, zIndex: 2, paddingLeft: HANDLE_INSIDE - 1},
   handleLine: {width: 2, flex: 1, backgroundColor: '#5a5a5a'},
 });

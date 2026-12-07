@@ -26,6 +26,8 @@ jest.mock('../../host/extHost', () => ({
   invokeMainThread: jest.fn(async () => null),
   isWorkspaceTrusted: jest.fn(() => true),
   setWorkspaceTrust: jest.fn(async () => ({})),
+  getExtHostStatus: jest.fn(() => ({state: 'ready'})),
+  onExtHostReady: jest.fn(() => () => {}),
 }));
 jest.mock('../../host/extensions', () => ({
   contributedViews: jest.fn(() => []),
@@ -39,7 +41,8 @@ import {handleTreeViewEvent, resetTreeViews} from '../../host/extTreeViews';
 import {getExtWebview, handleWebviewEvent, resetExtWebviews} from '../../host/extWebviews';
 import {OpenViewContent, RestartExtHostAction, WebviewViewsPane, type ViewRow} from '../WebviewViewsPane';
 
-const {invokeMainThread, isWorkspaceTrusted, setWorkspaceTrust} = jest.requireMock('../../host/extHost');
+const {getExtHostStatus, invokeMainThread, isWorkspaceTrusted, onExtHostReady, setWorkspaceTrust} =
+  jest.requireMock('../../host/extHost');
 const {executeCommand} = jest.requireMock('../../host/commands');
 const {contributedViews} = jest.requireMock('../../host/extensions');
 const {getPublishedIdentity} = jest.requireMock('../../core/workspace');
@@ -48,12 +51,13 @@ const PROVIDER = {type: 'webviewViewProvider', viewType: 'x.view', extensionId: 
 let root: ReactTestRenderer.ReactTestRenderer;
 
 const onOpen = jest.fn();
+const onShowExtensions = jest.fn();
 const onClose = jest.fn();
 const WEBVIEW_ROW: ViewRow = {viewType: 'x.view', extensionId: 'pub.ext', title: 'X View'};
 
 async function render() {
   await ReactTestRenderer.act(() => {
-    root = ReactTestRenderer.create(<WebviewViewsPane onOpen={onOpen} />);
+    root = ReactTestRenderer.create(<WebviewViewsPane onOpen={onOpen} onShowExtensions={onShowExtensions} />);
   });
 }
 
@@ -81,11 +85,54 @@ beforeEach(() => {
   contributedViews.mockReturnValue([]);
   isWorkspaceTrusted.mockReturnValue(true);
   getPublishedIdentity.mockReturnValue(null);
+  getExtHostStatus.mockReturnValue({state: 'ready'});
+  onExtHostReady.mockReturnValue(() => {});
 });
 
 test('shows the empty text with no providers', async () => {
   await render();
   expect(find('webview-empty').length).toBeGreaterThan(0);
+});
+
+describe('empty Agent list', () => {
+  test('names the missing extensions and Open Extensions switches to the extensions activity', async () => {
+    await render();
+    expect(JSON.stringify(root.toJSON())).toContain('No agent extensions installed');
+    expect(find('webview-starting')).toHaveLength(0);
+    const button = root.root.findByProps({accessibilityLabel: 'Open Extensions'});
+    expect(StyleSheet.flatten(button.props.style).minHeight).toBeGreaterThanOrEqual(44);
+    await ReactTestRenderer.act(async () => {
+      button.props.onPress();
+    });
+    expect(onShowExtensions).toHaveBeenCalledTimes(1);
+  });
+
+  test('shows "Starting extensions..." while the host starts and swaps when it is ready', async () => {
+    getExtHostStatus.mockReturnValue({state: 'starting'});
+    let ready = () => {};
+    onExtHostReady.mockImplementation((fn: () => void) => {
+      ready = fn;
+      return () => {};
+    });
+    await render();
+    expect(JSON.stringify(root.toJSON())).toContain('Starting extensions...');
+    expect(JSON.stringify(root.toJSON())).not.toContain('No agent extensions installed');
+    getExtHostStatus.mockReturnValue({state: 'ready'});
+    await ReactTestRenderer.act(async () => {
+      ready();
+    });
+    expect(find('webview-starting')).toHaveLength(0);
+    expect(JSON.stringify(root.toJSON())).toContain('No agent extensions installed');
+  });
+
+  test('a listed view hides the empty state even while the host starts', async () => {
+    getExtHostStatus.mockReturnValue({state: 'starting'});
+    contributedViews.mockReturnValue([{id: 'm.view', name: 'Manifest View', type: 'webview', extensionId: 'pub.man'}]);
+    await render();
+    expect(find('webview-starting')).toHaveLength(0);
+    expect(find('webview-empty')).toHaveLength(0);
+    expect(find('webview-provider-m.view').length).toBeGreaterThan(0);
+  });
 });
 
 test('lists a provider sent by the sidecar', async () => {

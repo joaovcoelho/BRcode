@@ -14,7 +14,13 @@ import {
   subscribeExtWebviews,
 } from '../host/extWebviews';
 import {listTreeViews, subscribeTreeViews} from '../host/extTreeViews';
-import {isWorkspaceTrusted, RESTART_EXT_HOST_COMMAND_ID, setWorkspaceTrust} from '../host/extHost';
+import {
+  getExtHostStatus,
+  isWorkspaceTrusted,
+  onExtHostReady,
+  RESTART_EXT_HOST_COMMAND_ID,
+  setWorkspaceTrust,
+} from '../host/extHost';
 import {executeCommand} from '../host/commands';
 import {contributedViews, subscribeExtensions} from '../host/extensions';
 import {getPublishedIdentity} from '../core/workspace';
@@ -122,21 +128,29 @@ export function OpenViewContent({view, onClose}: {view: ViewRow; onClose: () => 
   return handle ? <ExtHostWebView handle={handle} /> : null;
 }
 
+const isExtHostStarting = () => getExtHostStatus().state === 'starting';
+
 /** The Agent drawer: every view an extension offers. Tapping one opens it as an editor tab. */
-export function WebviewViewsPane({onOpen}: {onOpen: (view: ViewRow) => void}) {
+export function WebviewViewsPane({onOpen, onShowExtensions}: {onOpen: (view: ViewRow) => void; onShowExtensions: () => void}) {
   const [providers, setProviders] = useState(readRows);
+  const [starting, setStarting] = useState(isExtHostStarting);
   const [trusted, setTrusted] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const refresh = () => setProviders(readRows());
+    const refresh = () => {
+      setProviders(readRows());
+      setStarting(isExtHostStarting());
+    };
     const offWebviews = subscribeExtWebviews(refresh);
     const offExtensions = subscribeExtensions(refresh);
     const offTrees = subscribeTreeViews(refresh);
+    const offReady = onExtHostReady(refresh);
     return () => {
       offWebviews();
       offExtensions();
       offTrees();
+      offReady();
     };
   }, []);
 
@@ -168,9 +182,23 @@ export function WebviewViewsPane({onOpen}: {onOpen: (view: ViewRow) => void}) {
     return (
       <View>
         {note}
-        <Text testID="webview-empty" style={[styles.text, styles.row]}>
-          No extension views. Install an extension that contributes a view.
-        </Text>
+        {starting ? (
+          <Text testID="webview-starting" style={[styles.text, styles.row]}>
+            Starting extensions...
+          </Text>
+        ) : (
+          <View testID="webview-empty">
+            <Text style={[styles.text, styles.row]}>No agent extensions installed</Text>
+            <Pressable
+              testID="webview-open-extensions"
+              accessibilityRole="button"
+              accessibilityLabel="Open Extensions"
+              style={[styles.trust, styles.emptyAction]}
+              onPress={onShowExtensions}>
+              <Text style={styles.text}>Open Extensions</Text>
+            </Pressable>
+          </View>
+        )}
       </View>
     );
   }
@@ -204,6 +232,7 @@ const styles = StyleSheet.create({
   text: {color: '#cccccc', fontSize: 13},
   muted: {color: '#8b949e', fontSize: 13},
   note: {margin: 12, padding: 12, gap: 8, borderWidth: 1, borderColor: '#3c3c3c', borderRadius: 4},
+  emptyAction: {marginHorizontal: 12},
   trust: {
     minHeight: 44,
     justifyContent: 'center',

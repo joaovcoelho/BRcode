@@ -79,6 +79,14 @@ describe('open view list', () => {
     expect(again.activeId).toBe('chat.view');
   });
 
+  test('tapping a view that is open while another view tab is active focuses the tapped tab', () => {
+    const both = openViewIn(openViewIn(NO_OPEN_VIEWS, CHAT), TREE);
+    expect(both.activeId).toBe('tree.view');
+    const refocused = openViewIn(both, CHAT);
+    expect(refocused.views).toBe(both.views);
+    expect(refocused.activeId).toBe('chat.view');
+  });
+
   test('closing a view tab removes it and deactivates it only if it was active', () => {
     const both = openViewIn(openViewIn(NO_OPEN_VIEWS, CHAT), TREE);
     expect(closeViewIn(both, 'tree.view')).toEqual({views: [CHAT], activeId: null});
@@ -224,6 +232,26 @@ describe('title bar Run button', () => {
     ReactTestRenderer.act(() => runButton(tree).props.onPress());
     expect(run).toHaveBeenCalledTimes(1);
     expect(labels(tree)).not.toContain('Run File');
+  });
+
+  test('a 44 dp "Run menu" arrow next to Run opens the same menu and runs nothing', () => {
+    const tree = bar();
+    const arrow = tree.root.findByProps({testID: 'run-menu'});
+    expect(arrow.props.accessibilityLabel).toBe('Run menu');
+    expect(StyleSheet.flatten(arrow.props.style)).toMatchObject({minWidth: 44, minHeight: 44});
+    expect(tree.root.findAll(n => n.props.name === 'chevron-down').length).toBeGreaterThan(0);
+    ReactTestRenderer.act(() => arrow.props.onPress());
+    expect(labels(tree)).toEqual(expect.arrayContaining(['Run File', 'Start Debugging', 'Run and Debug']));
+    expect(run).not.toHaveBeenCalled();
+    ReactTestRenderer.act(() => tree.root.findByProps({accessibilityLabel: 'Start Debugging'}).props.onPress());
+    expect(startDebugging).toHaveBeenCalledTimes(1);
+  });
+
+  test('the Run button has a longpress accessibility action that opens the menu', () => {
+    const tree = bar();
+    expect(runButton(tree).props.accessibilityActions).toEqual([{name: 'longpress', label: 'Run menu'}]);
+    ReactTestRenderer.act(() => runButton(tree).props.onAccessibilityAction({nativeEvent: {actionName: 'longpress'}}));
+    expect(labels(tree)).toContain('Run and Debug');
   });
 
   test('long press shows Run File, Start Debugging and Run and Debug, each wired', () => {
