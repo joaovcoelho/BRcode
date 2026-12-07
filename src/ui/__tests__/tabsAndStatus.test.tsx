@@ -165,10 +165,10 @@ describe('tab menu', () => {
     );
   });
 
-  test('the menu sits under the tab at the touch x', () => {
+  test('the menu tray opens under the tab, inside the screen', () => {
     const tree = render(area());
     longPress(tree, 0);
-    expect(StyleSheet.flatten(tree.root.findByProps({accessibilityLabel: 'Tab menu'}).props.style)).toMatchObject({left: 60, top: 76});
+    expect(StyleSheet.flatten(tree.root.findByProps({accessibilityLabel: 'Tab menu'}).props.style)).toMatchObject({left: 8, top: 76});
   });
 
   test('the menu acts on the pressed tab, not the active one', () => {
@@ -310,8 +310,8 @@ describe('tab menu', () => {
   test('a Keep Open tab shows the row checked', () => {
     const tree = render(area({pinned: {[A.uri]: true}}));
     longPress(tree, 0);
-    expect(tree.root.findByProps({accessibilityLabel: 'Keep Open'}).props.accessibilityState).toEqual({checked: true});
-    expect(tree.root.findByProps({accessibilityLabel: 'Close Others'}).props.accessibilityState).toBeUndefined();
+    expect(tree.root.findByProps({accessibilityLabel: 'Keep Open'}).props.accessibilityState).toEqual({disabled: false, checked: true});
+    expect(tree.root.findByProps({accessibilityLabel: 'Close Others'}).props.accessibilityState).toEqual({disabled: false});
   });
 
   test('view and diff tabs show only Close', () => {

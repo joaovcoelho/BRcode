@@ -7,7 +7,6 @@
 import type {WorkspaceIdentity} from '../../core/workspace';
 import type {FileEntryDTO} from '../../host/files';
 import {parseHidden, withHidden} from '../../services/statusEntries';
-import {MENU_WIDTH, menuHeight, placeMenu} from '../shell/menuPlacement';
 import {middleEllipsis, parentFolderName, tabLabels} from '../shell/tabLabels';
 import {closeAfterConfirm, copyTabPath, revealAncestors} from '../shell/tabActions';
 import {dirtyNamesAmong, discardMessage, tabKind, tabMenuItems, tabsToClose} from '../shell/tabMenu';
@@ -237,32 +236,6 @@ describe('Reveal in Explorer', () => {
   test('a file in the middle of the path stops the walk', async () => {
     const out = await revealAncestors([file('src')], ['src', 'x.ts'], listDir);
     expect(out).toEqual({dirs: [], target: null});
-  });
-});
-
-describe('popup placement', () => {
-  const screen = {width: 400, height: 800};
-  const size = {width: MENU_WIDTH, height: menuHeight(6)};
-
-  test('opens under the pressed element at the touch x', () => {
-    expect(placeMenu({x: 100, top: 40, bottom: 76}, size, screen)).toEqual({left: 100, top: 76});
-  });
-
-  test('flips above the element when the bottom would leave the screen', () => {
-    const pos = placeMenu({x: 100, top: 776, bottom: 800}, size, screen);
-    expect(pos.top).toBe(776 - size.height);
-    expect(pos.top + size.height).toBeLessThanOrEqual(776);
-  });
-
-  test('keeps inside the screen at the right and left edges', () => {
-    expect(placeMenu({x: 390, top: 40, bottom: 76}, size, screen).left).toBe(400 - MENU_WIDTH - 8);
-    expect(placeMenu({x: -20, top: 40, bottom: 76}, size, screen).left).toBe(8);
-  });
-
-  test('a menu taller than the room above is pulled back onto the screen', () => {
-    const pos = placeMenu({x: 0, top: 100, bottom: 700}, {width: MENU_WIDTH, height: 780}, screen);
-    expect(pos.top).toBeGreaterThanOrEqual(8);
-    expect(pos.top + 780).toBeLessThanOrEqual(800);
   });
 });
 

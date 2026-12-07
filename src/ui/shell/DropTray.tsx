@@ -102,6 +102,46 @@ export function DropTray({
 
 export const TRAY_WIDTH = 260;
 
+export type MenuItem = {label: string; onPress: () => void; checked?: boolean};
+
+/** A long-press menu: `open(element, items)` measures the element; items may come in groups. */
+export function useActionTray() {
+  const tray = useTrayAnchor();
+  const [groups, setGroups] = useState<MenuItem[][]>([]);
+  const open = (target: Measurable, items: MenuItem[] | MenuItem[][]) => {
+    setGroups(Array.isArray(items[0]) ? (items as MenuItem[][]) : [items as MenuItem[]]);
+    tray.open(target);
+  };
+  return {anchor: tray.anchor, groups, open, close: tray.close};
+}
+
+/** The tray of a long-press menu: groups split by lines; a row closes the tray, then runs. */
+export function ActionTray({tray, label}: {tray: ReturnType<typeof useActionTray>; label: string}) {
+  if (!tray.anchor) {
+    return null;
+  }
+  return (
+    <DropTray anchor={tray.anchor} label={label} onClose={tray.close}>
+      {tray.groups.map((group, g) => (
+        <View key={g}>
+          {g > 0 ? <TraySeparator /> : null}
+          {group.map(item => (
+            <TrayRow
+              key={item.label}
+              title={item.label}
+              checked={item.checked}
+              onPress={() => {
+                tray.close();
+                item.onPress();
+              }}
+            />
+          ))}
+        </View>
+      ))}
+    </DropTray>
+  );
+}
+
 /** One tray row: a command, dimmed when it cannot run now, with a check for a toggle that is on. */
 export function TrayRow({
   title,

@@ -5,7 +5,7 @@
  */
 
 import { useMemo, useRef, useState, type RefObject } from 'react';
-import { ScrollView, StyleSheet, Text, View, type GestureResponderEvent, type HostInstance } from 'react-native';
+import { ScrollView, StyleSheet, Text, View, type HostInstance } from 'react-native';
 import { Pressable } from '../Pressable';
 import type { ChromeTokens } from '../../host/themes';
 import type { ExtWebviewDTO } from '../../host/extWebviews';
@@ -23,7 +23,7 @@ import { SyncConflictToast } from '../SyncStatus';
 import type { GroupId, Tab } from '../useEditorTabs';
 import { WelcomeEditor } from '../WelcomeEditor';
 import { useShared } from './styles';
-import { PopupMenu, useAnchoredMenu, type MenuItem } from './PopupMenu';
+import { ActionTray, useActionTray, type MenuItem } from './DropTray';
 import {
   CLOSE_GROUP_WIDTH,
   CloseGroupButton,
@@ -135,7 +135,7 @@ export function EditorArea({
   onReady,
   onOpenConflict,
 }: Props) {
-  const menu = useAnchoredMenu();
+  const menu = useActionTray();
   const { z, zb, tap } = useChrome();
   const shared = useShared();
   const styles = useMemo(() => makeStyles(tokens, z, zb, tap), [tokens, z, zb, tap]);
@@ -167,7 +167,7 @@ export function EditorArea({
   };
   // The menu opens under the touch point; the accessibility action has no touch, so it opens under the tab.
   const menuProps = (key: string, items: MenuItem[]) => ({
-    onLongPress: (e: GestureResponderEvent) => menu.open(tabRefs.current[key] ?? null, items, e?.nativeEvent?.pageX),
+    onLongPress: () => menu.open(tabRefs.current[key] ?? null, items),
     accessibilityActions: [{ name: 'tabMenu', label: 'Tab menu' }],
     onAccessibilityAction: () => menu.open(tabRefs.current[key] ?? null, items),
   });
@@ -289,7 +289,7 @@ export function EditorArea({
               onOpenTab(tab, 1);
             }}
             onClose={(tab, tabDirty) => onCloseTab(tab.uri, tabDirty, 1)}
-            onMenu={(tab, node, touchX) => menu.open(node, fileItems(tab, 1), touchX)}
+            onMenu={(tab, node) => menu.open(node, fileItems(tab, 1))}
             onCloseGroup={() => splitUi.onCloseGroup(1)}
           />
         </>
@@ -362,7 +362,7 @@ export function EditorArea({
       </View>
       <ToastStack toasts={toasts} onDismiss={onDismissToast} />
       <SyncConflictToast onOpen={onOpenConflict} />
-      <PopupMenu menu={menu.menu} label="Tab menu" onClose={menu.close} />
+      <ActionTray tray={menu} label="Tab menu" />
     </View>
   );
 }
