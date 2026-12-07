@@ -49,7 +49,7 @@ import {
 
 describe('layout', () => {
   test('activity and part ids match C-UI-LAYOUT', () => {
-    expect(ACTIVITY_IDS).toEqual(['explorer', 'search', 'scm', 'webviews', 'extensions']);
+    expect(ACTIVITY_IDS).toEqual(['explorer', 'search', 'scm', 'agent', 'webviews', 'extensions']);
     expect(PART_IDS).toEqual(['activity', 'sidebar', 'editor', 'panel', 'status', 'title']);
     expect(asActivityId('scm')).toBe('scm');
     expect(asActivityId('debug')).toBe('debug');
@@ -144,6 +144,7 @@ describe('layout', () => {
       'search',
       'source-control',
       'comment-discussion',
+      'window',
       'extensions',
     ]);
     expect(ICON_FONT_SIZE).toBe(24);

@@ -60,7 +60,7 @@ export function ActivityBar(props: Props) {
         accessibilityLabel="Panel"
         accessibilityState={{selected: panelOpen}}
       >
-        <Icon name={panelOpen ? 'chevron-down' : 'chevron-up'} size={icon} color={panelOpen ? tokens.accent : tokens.iconMuted} />
+        <Icon name={panelOpen ? 'layout-panel' : 'layout-panel-off'} size={icon} color={panelOpen ? tokens.accent : tokens.iconMuted} />
       </Pressable>
     </View>
   );

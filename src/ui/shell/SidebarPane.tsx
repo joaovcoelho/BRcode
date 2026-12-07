@@ -37,6 +37,7 @@ import {
 } from '../overlays/drawerGestures';
 import { ScmView } from '../ScmView';
 import type { SearchHit } from '../searchHits';
+import { AgentPane } from '../AgentPane';
 import { RestartExtHostAction, WebviewViewsPane, type ViewRow } from '../WebviewViewsPane';
 import { useShared } from './styles';
 import { useChrome, useStyles, type Chrome } from './useChrome';
@@ -185,7 +186,7 @@ export function SidebarPane({
         </Text>
         {activeActivity === 'explorer' ? (
           <ExplorerActions onNew={onNew} onRefresh={onRefresh} onCollapse={onCollapse} />
-        ) : activeActivity === 'webviews' || activeActivity === 'extensions' ? (
+        ) : activeActivity === 'agent' || activeActivity === 'webviews' || activeActivity === 'extensions' ? (
           <RestartExtHostAction />
         ) : null}
         <Pressable
@@ -278,6 +279,8 @@ export function SidebarPane({
             </Text>
           ))}
         </ScrollView>
+      ) : activeActivity === 'agent' ? (
+        <AgentPane onOpen={onOpenView} onShowExtensions={onShowExtensions} />
       ) : activeActivity === 'webviews' ? (
         <WebviewViewsPane onOpen={onOpenView} onShowExtensions={onShowExtensions} />
       ) : (

@@ -236,7 +236,7 @@ describe('bottom panel', () => {
       <PanelHandle panHandlers={{} as PanHandlers} onStep={onStep} height={200} usableHeight={800} />,
     ).root.findByProps({accessibilityLabel: 'Resize panel'});
     expect(handle.props.accessibilityRole).toBe('adjustable');
-    expect(handle.props.hitSlop).toEqual({top: 30});
+    expect(handle.props.hitSlop).toEqual({top: 12});
     expect(handle.props.accessibilityValue).toEqual({min: PANEL_MIN_HEIGHT, max: 600, now: 200});
     act(handle, 'increment');
     act(handle, 'decrement');

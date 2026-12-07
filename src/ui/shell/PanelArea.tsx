@@ -13,7 +13,7 @@ import { PanelHost } from '../panelHost';
 import { useStyles, type Chrome } from './useChrome';
 
 const HANDLE_BODY = 14;
-const HANDLE_SLOP_TOP = 30;
+const HANDLE_SLOP_TOP = 12;
 
 /** One adjustable step: 5% of the window height, clamped like a drag. */
 export function stepPanelHeight(current: number, windowHeight: number, direction: 1 | -1): number {

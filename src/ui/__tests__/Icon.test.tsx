@@ -49,3 +49,12 @@ test('the SCM badge shows the change count and hides at 0', () => {
   expect(three[0].findByType(Text).props.children).toBe(3);
   expect(badge(0)).toHaveLength(0);
 });
+
+test('the panel toggle shows layout-panel when open and layout-panel-off when closed', () => {
+  const iconOf = (panelOpen: boolean) =>
+    render(<ActivityBar {...BAR} panelOpen={panelOpen} active="explorer" scmCount={0} />)
+      .root.findByProps({accessibilityLabel: 'Panel'})
+      .findByType(Icon).props.name;
+  expect(iconOf(true)).toBe('layout-panel');
+  expect(iconOf(false)).toBe('layout-panel-off');
+});
