@@ -4,11 +4,13 @@
  * See LICENSE file in the project root for details.
  */
 
-import {bootServices, disposeServices} from '../../core';
-import {memoryPosix, registerFiles} from '../../core/files';
+import {bootServices, disposeServices, getServices} from '../../core';
+import {memoryFs, registerConfiguration} from '../../core/configuration';
+import {IFileService, memoryPosix, registerFiles} from '../../core/files';
 import {registerSearch} from '../../core/search';
 import {registerWorkspace} from '../../core/workspace';
 import {searchInText} from '../../ui/searchHits';
+import {updateConfiguration} from '../configuration';
 import {list, read, write} from '../files';
 import {searchFiles} from '../search';
 import {closeFolder, getWorkspaceIdentity, openFolder} from '../workspace';
@@ -49,6 +51,7 @@ describe('G-SEARCH', () => {
     bootServices();
     registerWorkspace();
     registerFiles({saf: fakeSaf(), posix: memoryPosix(POSIX)});
+    registerConfiguration({fs: memoryFs(), userDataPath: '/data/user', posixRoot: ''});
     registerSearch();
     await openFolder(GRANT);
   });
@@ -139,5 +142,39 @@ describe('G-SEARCH', () => {
     });
     expect(hits).toHaveLength(1);
     expect(hits[0]?.name).toBe('a.txt');
+  });
+
+  describe('excludes', () => {
+    let reads: jest.SpyInstance;
+    let root: string;
+    const query = {pattern: 'needle', isRegex: false, isCaseSensitive: false};
+
+    beforeEach(async () => {
+      root = getWorkspaceIdentity()?.posixRoot as string;
+      for (const name of ['README.md', '.git/config', 'node_modules/pkg.js', 'dist/bundle.js']) {
+        await write({uri: `${root}/${name}`, text: 'needle\n', encoding: 'utf8'});
+      }
+      reads = jest.spyOn(getServices().get(IFileService), 'read');
+    });
+
+    const hitPaths = async () =>
+      (await searchFiles(query)).map(hit => hit.uri.slice(root.length + 1)).sort();
+    const readPaths = () => reads.mock.calls.map(([uri]) => (uri as string).slice(root.length + 1));
+
+    test('defaults skip .git and node_modules without reading them', async () => {
+      expect(await hitPaths()).toEqual(['README.md', 'dist/bundle.js']);
+      expect(readPaths().sort()).toEqual(['README.md', 'dist/bundle.js']);
+    });
+
+    test('files.exclude set to false brings .git back', async () => {
+      await updateConfiguration('files.exclude', {'**/.git': false}, 'user');
+      expect(await hitPaths()).toEqual(['.git/config', 'README.md', 'dist/bundle.js']);
+    });
+
+    test('search.exclude hides dist and keeps the other defaults', async () => {
+      await updateConfiguration('search.exclude', {dist: true}, 'user');
+      expect(await hitPaths()).toEqual(['README.md']);
+      expect(readPaths()).toEqual(['README.md']);
+    });
   });
 });
