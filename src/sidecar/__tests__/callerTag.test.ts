@@ -124,3 +124,59 @@ exports.run = code => cp.spawn(process.execPath, ['-e', 'process.stderr.write("b
     cp.ChildProcess.prototype.spawn = saved;
   }
 });
+
+describe('the stderr tee of a watched program', () => {
+  const MESSAGE = 'brexec: x programs are not supported';
+  const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+  /** An extension file that spawns a child writing `prefix + MESSAGE` to stderr, then exiting 126 after 300 ms. */
+  async function watched(prefixLength: number, body: (child: any) => Promise<void>) {
+    const cp = require('child_process');
+    const {watchPrograms, REPORT} = require('../../../scripts/eh-caller.cjs') as {watchPrograms: (dir: string) => void; REPORT: string};
+    const {dir, file} = layout();
+    fs.writeFileSync(
+      file,
+      `exports.run = () => require('child_process').spawn(process.execPath, ['-e', 'process.stderr.write("x".repeat(${prefixLength}) + "${MESSAGE}"); setTimeout(() => process.exit(126), 300)']);`,
+    );
+    const saved = cp.ChildProcess.prototype.spawn;
+    const write = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      watchPrograms(dir);
+      await body(require(file).run());
+      return write.mock.calls.map(c => String(c[0]).trimEnd()).filter(l => l.startsWith(REPORT));
+    } finally {
+      write.mockRestore();
+      cp.ChildProcess.prototype.spawn = saved;
+    }
+  }
+  const closed = (child: {once: (e: string, f: () => void) => void}) => new Promise<void>(resolve => child.once('close', () => resolve()));
+
+  test('an extension that attaches its stderr reader late still gets all the data, and the 126 report still fires', async () => {
+    const {parseProgramReport} = require('../callerTag') as {parseProgramReport: (line: string) => {output: string} | undefined};
+    let received = '';
+    const lines = await watched(0, async child => {
+      for (let i = 0; i < 200 && !child.stderr.readableLength; i++) {
+        await sleep(5);
+      }
+      await sleep(20);
+      child.stderr.on('data', (chunk: Buffer) => (received += chunk));
+      await closed(child);
+    });
+    expect(received).toBe(MESSAGE);
+    expect(lines).toHaveLength(1);
+    expect(parseProgramReport(lines[0])?.output).toBe(MESSAGE);
+  });
+
+  test('the report output keeps the last 1024 characters, so the line stays under PIPE_BUF', async () => {
+    const {parseProgramReport} = require('../callerTag') as {parseProgramReport: (line: string) => {output: string} | undefined};
+    const lines = await watched(5000, child => {
+      child.stderr.resume();
+      return closed(child);
+    });
+    expect(lines).toHaveLength(1);
+    const output = parseProgramReport(lines[0])!.output;
+    expect(output).toHaveLength(1024);
+    expect(output.endsWith(MESSAGE)).toBe(true);
+    expect(Buffer.byteLength(lines[0]) + 1).toBeLessThan(4096);
+  });
+});

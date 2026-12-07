@@ -175,13 +175,13 @@ function platformsOf(raw: Raw): string[] {
 
 /**
  * Which build to install, from the extension JSON of the default download: alpine-arm64 (musl), else
- * universal or web, never another platform. With neither, the default download stays and `platform`
+ * universal, never another platform. With neither, the default download stays and `platform`
  * names what it is (for example linux-arm64). `separate`: that platform needs its own metadata request.
  */
 export function pickPlatform(raw: Raw): {platform: string; separate: boolean} {
   const have = platformsOf(raw);
   const current = typeof raw.targetPlatform === 'string' ? raw.targetPlatform : 'universal';
-  const platform = [MUSL_PLATFORM, 'universal', 'web'].find(p => have.includes(p)) ?? current;
+  const platform = [MUSL_PLATFORM, 'universal'].find(p => have.includes(p)) ?? current;
   return {platform, separate: platform !== current};
 }
 
@@ -227,8 +227,10 @@ export async function checkUpdates(installed: ExtensionDTO[]): Promise<{[id: str
   await Promise.all(
     installed.map(async ext => {
       try {
-        const version = String((await metadata(ext.id)).version ?? '');
-        if (newer(version, ext.version)) {
+        const raw = await metadata(ext.id);
+        const version = String(raw.version ?? '');
+        const losesMusl = ext.targetPlatform === MUSL_PLATFORM && pickPlatform(raw).platform !== MUSL_PLATFORM;
+        if (newer(version, ext.version) && !losesMusl) {
           out[ext.id] = version;
         }
       } catch {
@@ -271,7 +273,7 @@ export async function installFromMarketplace(
     await discardDownload(dl.path);
     throw mktError('Sha256Mismatch', `${id}: sha256 ${dl.sha256} does not match the published ${expected}`);
   }
-  return installExtension(dl.path, confirm && (ext => confirm(ext, verified)), id);
+  return installExtension(dl.path, confirm && (ext => confirm(ext, verified)), id, pick.platform);
 }
 
 // ponytail: numeric dotted compare (as src/sidecar/extensions.ts), pre-release tags ignored.

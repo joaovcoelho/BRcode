@@ -38,21 +38,30 @@ export function glibcNotice(p: {
 }
 
 const told = new Set<string>();
+const checking = new Set<string>();
 
 /** Host request `glibcProgram`: the extension host saw a program of an extension exit 126 (scripts/eh-caller.cjs). */
 export async function glibcProgramRequest(args: unknown): Promise<void> {
   const a = (args ?? {}) as Record<string, unknown>;
   const id = typeof a.extensionId === 'string' ? a.extensionId.toLowerCase() : '';
   const ext = listExtensions().find(e => e.id.toLowerCase() === id);
-  if (!ext || told.has(id) || !isGlibcRefusal(a.exitCode, a.output)) {
+  if (!ext || told.has(id) || checking.has(id) || !isGlibcRefusal(a.exitCode, a.output)) {
     return;
   }
-  told.add(id);
-  const muslVersion = await muslBuildVersion(ext.id).catch(() => null);
+  let muslVersion: string | null;
+  checking.add(id);
+  try {
+    muslVersion = await muslBuildVersion(ext.id);
+  } catch {
+    return; // registry unreachable or no consent: the next exit 126 tries again
+  } finally {
+    checking.delete(id);
+  }
   const notice = glibcNotice({exitCode: a.exitCode, output: a.output, extName: ext.name, extId: ext.id, installed: ext.version, muslVersion});
   if (!notice) {
     return;
   }
+  told.add(id);
   const choice = await showMessage({
     severity: 2,
     message: notice.message,

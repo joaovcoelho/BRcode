@@ -359,6 +359,11 @@ describe('pickPlatform', () => {
     expect(pickPlatform(ext('linux-arm64', ['linux-x64']))).toEqual({platform: 'linux-arm64', separate: false});
   });
 
+  test('a web build is never picked: it has no node main', () => {
+    const picked = pickPlatform({version: '1.0.0', targetPlatform: 'linux-arm64', downloads: {web: 'w', 'linux-arm64': 'l'}});
+    expect(picked).toEqual({platform: 'linux-arm64', separate: false});
+  });
+
   test('the downloads map counts as well', () => {
     expect(pickPlatform({targetPlatform: 'linux-arm64', downloads: {'linux-arm64': 'u', 'alpine-arm64': 'v'}}).platform).toBe('alpine-arm64');
   });
@@ -381,6 +386,40 @@ test('an extension with an alpine-arm64 build installs that file, not the defaul
     `${REG}/api/brcode/brcode-snippets/alpine-arm64`,
   ]);
   expect(listExtensions().map(e => e.id)).toEqual(['brcode.brcode-snippets']);
+  expect(listExtensions()[0].targetPlatform).toBe('alpine-arm64');
+});
+
+describe('checkUpdates and the installed platform', () => {
+  const installed = (targetPlatform?: string): ExtensionDTO => ({
+    id: 'esbenp.prettier-vscode',
+    version: '12.3.0',
+    name: 'Prettier',
+    enablement: 'enabled',
+    location: '',
+    targetPlatform,
+  });
+  const latest = (platforms: string[]) =>
+    respond({...PRETTIER, targetPlatform: 'linux-arm64', downloads: Object.fromEntries(['linux-arm64', ...platforms].map(p => [p, 'u']))});
+
+  test('an alpine-arm64 install is not offered an update that has no alpine-arm64 build', async () => {
+    await allow();
+    fetchMock.mockImplementationOnce(async () => latest([]));
+    expect(await checkUpdates([installed('alpine-arm64')])).toEqual({});
+  });
+
+  test('an alpine-arm64 install is offered an update that has an alpine-arm64 build', async () => {
+    await allow();
+    fetchMock.mockImplementationOnce(async () => latest(['alpine-arm64']));
+    expect(await checkUpdates([installed('alpine-arm64')])).toEqual({'esbenp.prettier-vscode': '12.4.0'});
+  });
+
+  test('other installs are offered the update as before', async () => {
+    await allow();
+    fetchMock.mockImplementationOnce(async () => latest([]));
+    expect(await checkUpdates([installed('universal')])).toEqual({'esbenp.prettier-vscode': '12.4.0'});
+    fetchMock.mockImplementationOnce(async () => latest([]));
+    expect(await checkUpdates([installed()])).toEqual({'esbenp.prettier-vscode': '12.4.0'});
+  });
 });
 
 test('muslBuildVersion reads the registry metadata', async () => {

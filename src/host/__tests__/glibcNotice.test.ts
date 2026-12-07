@@ -54,7 +54,11 @@ describe('glibcNotice', () => {
 describe('glibcProgramRequest', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockList.mockReturnValue([{id: 'pub.name', name: 'Pub', version: '1.2.0'}, {id: 'pub.two', name: 'Two', version: '1.2.0'}]);
+    mockList.mockReturnValue([
+      {id: 'pub.name', name: 'Pub', version: '1.2.0'},
+      {id: 'pub.two', name: 'Two', version: '1.2.0'},
+      {id: 'pub.three', name: 'Three', version: '1.2.0'},
+    ]);
     mockMuslVersion.mockResolvedValue('1.2.0');
     mockInstall.mockResolvedValue({});
   });
@@ -80,5 +84,18 @@ describe('glibcProgramRequest', () => {
     await glibcProgramRequest({extensionId: 'other.ext', exitCode: 126, output: OUT});
     await glibcProgramRequest({extensionId: 'pub.name', exitCode: 2, output: OUT});
     expect(mockShow).not.toHaveBeenCalled();
+  });
+
+  test('a registry error shows nothing and the next exit 126 tries again', async () => {
+    mockShow.mockResolvedValue(undefined);
+    const args = {extensionId: 'pub.three', exitCode: 126, output: OUT};
+    mockMuslVersion.mockRejectedValueOnce(new Error('offline'));
+    await glibcProgramRequest(args);
+    expect(mockShow).not.toHaveBeenCalled();
+    await glibcProgramRequest(args);
+    expect(mockShow).toHaveBeenCalledTimes(1);
+    expect(mockShow).toHaveBeenCalledWith(expect.objectContaining({message: expect.stringContaining('alpine-arm64 build of 1.2.0')}));
+    await glibcProgramRequest(args);
+    expect(mockShow).toHaveBeenCalledTimes(1);
   });
 });

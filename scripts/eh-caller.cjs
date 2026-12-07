@@ -28,10 +28,20 @@ function untagTitle(title) {
   return {extensionId: title.slice(MARK.length, end), title: title.slice(end + END.length) || undefined};
 }
 
+const idByFile = new Map();
+
 function extensionIdOf(file, extensionsDir) {
   if (typeof file !== 'string') {
     return undefined;
   }
+  const key = `${extensionsDir}\n${file}`;
+  if (!idByFile.has(key)) {
+    idByFile.set(key, resolveExtensionId(file, extensionsDir));
+  }
+  return idByFile.get(key);
+}
+
+function resolveExtensionId(file, extensionsDir) {
   // Real paths: on Android /data/data is a link to /data/user/0, so the two spellings differ.
   const real = p => {
     try {
@@ -104,6 +114,9 @@ function tagTitleOf(box, id) {
 }
 
 const REPORT = '\u0001glibc:';
+const TAIL_BYTES = 2048;
+// Keeps the report line under PIPE_BUF so concurrent writes to stderr stay whole.
+const MAX_OUTPUT = 1024;
 
 /** The extension whose code is on the stack, from the first frame under the extensions directory. */
 function callerOf(extensionsDir) {
@@ -133,15 +146,26 @@ function watchPrograms(extensionsDir) {
       const result = spawn.apply(this, arguments);
       const extensionId = this.stderr && callerOf(extensionsDir);
       if (extensionId) {
-        let output = '';
-        this.stderr.on('data', chunk => {
-          output = (output + chunk).slice(-1000);
-        });
-        this.once('close', exitCode => {
-          if (exitCode === 126) {
+        // Tee at push: a 'data' listener here would switch the stream to flowing and starve the extension's own reader.
+        let tail = Buffer.alloc(0);
+        const push = this.stderr.push;
+        this.stderr.push = function (chunk) {
+          if (chunk) {
+            tail = Buffer.concat([tail, Buffer.from(chunk)]).subarray(-TAIL_BYTES);
+          }
+          return push.apply(this, arguments);
+        };
+        let reported = false;
+        const report = exitCode => {
+          if (exitCode === 126 && !reported) {
+            reported = true;
+            const output = tail.toString('utf8').slice(-MAX_OUTPUT);
             process.stderr.write(`${REPORT}${JSON.stringify({extensionId, exitCode, output})}\n`);
           }
-        });
+        };
+        // 'close' needs a reader on stderr; 'exit' does not, but the last chunk may land just after it.
+        this.once('close', report);
+        this.once('exit', exitCode => setTimeout(report, 100, exitCode).unref());
       }
       return result;
     },

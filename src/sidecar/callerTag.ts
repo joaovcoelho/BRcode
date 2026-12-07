@@ -17,6 +17,7 @@ export function parseProgramReport(line: string): {extensionId: string; exitCode
   if (!line.startsWith(REPORT)) {
     return undefined;
   }
+  // shortcut: the report is unauthenticated (any code in the extension host can write it); harm is limited to a registry-only, sha256-checked reinstall of an installed extension. Upgrade if reports ever trigger anything else.
   try {
     return JSON.parse(line.slice(REPORT.length));
   } catch {
