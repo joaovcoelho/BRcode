@@ -30,7 +30,81 @@ size_t brcode_vproc_uptime(char *buf, size_t size, int ncpu, double up);
 size_t brcode_vproc_loadavg(char *buf, size_t size, const unsigned long loads[3], int pid);
 size_t brcode_vproc_version(char *buf, size_t size, const char *release, const char *version);
 
+int brcode_patch_so(const char *path, size_t *total);
+char **brcode_glibc_env(char **envp, int tunables);
+char **brcode_glibc_argv(const char *loader, const char *libdir, const char *hook, const char *program,
+                         char **child_argv);
+
 static int fails;
+
+/* The glibc route: argv and env for the loader, and --patch-so on a tiny ELF, twice. */
+static void check_glibc_route(const char *dir) {
+  char *child[] = {"prog-argv0", "a1", "a2", 0};
+  char **a = brcode_glibc_argv("/g/ld", "/g/lib", "/b/hook.so", "/p/prog", child);
+  const char *want_hook[] = {"/g/ld", "--library-path", "/g/lib", "--preload", "/b/hook.so", "/p/prog", "a1", "a2", 0};
+  const char *want_bare[] = {"/g/ld", "--library-path", "/g/lib", "/p/prog", "a1", "a2", 0};
+  for (int pass = 0; pass < 2; pass++) {
+    const char **want = pass ? want_bare : want_hook;
+    if (pass) a = brcode_glibc_argv("/g/ld", "/g/lib", 0, "/p/prog", child);
+    size_t i = 0;
+    while (want[i] && a && a[i] && strcmp(want[i], a[i]) == 0) i++;
+    if (!a || want[i] || a[i]) {
+      fprintf(stderr, "FAIL glibc argv (hook %d) differs at %zu\n", !pass, i);
+      fails++;
+    }
+  }
+  char *env[] = {"A=1", "LD_PRELOAD=x", "LD_LIBRARY_PATH=y", "B=2", 0};
+  char **e = brcode_glibc_env(env, 1);
+  if (!e || strcmp(e[0], "A=1") || strcmp(e[1], "B=2") || strcmp(e[2], "GLIBC_TUNABLES=glibc.pthread.rseq=0") || e[3]) {
+    fprintf(stderr, "FAIL glibc env\n");
+    fails++;
+  }
+  char *env2[] = {"GLIBC_TUNABLES=glibc.malloc.check=1", 0};
+  e = brcode_glibc_env(env2, 1);
+  if (!e || strcmp(e[0], "GLIBC_TUNABLES=glibc.malloc.check=1:glibc.pthread.rseq=0") || e[1]) {
+    fprintf(stderr, "FAIL glibc env keeps the caller's GLIBC_TUNABLES\n");
+    fails++;
+  }
+  e = brcode_glibc_env(env, 0);
+  if (!e || strcmp(e[1], "B=2") || e[2]) {
+    fprintf(stderr, "FAIL glibc env without tunables\n");
+    fails++;
+  }
+
+  /* One PT_LOAD with PF_X at offset 0x40+0x38: movz w8,#99 / svc #0 (set_robust_list) must become movn x0,#37. */
+  uint8_t img[0x100] = {0x7f, 'E', 'L', 'F', 2};
+  uint16_t machine = 183, phentsize = 56, phnum = 1;
+  uint64_t phoff = 0x40, offset = 0x80, filesz = 8;
+  uint32_t type = 1, flags = 5, code[2] = {0x52800c68u, 0xd4000001u};
+  memcpy(img + 18, &machine, 2);
+  memcpy(img + 32, &phoff, 8);
+  memcpy(img + 54, &phentsize, 2);
+  memcpy(img + 56, &phnum, 2);
+  memcpy(img + 0x40, &type, 4);
+  memcpy(img + 0x44, &flags, 4);
+  memcpy(img + 0x48, &offset, 8);
+  memcpy(img + 0x60, &filesz, 8);
+  memcpy(img + 0x80, code, 8);
+  char path[900];
+  snprintf(path, sizeof path, "%s/patch-so.elf", dir);
+  FILE *f = fopen(path, "w");
+  if (!f || fwrite(img, 1, sizeof img, f) != sizeof img) exit(2);
+  fclose(f);
+  size_t total = 99, want_total[2] = {1, 0};
+  for (int run = 0; run < 2; run++) {
+    uint32_t got[2] = {0, 0};
+    f = brcode_patch_so(path, &total) == 0 ? fopen(path, "r") : NULL;
+    if (f) {
+      fseek(f, 0x80, SEEK_SET);
+      if (fread(got, 4, 2, f) != 2) got[0] = 0;
+      fclose(f);
+    }
+    if (!f || total != want_total[run] || got[0] != 0x52800c68u || got[1] != 0x928004a0u) {
+      fprintf(stderr, "FAIL --patch-so run %d: %zu sites, words %08x %08x\n", run + 1, total, got[0], got[1]);
+      fails++;
+    }
+  }
+}
 
 static void put(const char *dir, const char *name, const char *text) {
   char path[900];
@@ -310,6 +384,7 @@ int main(void) {
     setenv("BRCODE_FILES", files, 1);
 #endif
   }
+  check_glibc_route(files);
   if (fails) return 1;
   printf("brexec rewrite: all cases ok\n");
   return 0;

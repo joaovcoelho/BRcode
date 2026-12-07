@@ -16,9 +16,15 @@
  * it. brexec_trampoline.c points each such site at a stub that swaps that one path.
  */
 
+#include <fcntl.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #define SVC_0 0xd4000001u
 #define MOV_X0_MINUS_ENOSYS 0x928004a0u /* movn x0, #37 */
@@ -85,4 +91,108 @@ void brcode_emit_stub(uint32_t *stub, const uint32_t *site, const uint32_t *comm
   stub[2] = SVC_0;
   stub[3] = 0xa8c107fe; /* ldp x30, x1, [sp], #16 */
   stub[4] = brcode_branch(stub + 4, site + 1, BRCODE_B);
+}
+
+/* The ELF64 fields brcode_patch_so reads, declared here because macOS (the host check) has no elf.h. */
+typedef struct {
+  uint8_t ident[16];
+  uint16_t type, machine;
+  uint32_t version;
+  uint64_t entry, phoff, shoff;
+  uint32_t flags;
+  uint16_t ehsize, phentsize, phnum, shentsize, shnum, shstrndx;
+} PatchEhdr;
+typedef struct {
+  uint32_t type, flags;
+  uint64_t offset, vaddr, paddr, filesz, memsz, align;
+} PatchPhdr;
+
+/*
+ * brexec --patch-so: patches the trapped-syscall sites of a glibc loader or libc in the file itself,
+ * since a dlopen-style mapping by ld-linux never passes through brexec. Idempotent: a patched site no
+ * longer holds svc #0, so a second run finds nothing. Returns -1 (after a message) or 0, sites in *total.
+ */
+int brcode_patch_so(const char *path, size_t *total) {
+  int fd = open(path, O_RDWR);
+  struct stat st;
+  PatchEhdr eh;
+  *total = 0;
+  if (fd < 0 || fstat(fd, &st) || pread(fd, &eh, sizeof eh, 0) != (ssize_t)sizeof eh) goto sys_error;
+  if (memcmp(eh.ident, "\177ELF", 4) != 0 || eh.ident[4] != 2 || eh.machine != 183 || eh.phentsize != sizeof(PatchPhdr)) {
+    fprintf(stderr, "brexec: %s: not an ELF64 aarch64 file\n", path);
+    goto fail;
+  }
+  size_t page = (size_t)sysconf(_SC_PAGESIZE);
+  for (int i = 0; i < eh.phnum; i++) {
+    PatchPhdr ph;
+    if (pread(fd, &ph, sizeof ph, (off_t)(eh.phoff + (uint64_t)i * sizeof ph)) != (ssize_t)sizeof ph) goto sys_error;
+    if (ph.type != 1 || !(ph.flags & 1) || ph.filesz == 0) continue; /* PT_LOAD with PF_X */
+    if (ph.offset % 4 || ph.offset + ph.filesz > (uint64_t)st.st_size) {
+      fprintf(stderr, "brexec: %s: bad executable segment\n", path);
+      goto fail;
+    }
+    size_t delta = ph.offset % page, len = delta + ph.filesz;
+    uint8_t *map = mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, (off_t)(ph.offset - delta));
+    if (map == MAP_FAILED) goto sys_error;
+    size_t *sites, count;
+    *total += brcode_scan_syscalls((uint32_t *)(map + delta), ph.filesz / 4, &sites, &count);
+    free(sites);
+    if (msync(map, len, MS_SYNC) || munmap(map, len)) goto sys_error;
+  }
+  close(fd);
+  return 0;
+sys_error:
+  perror(path);
+fail:
+  if (fd >= 0) close(fd);
+  return -1;
+}
+
+/* Environment for a glibc loader: no LD_PRELOAD or LD_LIBRARY_PATH; rseq off when tunables is set. */
+char **brcode_glibc_env(char **envp, int tunables) {
+  static const char rseq[] = "glibc.pthread.rseq=0";
+  size_t n = 0, k = 0;
+  while (envp[n]) n++;
+  char **out = calloc(n + 2, sizeof(char *));
+  if (!out) return NULL;
+  int tuned = 0;
+  for (size_t i = 0; i < n; i++) {
+    if (strncmp(envp[i], "LD_PRELOAD=", 11) == 0 || strncmp(envp[i], "LD_LIBRARY_PATH=", 16) == 0) continue;
+    if (tunables && strncmp(envp[i], "GLIBC_TUNABLES=", 15) == 0) {
+      size_t have = strlen(envp[i] + 15);
+      char *joined = malloc(15 + have + sizeof rseq + 1);
+      if (!joined) return NULL;
+      sprintf(joined, "GLIBC_TUNABLES=%s%s%s", envp[i] + 15, have ? ":" : "", rseq);
+      out[k++] = joined;
+      tuned = 1;
+      continue;
+    }
+    out[k++] = envp[i];
+  }
+  if (tunables && !tuned) {
+    char *own = malloc(15 + sizeof rseq);
+    if (!own) return NULL;
+    sprintf(own, "GLIBC_TUNABLES=%s", rseq);
+    out[k++] = own;
+  }
+  return out;
+}
+
+/* argv for the loader: [loader, --library-path, libdir, (--preload, hook,) program, args...]; NULL when out of memory. */
+char **brcode_glibc_argv(const char *loader, const char *libdir, const char *hook, const char *program,
+                         char **child_argv) {
+  size_t n = 0, k = 0;
+  while (child_argv[n]) n++;
+  char **argv = calloc(n + 7, sizeof(char *));
+  if (!argv) return NULL;
+  argv[k++] = (char *)loader;
+  argv[k++] = "--library-path";
+  argv[k++] = (char *)libdir;
+  if (hook) {
+    argv[k++] = "--preload";
+    argv[k++] = (char *)hook;
+  }
+  argv[k++] = (char *)program; /* child_argv[0] is the program's own argv[0]; the loader sets it from this */
+  for (size_t i = 1; i < n; i++) argv[k++] = child_argv[i];
+  return argv;
 }
