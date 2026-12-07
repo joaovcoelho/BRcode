@@ -34,18 +34,23 @@ export function stat(uri: string): Promise<StatDTO> {
 }
 
 /**
- * The uri a file opens, reads and saves under: the workspace uri of a mirrored file when a tab
- * already has it or the SAF document exists; else the file:// uri, because SAF cannot read or write
- * a document that does not exist yet (terminal output, node_modules, excluded folders).
+ * The uri a file opens, reads and saves under: the file:// uri when a tab already has it, the
+ * workspace uri of a mirrored file when a tab has that or the SAF document reads; else the file://
+ * uri, because SAF cannot read or write a document that does not exist yet (terminal output,
+ * node_modules, excluded folders). A read, not a stat: a provider can list a missing document as an
+ * empty folder.
  * shortcut: a mirror-only file opened by file:// and later synced to SAF can still get a second tab
  * when opened from the Explorer; upgrade when the mirror reports the file as synced.
  */
 export async function resolveOpenUri(uri: string, isOpen: (uri: string) => boolean): Promise<string> {
   const candidate = toWorkspaceUri(uri);
-  if (candidate === uri || isOpen(candidate)) {
+  if (candidate === uri || isOpen(uri)) {
+    return uri;
+  }
+  if (isOpen(candidate)) {
     return candidate;
   }
-  return stat(candidate).then(
+  return read(candidate).then(
     () => candidate,
     () => uri,
   );

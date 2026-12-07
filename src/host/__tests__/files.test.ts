@@ -158,6 +158,18 @@ describe('G-FILE', () => {
       );
     });
 
+    test('an open file:// tab keeps its uri even when the SAF document now exists', async () => {
+      const uri = `file://${POSIX}/note.md`;
+      await expect(resolveOpenUri(uri, open => open === uri)).resolves.toBe(uri);
+    });
+
+    test('a provider that lists a missing document as an empty folder still gets the file:// uri', async () => {
+      const saf = fakeSaf();
+      registerFiles({saf: {...saf, listChildren: async () => []}, posix: memoryPosix(POSIX)});
+      const uri = `file://${POSIX}/mirror-only.txt`;
+      await expect(resolveOpenUri(uri, never)).resolves.toBe(uri);
+    });
+
     test('a uri that is not in the mirror comes back unchanged', async () => {
       await expect(resolveOpenUri(NOTE, never)).resolves.toBe(NOTE);
     });
