@@ -12,6 +12,7 @@ on:
       - 'specs/**'
       - 'package.json'
       - 'scripts/build-brexec.sh'
+      - 'scripts/build-brexec-glibc.sh'
       - '.github/workflows/android-checks.yml'
   pull_request:
     paths:
@@ -19,6 +20,7 @@ on:
       - 'specs/**'
       - 'package.json'
       - 'scripts/build-brexec.sh'
+      - 'scripts/build-brexec-glibc.sh'
       - '.github/workflows/android-checks.yml'
   workflow_dispatch:
 
