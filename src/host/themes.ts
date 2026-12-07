@@ -20,12 +20,27 @@ const DARK: ChromeTokens = {
   status: '#007acc',
 };
 
+// shortcut: the chrome has no light palette, so the light theme keeps dark tokens; add one when the chrome is themeable.
 const BY_ID: {[id: string]: ChromeTokens} = {
   'Default Dark Modern': DARK,
   'Default Dark+': DARK,
+  'Default Light Modern': DARK,
 };
 
 export const DEFAULT_COLOR_THEME = 'Default Dark Modern';
+export const LIGHT_COLOR_THEME = 'Default Light Modern';
+
+/** window.autoDetectColorScheme on: the OS scheme picks the theme; off: workbench.colorTheme applies. */
+export function resolveColorTheme(
+  autoDetect: boolean,
+  scheme: 'light' | 'dark' | null | undefined,
+  configured: string,
+): string {
+  if (!autoDetect) {
+    return configured;
+  }
+  return scheme === 'light' ? LIGHT_COLOR_THEME : DEFAULT_COLOR_THEME;
+}
 
 export const COLOR_THEME_IDS = Object.keys(BY_ID);
 

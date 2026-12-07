@@ -18,7 +18,7 @@ import {
 import {openExternal} from './app';
 import {authConsent, authContinue, authDeviceCode} from './auth';
 import {clipboardRead, clipboardWrite} from './clipboard';
-import {storageGet, storageSet} from './configuration';
+import {isUserSettingsUri, storageGet, storageSet} from './configuration';
 import {handleWebviewEvent, resetExtWebviews} from './extWebviews';
 import {handleTreeViewEvent, resetTreeViews} from './extTreeViews';
 import {setMarkers} from './markers';
@@ -77,6 +77,10 @@ const readyListeners = new Set<() => void>();
 export function onExtHostReady(fn: () => void): () => void {
   readyListeners.add(fn);
   return () => readyListeners.delete(fn);
+}
+
+export function onExtHostStatus(fn: (status: ExtHostStatusDTO) => void): () => void {
+  return getServices().get(IExtHostService).onStatus(fn);
 }
 
 export async function startExtHost(dto?: Partial<ExtHostStartDTO>): Promise<ExtHostStatusDTO> {
@@ -142,7 +146,9 @@ export function invokeMainThread(name: string, args?: unknown): Promise<unknown>
 }
 
 export function syncExtHostDocument(uri: string, text: string, versionId: number): void {
-  getServices().get(IExtHostService).syncDocument(uri, text, versionId);
+  if (!isUserSettingsUri(uri)) {
+    getServices().get(IExtHostService).syncDocument(uri, text, versionId);
+  }
 }
 
 export function sendEditorEvent(event: {type: string} & Record<string, unknown>): void {
@@ -161,6 +167,8 @@ export function isNoopActivated(): boolean {
 const editors = () => require('./editors') as typeof import('./editors');
 // Lazy: languageFeatures imports this module for invokeMainThread.
 const languageFeatures = () => require('./languageFeatures') as typeof import('./languageFeatures');
+// Lazy: glibcNotice pulls extensions and marketplace.
+const glibcNotice = () => require('./glibcNotice') as typeof import('./glibcNotice');
 
 /** Route sidecar diagnostics/output onto Host marker and output services. */
 export function wireExtHostSidecar(): void {
@@ -189,6 +197,7 @@ export function wireExtHostSidecar(): void {
   service.setHostRequestHandler('inputBox', args => void inputBox(args, sendQuickInputEvent));
   service.setHostRequestHandler('progress', args => progress(args));
   service.setHostRequestHandler('showMessage', args => showMessage(args));
+  service.setHostRequestHandler('glibcProgram', args => glibcNotice().glibcProgramRequest(args));
   service.setHostRequestHandler('workbenchCommand', args => workbenchCommand(args));
   service.setHostRequestHandler('setContext', args => setContextRequest(args));
   service.setHostRequestHandler('showDocument', args => editors().showDocumentRequest(args));

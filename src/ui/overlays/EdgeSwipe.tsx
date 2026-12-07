@@ -10,7 +10,7 @@ import {STATUS_BAR_HEIGHT} from '../layout';
 import {EDGE_STRIP_WIDTH, claimsHorizontal, opensDrawer} from './drawerGestures';
 
 /** Title bar (48) plus editor tab strip (40): the strip starts below them so tab scrolling is not captured. */
-const TOP_OFFSET = 88;
+export const EDGE_SWIPE_TOP = 88;
 
 /**
  * Invisible strip on the left edge of the editor: a rightward drag opens the portrait drawer.
@@ -42,5 +42,5 @@ export function EdgeSwipe(props: {enabled: boolean; panelExtent: number; onOpen:
 }
 
 const styles = StyleSheet.create({
-  strip: {position: 'absolute', top: TOP_OFFSET, left: 0, width: EDGE_STRIP_WIDTH},
+  strip: {position: 'absolute', top: EDGE_SWIPE_TOP, left: 0, width: EDGE_STRIP_WIDTH},
 });

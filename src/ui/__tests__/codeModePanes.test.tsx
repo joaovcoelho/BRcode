@@ -78,6 +78,7 @@ function sidebar(landscape: boolean, sidebarOpen: boolean, onClose = noop) {
       onOpenDir={noop}
       onOpenDiff={noop}
       onOpenView={noop}
+      onShowExtensions={noop}
       onStatus={noop}
     />
   );

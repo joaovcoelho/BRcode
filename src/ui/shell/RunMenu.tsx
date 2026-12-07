@@ -17,7 +17,7 @@ type Props = {
   onRunAndDebug: () => void;
 };
 
-/** Long-press menu of the title bar Run button. */
+/** Menu of the title bar Run button: opened by its arrow, a long press or the accessibility action. */
 export function RunMenu({visible, onClose, onRunFile, onStartDebugging, onRunAndDebug}: Props) {
   const items: Array<[string, () => void]> = [
     ['Run File', onRunFile],

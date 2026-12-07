@@ -74,6 +74,7 @@ type Props = {
   onOpenDir: (entry: FileEntryDTO) => void;
   onOpenDiff: (change: ScmChangeDTO) => void;
   onOpenView: (view: ViewRow) => void;
+  onShowExtensions: () => void;
   onStatus: (message: string) => void;
 };
 
@@ -98,6 +99,7 @@ export function SidebarPane({
   onOpenDir,
   onOpenDiff,
   onOpenView,
+  onShowExtensions,
   onStatus,
 }: Props) {
   const windowWidth = useWindowDimensions().width;
@@ -243,7 +245,7 @@ export function SidebarPane({
           ))}
         </ScrollView>
       ) : activeActivity === 'webviews' ? (
-        <WebviewViewsPane onOpen={onOpenView} />
+        <WebviewViewsPane onOpen={onOpenView} onShowExtensions={onShowExtensions} />
       ) : (
         <ExtensionsView />
       )}
