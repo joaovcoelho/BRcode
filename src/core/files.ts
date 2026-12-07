@@ -135,7 +135,9 @@ export function toWorkspaceUri(uri: string): string {
   if (!abs.startsWith(`${root}/`) || abs.split('/').includes('..')) {
     return uri;
   }
-  const docId = `${safeDecode(treeId)}/${abs.slice(root.length + 1)}`;
+  const base = safeDecode(treeId);
+  // A volume-root tree id ends with ':' and its children follow it without a slash.
+  const docId = `${base}${base.endsWith(':') ? '' : '/'}${abs.slice(root.length + 1)}`;
   return `${identity.safTreeUri}/document/${encodeURIComponent(docId)}`;
 }
 

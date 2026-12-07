@@ -339,10 +339,13 @@ describe('useEditorTabs', () => {
     beforeEach(() => setPublishedIdentity(identity()));
     afterAll(() => setPublishedIdentity(null));
 
-    test('opening by the mirror file:// uri gives the workspace tab key', () => {
-      tabs().open({uri: WS, name: 'README.md'});
+    test('the store keys a tab by the uri it is given', () => {
       tabs().open({uri: MIRROR, name: 'README.md'});
-      expect(tabs().tabs).toEqual([{uri: WS, name: 'README.md'}]);
+      expect(tabs().tabs).toEqual([{uri: MIRROR, name: 'README.md'}]);
+    });
+
+    test('a mirror file:// uri maps to its workspace document uri', () => {
+      expect(toWorkspaceUri(MIRROR)).toBe(WS);
       expect(toWorkspaceUri(`file://${ROOT}/src/my%20file.ts`)).toBe(
         `${TREE}/document/primary%3Abrcode_development%2Fsrc%2Fmy%20file.ts`,
       );
@@ -383,6 +386,40 @@ describe('useEditorTabs', () => {
       expect(tabs().tabs).toEqual([{uri: WS, name: 'README.md'}]);
       expect(tabs().dirty[WS].text).toBe('<<<<<<< workspace\nfrom workspace\n=======\nfrom mirror\n>>>>>>> mirror\n');
       expect(tabs().stale[WS]).toBe(true);
+    });
+
+    test('the joined buffer is stale on every boot until the user picks', () => {
+      tabs().restore(
+        'ws1',
+        {
+          tabs: [{uri: MIRROR, name: 'README.md'}, {uri: WS, name: 'README.md'}],
+          activeUri: WS,
+          dirty: {[MIRROR]: dirty('from mirror'), [WS]: dirty('from workspace')},
+        },
+        [],
+      );
+      const joined = tabs().dirty[WS];
+      expect(isStale(joined, {size: 3, mtime: 1})).toBe(true);
+      expect(isStale(joined, {size: joined.text.length, mtime: null})).toBe(true);
+      // Keep my edits rebases on the current file, so the buffer saves normally afterwards.
+      tabs().keepEdits(WS, {size: 3, mtime: 1});
+      expect(tabs().stale[WS]).toBeUndefined();
+      expect(isStale(tabs().dirty[WS], {size: 3, mtime: 1})).toBe(false);
+    });
+
+    test('restore leaves a lone file:// tab and entry alone', () => {
+      tabs().restore(
+        'ws1',
+        {
+          tabs: [{uri: MIRROR, name: 'README.md'}],
+          activeUri: MIRROR,
+          dirty: {[MIRROR]: dirty('typed')},
+        },
+        [MIRROR],
+      );
+      expect(tabs().tabs).toEqual([{uri: MIRROR, name: 'README.md'}]);
+      expect(tabs().dirty).toEqual({[MIRROR]: dirty('typed')});
+      expect(tabs().stale).toEqual({[MIRROR]: true});
     });
 
     test('restore with the same unsaved text in both keeps it once', () => {

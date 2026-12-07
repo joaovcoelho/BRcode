@@ -150,15 +150,24 @@ function joinTexts(workspace: string, mirror: string): string {
   return `<<<<<<< workspace\n${workspace}\n=======\n${mirror}\n>>>>>>> mirror\n`;
 }
 
+/** A joined buffer never matches a real file size, so every boot flags it stale until the user picks. */
+const JOINED_BASE_SIZE = -1;
+
 /**
  * A session saved before tabs were keyed by workspace uri can hold one file under both its workspace
- * and its file:// mirror uri. Folds each pair into one tab and one buffer. Two different unsaved texts
- * join in one buffer and the file is marked stale, so save waits for the user's pick.
+ * and its file:// mirror uri. Folds each pair into one tab and one buffer; a file:// uri whose
+ * workspace uri is not in the session stays as it is (a mirror-only file). Two different unsaved
+ * texts join in one buffer that stays stale until the user picks, so save waits.
  */
 function foldMirrorUris(saved: HotExitState | null, stale: string[]) {
+  const inSession = new Set([...(saved?.tabs ?? []).map(t => t.uri), ...Object.keys(saved?.dirty ?? {})]);
+  const fold = (raw: string) => {
+    const uri = toWorkspaceUri(raw);
+    return uri !== raw && inSession.has(uri) ? uri : raw;
+  };
   const tabs: Tab[] = [];
   for (const t of saved?.tabs ?? []) {
-    const uri = toWorkspaceUri(t.uri);
+    const uri = fold(t.uri);
     const at = tabs.findIndex(x => x.uri === uri);
     if (at < 0) {
       tabs.push({uri, name: t.name});
@@ -167,16 +176,16 @@ function foldMirrorUris(saved: HotExitState | null, stale: string[]) {
     }
   }
   const dirty: Record<string, HotExitDirty> = {};
-  const staleUris = new Set(stale.map(toWorkspaceUri));
+  const staleUris = new Set(stale.map(fold));
   // The workspace-uri entry goes first: its text and base win.
-  const entries = Object.entries(saved?.dirty ?? {}).sort(([a], [b]) => Number(toWorkspaceUri(a) !== a) - Number(toWorkspaceUri(b) !== b));
+  const entries = Object.entries(saved?.dirty ?? {}).sort(([a], [b]) => Number(fold(a) !== a) - Number(fold(b) !== b));
   for (const [raw, d] of entries) {
-    const uri = toWorkspaceUri(raw);
+    const uri = fold(raw);
     const kept = dirty[uri];
     if (!kept) {
       dirty[uri] = d;
     } else if (kept.text !== d.text) {
-      dirty[uri] = {...kept, text: joinTexts(kept.text, d.text)};
+      dirty[uri] = {...kept, text: joinTexts(kept.text, d.text), baseSize: JOINED_BASE_SIZE};
       staleUris.add(uri);
     }
   }
@@ -186,9 +195,8 @@ function foldMirrorUris(saved: HotExitState | null, stale: string[]) {
 export const useEditorTabs = create<EditorTabsState>((set, get) => ({
   ...EMPTY,
   restore: (sessionId, saved, stale) => set({...EMPTY, sessionId, ...foldMirrorUris(saved, stale)}),
-  open: (opened, group = 0) =>
+  open: (tab, group = 0) =>
     set(s => {
-      const tab = {...opened, uri: toWorkspaceUri(opened.uri)};
       const tabs = s.tabs.some(t => t.uri === tab.uri) ? s.tabs : [...s.tabs, tab];
       const second = group === 1 && !s.second.includes(tab.uri) ? [...s.second, tab.uri] : s.second;
       // Opened in group 0 while only group 1 had it: it shows in both.

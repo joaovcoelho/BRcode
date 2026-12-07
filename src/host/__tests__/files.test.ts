@@ -16,7 +16,7 @@ import {
   writeUserSettings,
 } from '../configuration';
 import {closeFolder, openFolder} from '../workspace';
-import {list, mkdir, read, stat, write} from '../files';
+import {list, mkdir, read, resolveOpenUri, stat, write} from '../files';
 
 const GRANT = 'content://com.android.externalstorage.documents/tree/primary%3AProj';
 const POSIX = '/data/user/0/com.brcode.app/files';
@@ -120,6 +120,47 @@ describe('G-FILE', () => {
     await expect(read('file:///etc/passwd')).rejects.toBeInstanceOf(FileError);
     await expect(read('file:///etc/passwd')).rejects.toMatchObject({code: 'FOREIGN'});
     await expect(read('content://other/tree/nope')).rejects.toMatchObject({code: 'FOREIGN'});
+  });
+
+  describe('the uri a mirrored file opens under', () => {
+    // A real provider rejects a document that does not exist yet.
+    const strictSaf = () => {
+      const saf = fakeSaf();
+      return {
+        ...saf,
+        listChildren: async (tree: string, dir: string) => {
+          if (dir !== GRANT) {
+            throw new Error('not a directory');
+          }
+          return saf.listChildren(tree, dir);
+        },
+      };
+    };
+    const never = () => false;
+
+    beforeEach(() => registerFiles({saf: strictSaf(), posix: memoryPosix(POSIX)}));
+
+    test('maps to the workspace uri when the SAF document exists', async () => {
+      await expect(resolveOpenUri(`file://${POSIX}/note.md`, never)).resolves.toBe(NOTE);
+    });
+
+    test('keeps the file:// uri when SAF has no such document, and the file reads', async () => {
+      const uri = `file://${POSIX}/node_modules/pkg/index.js`;
+      await write({uri, text: 'module.exports = 1', encoding: 'utf8'});
+      await expect(resolveOpenUri(uri, never)).resolves.toBe(uri);
+      await expect(read(uri)).resolves.toMatchObject({text: 'module.exports = 1'});
+    });
+
+    test('maps to the workspace uri when a tab already has it, without a stat', async () => {
+      const uri = `file://${POSIX}/mirror-only.txt`;
+      await expect(resolveOpenUri(uri, open => open === `${GRANT}/document/primary%3AProj%2Fmirror-only.txt`)).resolves.toBe(
+        `${GRANT}/document/primary%3AProj%2Fmirror-only.txt`,
+      );
+    });
+
+    test('a uri that is not in the mirror comes back unchanged', async () => {
+      await expect(resolveOpenUri(NOTE, never)).resolves.toBe(NOTE);
+    });
   });
 
   describe('user settings file outside posixRoot', () => {

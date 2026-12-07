@@ -180,6 +180,14 @@ describe('saveDocumentRequest', () => {
     await expect(saveDocumentRequest({uri: FILE_B})).resolves.toBe(false);
     await expect(saveDocumentRequest({uri: 'file:///w/none.ts'})).resolves.toBe(false);
   });
+
+  test('a stale tab shown in no group is not written', async () => {
+    tabs().setText(B, 'typed');
+    tabs().markStale(B);
+    await expect(saveDocumentRequest({uri: FILE_B})).resolves.toBe(false);
+    expect(saveActive).not.toHaveBeenCalled();
+    expect(tabs().dirty[B]?.text).toBe('typed');
+  });
 });
 
 describe('a file shown in the unfocused group', () => {

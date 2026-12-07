@@ -7,6 +7,7 @@
 import {getServices} from '../core';
 import {
   IFileService,
+  toWorkspaceUri,
   type FileEntryDTO,
   type ReadResultDTO,
   type StatDTO,
@@ -22,7 +23,7 @@ export type {
   StatDTO,
   WriteRequestDTO,
 } from '../core/files';
-export {FileError, MAX_FILE_BYTES, toWorkspaceUri} from '../core/files';
+export {FileError, MAX_FILE_BYTES} from '../core/files';
 
 export function list(uri: string): Promise<FileEntryDTO[]> {
   return getServices().get(IFileService).list(uri);
@@ -30,6 +31,24 @@ export function list(uri: string): Promise<FileEntryDTO[]> {
 
 export function stat(uri: string): Promise<StatDTO> {
   return getServices().get(IFileService).stat(uri);
+}
+
+/**
+ * The uri a file opens, reads and saves under: the workspace uri of a mirrored file when a tab
+ * already has it or the SAF document exists; else the file:// uri, because SAF cannot read or write
+ * a document that does not exist yet (terminal output, node_modules, excluded folders).
+ * shortcut: a mirror-only file opened by file:// and later synced to SAF can still get a second tab
+ * when opened from the Explorer; upgrade when the mirror reports the file as synced.
+ */
+export async function resolveOpenUri(uri: string, isOpen: (uri: string) => boolean): Promise<string> {
+  const candidate = toWorkspaceUri(uri);
+  if (candidate === uri || isOpen(candidate)) {
+    return candidate;
+  }
+  return stat(candidate).then(
+    () => candidate,
+    () => uri,
+  );
 }
 
 export function read(uri: string): Promise<ReadResultDTO> {

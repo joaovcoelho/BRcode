@@ -5,6 +5,7 @@
  */
 
 import {bootServices, disposeServices, getServices} from '../../core';
+import {toWorkspaceUri} from '../../core/files';
 import {IWorkspaceContextService, registerWorkspace} from '../../core/workspace';
 import {useWorkspaceStore} from '../../services/workspaceStore';
 
@@ -159,6 +160,21 @@ describe('G-URI', () => {
     expect(relativeToWorkspace(identity, 'brcode-saf:/Other/app.ts')).toBeNull();
     expect(relativeToWorkspace(identity, `file://${FILES}/other.ts`)).toBeNull();
     expect(relativeToWorkspace(identity, 'brcode-saf:/MyProject')).toBeNull();
+  });
+
+  test('a volume-root tree and a subfolder tree map file:// to a document id and back', async () => {
+    const volume = 'content://com.android.externalstorage.documents/tree/1234-5678%3A';
+    const sub = 'content://com.android.externalstorage.documents/tree/1234-5678%3Aproj';
+    const identity = await openFolder(volume);
+    expect(toWorkspaceUri(`file://${POSIX}/README.md`)).toBe(`${volume}/document/1234-5678%3AREADME.md`);
+    expect(toWorkspaceUri(`file://${POSIX}/src/a.ts`)).toBe(`${volume}/document/1234-5678%3Asrc%2Fa.ts`);
+    expect(toFileUri(`${volume}/document/1234-5678%3AREADME.md`)).toBe(`file://${POSIX}/README.md`);
+    expect(toFileUri(`${volume}/document/1234-5678%3Asrc%2Fa.ts`)).toBe(`file://${POSIX}/src/a.ts`);
+    expect(relativeToWorkspace(identity, `${volume}/document/1234-5678%3AREADME.md`)).toBe('README.md');
+    expect(relativeToWorkspace(identity, `${volume}/document/1234-5678%3Asrc%2Fa.ts`)).toBe('src/a.ts');
+    await openFolder(sub);
+    expect(toWorkspaceUri(`file://${POSIX}/README.md`)).toBe(`${sub}/document/1234-5678%3Aproj%2FREADME.md`);
+    expect(toFileUri(`${sub}/document/1234-5678%3Aproj%2FREADME.md`)).toBe(`file://${POSIX}/README.md`);
   });
 
   test('relativeToWorkspace rejects sibling-prefix roots', () => {
