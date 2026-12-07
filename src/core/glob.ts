@@ -47,9 +47,17 @@ function globToRegExp(glob: string): RegExp {
  * Paths are relative to the workspace root, separated by `/`.
  */
 export function createExcludeMatcher(map: {[glob: string]: Json}): (relPath: string) => boolean {
-  const patterns = Object.entries(map)
-    // shortcut: a `when` clause object counts as true and its condition is ignored, honour the sibling check when a user needs it.
-    .filter(([, on]) => on === true || (on !== null && typeof on === 'object'))
-    .map(([glob]) => globToRegExp(glob));
+  const patterns: RegExp[] = [];
+  // A `when` clause object is skipped, as the sidecar search does: hiding every match would drop real results.
+  for (const [glob, on] of Object.entries(map)) {
+    if (on !== true) {
+      continue;
+    }
+    try {
+      patterns.push(globToRegExp(glob));
+    } catch {
+      // an unbalanced `{` in a user pattern: skip it rather than fail every search
+    }
+  }
   return relPath => patterns.some(re => re.test(relPath));
 }

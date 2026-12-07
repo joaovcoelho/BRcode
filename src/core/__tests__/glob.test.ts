@@ -60,8 +60,14 @@ describe('createExcludeMatcher', () => {
     expect(matcher('**/Thumbs.db')('Thumbsxdb')).toBe(false);
   });
 
-  test('false turns a pattern off, a when object counts as true', () => {
+  test('false turns a pattern off, a when object is skipped', () => {
     expect(matcher('**/.git', false)('.git')).toBe(false);
-    expect(matcher('**/*.js', {when: '$(basename).ts'})('a.js')).toBe(true);
+    expect(matcher('**/*.js', {when: '$(basename).ts'})('a.js')).toBe(false);
+  });
+
+  test('a pattern that does not compile is skipped, the others still match', () => {
+    const isExcluded = createExcludeMatcher({'foo{bar': true, '**/.git': true});
+    expect(isExcluded('.git')).toBe(true);
+    expect(isExcluded('foo{bar')).toBe(false);
   });
 });
