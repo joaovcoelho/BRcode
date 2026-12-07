@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-import {StyleSheet} from 'react-native';
+import {Appearance, StyleSheet} from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 
 jest.mock('../../host/pty', () => ({resize: jest.fn(() => Promise.resolve())}));
@@ -46,6 +46,19 @@ test('line mode renders the text; a native session id renders BRTerminalView bou
   host.props.onCtrlUsed();
   expect(onCtrlUsed).toHaveBeenCalledTimes(1);
   expect(native.root.findAllByProps({testID: 'term-text'})).toHaveLength(0);
+});
+
+test('the native terminal gets the light colours on a light theme', () => {
+  const lightProp = () => {
+    ReactTestRenderer.act(() => refreshChrome());
+    return render(<TerminalView text="" nativeSessionId="s1" />).root.findByProps({testID: 'term-native'}).props.light;
+  };
+  const scheme = jest.spyOn(Appearance, 'getColorScheme');
+  scheme.mockReturnValue('dark');
+  expect(lightProp()).toBe(false);
+  scheme.mockReturnValue('light');
+  expect(lightProp()).toBe(true);
+  scheme.mockRestore();
 });
 
 test('the line-mode font follows terminal.integrated.fontSize and window.zoomLevel', () => {

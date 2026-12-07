@@ -14,6 +14,8 @@ export interface NativeProps extends ViewProps {
   editable?: CodegenTypes.WithDefault<boolean, true>;
   /** ExtraKeys sticky Ctrl: applies to the next key typed into the view. */
   ctrlArmed?: boolean;
+  /** VS Code Light Modern terminal colours instead of Dark Modern. */
+  light?: boolean;
   /** The armed Ctrl was applied; JS disarms its key. */
   onCtrlUsed?: CodegenTypes.DirectEventHandler<null>;
 }

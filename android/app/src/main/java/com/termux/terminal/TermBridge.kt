@@ -112,6 +112,20 @@ class TermBridge(
     view?.contentDescription = session.mEmulator?.screen?.transcriptText?.takeLast(DESCRIBE_CHARS)
   }
 
+  private var shownLight = false
+
+  /** Main thread. Resets this session's colours only on a scheme change, so OSC colour changes survive a re-attach. */
+  fun useScheme(value: Boolean) {
+    if (value != light) {
+      setScheme(value)
+    }
+    if (value != shownLight) {
+      shownLight = value
+      session.mEmulator.mColors.reset()
+      view?.invalidate()
+    }
+  }
+
   override fun onTitleChanged(changedSession: TerminalSession) {}
 
   override fun onSessionFinished(finishedSession: TerminalSession) {}
@@ -160,17 +174,35 @@ class TermBridge(
   }
 
   companion object {
+    /** VS Code Dark Modern and Light Modern terminal colours (terminalColorRegistry defaults). */
+    private val DARK = listOf(
+      "#cccccc", "#1e1e1e", "#aeafad",
+      "#000000", "#cd3131", "#0dbc79", "#e5e510", "#2472c8", "#bc3fbc", "#11a8cd", "#e5e5e5",
+      "#666666", "#f14c4c", "#23d18b", "#f5f543", "#3b8eea", "#d670d6", "#29b8db", "#e5e5e5",
+    )
+    private val LIGHT = listOf(
+      "#3b3b3b", "#f8f8f8", "#005fb8",
+      "#000000", "#cd3131", "#107c10", "#949800", "#0451a5", "#bc05bc", "#0598bc", "#555555",
+      "#666666", "#cd3131", "#14ce14", "#b5ba00", "#0451a5", "#bc05bc", "#0598bc", "#a5a5a5",
+    )
+    private var light = false
+
     init {
-      // VS Code Dark Modern terminal colors. Global to the library; read when an emulator is built.
+      setScheme(false)
+    }
+
+    fun background(light: Boolean): Int = android.graphics.Color.parseColor((if (light) LIGHT else DARK)[1])
+
+    /** Main thread. The scheme is global to the library and read when an emulator resets its colours. */
+    private fun setScheme(value: Boolean) {
+      light = value
+      val colors = if (value) LIGHT else DARK
       TerminalColors.COLOR_SCHEME.updateWith(
         Properties().apply {
-          put("foreground", "#cccccc")
-          put("background", "#1e1e1e")
-          put("cursor", "#aeafad")
-          listOf(
-            "#000000", "#cd3131", "#0dbc79", "#e5e510", "#2472c8", "#bc3fbc", "#11a8cd", "#e5e5e5",
-            "#666666", "#f14c4c", "#23d18b", "#f5f543", "#3b8eea", "#d670d6", "#29b8db", "#e5e5e5",
-          ).forEachIndexed { i, c -> put("color$i", c) }
+          put("foreground", colors[0])
+          put("background", colors[1])
+          put("cursor", colors[2])
+          colors.drop(3).forEachIndexed { i, c -> put("color$i", c) }
         },
       )
     }

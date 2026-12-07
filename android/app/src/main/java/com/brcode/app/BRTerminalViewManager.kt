@@ -48,7 +48,7 @@ class BRTerminalViewManager :
     view.isFocusable = true
     view.isFocusableInTouchMode = true
     view.keepScreenOn = true
-    view.setBackgroundColor(BACKGROUND)
+    view.setBackgroundColor(TermBridge.background(false))
     return view
   }
 
@@ -61,6 +61,7 @@ class BRTerminalViewManager :
     if (bridge != null) {
       bridge.view = view
       bridge.describeScreen = BuildConfig.DEBUG
+      bridge.useScheme(client.light)
       view.attachSession(bridge.session)
       view.onScreenUpdated()
       if (bridge.describeScreen) {
@@ -86,6 +87,13 @@ class BRTerminalViewManager :
     }
   }
 
+  override fun setLight(view: TerminalView, value: Boolean) {
+    val client = client(view)
+    client.light = value
+    client.bridge?.useScheme(value)
+    view.setBackgroundColor(TermBridge.background(value))
+  }
+
   override fun setCtrlArmed(view: TerminalView, value: Boolean) {
     client(view).ctrlArmed = value
   }
@@ -103,6 +111,7 @@ class BRTerminalViewManager :
   private class Client(private val view: TerminalView) : TerminalViewClient {
     var bridge: TermBridge? = null
     var ctrlArmed = false
+    var light = false
     private var fontDp = DEFAULT_FONT_DP
 
     fun fontPx(): Int = (fontDp * view.resources.displayMetrics.scaledDensity).toInt()
@@ -196,7 +205,6 @@ class BRTerminalViewManager :
 
   companion object {
     const val NAME = "BRTerminalView"
-    private const val BACKGROUND = 0xff1e1e1e.toInt()
     private const val DEFAULT_FONT_DP = 13
     private const val MIN_FONT_DP = 8
     private const val MAX_FONT_DP = 28
