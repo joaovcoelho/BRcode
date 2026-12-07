@@ -83,6 +83,29 @@ describe('G-SEARCH', () => {
     expect((await list(`${root}/sub`)).map(e => e.name)).toEqual(['b.txt']);
   });
 
+  test('a binary or oversize file that native rejects is skipped, not a failed search', async () => {
+    const memory = memoryPosix(POSIX);
+    const nativeLike = {
+      ...memory,
+      read: async (abs: string) => {
+        if (abs.includes('/.git/')) {
+          throw Object.assign(new Error('non-utf8'), {code: 'BINARY'});
+        }
+        if (abs.endsWith('big.txt')) {
+          throw Object.assign(new Error('file larger than 2 MiB'), {code: 'OVERSIZE'});
+        }
+        return memory.read(abs);
+      },
+    };
+    registerFiles({saf: fakeSaf(), posix: nativeLike});
+    const root = getWorkspaceIdentity()?.posixRoot as string;
+    await write({uri: `${root}/.git/objects/ab/cdef`, text: 'x', encoding: 'utf8'});
+    await write({uri: `${root}/big.txt`, text: 'x', encoding: 'utf8'});
+    await write({uri: `${root}/README.md`, text: '# workspace\n', encoding: 'utf8'});
+    const hits = await searchFiles({pattern: 'workspace', isRegex: false, isCaseSensitive: false});
+    expect(hits.map(h => h.name)).toEqual(['README.md']);
+  });
+
   test('omitted maxResults defaults to 200', async () => {
     const root = getWorkspaceIdentity()?.posixRoot as string;
     const body = Array.from({length: 201}, () => 'foo').join('\n');
