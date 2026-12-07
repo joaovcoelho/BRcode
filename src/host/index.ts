@@ -17,6 +17,7 @@ import {wireAppLinks} from './appLinks';
 import {registerDebug} from './debug';
 import {registerRun} from './run';
 import {registerExtensions} from './extensions';
+import {registerGlibcBuilds} from './glibcBuilds';
 import {registerMarketplace} from './marketplace';
 import {registerExtHostCommands, wireExtHostSidecar} from './extHost';
 import {registerLanguageFeatures} from './languageFeatures';
@@ -69,6 +70,7 @@ function startHost(configFs?: ConfigFs): HostHandle {
     registerRun();
     registerExtensions();
     registerMarketplace();
+    registerGlibcBuilds();
     registerWebviews();
     resetExtWebviews();
     registerTasks();

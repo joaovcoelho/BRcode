@@ -19,6 +19,7 @@ import {openExternal} from './app';
 import {authConsent, authContinue, authDeviceCode} from './auth';
 import {clipboardRead, clipboardWrite} from './clipboard';
 import {isUserSettingsUri, storageGet, storageSet} from './configuration';
+import {getBuildOverrides} from './glibcBuilds';
 import {handleWebviewEvent, resetExtWebviews} from './extWebviews';
 import {handleTreeViewEvent, resetTreeViews} from './extTreeViews';
 import {setMarkers} from './markers';
@@ -94,7 +95,7 @@ export async function startExtHost(dto?: Partial<ExtHostStartDTO>): Promise<ExtH
   }
   const posixRoot = dto?.posixRoot ?? getPublishedIdentity()?.posixRoot;
   const trusted = dto?.trusted ?? (posixRoot ? isWorkspaceTrusted(posixRoot) : false);
-  const status = await getServices().get(IExtHostService).start({...dto, disabledExtensionIds: disabled, trusted});
+  const status = await getServices().get(IExtHostService).start({urlRewrites: getBuildOverrides(), ...dto, disabledExtensionIds: disabled, trusted});
   if (status?.state === 'ready') {
     readyListeners.forEach(fn => fn());
   }

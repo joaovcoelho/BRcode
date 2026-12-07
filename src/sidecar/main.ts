@@ -89,6 +89,7 @@ export type StartDTO = {
   /** Untrusted: restricted mode, extensions with a `main` are not activated. */
   trusted: boolean;
   disabledExtensionIds: string[];
+  urlRewrites?: unknown[];
   quality?: string;
 };
 
@@ -269,6 +270,7 @@ function start(dto: StartDTO): void {
         VSCODE_EXTHOST_IPC_HOOK: socketPath,
         VSCODE_HANDLES_UNCAUGHT_ERRORS: 'true',
         BRCODE_EXTENSIONS_DIR: dto.extensionsDir,
+        BRCODE_URL_REWRITES: JSON.stringify(dto.urlRewrites ?? []),
       },
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     });

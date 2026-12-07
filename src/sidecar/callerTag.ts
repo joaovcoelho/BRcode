@@ -13,7 +13,7 @@ const END = '\u0001';
 const REPORT = '\u0001glibc:';
 
 /** The report scripts/eh-caller.cjs writes to stderr when an extension's program exits 126. */
-export function parseProgramReport(line: string): {extensionId: string; exitCode: number; output: string} | undefined {
+export function parseProgramReport(line: string): {extensionId: string; exitCode: number; output: string; program?: string; urls?: string[]} | undefined {
   if (!line.startsWith(REPORT)) {
     return undefined;
   }

@@ -118,7 +118,8 @@ exports.run = code => cp.spawn(process.execPath, ['-e', 'process.stderr.write("b
     await closed(cp.spawn(process.execPath, ['-e', 'process.exit(126)']));
     const lines = write.mock.calls.map(c => String(c[0]).trimEnd()).filter(l => l.startsWith(REPORT));
     expect(lines).toHaveLength(1);
-    expect(parseProgramReport(lines[0])).toEqual({extensionId: 'pub.name', exitCode: 126, output: 'brexec: x programs are not supported\n'});
+    expect(parseProgramReport(lines[0])).toEqual({extensionId: 'pub.name', exitCode: 126, output: 'brexec: x programs are not supported\n', program: process.execPath, urls: []});
+    expect(lines[0].length).toBeLessThan(8192);
   } finally {
     write.mockRestore();
     cp.ChildProcess.prototype.spawn = saved;

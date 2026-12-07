@@ -83,6 +83,7 @@ describe('G-CMD', () => {
       'brcode.workspace.restrict',
       'brcode.marketplace.allowNetwork',
       'brcode.marketplace.stayOffline',
+      'brcode.glibc.resetBuilds',
       'editor.action.showHover',
       'editor.action.revealDefinition',
       'editor.action.goToReferences',

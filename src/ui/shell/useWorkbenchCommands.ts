@@ -26,6 +26,7 @@ import {
 } from '../../host/extHost';
 import { getConfiguration, updateConfiguration, type Json } from '../../host/configuration';
 import { installExtension } from '../../host/extensions';
+import { RESET_BUILDS_COMMAND_ID, resetBuildOverrides } from '../../host/glibcBuilds';
 import { definitionAt, hoverAt, workspaceSymbols, type WorkspaceSymbolHit } from '../../host/languageFeatures';
 import { setMarketplaceConsent } from '../../host/marketplace';
 import { syncWorkspace } from '../../host/mirror';
@@ -397,6 +398,8 @@ export function useWorkbenchCommands(ctx: Context) {
     } else if (id === 'brcode.marketplace.allowNetwork' || id === 'brcode.marketplace.stayOffline') {
       // The effect below re-binds every listed command to dispatchCommand, replacing the host handler.
       return setMarketplaceConsent(id === 'brcode.marketplace.allowNetwork' ? 'allow' : 'deny');
+    } else if (id === RESET_BUILDS_COMMAND_ID) {
+      return resetBuildOverrides();
     } else if (id === 'workbench.action.openSettings' || id === 'workbench.action.selectTheme') {
       ctx.openSettings();
     } else if (VIEW_ACTIVITIES[id]) {
