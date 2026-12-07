@@ -283,7 +283,8 @@ export function EditorShell() {
             stale: !!useEditorTabs.getState().stale[uri],
             untitled: isUntitled(uri),
             saving: saveArmedRef.current,
-            internal: isInternalPath(uri),
+            // settings.json refuses half-typed JSON, so autosave would raise an error every pause.
+            internal: isInternalPath(uri) || isUserSettingsUri(uri),
           }
         : null;
     },
