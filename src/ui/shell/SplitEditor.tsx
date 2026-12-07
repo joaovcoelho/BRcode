@@ -27,7 +27,7 @@ import {
 import type { GroupId, Tab } from '../useEditorTabs';
 import { middleEllipsis } from './tabLabels';
 
-export const TAB_STRIP_HEIGHT = 40;
+export const TAB_STRIP_HEIGHT = 44;
 export const CLOSE_GROUP_WIDTH = 44;
 
 /** What the editor area needs to draw two groups; absent outside code mode. */
@@ -47,6 +47,14 @@ export type SplitUi = {
 export function splitGeometry(fraction: number, total: number) {
   const first = splitFirstWidth(fraction, total);
   return { first, secondLeft: first + SPLIT_GAP, secondWidth: Math.max(0, total - first - SPLIT_GAP) };
+}
+
+/** The focused group's strip is underlined and reported as selected; an unfocused one keeps its space. */
+export function stripFocus(tokens: ChromeTokens, focused: boolean) {
+  return {
+    style: { borderBottomWidth: 2, borderBottomColor: focused ? tokens.accent : 'transparent' },
+    accessibilityState: { selected: focused },
+  };
 }
 
 export function CloseGroupButton({ group, onPress }: { group: GroupId; onPress: () => void }) {
@@ -116,6 +124,7 @@ type StripProps = {
   tabs: Tab[];
   labels: Record<string, string>;
   activeUri: string | null;
+  focused: boolean;
   pinned: Record<string, true>;
   isDirty: (uri: string) => boolean;
   onOpen: (tab: Tab) => void;
@@ -132,6 +141,7 @@ export function SecondStrip({
   tabs,
   labels,
   activeUri,
+  focused,
   pinned,
   isDirty,
   onOpen,
@@ -140,8 +150,13 @@ export function SecondStrip({
   onCloseGroup,
 }: StripProps) {
   const refs = useRef<Record<string, HostInstance | null>>({});
+  const focus = stripFocus(tokens, focused);
   return (
-    <View testID="tab-strip-1" style={[styles.strip, { left, width, backgroundColor: tokens.sidebar }]}>
+    <View
+      testID="tab-strip-1"
+      accessibilityState={focus.accessibilityState}
+      style={[styles.strip, { left, width, backgroundColor: tokens.sidebar }, focus.style]}
+    >
       <ScrollView horizontal style={styles.stripScroll} contentContainerStyle={styles.stripRow}>
         {tabs.map((tab) => {
           const dirty = isDirty(tab.uri);

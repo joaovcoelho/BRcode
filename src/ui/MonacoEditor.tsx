@@ -33,7 +33,7 @@ export type MonacoHandle = {
   load: (text: string, language?: string, buffer?: {uri: string; dirty: boolean}, group?: Group, focus?: boolean) => void;
   /** Show or hide the second editor. `fraction`: group 0's share of the width left after the gap. `keep`: the group whose buffer stays when hiding. */
   split: (enabled: boolean, fraction?: number, keep?: Group) => void;
-  requestSave: () => void;
+  requestSave: (group?: Group) => void;
   /** Echo the SaveAck from onText; the page stays dirty if the buffer moved on (#1). */
   saved: (ack?: SaveAck) => void;
   /** The active buffer was renamed: keep hot-exit streaming under the new uri. */
@@ -55,8 +55,8 @@ export type MonacoHandle = {
   diff: (original: string, modified: string, language?: string) => void;
   closeDiff: () => void;
   /** All edits in one undoable step, against the current text. */
-  applyEdits: (edits: TextEditDTO[]) => void;
-  setSelection: (range: RangeDTO, reveal: boolean) => void;
+  applyEdits: (edits: TextEditDTO[], group?: Group) => void;
+  setSelection: (range: RangeDTO, reveal: boolean, group?: Group) => void;
 };
 
 type Props = {
@@ -141,7 +141,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
       }
       send({type: 'split', enabled, ...(fraction !== undefined ? {fraction} : {}), ...(keep !== undefined ? {keep} : {})});
     },
-    requestSave: () => sendTo({type: 'saveRequest'}),
+    requestSave: (group?: Group) => sendTo({type: 'saveRequest'}, group),
     saved: (ack?: SaveAck) => sendTo({type: 'saveResult', ok: true, ...ack}, ack?.group),
     bufferUri: (uri: string) => sendTo({type: 'bufferUri', uri}),
     find: () => sendTo({type: 'find'}),
@@ -169,8 +169,8 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     diff: (original: string, modified: string, language?: string) =>
       send({type: 'diff', original, modified, language}),
     closeDiff: () => send({type: 'diffClose'}),
-    applyEdits: (edits: TextEditDTO[]) => sendTo({type: 'applyEdits', edits}),
-    setSelection: (range: RangeDTO, reveal: boolean) => sendTo({type: 'setSelection', range, reveal}),
+    applyEdits: (edits: TextEditDTO[], group?: Group) => sendTo({type: 'applyEdits', edits}, group),
+    setSelection: (range: RangeDTO, reveal: boolean, group?: Group) => sendTo({type: 'setSelection', range, reveal}, group),
   }));
 
   // Callers pass an inline onReady: a ref keeps this to one call per ready transition.

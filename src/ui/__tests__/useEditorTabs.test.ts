@@ -180,6 +180,38 @@ describe('useEditorTabs', () => {
       expect(names(1)).toEqual(['a.ts']);
     });
 
+    test('closing the shown tab of the unfocused group gives that group a fallback and leaves the other alone', () => {
+      tabs().moveToGroup(B, 1);
+      tabs().moveToGroup(A, 1);
+      expect(tabs().active).toEqual([C, A]);
+      tabs().close(A);
+      expect(tabs().active).toEqual([C, B]);
+      expect(names(0)).toEqual(['c.ts']);
+      expect(names(1)).toEqual(['b.ts']);
+      expect(isSplit(tabs())).toBe(true);
+    });
+
+    test('a deleted file shown in both groups leaves both; each group falls back to its own tab', () => {
+      tabs().moveToGroup(B, 1);
+      tabs().open({uri: A, name: 'a.ts'}, 1);
+      tabs().open({uri: A, name: 'a.ts'}, 0);
+      expect(tabs().active).toEqual([A, A]);
+      tabs().setText(A, 'typed');
+      tabs().close(A);
+      expect(tabs().tabs.map(t => t.uri)).toEqual([B, C]);
+      expect(tabs().dirty[A]).toBeUndefined();
+      expect(tabs().active).toEqual([C, B]);
+      expect(names(0)).toEqual(['c.ts']);
+      expect(names(1)).toEqual(['b.ts']);
+    });
+
+    test('a deleted file that was the only tab of a group ends the split', () => {
+      tabs().moveToGroup(B, 1);
+      tabs().close(B);
+      expect(isSplit(tabs())).toBe(false);
+      expect(tabs().active).toEqual([C, null]);
+    });
+
     test('the same file in both groups is one tab entry and one buffer', () => {
       tabs().open({uri: A, name: 'a.ts'}, 1);
       expect(tabs().tabs.filter(t => t.uri === A)).toHaveLength(1);

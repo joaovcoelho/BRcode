@@ -220,6 +220,19 @@ describe('split groups', () => {
     expect(injected.at(-1)).toContain(sent({type: 'find', group: 1}));
   });
 
+  test('save, edits and selection can name a group other than the focused one', async () => {
+    const ref = await mount();
+    const range = {startLine: 1, startColumn: 1, endLine: 1, endColumn: 2};
+    ref.current?.requestSave(1);
+    expect(injected.at(-1)).toContain(sent({type: 'saveRequest', group: 1}));
+    ref.current?.applyEdits([{range, text: 'x'}], 1);
+    expect(injected.at(-1)).toContain(sent({type: 'applyEdits', edits: [{range, text: 'x'}], group: 1}));
+    ref.current?.setSelection(range, true, 1);
+    expect(injected.at(-1)).toContain(sent({type: 'setSelection', range, reveal: true, group: 1}));
+    ref.current?.requestSave(0);
+    expect(injected.at(-1)).toContain(sent({type: 'saveRequest'}));
+  });
+
   test('a background load names its group and leaves the focus where it was', async () => {
     const ref = await mount();
     ref.current?.load('x', 'plaintext', {uri: 'content://a', dirty: false}, 1, false);

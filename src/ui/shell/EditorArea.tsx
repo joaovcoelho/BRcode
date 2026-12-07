@@ -22,7 +22,16 @@ import type { GroupId, Tab } from '../useEditorTabs';
 import { WelcomeEditor } from '../WelcomeEditor';
 import { shared } from './styles';
 import { PopupMenu, useAnchoredMenu, type MenuItem } from './PopupMenu';
-import { CLOSE_GROUP_WIDTH, CloseGroupButton, SecondStrip, SplitHandle, splitGeometry, type SplitUi } from './SplitEditor';
+import {
+  CLOSE_GROUP_WIDTH,
+  CloseGroupButton,
+  SecondStrip,
+  SplitHandle,
+  TAB_STRIP_HEIGHT,
+  splitGeometry,
+  stripFocus,
+  type SplitUi,
+} from './SplitEditor';
 import { middleEllipsis, tabLabels } from './tabLabels';
 import { tabKind, tabMenuItems } from './tabMenu';
 import { ToastStack } from './ToastStack';
@@ -131,6 +140,7 @@ export function EditorArea({
   const split = !!splitUi?.split;
   const geo = split && splitUi ? splitGeometry(splitUi.fraction, areaWidth) : null;
   const activeUri0 = split && splitUi ? splitUi.active[0] : selectedUri;
+  const focus0 = split && splitUi ? stripFocus(tokens, splitUi.focused === 0) : null;
   const closeOnly = (onClose: () => void): MenuItem[] => tabMenuItems('other').map((label) => ({ label, onPress: onClose }));
   const fileItems = (tab: Tab, group: GroupId = 0): MenuItem[] => {
     const actions: Record<string, () => void> = {
@@ -161,7 +171,18 @@ export function EditorArea({
   return (
     <View testID="part-editor" style={styles.editorCol} onLayout={(e) => setAreaWidth(e.nativeEvent.layout.width)}>
       {tabs.length || diffName || webviewPanels.length || openViews.length ? (
-        <ScrollView horizontal style={[styles.tabBar, {backgroundColor: tokens.sidebar}, geo && {width: geo.first - CLOSE_GROUP_WIDTH}]} contentContainerStyle={styles.tabRow}>
+        <ScrollView
+          horizontal
+          testID="tab-strip-0"
+          accessibilityState={focus0?.accessibilityState}
+          style={[
+            styles.tabBar,
+            {backgroundColor: tokens.sidebar},
+            geo && {width: geo.first - CLOSE_GROUP_WIDTH, maxHeight: TAB_STRIP_HEIGHT, minHeight: TAB_STRIP_HEIGHT},
+            focus0?.style,
+          ]}
+          contentContainerStyle={styles.tabRow}
+        >
           {/* First, so the transient tab is on screen however many tabs are open. */}
           {diffName ? (
             <View ref={tabRef('diff')} style={[styles.tab, styles.tabActive]}>
@@ -255,6 +276,7 @@ export function EditorArea({
             tabs={splitUi.tabs1}
             labels={tabLabels(splitUi.tabs1)}
             activeUri={splitUi.active[1]}
+            focused={splitUi.focused === 1}
             pinned={pinned}
             isDirty={isDirty}
             onOpen={(tab) => {

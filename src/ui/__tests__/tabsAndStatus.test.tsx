@@ -240,6 +240,32 @@ describe('tab menu', () => {
       expect(closeGroup).toHaveBeenLastCalledWith(0);
     });
 
+    test('the focused strip is underlined and selected; Close group buttons are 44 dp tall', () => {
+      const draw = (focused: 0 | 1) => {
+        const tree = render(area({tabs: [A], splitUi: splitUi({split: true, tabs1: [B], active: [A.uri, B.uri], focused})}));
+        act(() => tree.root.findByProps({testID: 'part-editor'}).props.onLayout({nativeEvent: {layout: {width: 1000}}}));
+        const strip = (n: 0 | 1) => tree.root.findByProps({testID: `tab-strip-${n}`});
+        return {
+          selected: (n: 0 | 1) => strip(n).props.accessibilityState,
+          underline: (n: 0 | 1) => StyleSheet.flatten(strip(n).props.style).borderBottomColor,
+          tree,
+        };
+      };
+      const first = draw(0);
+      expect(first.selected(0)).toEqual({selected: true});
+      expect(first.selected(1)).toEqual({selected: false});
+      expect(first.underline(1)).toBe('transparent');
+      expect(first.underline(0)).not.toBe('transparent');
+      const right = draw(1);
+      expect(right.selected(1)).toEqual({selected: true});
+      expect(right.underline(0)).toBe('transparent');
+      expect(right.underline(1)).toBe(first.underline(0));
+      for (const label of ['Close group 1', 'Close group 2']) {
+        const button = right.tree.root.findAllByProps({accessibilityLabel: label})[0];
+        expect(StyleSheet.flatten(button.props.style).minHeight).toBe(44);
+      }
+    });
+
     test('a tab of group 1 opens and closes with group 1 and has no Split Editor row', () => {
       const openTab = jest.fn();
       const tree = render(area({tabs: [A], onOpenTab: openTab, splitUi: splitUi({split: true, tabs1: [B], active: [A.uri, B.uri]})}));

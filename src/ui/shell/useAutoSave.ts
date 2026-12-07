@@ -27,6 +27,11 @@ export function shouldAutoSave(s: AutoSaveState): boolean {
   return s.dirty && !s.stale && !s.untitled && !s.saving && !s.internal;
 }
 
+/** An autosave reply is for the buffer it asked about; a reply naming another file (or none) is dropped. */
+export function silentReplyMatches(expected: string | null, replyUri: string | null | undefined): boolean {
+  return expected !== null && replyUri === expected;
+}
+
 /** Decoded first, because a SAF document uri encodes its slashes. */
 export function isInternalPath(uri: string): boolean {
   let path = uri;

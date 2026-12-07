@@ -177,8 +177,9 @@ export async function applyEditsRequest(args: unknown): Promise<boolean> {
     return false;
   }
   const bridge = getEditorBridge();
-  if (bridge.activeTextUri() === tab) {
-    bridge.applyEdits(edits);
+  const group = bridge.shownGroupOf(tab);
+  if (group !== null) {
+    bridge.applyEdits(edits, group);
     return true;
   }
   const tabs = useEditorTabs.getState();
@@ -193,10 +194,11 @@ export async function setSelectionRequest(args: unknown): Promise<boolean> {
   const selection = parseSelection((args as {selection?: unknown}).selection);
   const tab = findTab(uri);
   const bridge = getEditorBridge();
-  if (!tab || bridge.activeTextUri() !== tab) {
+  const group = tab ? bridge.shownGroupOf(tab) : null;
+  if (!tab || group === null) {
     return false;
   }
-  bridge.select(selection, (args as {reveal?: unknown}).reveal === true);
+  bridge.select(selection, (args as {reveal?: unknown}).reveal === true, group);
   return true;
 }
 
@@ -206,8 +208,9 @@ export async function saveDocumentRequest(args: unknown): Promise<boolean> {
     return false;
   }
   const bridge = getEditorBridge();
-  if (bridge.activeTextUri() === tab) {
-    return bridge.saveActive();
+  const group = bridge.shownGroupOf(tab);
+  if (group !== null) {
+    return bridge.saveActive(group);
   }
   const tabs = useEditorTabs.getState();
   const before = tabs.dirty[tab];

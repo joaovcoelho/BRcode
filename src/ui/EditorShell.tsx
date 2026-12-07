@@ -109,7 +109,7 @@ import { dirtyNamesAmong, tabsToClose, type CloseMode } from './shell/tabMenu';
 import { TitleBar } from './shell/TitleBar';
 import { WorkbenchMenu } from './shell/WorkbenchMenu';
 import { useKeybindings } from './shell/useKeybindings';
-import { changedOnDisk, isInternalPath, autoSaveMode, useAutoSave } from './shell/useAutoSave';
+import { changedOnDisk, isInternalPath, autoSaveMode, silentReplyMatches, useAutoSave } from './shell/useAutoSave';
 import { STATUS_TOAST_MS, useToasts } from './shell/useToasts';
 import { useSettings } from './shell/useSettings';
 import { SettingsView } from './SettingsView';
@@ -286,16 +286,18 @@ export function EditorShell() {
   const activeTextRef = useRef(activeTextUri);
   activeTextRef.current = activeTextUri;
   const saveWaiter = useRef<((ok: boolean) => void) | null>(null);
-  const onSaveRef = useRef<() => boolean>(() => false);
+  const onSaveRef = useRef<(group: GroupId) => boolean>(() => false);
   const silentSave = useRef(false);
+  const silentUri = useRef<string | null>(null);
   const saveArmedRef = useRef(saveArmed);
   saveArmedRef.current = saveArmed;
-  /** Every save starts here, so a silent (autosave) flag cannot outlive its request. */
-  const requestSave = (silent: boolean) => {
+  /** Every save starts here, so a silent (autosave) flag cannot outlive its request. A silent save names its file and group. */
+  const requestSave = (silent: boolean, group: GroupId = focusedGroupRef.current, uri: string | null = null) => {
     silentSave.current = silent;
+    silentUri.current = silent ? uri : null;
     saveArmedRef.current = true;
     setSaveArmed(true);
-    monaco.current?.requestSave();
+    monaco.current?.requestSave(group);
   };
   const autoSave = useAutoSave({
     getState: () => {
@@ -313,6 +315,7 @@ export function EditorShell() {
     },
     save: async () => {
       const uri = activeTextRef.current;
+      const group = focusedGroupRef.current;
       if (!uri) {
         return;
       }
@@ -321,7 +324,7 @@ export function EditorShell() {
         return;
       }
       if (activeTextRef.current === uri && !saveArmedRef.current) {
-        requestSave(true);
+        requestSave(true, group, uri);
       }
     },
   });
@@ -547,14 +550,16 @@ export function EditorShell() {
     // A tab also open in the other group only leaves this group; its buffer stays.
     const elsewhere = groupUris(state, group === 0 ? 1 : 0);
     const groupTabs = groupUris(state, group);
-    const active = group === focusedGroupRef.current ? selectedUri : state.active[group];
+    // An unfocused group's tab is not what the shell shows: its webview, autosave and focus stay as they are.
+    const unfocused = group !== focusedGroupRef.current;
+    const active = unfocused ? state.active[group] : selectedUri;
     const selectedClosed = !!active && uris.includes(active);
-    if (activeWebview && selectedClosed) {
+    if (activeWebview && selectedClosed && !unfocused) {
       disposeWebview(activeWebview.id);
       setActiveWebview(null);
     }
     const next = tabs.filter((t) => groupTabs.includes(t.uri) && !uris.includes(t.uri));
-    if (selectedClosed) {
+    if (selectedClosed && !unfocused) {
       autoSave.cancel();
     }
     uris.forEach((uri) => (elsewhere.includes(uri) ? editorTabs().dropFromGroup(uri, group) : editorTabs().close(uri)));
@@ -563,7 +568,7 @@ export function EditorShell() {
     }
     const fallback = next.find((t) => t.uri === focus) ?? next[next.length - 1];
     if (fallback) {
-      void loadFile(fallback, undefined, group);
+      void (unfocused ? showInGroup(fallback, group) : loadFile(fallback, undefined, group));
       return;
     }
     // A split that lost its last tab in a group ends; the effect on it picks the surviving group's tab.
@@ -668,7 +673,9 @@ export function EditorShell() {
     focusGroup(group);
     const uri = editorTabs().active[group];
     if (uri) {
+      // Refs first: selection and buffer events of the new group arrive before the next render.
       selectedUriRef.current = uri;
+      activeTextRef.current = uri;
       setSelectedUri(uri);
       const name = editorTabs().tabs.find((t) => t.uri === uri)?.name ?? '';
       setLang(contributedLanguage(name) ?? languageOf(name));
@@ -718,23 +725,26 @@ export function EditorShell() {
   };
 
   /** True when a save was started (its result comes to onText). */
-  const onSave = () => {
-    if (selectedUri && stale[selectedUri]) {
+  const saveGroup = (group: GroupId) => {
+    const focusedNow = group === focusedGroupRef.current;
+    const uri = focusedNow ? selectedUri : editorTabs().active[group];
+    if (uri && stale[uri]) {
       setStatus('Changed on disk: pick "Keep my edits" or "Reload from disk" first');
       return false;
     }
-    if (selectedUri && isUntitled(selectedUri)) {
+    if (uri && isUntitled(uri)) {
       setNameKind('new');
       setNameValue('untitled.txt');
       return false;
     }
-    if (!dirty) {
+    if (!(focusedNow ? dirty : dirtyGroups.current[group])) {
       return false;
     }
-    requestSave(false);
+    requestSave(false, group);
     return true;
   };
-  onSaveRef.current = onSave;
+  const onSave = () => saveGroup(focusedGroupRef.current);
+  onSaveRef.current = saveGroup;
 
   const onText = async (text: string, ack: SaveAck) => {
     const ok = await saveBuffer(text, ack);
@@ -747,7 +757,16 @@ export function EditorShell() {
   const saveBuffer = async (text: string, ack: SaveAck): Promise<boolean> => {
     setSaveArmed(false);
     const silent = silentSave.current;
+    const expected = silentUri.current;
     silentSave.current = false;
+    silentUri.current = null;
+    if (silent && !silentReplyMatches(expected, ack.uri)) {
+      return false;
+    }
+    if (!silent && !ack.uri && isSplit(editorTabs())) {
+      setStatus('Nothing to save');
+      return false;
+    }
     // The reply names the buffer it saved: a tab switch may have moved selectedUri on already.
     // Autosave never guesses the file, and never writes one whose tab was closed meanwhile.
     const uri = silent ? ack.uri : (ack.uri ?? selectedUri);
@@ -929,6 +948,31 @@ export function EditorShell() {
     }
   };
 
+  /** The file is gone from disk: it leaves every group, and each group that showed it picks its fallback. */
+  const deleteEverywhere = (uri: string) => {
+    const before = editorTabs();
+    const wasSplit = isSplit(before);
+    const was = before.active;
+    editorTabs().close(uri);
+    const now = editorTabs();
+    if (!now.active[0]) {
+      setSelectedUri(null);
+      setLang('plaintext');
+      setDirty(false);
+      return;
+    }
+    // A split that ended: the split effect shows the surviving group.
+    if (wasSplit && !isSplit(now)) {
+      return;
+    }
+    ([0, 1] as GroupId[]).forEach((group) => {
+      const next = now.tabs.find((t) => t.uri === now.active[group]);
+      if (was[group] === uri && next) {
+        void (group === focusedGroupRef.current ? loadFile(next, undefined, group) : showInGroup(next, group));
+      }
+    });
+  };
+
   const deleteSelected = () => {
     if (!workspaceUri || !selectedUri) {
       return;
@@ -944,7 +988,7 @@ export function EditorShell() {
               await files().remove(workspaceUri, selectedUri);
               autoSave.cancel();
               if (splitOn) {
-                closeTabs([selectedUri]);
+                deleteEverywhere(selectedUri);
               } else {
                 editorTabs().close(selectedUri);
                 setSelectedUri(null);
@@ -1151,14 +1195,27 @@ export function EditorShell() {
       }
     };
     setEditorBridge({
-      activeTextUri: () => activeTextRef.current,
-      applyEdits: (edits) => monaco.current?.applyEdits(edits),
-      select: (range, reveal) => afterEditorReady((m) => m.setSelection(range, reveal)),
-      saveActive: () =>
+      shownGroupOf: (uri) => {
+        const shown = activeTextRef.current;
+        if (!shown) {
+          return null;
+        }
+        const focused = focusedGroupRef.current;
+        if (shown === uri) {
+          return focused;
+        }
+        const other = focused === 0 ? 1 : 0;
+        const state = useEditorTabs.getState();
+        return isSplit(state) && state.active[other] === uri ? other : null;
+      },
+      applyEdits: (edits, group) => monaco.current?.applyEdits(edits, group),
+      select: (range, reveal, group) => afterEditorReady((m) => m.setSelection(range, reveal, group)),
+      saveActive: (group = focusedGroupRef.current) =>
         new Promise<boolean>((resolve) => {
-          if (!useWorkspaceStore.getState().dirty) {
+          const groupDirty = group === focusedGroupRef.current ? useWorkspaceStore.getState().dirty : dirtyGroups.current[group];
+          if (!groupDirty) {
             resolve(true);
-          } else if (onSaveRef.current()) {
+          } else if (onSaveRef.current(group)) {
             saveWaiter.current = resolve;
           } else {
             resolve(false);
@@ -1391,11 +1448,23 @@ export function EditorShell() {
             monaco.current?.wrap(wrapOn);
             monaco.current?.font(fontSize);
             monaco.current?.options(monacoOptionsFor(layoutMode));
-            const pending = pendingEditor.current;
-            pendingEditor.current = null;
-            if (pending && monaco.current) {
-              pending(monaco.current);
-            }
+            void (async () => {
+              // A remounted page is empty: each group shows its tab again, group 1 first so a shared file joins one buffer.
+              const state = editorTabs();
+              const [first, last] = state.active.map((uri) => state.tabs.find((t) => t.uri === uri));
+              if (isSplit(state) && last) {
+                await showInGroup(last, 1);
+              }
+              if (first) {
+                await showInGroup(first, 0);
+              }
+              // Work queued for the page runs last, so it wins over the reload.
+              const pending = pendingEditor.current;
+              pendingEditor.current = null;
+              if (pending && monaco.current) {
+                pending(monaco.current);
+              }
+            })();
           }}
           onOpenConflict={(entry) => void loadFile(entry)}
         />
