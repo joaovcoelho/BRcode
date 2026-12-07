@@ -112,7 +112,8 @@ class TermBridge(
     view?.contentDescription = session.mEmulator?.screen?.transcriptText?.takeLast(DESCRIBE_CHARS)
   }
 
-  private var shownLight = false
+  // The emulator copied the global scheme when it was built above.
+  private var shownLight = light
 
   /** Main thread. Resets this session's colours only on a scheme change, so OSC colour changes survive a re-attach. */
   fun useScheme(value: Boolean) {
