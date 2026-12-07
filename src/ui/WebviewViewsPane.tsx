@@ -29,9 +29,12 @@ import {getPublishedIdentity} from '../core/workspace';
 import {ExtTreeView} from './ExtTreeView';
 import {ExtHostWebView} from './ExtWebView';
 import {Icon} from './Icon';
+import {useChrome, useStyles, type Chrome} from './shell/useChrome';
 
 /** Sidebar title action, like VS Code's Running Extensions restart; disabled while a restart runs. */
 export function RestartExtHostAction() {
+  const {tokens, z} = useChrome();
+  const styles = useStyles(makeStyles);
   const [pending, setPending] = useState(false);
   const disabled = pending;
   return (
@@ -46,7 +49,7 @@ export function RestartExtHostAction() {
         setPending(true);
         void executeCommand(RESTART_EXT_HOST_COMMAND_ID).finally(() => setPending(false));
       }}>
-      <Icon name="refresh" size={20} color={disabled ? '#8b949e' : undefined} />
+      <Icon name="refresh" size={z(20)} color={disabled ? tokens.fgMuted : undefined} />
     </Pressable>
   );
 }
@@ -74,6 +77,7 @@ function readRows(): ViewRow[] {
 
 /** The body of a view tab: resolves the webview on mount and disposes it on unmount; a lost handle closes the tab. */
 export function OpenViewContent({view, onClose}: {view: ViewRow; onClose: () => void}) {
+  const styles = useStyles(makeStyles);
   const [handle, setHandle] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const handleRef = useRef<string | null>(null);
@@ -132,6 +136,7 @@ export function OpenViewContent({view, onClose}: {view: ViewRow; onClose: () => 
 
 /** The Agent drawer: every view an extension offers. Tapping one opens it as an editor tab. */
 export function WebviewViewsPane({onOpen, onShowExtensions}: {onOpen: (view: ViewRow) => void; onShowExtensions: () => void}) {
+  const styles = useStyles(makeStyles);
   const [providers, setProviders] = useState(readRows);
   const [hostStatus, setHostStatus] = useState(getExtHostStatus);
   const [trusted, setTrusted] = useState(false);
@@ -232,20 +237,21 @@ export function WebviewViewsPane({onOpen, onShowExtensions}: {onOpen: (view: Vie
   );
 }
 
-const styles = StyleSheet.create({
-  action: {minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center'},
-  row: {minHeight: 44, paddingHorizontal: 12, justifyContent: 'center'},
-  text: {color: '#cccccc', fontSize: 13},
-  muted: {color: '#8b949e', fontSize: 13},
-  note: {margin: 12, padding: 12, gap: 8, borderWidth: 1, borderColor: '#3c3c3c', borderRadius: 4},
-  emptyAction: {marginHorizontal: 12},
-  trust: {
-    minHeight: 44,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#3c3c3c',
-    borderRadius: 4,
-    backgroundColor: '#2d2d2d',
-  },
-});
+const makeStyles = ({tokens, z, tap}: Chrome) =>
+  StyleSheet.create({
+    action: {minWidth: tap, minHeight: tap, alignItems: 'center', justifyContent: 'center'},
+    row: {minHeight: tap, paddingHorizontal: z(12), justifyContent: 'center'},
+    text: {color: tokens.fgDim, fontSize: z(13)},
+    muted: {color: tokens.fgMuted, fontSize: z(13)},
+    note: {margin: z(12), padding: z(12), gap: z(8), borderWidth: 1, borderColor: tokens.outline, borderRadius: 4},
+    emptyAction: {marginHorizontal: z(12)},
+    trust: {
+      minHeight: tap,
+      justifyContent: 'center',
+      alignItems: 'center',
+      borderWidth: 1,
+      borderColor: tokens.outline,
+      borderRadius: 4,
+      backgroundColor: tokens.card,
+    },
+  });

@@ -54,6 +54,7 @@ import {
   formatCount,
 } from './ExtensionDetail';
 import { Icon } from './Icon';
+import { useChrome, useStyles, type Chrome } from './shell/useChrome';
 import { useExtensionFocus } from '../services/extensionFocus';
 import { usePanels } from '../services/panels';
 
@@ -82,6 +83,8 @@ export function confirmCode(ext: ExtensionDTO, verified = true): Promise<boolean
 }
 
 export function ExtensionsView(): React.JSX.Element {
+  const { tokens, z, tap } = useChrome();
+  const styles = useStyles(makeStyles);
   const [extensions, setExtensions] = useState<ExtensionDTO[]>(listExtensions);
   const [banner, setBanner] = useState<Banner>(null);
   const [tab, setTab] = useState<'installed' | 'marketplace'>('installed');
@@ -298,8 +301,8 @@ export function ExtensionsView(): React.JSX.Element {
 
   /** Under the anchor, kept inside the view so the last rows do not push the menu off screen. */
   const menuAt = (at: Box, items: number) => ({
-    top: Math.max(8, Math.min(at.y + at.h + 4, rootHeight - items * MENU_ITEM_H - 16)),
-    left: Math.max(8, at.x + at.w - MENU_W),
+    top: Math.max(8, Math.min(at.y + at.h + 4, rootHeight - items * tap - 16)),
+    left: Math.max(8, at.x + at.w - z(MENU_W)),
   });
 
   const needle = filter.trim().toLowerCase();
@@ -381,7 +384,11 @@ export function ExtensionsView(): React.JSX.Element {
                 : null,
             ]}
           >
-            <Text testID="extensions-banner" accessibilityLabel={banner.text} style={styles.bannerText}>
+            <Text
+              testID="extensions-banner"
+              accessibilityLabel={banner.text}
+              style={[styles.bannerText, banner.kind === 'progress' ? styles.bannerOnAccent : null]}
+            >
               {banner.text}
             </Text>
             {banner.kind === 'progress' && banner.fraction !== undefined ? (
@@ -436,7 +443,7 @@ export function ExtensionsView(): React.JSX.Element {
                     accessibilityLabel="About Open VSX"
                     onPress={() => openPopup('about', infoRef)}
                   >
-                    <Icon name="info" size={18} color={MUTED} />
+                    <Icon name="info" size={z(18)} color={tokens.fgMuted} />
                   </Pressable>
                 ) : null}
               </View>
@@ -448,7 +455,7 @@ export function ExtensionsView(): React.JSX.Element {
                 onChangeText={setQuery}
                 onSubmitEditing={(e) => search(e.nativeEvent.text ?? query)}
                 placeholder="Search Open VSX"
-                placeholderTextColor="#888"
+                placeholderTextColor={tokens.placeholder}
                 returnKeyType="search"
                 autoCapitalize="none"
                 autoCorrect={false}
@@ -474,7 +481,7 @@ export function ExtensionsView(): React.JSX.Element {
                 >
                   <Text style={styles.desc}>Sort by </Text>
                   <Text style={styles.descStrong}>{sortLabel}</Text>
-                  <Icon name="chevron-down" size={14} color={MUTED} />
+                  <Icon name="chevron-down" size={z(14)} color={tokens.fgMuted} />
                 </Pressable>
                 <Pressable
                   hitSlop={SLOP}
@@ -489,8 +496,8 @@ export function ExtensionsView(): React.JSX.Element {
                 >
                   <Icon
                     name={shown.order === 'desc' ? 'arrow-down' : 'arrow-up'}
-                    size={16}
-                    color={MUTED}
+                    size={z(16)}
+                    color={tokens.fgMuted}
                   />
                 </Pressable>
               </View>
@@ -535,7 +542,7 @@ export function ExtensionsView(): React.JSX.Element {
                 value={filter}
                 onChangeText={setFilter}
                 placeholder="Filter installed extensions"
-                placeholderTextColor="#888"
+                placeholderTextColor={tokens.placeholder}
                 autoCapitalize="none"
                 autoCorrect={false}
               />
@@ -546,7 +553,7 @@ export function ExtensionsView(): React.JSX.Element {
                 accessibilityRole="button"
                 accessibilityLabel="Install from VSIX"
               >
-                <Icon name="add" size={20} color={MUTED} />
+                <Icon name="add" size={z(20)} color={tokens.fgMuted} />
               </Pressable>
             </View>
             {consent === 'deny' ? (
@@ -636,7 +643,7 @@ export function ExtensionsView(): React.JSX.Element {
                   }}
                 >
                   <View style={styles.check}>
-                    {shown.sortBy === sort.id ? <Icon name="check" size={14} /> : null}
+                    {shown.sortBy === sort.id ? <Icon name="check" size={z(14)} /> : null}
                   </View>
                   <Text style={styles.menuText}>{sort.label}</Text>
                 </Pressable>
@@ -656,6 +663,7 @@ type ViewRef = React.ComponentRef<typeof View>;
 
 /** The Open VSX info balloon under the (i), its pointer aimed at the icon. */
 function Balloon({ at, width, rootWidth }: { at: Box; width: number; rootWidth: number }) {
+  const styles = useStyles(makeStyles);
   const left = Math.min(Math.max(8, at.x + at.w / 2 - 24), rootWidth - width - 8);
   return (
     <View
@@ -689,6 +697,8 @@ function InstalledRow(props: {
   onMore: (anchor: React.RefObject<ViewRef | null>) => void;
 }) {
   const { ext, updateTo, busy } = props;
+  const { tokens, z } = useChrome();
+  const styles = useStyles(makeStyles);
   const [info, setInfo] = useState({ description: '', icon: '' });
   const [iconFailed, setIconFailed] = useState(false);
   const moreRef = useRef<ViewRef>(null);
@@ -766,128 +776,128 @@ function InstalledRow(props: {
         accessibilityLabel={`More actions for ${ext.name}`}
         onPress={() => props.onMore(moreRef)}
       >
-        <Icon name="kebab-vertical" size={18} color={MUTED} />
+        <Icon name="kebab-vertical" size={z(18)} color={tokens.fgMuted} />
       </Pressable>
     </View>
   );
 }
 
-const MUTED = '#9d9d9d';
 const MENU_W = 180;
-const MENU_ITEM_H = 44;
 const SLOP = { top: 14, bottom: 14, left: 14, right: 14 };
 
-const styles = StyleSheet.create({
-  box: { flex: 1, paddingHorizontal: 16, paddingTop: 8 },
-  row: { minHeight: 44, justifyContent: 'center' },
-  label: { color: '#eee', fontSize: 16 },
-  muted: { color: '#888', fontSize: 14 },
-  banner: { backgroundColor: '#2d2d30', padding: 8, marginVertical: 4 },
-  bannerText: { color: '#eee' },
-  progress: { backgroundColor: '#007acc' },
-  error: { backgroundColor: '#5a1d1d' },
-  track: { height: 4, marginTop: 8, borderRadius: 2, backgroundColor: 'rgba(0,0,0,0.35)' },
-  fill: { height: 4, borderRadius: 2, backgroundColor: '#fff' },
-  item: {
-    paddingVertical: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#333',
-  },
-  actions: { flexDirection: 'row', gap: 8, marginTop: 4 },
-  action: {
-    minHeight: 44,
-    minWidth: 88,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#3a3d41',
-  },
-  actionText: { color: '#eee', fontSize: 15 },
-  link: { color: '#3794ff', fontSize: 16 },
-  root: { flex: 1 },
-  grow: { flex: 1 },
-  sortLine: { flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 6 },
-  sortButton: { flexDirection: 'row', alignItems: 'center', minHeight: 24 },
-  desc: { color: MUTED, fontSize: 13 },
-  descStrong: { color: '#cccccc', fontSize: 13, marginRight: 2 },
-  menu: {
-    position: 'absolute',
-    width: MENU_W,
-    backgroundColor: '#252526',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#454545',
-    paddingVertical: 4,
-    elevation: 8,
-  },
-  menuItem: { flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingHorizontal: 8 },
-  check: { width: 22 },
-  menuText: { color: '#cccccc', fontSize: 14 },
-  balloon: {
-    position: 'absolute',
-    backgroundColor: '#252526',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#454545',
-    padding: 10,
-    elevation: 8,
-  },
-  pointer: {
-    position: 'absolute',
-    top: -6,
-    width: 12,
-    height: 12,
-    backgroundColor: '#252526',
-    borderLeftWidth: StyleSheet.hairlineWidth,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderColor: '#454545',
-    transform: [{ rotate: '45deg' }],
-  },
-  balloonLink: { marginTop: 6, alignSelf: 'flex-start' },
-  title: { color: '#eee', fontSize: 18, fontWeight: '600' },
-  iconButton: { minWidth: 44, minHeight: 44, justifyContent: 'center', alignItems: 'center' },
-  notice: { color: '#cca700', fontSize: 13, marginVertical: 4 },
-  tabs: { flexDirection: 'row', gap: 8, marginBottom: 4 },
-  tab: {
-    minHeight: 44,
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderBottomWidth: 2,
-    borderBottomColor: 'transparent',
-  },
-  tabOn: { borderBottomColor: '#007acc' },
-  input: {
-    minHeight: 44,
-    color: '#eee',
-    backgroundColor: '#3c3c3c',
-    paddingHorizontal: 8,
-    fontSize: 16,
-    marginVertical: 4,
-  },
-  rowHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  icon: { width: 32, height: 32 },
-  shrink: { flexShrink: 1 },
-  extRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: 64,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#333',
-  },
-  extOff: { opacity: 0.55 },
-  extMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64 },
-  extIcon: { width: 40, height: 40, borderRadius: 4 },
-  extPlaceholder: { backgroundColor: '#3a3d41', justifyContent: 'center', alignItems: 'center' },
-  extName: { color: '#eee', fontSize: 15, fontWeight: '600' },
-  tag: { color: '#ccc', fontSize: 11, backgroundColor: '#3a3d41', paddingHorizontal: 4 },
-  tagWarn: { color: '#cca700', fontSize: 11 },
-  pill: {
-    minHeight: 28,
-    paddingHorizontal: 12,
-    justifyContent: 'center',
-    backgroundColor: '#007acc',
-    borderRadius: 14,
-  },
-  pillText: { color: '#fff', fontSize: 13 },
-});
+const makeStyles = ({ tokens, z, tap }: Chrome) =>
+  StyleSheet.create({
+    box: { flex: 1, paddingHorizontal: z(16), paddingTop: z(8) },
+    row: { minHeight: tap, justifyContent: 'center' },
+    label: { color: tokens.fgSoft, fontSize: z(16) },
+    muted: { color: tokens.fgMuted, fontSize: z(14) },
+    banner: { backgroundColor: tokens.card, padding: z(8), marginVertical: z(4) },
+    bannerText: { color: tokens.fgSoft, fontSize: z(14) },
+    bannerOnAccent: { color: tokens.buttonFg },
+    progress: { backgroundColor: tokens.accent },
+    error: { backgroundColor: tokens.errorBg },
+    track: { height: 4, marginTop: z(8), borderRadius: 2, backgroundColor: 'rgba(0,0,0,0.35)' },
+    fill: { height: 4, borderRadius: 2, backgroundColor: tokens.buttonFg },
+    item: {
+      paddingVertical: z(8),
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: tokens.separator,
+    },
+    actions: { flexDirection: 'row', gap: z(8), marginTop: z(4) },
+    action: {
+      minHeight: tap,
+      minWidth: z(88),
+      justifyContent: 'center',
+      alignItems: 'center',
+      backgroundColor: tokens.hover,
+    },
+    actionText: { color: tokens.fgSoft, fontSize: z(15) },
+    link: { color: tokens.link, fontSize: z(16) },
+    root: { flex: 1 },
+    grow: { flex: 1 },
+    sortLine: { flexDirection: 'row', alignItems: 'center', gap: z(8), marginVertical: z(6) },
+    sortButton: { flexDirection: 'row', alignItems: 'center', minHeight: z(24) },
+    desc: { color: tokens.fgMuted, fontSize: z(13) },
+    descStrong: { color: tokens.fgDim, fontSize: z(13), marginRight: 2 },
+    menu: {
+      position: 'absolute',
+      width: z(MENU_W),
+      backgroundColor: tokens.menuBg,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: tokens.outline,
+      paddingVertical: 4,
+      elevation: 8,
+    },
+    menuItem: { flexDirection: 'row', alignItems: 'center', minHeight: tap, paddingHorizontal: z(8) },
+    check: { width: z(22) },
+    menuText: { color: tokens.fgDim, fontSize: z(14) },
+    balloon: {
+      position: 'absolute',
+      backgroundColor: tokens.menuBg,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: tokens.outline,
+      padding: z(10),
+      elevation: 8,
+    },
+    pointer: {
+      position: 'absolute',
+      top: -6,
+      width: 12,
+      height: 12,
+      backgroundColor: tokens.menuBg,
+      borderLeftWidth: StyleSheet.hairlineWidth,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderColor: tokens.outline,
+      transform: [{ rotate: '45deg' }],
+    },
+    balloonLink: { marginTop: z(6), alignSelf: 'flex-start' },
+    title: { color: tokens.fgSoft, fontSize: z(18), fontWeight: '600' },
+    iconButton: { minWidth: tap, minHeight: tap, justifyContent: 'center', alignItems: 'center' },
+    notice: { color: tokens.warn, fontSize: z(13), marginVertical: z(4) },
+    tabs: { flexDirection: 'row', gap: z(8), marginBottom: z(4) },
+    tab: {
+      minHeight: tap,
+      flex: 1,
+      justifyContent: 'center',
+      alignItems: 'center',
+      borderBottomWidth: 2,
+      borderBottomColor: 'transparent',
+    },
+    tabOn: { borderBottomColor: tokens.accent },
+    input: {
+      minHeight: tap,
+      color: tokens.fgSoft,
+      backgroundColor: tokens.fieldBg,
+      paddingHorizontal: z(8),
+      fontSize: z(16),
+      marginVertical: z(4),
+    },
+    rowHead: { flexDirection: 'row', alignItems: 'center', gap: z(8) },
+    icon: { width: z(32), height: z(32) },
+    shrink: { flexShrink: 1 },
+    extRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      minHeight: z(64),
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: tokens.separator,
+    },
+    extOff: { opacity: 0.55 },
+    extMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: z(12), minHeight: z(64) },
+    extIcon: { width: z(40), height: z(40), borderRadius: 4 },
+    extPlaceholder: { backgroundColor: tokens.hover, justifyContent: 'center', alignItems: 'center' },
+    extName: { color: tokens.fgSoft, fontSize: z(15), fontWeight: '600' },
+    tag: { color: tokens.fgDim, fontSize: z(11), backgroundColor: tokens.hover, paddingHorizontal: 4 },
+    tagWarn: { color: tokens.warn, fontSize: z(11) },
+    pill: {
+      minHeight: z(28),
+      paddingHorizontal: z(12),
+      justifyContent: 'center',
+      backgroundColor: tokens.accent,
+      borderRadius: z(14),
+    },
+    pillText: { color: tokens.buttonFg, fontSize: z(13) },
+  });
 
 function thousands(n: number): string {
   return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');

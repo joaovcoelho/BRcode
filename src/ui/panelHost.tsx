@@ -9,6 +9,7 @@ import type {TestItemDTO} from '../host/testing';
 import {Icon} from './Icon';
 import {TerminalView} from './TerminalView';
 import type {MarkerDTO} from './monaco/protocol';
+import {useChrome, useStyles, type Chrome} from './shell/useChrome';
 
 export const PANEL_TABS = ['terminal', 'problems', 'output', 'debug', 'testing'] as const;
 export type PanelTabId = (typeof PANEL_TABS)[number];
@@ -90,6 +91,8 @@ export function PanelHost(props: {
     onRunTest,
     onTestPress,
   } = props;
+  const {tokens, z} = useChrome();
+  const styles = useStyles(makeStyles);
   return (
     <View testID="part-panel-body" style={styles.body}>
       <View style={styles.bar}>
@@ -109,7 +112,7 @@ export function PanelHost(props: {
           ))}
         </ScrollView>
         <Pressable onPress={onClose} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel="Close panel">
-          <Icon name="close" size={18} />
+          <Icon name="close" size={z(18)} />
         </Pressable>
       </View>
       {activeTab === 'terminal' ? (
@@ -142,7 +145,7 @@ export function PanelHost(props: {
                   autoCorrect={false}
                   style={styles.termInput}
                   placeholder="echo hi"
-                  placeholderTextColor="#777"
+                  placeholderTextColor={tokens.placeholder}
                 />
                 <Pressable
                   onPress={onRun}
@@ -162,7 +165,7 @@ export function PanelHost(props: {
                 accessibilityRole="button"
                 accessibilityLabel="Restart terminal"
               >
-                <Text style={styles.runLabel}>Restart</Text>
+                <Text style={styles.restartLabel}>Restart</Text>
               </Pressable>
             ) : null}
           </View>
@@ -254,57 +257,59 @@ export function PanelHost(props: {
   );
 }
 
-const styles = StyleSheet.create({
-  body: {flex: 1},
-  bar: {flexDirection: 'row', alignItems: 'center'},
-  tabs: {flex: 1},
-  tabRow: {alignItems: 'center', paddingLeft: 4},
-  tab: {minHeight: 44, paddingHorizontal: 12, justifyContent: 'center'},
-  tabOn: {borderBottomWidth: 2, borderBottomColor: '#007acc'},
-  tabLabel: {color: '#ccc', fontSize: 13},
-  iconBtn: {minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center'},
-  term: {flex: 1},
-  cwd: {color: '#888', fontSize: 12, paddingHorizontal: 12, paddingTop: 4},
-  termLog: {flex: 1, paddingHorizontal: 12},
-  termText: {color: '#ccc', fontFamily: 'monospace', fontSize: 13},
-  termInputRow: {flexDirection: 'row', gap: 8, padding: 8, alignItems: 'center'},
-  termInput: {
-    flex: 1,
-    backgroundColor: '#111',
-    color: '#fff',
-    minHeight: 44,
-    paddingHorizontal: 10,
-    borderRadius: 4,
-  },
-  run: {
-    backgroundColor: '#007acc',
-    borderRadius: 4,
-    minHeight: 44,
-    paddingHorizontal: 16,
-    justifyContent: 'center',
-  },
-  runLabel: {color: '#fff', fontWeight: '700'},
-  restart: {
-    backgroundColor: '#444',
-    borderRadius: 4,
-    minHeight: 44,
-    minWidth: 44,
-    paddingHorizontal: 12,
-    justifyContent: 'center',
-  },
-  placeholder: {flex: 1, paddingHorizontal: 16, paddingTop: 8},
-  placeholderText: {color: '#888', fontSize: 15},
-  list: {flex: 1},
-  row: {minHeight: 44, paddingHorizontal: 12, justifyContent: 'center'},
-  rowText: {color: '#ccc', fontSize: 13},
-  testRow: {flexDirection: 'row', alignItems: 'center', paddingRight: 8, gap: 8},
-  testHit: {flex: 1, minHeight: 44, paddingHorizontal: 12, justifyContent: 'center'},
-  empty: {color: '#888', fontSize: 15, paddingHorizontal: 16, paddingTop: 8},
-  channel: {
-    color: '#007acc',
-    fontSize: 13,
-    minHeight: 44,
-    paddingHorizontal: 12,
-    textAlignVertical: 'center',
-  },
-});
+const makeStyles = ({tokens, z, tap}: Chrome) =>
+  StyleSheet.create({
+    body: {flex: 1},
+    bar: {flexDirection: 'row', alignItems: 'center'},
+    tabs: {flex: 1},
+    tabRow: {alignItems: 'center', paddingLeft: z(4)},
+    tab: {minHeight: tap, paddingHorizontal: z(12), justifyContent: 'center'},
+    tabOn: {borderBottomWidth: 2, borderBottomColor: tokens.accent},
+    tabLabel: {color: tokens.fgDim, fontSize: z(13)},
+    iconBtn: {minWidth: tap, minHeight: tap, alignItems: 'center', justifyContent: 'center'},
+    term: {flex: 1},
+    cwd: {color: tokens.fgMuted, fontSize: z(12), paddingHorizontal: z(12), paddingTop: z(4)},
+    termLog: {flex: 1, paddingHorizontal: z(12)},
+    termText: {color: tokens.terminalFg, fontFamily: 'monospace', fontSize: z(13)},
+    termInputRow: {flexDirection: 'row', gap: z(8), padding: z(8), alignItems: 'center'},
+    termInput: {
+      flex: 1,
+      backgroundColor: tokens.inputBg,
+      color: tokens.fg,
+      minHeight: tap,
+      paddingHorizontal: z(10),
+      borderRadius: 4,
+    },
+    run: {
+      backgroundColor: tokens.buttonBg,
+      borderRadius: 4,
+      minHeight: tap,
+      paddingHorizontal: z(16),
+      justifyContent: 'center',
+    },
+    runLabel: {color: tokens.buttonFg, fontWeight: '700', fontSize: z(14)},
+    restart: {
+      backgroundColor: tokens.hover,
+      borderRadius: 4,
+      minHeight: tap,
+      minWidth: tap,
+      paddingHorizontal: z(12),
+      justifyContent: 'center',
+    },
+    restartLabel: {color: tokens.fg, fontWeight: '700', fontSize: z(14)},
+    placeholder: {flex: 1, paddingHorizontal: z(16), paddingTop: z(8)},
+    placeholderText: {color: tokens.fgMuted, fontSize: z(15)},
+    list: {flex: 1},
+    row: {minHeight: tap, paddingHorizontal: z(12), justifyContent: 'center'},
+    rowText: {color: tokens.fgDim, fontSize: z(13)},
+    testRow: {flexDirection: 'row', alignItems: 'center', paddingRight: z(8), gap: z(8)},
+    testHit: {flex: 1, minHeight: tap, paddingHorizontal: z(12), justifyContent: 'center'},
+    empty: {color: tokens.fgMuted, fontSize: z(15), paddingHorizontal: z(16), paddingTop: z(8)},
+    channel: {
+      color: tokens.accent,
+      fontSize: z(13),
+      minHeight: tap,
+      paddingHorizontal: z(12),
+      textAlignVertical: 'center',
+    },
+  });

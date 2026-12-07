@@ -6,7 +6,6 @@
 
 import { useMemo } from 'react';
 import { StyleSheet } from 'react-native';
-import { DARK_TOKENS } from '../../host/themes';
 import { useChrome, type Chrome } from './useChrome';
 
 type Sizing = Pick<Chrome, 'tokens' | 'z' | 'tap'>;
@@ -37,9 +36,6 @@ function makeShared({ tokens, z, tap }: Sizing) {
     primaryLabel: { color: tokens.buttonFg, fontWeight: '700', fontSize: z(14) },
   });
 }
-
-/** Dark, unzoomed styles for the files that do not read the theme yet. */
-export const shared = makeShared({ tokens: DARK_TOKENS, z: (px) => px, tap: 44 });
 
 export function useShared() {
   const { tokens, z, tap } = useChrome();

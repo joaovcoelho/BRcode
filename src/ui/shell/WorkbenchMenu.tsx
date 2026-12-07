@@ -124,7 +124,7 @@ const makeStyles = (tokens: ChromeTokens, z: Chrome['z']) =>
     },
     tileLabel: { color: tokens.menuFg, fontSize: z(12), textAlign: 'center' },
     groupTitle: {
-      color: tokens.menuTitle,
+      color: tokens.fgMuted,
       fontSize: z(11),
       fontWeight: '600',
       letterSpacing: 0.5,

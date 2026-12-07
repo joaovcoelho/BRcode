@@ -26,13 +26,30 @@ export type ChromeTokens = {
   menuBg: string;
   menuFg: string;
   menuTile: string;
-  menuTitle: string;
+  fgMuted: string;
+  fgSoft: string;
+  fgDim: string;
   handle: string;
+  grip: string;
+  guide: string;
   card: string;
   inputBg: string;
+  fieldBg: string;
   buttonBg: string;
   buttonFg: string;
+  primaryBg: string;
   bannerBg: string;
+  errorBg: string;
+  errorChip: string;
+  warnChip: string;
+  warn: string;
+  added: string;
+  link: string;
+  separator: string;
+  outline: string;
+  hover: string;
+  scrim: string;
+  chipBorder: string;
   toastBg: string;
   terminalFg: string;
 };
@@ -59,13 +76,30 @@ export const DARK_TOKENS: ChromeTokens = {
   menuBg: '#3c3c3c',
   menuFg: '#eeeeee',
   menuTile: '#505050',
-  menuTitle: '#999999',
+  fgMuted: '#999999',
+  fgSoft: '#eeeeee',
+  fgDim: '#cccccc',
   handle: '#777777',
+  grip: '#5a5a5a',
+  guide: '#333333',
   card: '#2d2d2d',
   inputBg: '#1e1e1e',
+  fieldBg: '#3c3c3c',
   buttonBg: '#007acc',
   buttonFg: '#ffffff',
+  primaryBg: '#0e639c',
   bannerBg: '#5a3e00',
+  errorBg: '#5a1d1d',
+  errorChip: '#c72e2e',
+  warnChip: '#8a6500',
+  warn: '#cca700',
+  added: '#73c991',
+  link: '#3794ff',
+  separator: '#333333',
+  outline: '#454545',
+  hover: '#3a3d41',
+  scrim: '#00000088',
+  chipBorder: '#ffffff33',
   toastBg: '#252526',
   terminalFg: '#cccccc',
 };
@@ -93,13 +127,30 @@ export const LIGHT_TOKENS: ChromeTokens = {
   menuBg: '#F8F8F8',
   menuFg: '#3B3B3B',
   menuTile: '#E5E5E5',
-  menuTitle: '#616161',
+  fgMuted: '#616161',
+  fgSoft: '#3B3B3B',
+  fgDim: '#3B3B3B',
   handle: '#616161',
+  grip: '#616161',
+  guide: '#D3D3D3',
   card: '#F8F8F8',
   inputBg: '#FFFFFF',
+  fieldBg: '#FFFFFF',
   buttonBg: '#005FB8',
   buttonFg: '#FFFFFF',
+  primaryBg: '#005FB8',
   bannerBg: '#BB800966',
+  errorBg: '#F8514933',
+  errorChip: '#C72E0F',
+  warnChip: '#8a6500',
+  warn: '#895503',
+  added: '#2EA043',
+  link: '#005FB8',
+  separator: '#E5E5E5',
+  outline: '#CECECE',
+  hover: '#E8E8E8',
+  scrim: '#00000088',
+  chipBorder: '#ffffff33',
   toastBg: '#FFFFFF',
   terminalFg: '#3B3B3B',
 };

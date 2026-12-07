@@ -22,6 +22,7 @@ import {
 } from '../host/scm';
 import {Icon} from './Icon';
 import type {IconName} from './icons';
+import {useChrome, useStyles, type Chrome} from './shell/useChrome';
 
 export function nameOf(change: ScmChangeDTO): string {
   return change.uri.split('/').filter(Boolean).pop() ?? change.uri;
@@ -52,6 +53,8 @@ export function ScmView({
   onOpenDiff: (change: ScmChangeDTO) => void;
   onStatus: (message: string) => void;
 }) {
+  const {tokens, z} = useChrome();
+  const styles = useStyles(makeStyles);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -155,7 +158,7 @@ export function ScmView({
           accessibilityRole="button"
           accessibilityLabel={`${label} ${nameOf(change)}`}
         >
-          <Icon name={icon} size={18} />
+          <Icon name={icon} size={z(18)} />
         </Pressable>
       ))}
     </View>
@@ -169,14 +172,14 @@ export function ScmView({
           <Text style={styles.note}>{` ${scm.ahead} ahead, ${scm.behind} behind`}</Text>
         ) : null}
         <View style={styles.flex} />
-        {busy ? <ActivityIndicator color="#007acc" /> : null}
+        {busy ? <ActivityIndicator color={tokens.accent} /> : null}
         <Pressable
           onPress={() => void run(refreshScm)}
           style={styles.iconBtn}
           accessibilityRole="button"
           accessibilityLabel="Git: Refresh"
         >
-          <Icon name="refresh" size={18} />
+          <Icon name="refresh" size={z(18)} />
         </Pressable>
       </View>
       {needsIdentity ? (
@@ -187,7 +190,7 @@ export function ScmView({
             value={name}
             onChangeText={setName}
             placeholder="Name"
-            placeholderTextColor="#777"
+            placeholderTextColor={tokens.placeholder}
             autoCapitalize="none"
             style={styles.input}
           />
@@ -196,7 +199,7 @@ export function ScmView({
             value={email}
             onChangeText={setEmail}
             placeholder="Email"
-            placeholderTextColor="#777"
+            placeholderTextColor={tokens.placeholder}
             autoCapitalize="none"
             keyboardType="email-address"
             style={styles.input}
@@ -208,7 +211,7 @@ export function ScmView({
         value={message}
         onChangeText={setMessage}
         placeholder="Message"
-        placeholderTextColor="#777"
+        placeholderTextColor={tokens.placeholder}
         style={styles.input}
       />
       <Pressable
@@ -219,7 +222,7 @@ export function ScmView({
         accessibilityRole="button"
         accessibilityLabel="Commit"
       >
-        <Icon name="check" size={18} color="#fff" />
+        <Icon name="check" size={z(18)} color={tokens.buttonFg} />
         <Text style={styles.primaryLabel}>Commit</Text>
       </Pressable>
       {error ? <Text style={styles.err}>{error}</Text> : null}
@@ -244,31 +247,39 @@ export function ScmView({
   );
 }
 
-const styles = StyleSheet.create({
-  box: {flex: 1, paddingHorizontal: 16, paddingTop: 8},
-  flex: {flex: 1},
-  headRow: {flexDirection: 'row', alignItems: 'center'},
-  note: {color: '#888', fontSize: 14, marginVertical: 4},
-  err: {color: '#f48771', marginVertical: 6},
-  input: {backgroundColor: '#1e1e1e', color: '#fff', minHeight: 44, paddingHorizontal: 10, borderRadius: 4, marginBottom: 8},
-  primary: {
-    flexDirection: 'row',
-    gap: 6,
-    backgroundColor: '#007acc',
-    borderRadius: 4,
-    minHeight: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginVertical: 4,
-  },
-  primaryLabel: {color: '#fff', fontWeight: '700'},
-  disabled: {opacity: 0.5},
-  group: {color: '#bbb', fontSize: 12, fontWeight: '700', marginTop: 12, textTransform: 'uppercase'},
-  row: {flexDirection: 'row', alignItems: 'center'},
-  rowHit: {flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center'},
-  rowLabel: {flex: 1, color: '#eee', fontSize: 15},
-  rowStatus: {color: '#73c991', fontWeight: '700', marginHorizontal: 8},
-  iconBtn: {minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center'},
-  logRow: {color: '#ccc', minHeight: 32, textAlignVertical: 'center'},
-  hash: {color: '#888'},
-});
+const makeStyles = ({tokens, z, tap}: Chrome) =>
+  StyleSheet.create({
+    box: {flex: 1, paddingHorizontal: z(16), paddingTop: z(8)},
+    flex: {flex: 1},
+    headRow: {flexDirection: 'row', alignItems: 'center'},
+    note: {color: tokens.fgMuted, fontSize: z(14), marginVertical: z(4)},
+    err: {color: tokens.error, marginVertical: z(6), fontSize: z(14)},
+    input: {
+      backgroundColor: tokens.inputBg,
+      color: tokens.fg,
+      minHeight: tap,
+      paddingHorizontal: z(10),
+      borderRadius: 4,
+      marginBottom: z(8),
+    },
+    primary: {
+      flexDirection: 'row',
+      gap: z(6),
+      backgroundColor: tokens.buttonBg,
+      borderRadius: 4,
+      minHeight: tap,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginVertical: z(4),
+    },
+    primaryLabel: {color: tokens.buttonFg, fontWeight: '700', fontSize: z(14)},
+    disabled: {opacity: 0.5},
+    group: {color: tokens.fgMuted, fontSize: z(12), fontWeight: '700', marginTop: z(12), textTransform: 'uppercase'},
+    row: {flexDirection: 'row', alignItems: 'center'},
+    rowHit: {flex: 1, minHeight: tap, flexDirection: 'row', alignItems: 'center'},
+    rowLabel: {flex: 1, color: tokens.fgSoft, fontSize: z(15)},
+    rowStatus: {color: tokens.added, fontWeight: '700', marginHorizontal: z(8), fontSize: z(14)},
+    iconBtn: {minWidth: tap, minHeight: tap, alignItems: 'center', justifyContent: 'center'},
+    logRow: {color: tokens.fgDim, minHeight: z(32), textAlignVertical: 'center', fontSize: z(14)},
+    hash: {color: tokens.fgMuted},
+  });

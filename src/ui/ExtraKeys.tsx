@@ -7,6 +7,7 @@
 import React from 'react';
 import {Pressable, ScrollView, StyleSheet, Text} from 'react-native';
 import {EXTRA_KEYS_HEIGHT} from './layout';
+import {useStyles, type Chrome} from './shell/useChrome';
 
 /** `key` is a DOM KeyboardEvent.key name, sent as the C-EDITOR `{type:'key', key}` message. */
 export type ExtraKey = {key: string; label: string; a11y: string};
@@ -95,6 +96,7 @@ type Props = {
 
 /** Coding keys directly above the soft keyboard (R6). Taps never take focus from the WebView. */
 export function ExtraKeys({mode, keyboardHeight, focused, onKey, ctrlActive}: Props) {
+  const styles = useStyles(makeStyles);
   if (!(keyboardHeight > 0) || !focused) {
     return null;
   }
@@ -126,21 +128,22 @@ export function ExtraKeys({mode, keyboardHeight, focused, onKey, ctrlActive}: Pr
   );
 }
 
-const styles = StyleSheet.create({
-  row: {
-    flexGrow: 0,
-    height: EXTRA_KEYS_HEIGHT,
-    backgroundColor: '#252526',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#3c3c3c',
-  },
-  key: {
-    minWidth: 44,
-    height: EXTRA_KEYS_HEIGHT,
-    paddingHorizontal: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pressed: {backgroundColor: '#094771'},
-  label: {color: '#cccccc', fontSize: 16, fontFamily: 'monospace'},
-});
+const makeStyles = ({tokens, z, tap}: Chrome) =>
+  StyleSheet.create({
+    row: {
+      flexGrow: 0,
+      height: EXTRA_KEYS_HEIGHT,
+      backgroundColor: tokens.sidebar,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: tokens.outline,
+    },
+    key: {
+      minWidth: tap,
+      height: EXTRA_KEYS_HEIGHT,
+      paddingHorizontal: z(8),
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    pressed: {backgroundColor: tokens.hover},
+    label: {color: tokens.fgDim, fontSize: z(16), fontFamily: 'monospace'},
+  });

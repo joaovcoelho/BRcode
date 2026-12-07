@@ -51,6 +51,12 @@ export type Chrome = {
   tap: number;
 };
 
+/** Styles built from the tokens and the zoom: `make` is a module-level function, so the result is cached per theme and zoom. */
+export function useStyles<T>(make: (chrome: Chrome) => T): T {
+  const chrome = useChrome();
+  return useMemo(() => make(chrome), [chrome, make]);
+}
+
 /** The resolved theme tokens and the zoom helpers; re-renders the caller after every configuration write. */
 export function useChrome(): Chrome {
   useConfigVersion();

@@ -7,6 +7,7 @@
 import {Pressable, StyleSheet, Text, TextInput} from 'react-native';
 import {Icon} from './Icon';
 import {SafeModal} from './overlays/SafeModal';
+import {useChrome, useStyles, type Chrome} from './shell/useChrome';
 
 type Props = {
   text: string | null;
@@ -14,12 +15,14 @@ type Props = {
 };
 
 export function HoverOverlay({text, onClose}: Props) {
+  const {z} = useChrome();
+  const styles = useStyles(makeStyles);
   return (
     <SafeModal visible={!!text} onRequestClose={onClose}>
       <Pressable style={styles.scrim} onPress={onClose} accessibilityRole="button" accessibilityLabel="Dismiss hover">
         <Pressable style={styles.card} onPress={() => undefined} accessible={false} accessibilityLabel="Hover details">
           <Pressable onPress={onClose} style={styles.close} accessibilityRole="button" accessibilityLabel="Close hover">
-            <Icon name="close" size={18} />
+            <Icon name="close" size={z(18)} />
           </Pressable>
           <TextInput
             style={styles.escape}
@@ -39,10 +42,11 @@ export function HoverOverlay({text, onClose}: Props) {
   );
 }
 
-const styles = StyleSheet.create({
-  scrim: {flex: 1, justifyContent: 'center', padding: 24},
-  card: {backgroundColor: '#2d2d2d', borderRadius: 6, padding: 16, maxHeight: '80%'},
-  close: {minHeight: 44, minWidth: 44, alignSelf: 'flex-end', justifyContent: 'center'},
-  escape: {height: 0, width: 0, opacity: 0, padding: 0},
-  body: {color: '#eee', fontSize: 15},
-});
+const makeStyles = ({tokens, z, tap}: Chrome) =>
+  StyleSheet.create({
+    scrim: {flex: 1, justifyContent: 'center', padding: z(24)},
+    card: {backgroundColor: tokens.card, borderRadius: 6, padding: z(16), maxHeight: '80%'},
+    close: {minHeight: tap, minWidth: tap, alignSelf: 'flex-end', justifyContent: 'center'},
+    escape: {height: 0, width: 0, opacity: 0, padding: 0},
+    body: {color: tokens.fgSoft, fontSize: z(15)},
+  });
