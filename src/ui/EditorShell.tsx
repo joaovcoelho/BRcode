@@ -69,6 +69,7 @@ import {
   backTarget,
   clampPanelHeight,
   dismissSidebarAfterPick,
+  isSecondBack,
   openExplorer,
   toLayoutDTO,
   useKeyboardInset,
@@ -106,7 +107,8 @@ import { shared } from './shell/styles';
 import { TitleBar } from './shell/TitleBar';
 import { WorkbenchMenu } from './shell/WorkbenchMenu';
 import { useKeybindings } from './shell/useKeybindings';
-import { useToasts } from './shell/useToasts';
+import { useAutoSave } from './shell/useAutoSave';
+import { STATUS_TOAST_MS, useToasts } from './shell/useToasts';
 import { useSettings } from './shell/useSettings';
 import { useWorkbenchFeeds } from './shell/useWorkbenchFeeds';
 import { useTerminal } from './shell/useTerminal';
@@ -257,6 +259,29 @@ export function EditorShell() {
   activeTextRef.current = activeTextUri;
   const saveWaiter = useRef<((ok: boolean) => void) | null>(null);
   const onSaveRef = useRef<() => boolean>(() => false);
+  const silentSave = useRef(false);
+  const saveArmedRef = useRef(saveArmed);
+  saveArmedRef.current = saveArmed;
+  const autoSave = useAutoSave({
+    getState: () => {
+      const uri = activeTextRef.current;
+      return uri
+        ? {
+            dirty: useWorkspaceStore.getState().dirty,
+            stale: !!useEditorTabs.getState().stale[uri],
+            untitled: isUntitled(uri),
+            saving: saveArmedRef.current,
+          }
+        : null;
+    },
+    save: () => {
+      silentSave.current = true;
+      saveArmedRef.current = true;
+      setSaveArmed(true);
+      monaco.current?.requestSave();
+    },
+  });
+  const exitArmedAt = useRef<number | null>(null);
   const selectedName =
     entries.concat(Object.values(childrenByUri).flat()).find((e) => e.uri === selectedUri)?.name ??
     tabs.find((t) => t.uri === selectedUri)?.name;
@@ -374,6 +399,11 @@ export function EditorShell() {
   restoreRef.current = restoreSession;
 
   const loadFile = async (entry: { uri: string; name: string }, line?: number) => {
+    const outgoing = selectedUriRef.current;
+    // A closed tab is discarded, not saved.
+    if (outgoing && outgoing !== entry.uri && editorTabs().tabs.some((t) => t.uri === outgoing)) {
+      autoSave.flush();
+    }
     clearExtTabs();
     setDiffName(null); // the page drops its diff on the next load
     try {
@@ -494,6 +524,7 @@ export function EditorShell() {
     if (!dirty) {
       return false;
     }
+    silentSave.current = false;
     setSaveArmed(true);
     monaco.current?.requestSave();
     return true;
@@ -510,10 +541,13 @@ export function EditorShell() {
   /** True when the file was written without a sync conflict. */
   const saveBuffer = async (text: string, ack: SaveAck): Promise<boolean> => {
     setSaveArmed(false);
-    if (!selectedUri) {
+    const silent = silentSave.current;
+    silentSave.current = false;
+    // The reply names the buffer it saved: a tab switch may have moved selectedUri on already.
+    const uri = ack.uri ?? selectedUri;
+    if (!uri) {
       return false;
     }
-    const uri = selectedUri;
     // A bufferText newer than this (typed during the save) keeps the tab dirty.
     const before = editorTabs().dirty[uri];
     const runNext = runAfterSave.current === uri;
@@ -539,7 +573,9 @@ export function EditorShell() {
         editorTabs().saveDone(uri, text, before, await baseStat(uri));
         monaco.current?.saved(ack);
         publishSaved(uri);
-        setStatus('Saved');
+        if (!silent) {
+          setStatus('Saved');
+        }
         if (runNext) {
           void onRunActive(uri);
         }
@@ -797,8 +833,18 @@ export function EditorShell() {
     paletteOpen || quickOpen || menuOpen || !!nameKind || settings.settingsOpen || settings.licensesOpen || commands.overlayOpen;
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      // Overlays are Modals: Android routes Back to their onRequestClose. The drawer is a plain view.
-      switch (backTarget({ overlay: overlayOpen, drawer: sidebarOpen, diff: diffName !== null, panel: panelOpen })) {
+      // Overlays are Modals: Android routes Back to their onRequestClose. The drawer is a plain view,
+      // and a code-mode sidebar sits beside the editor, so it is not a layer.
+      const target = backTarget({
+        overlay: overlayOpen,
+        drawer: sidebarOpen && orientation === 'portrait',
+        diff: diffName !== null,
+        panel: panelOpen,
+      });
+      if (target !== 'background') {
+        exitArmedAt.current = null;
+      }
+      switch (target) {
         case 'drawer':
           setSidebarOpen(false);
           break;
@@ -809,15 +855,22 @@ export function EditorShell() {
           setPanelOpen(false);
           break;
         case 'background':
-          // Buffers are already in hot exit; never finish the activity.
-          void flushHotExit();
-          moveTaskToBack();
+          if (isSecondBack(exitArmedAt.current, Date.now(), STATUS_TOAST_MS)) {
+            exitArmedAt.current = null;
+            autoSave.flush();
+            // Buffers are already in hot exit; never finish the activity.
+            void flushHotExit();
+            moveTaskToBack();
+          } else {
+            exitArmedAt.current = Date.now();
+            setStatus('Swipe back again to exit');
+          }
           break;
       }
       return true;
     });
     return () => sub.remove();
-  }, [overlayOpen, sidebarOpen, panelOpen, diffName]);
+  }, [overlayOpen, sidebarOpen, orientation, panelOpen, diffName, autoSave, setStatus]);
 
   useEffect(() => watchEditorTabs(), []);
   useEffect(() => publishEditor({ uri: activeTextUri }, true), [activeTextUri]);
@@ -1017,6 +1070,9 @@ export function EditorShell() {
           onDirty={setDirty}
           onText={(text, ack) => void onText(text, ack)}
           onBufferText={(uri, text, versionId) => {
+            if (uri === activeTextRef.current) {
+              autoSave.touch();
+            }
             editorTabs().setText(uri, text);
             syncExtHostDocument(toFileUri(uri), text, versionId);
           }}
