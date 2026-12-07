@@ -38,6 +38,8 @@ export interface Spec extends TurboModule {
   moveTaskToBack(): void;
   /** Dark navigation bar icons on a light theme; RN's StatusBar sets only the status bar. */
   setLightNavigationBar(light: boolean): void;
+  /** kind: longPress | confirm | reject. The system haptic; follows the phone's touch feedback setting. */
+  haptic(kind: string): void;
   deviceCheck(): DeviceCheck;
   /** kind: notifications | battery | autostart | developer. Falls back to the app's info screen. */
   openDeviceSetting(kind: string): Promise<void>;

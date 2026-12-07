@@ -6,6 +6,7 @@
 
 import { forwardRef } from 'react';
 import { Pressable as RNPressable, type HostInstance, type PressableProps } from 'react-native';
+import { haptic } from '../host/app';
 import { useThemeTokens } from './shell/useChrome';
 
 export type FeedbackPressableProps = PressableProps & {
@@ -13,9 +14,9 @@ export type FeedbackPressableProps = PressableProps & {
   feedback?: boolean;
 };
 
-/** A Pressable with Android's native ripple, drawn on the UI thread the moment the finger lands. */
+/** A Pressable with Android's native ripple from the moment the finger lands, and a haptic when a long press fires. */
 export const Pressable = forwardRef<HostInstance, FeedbackPressableProps>(function Pressable(
-  { feedback = true, ...props },
+  { feedback = true, onLongPress, ...props },
   ref,
 ) {
   const { ripple } = useThemeTokens();
@@ -24,6 +25,13 @@ export const Pressable = forwardRef<HostInstance, FeedbackPressableProps>(functi
       ref={ref}
       android_ripple={feedback ? { color: ripple, foreground: true } : undefined}
       {...props}
+      onLongPress={
+        onLongPress &&
+        ((event) => {
+          haptic('longPress');
+          onLongPress(event);
+        })
+      }
     />
   );
 });

@@ -15,6 +15,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import android.view.HapticFeedbackConstants
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.view.WindowCompat
 import com.brcode.specs.NativeBRCoreAppSpec
@@ -158,6 +159,16 @@ class NativeBRCoreAppModule(reactContext: ReactApplicationContext) :
       WindowCompat.getInsetsController(activity.window, activity.window.decorView)
         .isAppearanceLightNavigationBars = light
     }
+  }
+
+  override fun haptic(kind: String) {
+    val activity = reactApplicationContext.currentActivity ?: return
+    val constant = when (kind) {
+      "confirm" -> HapticFeedbackConstants.CONFIRM
+      "reject" -> HapticFeedbackConstants.REJECT
+      else -> HapticFeedbackConstants.LONG_PRESS
+    }
+    activity.runOnUiThread { activity.window.decorView.performHapticFeedback(constant) }
   }
 
   companion object {
