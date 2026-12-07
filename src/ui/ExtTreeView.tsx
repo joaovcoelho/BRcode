@@ -92,7 +92,7 @@ export function ExtTreeView({viewId, fallbackTitle, onBack}: {viewId: string; fa
                 .slice(0, -1)
                 .filter((_, l) => rails[l + 1])}
               x={guideXs(depth, z)[depth - 1]}
-              tickEnd={treePad(depth, z) - z(2)}
+              tickEnd={treePad(depth, z) + (item.collapsible ? 0 : z(16)) - z(4)}
               last={i === items.length - 1}
             />
           ) : null}
