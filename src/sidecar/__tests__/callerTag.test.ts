@@ -96,3 +96,31 @@ test('a createInputBox title set by the extension untags to that extension, and 
     Object.defineProperty(Module, '_load', saved);
   }
 });
+
+test('a program of an extension that exits 126 is reported to the sidecar copy, one of another caller is not', async () => {
+  const cp = require('child_process');
+  const {watchPrograms, REPORT} = require('../../../scripts/eh-caller.cjs') as {watchPrograms: (dir: string) => void; REPORT: string};
+  const {parseProgramReport} = require('../callerTag') as {parseProgramReport: (line: string) => unknown};
+  const {dir, file} = layout();
+  fs.writeFileSync(
+    file,
+    `const cp = require('child_process');
+exports.run = code => cp.spawn(process.execPath, ['-e', 'process.stderr.write("brexec: x programs are not supported\\\\n"); process.exit(' + code + ')']);`,
+  );
+  const saved = cp.ChildProcess.prototype.spawn;
+  const write = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
+  const closed = (child: {once: (e: string, f: () => void) => void}) => new Promise<void>(resolve => child.once('close', () => resolve()));
+  try {
+    watchPrograms(dir);
+    const run = require(file).run as (code: number) => never;
+    await closed(run(126));
+    await closed(run(3));
+    await closed(cp.spawn(process.execPath, ['-e', 'process.exit(126)']));
+    const lines = write.mock.calls.map(c => String(c[0]).trimEnd()).filter(l => l.startsWith(REPORT));
+    expect(lines).toHaveLength(1);
+    expect(parseProgramReport(lines[0])).toEqual({extensionId: 'pub.name', exitCode: 126, output: 'brexec: x programs are not supported\n'});
+  } finally {
+    write.mockRestore();
+    cp.ChildProcess.prototype.spawn = saved;
+  }
+});

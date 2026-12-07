@@ -146,10 +146,48 @@ function rowOf(raw: Raw): MarketplaceRow {
   };
 }
 
-async function metadata(id: string): Promise<Raw> {
+async function metadata(id: string, platform?: string): Promise<Raw> {
   const dot = id.indexOf('.');
   const path = `${encodeURIComponent(id.slice(0, dot))}/${encodeURIComponent(id.slice(dot + 1))}`;
-  return (await (await get(`${registryUrl()}/api/${path}`)).json()) as Raw;
+  const suffix = platform ? `/${encodeURIComponent(platform)}` : '';
+  return (await (await get(`${registryUrl()}/api/${path}${suffix}`)).json()) as Raw;
+}
+
+export const MUSL_PLATFORM = 'alpine-arm64';
+
+function platformsOf(raw: Raw): string[] {
+  const out = new Set<string>();
+  if (typeof raw.targetPlatform === 'string') {
+    out.add(raw.targetPlatform);
+  }
+  for (const v of Array.isArray(raw.allTargetPlatformVersions) ? (raw.allTargetPlatformVersions as Raw[]) : []) {
+    for (const p of v.version === raw.version && Array.isArray(v.targetPlatforms) ? v.targetPlatforms : []) {
+      if (typeof p === 'string') {
+        out.add(p);
+      }
+    }
+  }
+  if (raw.downloads && typeof raw.downloads === 'object') {
+    Object.keys(raw.downloads).forEach(p => out.add(p));
+  }
+  return [...out];
+}
+
+/**
+ * Which build to install, from the extension JSON of the default download: alpine-arm64 (musl), else
+ * universal or web, never another platform. With neither, the default download stays and `platform`
+ * names what it is (for example linux-arm64). `separate`: that platform needs its own metadata request.
+ */
+export function pickPlatform(raw: Raw): {platform: string; separate: boolean} {
+  const have = platformsOf(raw);
+  const current = typeof raw.targetPlatform === 'string' ? raw.targetPlatform : 'universal';
+  const platform = [MUSL_PLATFORM, 'universal', 'web'].find(p => have.includes(p)) ?? current;
+  return {platform, separate: platform !== current};
+}
+
+/** Whether the registry publishes an alpine-arm64 file for the extension. */
+export async function hasMuslBuild(id: string): Promise<boolean> {
+  return pickPlatform(await metadata(id)).platform === MUSL_PLATFORM;
 }
 
 /** PAGE rows from `offset`; an empty query browses every extension. `total` is the API's totalSize. */
@@ -210,7 +248,9 @@ export async function installFromMarketplace(
   confirm?: (ext: ExtensionDTO, verified: boolean) => Promise<boolean>,
   onStatus?: (text: string, fraction?: number) => void,
 ): Promise<ExtensionDTO> {
-  const raw = await metadata(id);
+  const first = await metadata(id);
+  const pick = pickPlatform(first);
+  const raw = pick.separate ? await metadata(id, pick.platform) : first;
   const verified = raw.verified === true;
   const files = (raw.files ?? {}) as Raw;
   if (typeof files.download !== 'string' || typeof files.sha256 !== 'string') {

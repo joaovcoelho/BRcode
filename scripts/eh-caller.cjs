@@ -6,6 +6,7 @@
 
 // Extension host side: tag the title of every quick pick and input box (showX and createX) with the calling extension id,
 // because MainThreadQuickOpen carries no caller. The sidecar strips the tag (src/sidecar/quickInput.ts).
+// Also reports extension programs that exit 126 (watchPrograms).
 'use strict';
 
 const fs = require('fs');
@@ -102,7 +103,54 @@ function tagTitleOf(box, id) {
   return box;
 }
 
+const REPORT = '\u0001glibc:';
+
+/** The extension whose code is on the stack, from the first frame under the extensions directory. */
+function callerOf(extensionsDir) {
+  const limit = Error.stackTraceLimit;
+  Error.stackTraceLimit = 50;
+  const stack = new Error().stack ?? '';
+  Error.stackTraceLimit = limit;
+  for (const m of stack.matchAll(/(?:\(|at )((?:file:\/\/)?\/[^():\n]+):\d+:\d+/g)) {
+    const id = extensionIdOf(m[1].startsWith('file://') ? require('url').fileURLToPath(m[1]) : m[1], extensionsDir);
+    if (id) {
+      return id;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * A program an extension spawned (any ChildProcess.spawn, so exec and execFile too) that exits 126 is
+ * reported on stderr as `REPORT{extensionId, exitCode, output}`; the sidecar turns it into the glibc notice.
+ * shortcut: only children with a piped stderr and a spawn call whose stack names the extension are seen.
+ */
+function watchPrograms(extensionsDir) {
+  const {ChildProcess} = require('child_process');
+  const spawn = ChildProcess.prototype.spawn.__brcodeOriginal ?? ChildProcess.prototype.spawn;
+  ChildProcess.prototype.spawn = Object.assign(
+    function () {
+      const result = spawn.apply(this, arguments);
+      const extensionId = this.stderr && callerOf(extensionsDir);
+      if (extensionId) {
+        let output = '';
+        this.stderr.on('data', chunk => {
+          output = (output + chunk).slice(-1000);
+        });
+        this.once('close', exitCode => {
+          if (exitCode === 126) {
+            process.stderr.write(`${REPORT}${JSON.stringify({extensionId, exitCode, output})}\n`);
+          }
+        });
+      }
+      return result;
+    },
+    {__brcodeOriginal: spawn},
+  );
+}
+
 function install(extensionsDir) {
+  watchPrograms(extensionsDir);
   const Module = require('module');
   const intercept = load =>
     function (request, parent) {
@@ -115,4 +163,4 @@ function install(extensionsDir) {
   Object.defineProperty(Module, '_load', {get: () => current, set: load => (current = intercept(load)), configurable: true});
 }
 
-module.exports = {MARK, END, tagTitle, untagTitle, extensionIdOf, install};
+module.exports = {MARK, END, REPORT, tagTitle, untagTitle, extensionIdOf, callerOf, watchPrograms, install};

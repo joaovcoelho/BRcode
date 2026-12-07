@@ -161,6 +161,8 @@ export function isNoopActivated(): boolean {
 const editors = () => require('./editors') as typeof import('./editors');
 // Lazy: languageFeatures imports this module for invokeMainThread.
 const languageFeatures = () => require('./languageFeatures') as typeof import('./languageFeatures');
+// Lazy: glibcNotice pulls extensions and marketplace.
+const glibcNotice = () => require('./glibcNotice') as typeof import('./glibcNotice');
 
 /** Route sidecar diagnostics/output onto Host marker and output services. */
 export function wireExtHostSidecar(): void {
@@ -189,6 +191,7 @@ export function wireExtHostSidecar(): void {
   service.setHostRequestHandler('inputBox', args => void inputBox(args, sendQuickInputEvent));
   service.setHostRequestHandler('progress', args => progress(args));
   service.setHostRequestHandler('showMessage', args => showMessage(args));
+  service.setHostRequestHandler('glibcProgram', args => glibcNotice().glibcProgramRequest(args));
   service.setHostRequestHandler('workbenchCommand', args => workbenchCommand(args));
   service.setHostRequestHandler('setContext', args => setContextRequest(args));
   service.setHostRequestHandler('showDocument', args => editors().showDocumentRequest(args));

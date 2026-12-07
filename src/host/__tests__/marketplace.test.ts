@@ -32,8 +32,10 @@ import {
   REGISTRY_KEY,
   checkUpdates,
   getMarketplaceDetail,
+  hasMuslBuild,
   installFromMarketplace,
   marketplaceConsent,
+  pickPlatform,
   registerMarketplace,
   registryUrl,
   searchMarketplace,
@@ -330,6 +332,62 @@ test('a VSIX whose manifest id differs from the chosen one is refused after the 
   expect(modes).toEqual(['download', 'install', 'remove']);
   expect(fs.readdirSync(EXT_DIR)).toEqual([]);
   expect(listExtensions()).toEqual([]);
+});
+
+describe('pickPlatform', () => {
+  const ext = (targetPlatform: string, others: string[]) => ({
+    version: '1.0.0',
+    targetPlatform,
+    allTargetPlatformVersions: [
+      {version: '1.0.0', targetPlatforms: [targetPlatform, ...others]},
+      {version: '0.9.0', targetPlatforms: ['alpine-arm64']},
+    ],
+  });
+
+  test('alpine-arm64 wins over universal and linux-arm64', () => {
+    expect(pickPlatform(ext('linux-arm64', ['alpine-arm64', 'universal']))).toEqual({platform: 'alpine-arm64', separate: true});
+    expect(pickPlatform(ext('alpine-arm64', ['linux-arm64']))).toEqual({platform: 'alpine-arm64', separate: false});
+  });
+
+  test('without alpine, universal is taken, also when the default download is another platform', () => {
+    expect(pickPlatform(ext('universal', []))).toEqual({platform: 'universal', separate: false});
+    expect(pickPlatform(ext('linux-arm64', ['universal']))).toEqual({platform: 'universal', separate: true});
+    expect(pickPlatform({version: '1.0.0'})).toEqual({platform: 'universal', separate: false});
+  });
+
+  test('with only linux-arm64 the default download stays and names its platform; an older alpine build does not count', () => {
+    expect(pickPlatform(ext('linux-arm64', ['linux-x64']))).toEqual({platform: 'linux-arm64', separate: false});
+  });
+
+  test('the downloads map counts as well', () => {
+    expect(pickPlatform({targetPlatform: 'linux-arm64', downloads: {'linux-arm64': 'u', 'alpine-arm64': 'v'}}).platform).toBe('alpine-arm64');
+  });
+});
+
+test('an extension with an alpine-arm64 build installs that file, not the default one', async () => {
+  await allow();
+  fetchMock.mockImplementationOnce(async () =>
+    respond({
+      ...fixtureMeta('brcode.brcode-other', false),
+      targetPlatform: 'linux-arm64',
+      files: {download: `${DL}/missing.vsix`, sha256: `${REG}/sha/missing`},
+      allTargetPlatformVersions: [{version: '0.0.1', targetPlatforms: ['linux-arm64', 'alpine-arm64']}],
+    }),
+  );
+  fetchMock.mockImplementationOnce(async () => respond(fixtureMeta('brcode.brcode-snippets', false)));
+  await installFromMarketplace('brcode.brcode-snippets');
+  expect(fetchMock.mock.calls.map(c => String(c[0])).slice(0, 2)).toEqual([
+    `${REG}/api/brcode/brcode-snippets`,
+    `${REG}/api/brcode/brcode-snippets/alpine-arm64`,
+  ]);
+  expect(listExtensions().map(e => e.id)).toEqual(['brcode.brcode-snippets']);
+});
+
+test('hasMuslBuild reads the registry metadata', async () => {
+  await allow();
+  expect(await hasMuslBuild('brcode.brcode-snippets')).toBe(false);
+  fetchMock.mockImplementationOnce(async () => respond({...fixtureMeta('brcode.brcode-snippets', false), targetPlatform: 'linux-arm64', downloads: {'alpine-arm64': 'u'}}));
+  expect(await hasMuslBuild('brcode.brcode-snippets')).toBe(true);
 });
 
 test('the palette commands change consent at once and notify the view', async () => {
