@@ -15,6 +15,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.browser.customtabs.CustomTabsIntent
 import com.brcode.specs.NativeBRCoreAppSpec
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
@@ -61,7 +62,7 @@ class NativeBRCoreAppModule(reactContext: ReactApplicationContext) :
     }
   }
 
-  override fun openExternal(url: String, promise: Promise) {
+  override fun openExternal(url: String, inApp: Boolean, promise: Promise) {
     if (url.isBlank()) {
       promise.reject("EMPTY", "empty url")
       return
@@ -73,7 +74,13 @@ class NativeBRCoreAppModule(reactContext: ReactApplicationContext) :
           return
         }
     try {
-      activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+      val uri = Uri.parse(url)
+      if (inApp && uri.scheme?.lowercase() in setOf("http", "https")) {
+        // Without a Custom Tabs browser this is a plain VIEW intent to the default browser.
+        CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(activity, uri)
+      } else {
+        activity.startActivity(Intent(Intent.ACTION_VIEW, uri))
+      }
       promise.resolve(null)
     } catch (err: Exception) {
       promise.reject("OPEN_FAILED", err.message, err)

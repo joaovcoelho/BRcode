@@ -120,7 +120,8 @@ export function extensionSnippets(languageId?: string): CompletionDTO[] {
 }
 
 /** The system document picker; resolves a copy under filesDir/extensions that install then deletes. */
-export function pickVsix(): Promise<string> {
+export async function pickVsix(): Promise<string> {
+  await swept;
   return require('../../specs/NativeBRCoreFS').default.pickDocument(extensionsDirAbs());
 }
 
@@ -338,8 +339,11 @@ export function registerExtensions(): void {
     return installExtension(path.trim());
   });
   void backfillContributes().catch(() => {});
-  void sweepStaging().catch(() => {});
+  swept = sweepStaging().catch(() => {});
 }
+
+// The boot sweep deletes .staging-*, .download-* and .picked-*: anything that creates one waits for it.
+let swept: Promise<void> = Promise.resolve();
 
 /**
  * At boot no install can still be waiting on its confirm, so staged unzips, downloads and picked
@@ -380,10 +384,10 @@ export function localizeManifest(value: unknown, nls: Record<string, unknown>): 
 
 /** Extensions stored without contributions, or with unlocalized %key% strings: read their package.json again. */
 export async function backfillContributes(): Promise<void> {
-  const bag = contributesBag();
-  let added = false;
+  const stored = contributesBag();
+  const found: {[id: string]: Record<string, unknown>} = {};
   for (const dto of installed) {
-    if (bag[dto.id] && !/"%[^"%]+%"/.test(JSON.stringify(bag[dto.id]))) {
+    if (stored[dto.id] && !/"%[^"%]+%"/.test(JSON.stringify(stored[dto.id]))) {
       continue;
     }
     try {
@@ -397,13 +401,16 @@ export async function backfillContributes(): Promise<void> {
         // no English strings file: keep the placeholders
       }
       const pkg = localizeManifest(raw, nls) as Record<string, unknown>;
-      bag[dto.id] = {publisher: pkg.publisher, name: pkg.name, contributes: pkg.contributes ?? {}};
-      added = true;
+      found[dto.id] = {publisher: pkg.publisher, name: pkg.name, contributes: pkg.contributes ?? {}};
     } catch {
       // unreadable manifest: leave it without contributions
     }
   }
-  if (added) {
+  // Re-read after the awaits: an install or uninstall meanwhile wrote the bag; keep its entries.
+  const bag = contributesBag();
+  const ids = Object.keys(found).filter(id => installed.some(row => row.id === id));
+  ids.forEach(id => (bag[id] = found[id]));
+  if (ids.length) {
     await storageSet(CONTRIBUTES_KEY, bag as Json, 'app');
     reapplyContributes();
     notify();
@@ -481,6 +488,9 @@ const VSIX_TIMEOUT_MS = 2 * 60 * 1000;
 const DOWNLOAD_BACKSTOP_MS = 10 * 60 * 1000 + 30 * 1000;
 
 async function runVsix(args: string[]): Promise<{stdout: string; stderr: string; exitCode: number}> {
+  if (args[0] !== 'sweep') {
+    await swept;
+  }
   let res;
   if (runner) {
     res = await runner(args);

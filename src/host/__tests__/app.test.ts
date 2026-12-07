@@ -15,6 +15,9 @@ jest.mock('../../../specs/NativeBRCoreApp', () => ({
   },
 }));
 
+jest.mock('../configuration', () => ({getConfiguration: jest.fn()}));
+
+import {getConfiguration} from '../configuration';
 import NativeBRCoreApp from '../../../specs/NativeBRCoreApp';
 import {capabilities, clipboard, openExternal, resetCapabilities, share} from '../app';
 
@@ -53,7 +56,19 @@ describe('G-APP', () => {
   test('openExternal round-trips', async () => {
     app.openExternal.mockResolvedValue(undefined);
     await openExternal('https://example.com');
-    expect(app.openExternal).toHaveBeenCalledWith('https://example.com');
+    expect(app.openExternal).toHaveBeenCalledWith('https://example.com', true);
+  });
+
+  test('openExternal opens in the browser when brcode.openLinks is "browser", in app when the setting is unreadable', async () => {
+    const config = getConfiguration as jest.Mock;
+    config.mockReturnValue('browser');
+    await openExternal('https://example.com');
+    expect(app.openExternal).toHaveBeenLastCalledWith('https://example.com', false);
+    config.mockImplementation(() => {
+      throw new Error('no services');
+    });
+    await openExternal('https://example.com');
+    expect(app.openExternal).toHaveBeenLastCalledWith('https://example.com', true);
   });
 
   test.each(['intent:#Intent;end', 'file:///sdcard/x', 'content://a/b', 'tel:123', 'vscode://a/b', 'brcode://a/b', 'javascript:x'])(

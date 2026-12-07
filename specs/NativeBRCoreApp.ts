@@ -29,7 +29,8 @@ export type DeviceCheck = {
 export interface Spec extends TurboModule {
   clipboard(text?: string): string;
   share(title: string, text: string): Promise<void>;
-  openExternal(url: string): Promise<void>;
+  /** inApp: an http(s) link opens in a Custom Tab instead of the default browser. */
+  openExternal(url: string, inApp: boolean): Promise<void>;
   appDirs(): AppDirs;
   /** Flavor capabilities: loader is true only in the full flavor (BuildConfig.LOADER). */
   capabilities(): Capabilities;
