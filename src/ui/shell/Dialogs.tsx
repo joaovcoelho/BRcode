@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import type { FileEntry } from '../../services/vscode-types';
 import type { TaskDTO } from '../../host/tasks';
 import type { WorkspaceSymbolHit } from '../../host/languageFeatures';
@@ -12,7 +12,14 @@ import type { CodeActionDTO } from '../monaco/protocol';
 import { filterFiles } from '../commands';
 import { LicensesView } from '../LicensesView';
 import { CardModal, onEscapeKey } from '../overlays/CardModal';
-import { shared } from './styles';
+import { useShared } from './styles';
+import { useChrome } from './useChrome';
+
+function useDialogStyle() {
+  const shared = useShared();
+  const { tokens, z } = useChrome();
+  return { shared, placeholder: tokens.placeholder, listMax: { maxHeight: z(280) } };
+}
 
 export type NameKind = 'new' | 'file' | 'folder' | 'rename' | 'copy' | 'goto' | null;
 const NAME_TITLE: Record<Exclude<NameKind, null>, string> = {
@@ -32,8 +39,9 @@ export function QuickOpenDialog(props: {
   onClose: () => void;
   onOpenFile: (file: FileEntry) => void;
 }) {
+  const { shared, placeholder, listMax } = useDialogStyle();
   return (
-    <CardModal visible={props.visible} onClose={props.onClose} title="Go to File">
+    <CardModal themed visible={props.visible} onClose={props.onClose} title="Go to File">
       <TextInput
         value={props.query}
         onChangeText={props.onQuery}
@@ -42,10 +50,10 @@ export function QuickOpenDialog(props: {
         autoCapitalize="none"
         autoCorrect={false}
         placeholder="Filename"
-        placeholderTextColor="#777"
+        placeholderTextColor={placeholder}
         style={shared.input}
       />
-      <ScrollView style={styles.quickList} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+      <ScrollView style={listMax} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
         {filterFiles(props.query, props.files).map((file) => (
           <Pressable key={file.uri} style={shared.menuRow} onPress={() => props.onOpenFile(file)}>
             <Text style={shared.menuLabel}>{file.name}</Text>
@@ -63,8 +71,10 @@ export function NameDialog(props: {
   onClose: () => void;
   onOk: () => void;
 }) {
+  const { shared, placeholder } = useDialogStyle();
   return (
     <CardModal
+      themed
       visible={props.kind !== null}
       onClose={props.onClose}
       title={props.kind ? NAME_TITLE[props.kind] : undefined}
@@ -75,7 +85,7 @@ export function NameDialog(props: {
         onKeyPress={onEscapeKey(props.onClose)}
         autoFocus
         style={shared.input}
-        placeholderTextColor="#777"
+        placeholderTextColor={placeholder}
       />
       <View style={shared.cardRow}>
         <Pressable onPress={props.onClose} style={shared.cardBtn}>
@@ -109,8 +119,9 @@ export function VsixDialog(props: {
   onClose: () => void;
   onInstall: () => void;
 }) {
+  const { shared, placeholder } = useDialogStyle();
   return (
-    <CardModal visible={props.visible} onClose={props.onClose} title="Install from VSIX">
+    <CardModal themed visible={props.visible} onClose={props.onClose} title="Install from VSIX">
       {props.error ? <Text style={shared.err}>{props.error}</Text> : null}
       <TextInput
         value={props.path}
@@ -120,7 +131,7 @@ export function VsixDialog(props: {
         autoCapitalize="none"
         autoCorrect={false}
         placeholder="file:// path under workspace"
-        placeholderTextColor="#777"
+        placeholderTextColor={placeholder}
         style={shared.input}
       />
       <View style={shared.cardRow}>
@@ -141,8 +152,9 @@ export function TaskDialog(props: {
   onClose: () => void;
   onStart: (id: string) => void;
 }) {
+  const shared = useShared();
   return (
-    <CardModal visible={props.visible} onClose={props.onClose} title="Run Task">
+    <CardModal themed visible={props.visible} onClose={props.onClose} title="Run Task">
       {props.tasks.map((task) => (
         <Pressable
           key={task.id}
@@ -165,8 +177,9 @@ export function SymbolDialog(props: {
   onClose: () => void;
   onPick: (hit: WorkspaceSymbolHit) => void;
 }) {
+  const { shared, placeholder, listMax } = useDialogStyle();
   return (
-    <CardModal visible={props.visible} onClose={props.onClose} title="Go to Symbol in Workspace">
+    <CardModal themed visible={props.visible} onClose={props.onClose} title="Go to Symbol in Workspace">
       <TextInput
         value={props.query}
         onChangeText={props.onQuery}
@@ -176,10 +189,10 @@ export function SymbolDialog(props: {
         autoCorrect={false}
         placeholder="Symbol name"
         accessibilityLabel="Symbol name"
-        placeholderTextColor="#777"
+        placeholderTextColor={placeholder}
         style={shared.input}
       />
-      <ScrollView style={styles.quickList} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+      <ScrollView style={listMax} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
         {props.hits.map((hit) => (
           <Pressable
             key={`${hit.uri}:${hit.line}:${hit.name}`}
@@ -198,8 +211,9 @@ export function SymbolDialog(props: {
 }
 
 export function CodeActionsDialog(props: { actions: CodeActionDTO[]; onClose: (picked?: CodeActionDTO) => void }) {
+  const shared = useShared();
   return (
-    <CardModal visible={props.actions.length > 0} onClose={() => props.onClose()} title="Code Actions">
+    <CardModal themed visible={props.actions.length > 0} onClose={() => props.onClose()} title="Code Actions">
       {props.actions.map((action) => (
         <Pressable
           key={`${action.handle}:${action.cacheId}:${action.index}`}
@@ -213,7 +227,3 @@ export function CodeActionsDialog(props: { actions: CodeActionDTO[]; onClose: (p
     </CardModal>
   );
 }
-
-const styles = StyleSheet.create({
-  quickList: { maxHeight: 280 },
-});

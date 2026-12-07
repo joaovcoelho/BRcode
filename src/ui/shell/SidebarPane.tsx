@@ -38,7 +38,8 @@ import {
 import { ScmView } from '../ScmView';
 import type { SearchHit } from '../searchHits';
 import { RestartExtHostAction, WebviewViewsPane, type ViewRow } from '../WebviewViewsPane';
-import { shared } from './styles';
+import { useShared } from './styles';
+import { useChrome, useStyles, type Chrome } from './useChrome';
 
 export type SearchPaneState = {
   query: string;
@@ -110,6 +111,9 @@ export function SidebarPane({
   onStatus,
 }: Props) {
   const windowWidth = useWindowDimensions().width;
+  const { z } = useChrome();
+  const shared = useShared();
+  const styles = useStyles(makeStyles);
   const [dragWidth, setDragWidth] = useState<number | null>(null);
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const width = dragWidth ?? sessionSidebarWidth(windowWidth);
@@ -156,7 +160,7 @@ export function SidebarPane({
       row.measureLayout(
         contentRef.current,
         (_x, y) => {
-          scrollRef.current?.scrollTo({ y: Math.max(0, y - 44), animated: true });
+          scrollRef.current?.scrollTo({ y: Math.max(0, y - z(44)), animated: true });
           onRevealed();
         },
         onRevealed,
@@ -190,7 +194,7 @@ export function SidebarPane({
           accessibilityRole="button"
           accessibilityLabel={landscape ? 'Collapse sidebar' : 'Close sidebar'}
         >
-          <Icon name={landscape ? 'chevron-left' : 'close'} />
+          <Icon name={landscape ? 'chevron-left' : 'close'} size={z(24)} />
         </Pressable>
       </View>
       {activeActivity === 'explorer' ? (
@@ -219,7 +223,7 @@ export function SidebarPane({
             autoCapitalize="none"
             autoCorrect={false}
             placeholder="Search"
-            placeholderTextColor="#777"
+            placeholderTextColor={tokens.placeholder}
             style={shared.input}
           />
           <View style={shared.cardRow}>
@@ -307,31 +311,33 @@ export function SidebarPane({
   );
 }
 
-const styles = StyleSheet.create({
-  sidebarPane: { backgroundColor: '#252526', paddingTop: 12, overflow: 'hidden' },
-  sidebarPortrait: { flex: 1 },
-  sidebarShut: { width: 0 },
-  landscapeWrap: { zIndex: 1 },
-  // shortcut: 28 dp touch target instead of 44 dp so the sash never covers editor or header controls; TalkBack users resize with the adjustable actions.
-  handle: {
-    position: 'absolute',
-    top: SIDEBAR_HEADER_HEIGHT,
-    bottom: 0,
-    right: 0,
-    width: SASH_GUTTER,
-    alignItems: 'center',
-  },
-  handleLine: { width: 2, flex: 1, backgroundColor: '#5a5a5a' },
-  drawerHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  drawerTitle: {
-    color: '#fff',
-    fontWeight: '700',
-    paddingHorizontal: 16,
-    marginBottom: 8,
-    flex: 1,
-  },
-  placeholderBox: {flex: 1, paddingHorizontal: 16, paddingTop: 8},
-  placeholderText: {color: '#888', fontSize: 15},
-  searchNote: { color: '#9cdcfe', marginBottom: 8 },
-  hitPreview: { color: '#888', fontSize: 13 },
-});
+const makeStyles = ({ tokens, z }: Chrome) =>
+  StyleSheet.create({
+    sidebarPane: { backgroundColor: tokens.sidebar, paddingTop: z(12), overflow: 'hidden' },
+    sidebarPortrait: { flex: 1 },
+    sidebarShut: { width: 0 },
+    landscapeWrap: { zIndex: 1 },
+    // shortcut: 28 dp touch target instead of 44 dp so the sash never covers editor or header controls; TalkBack users resize with the adjustable actions.
+    handle: {
+      position: 'absolute',
+      top: z(SIDEBAR_HEADER_HEIGHT),
+      bottom: 0,
+      right: 0,
+      width: SASH_GUTTER,
+      alignItems: 'center',
+    },
+    handleLine: { width: 2, flex: 1, backgroundColor: tokens.grip },
+    drawerHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+    drawerTitle: {
+      color: tokens.fg,
+      fontWeight: '700',
+      fontSize: z(14),
+      paddingHorizontal: z(16),
+      marginBottom: z(8),
+      flex: 1,
+    },
+    placeholderBox: { flex: 1, paddingHorizontal: z(16), paddingTop: z(8) },
+    placeholderText: { color: tokens.fgMuted, fontSize: z(15) },
+    searchNote: { color: tokens.link, marginBottom: z(8), fontSize: z(14) },
+    hitPreview: { color: tokens.fgMuted, fontSize: z(13) },
+  });

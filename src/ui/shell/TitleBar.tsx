@@ -4,13 +4,13 @@
  * See LICENSE file in the project root for details.
  */
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { ChromeTokens } from '../../host/themes';
 import { Icon } from '../Icon';
-import { titleFor } from '../layout';
+import { TITLE_BAR_HEIGHT, titleFor } from '../layout';
 import { RunMenu } from './RunMenu';
-import { shared } from './styles';
+import { useChrome, type Chrome } from './useChrome';
 
 type Props = {
   tokens: ChromeTokens;
@@ -44,52 +44,55 @@ export function TitleBar({
   onMenu,
 }: Props) {
   const [runMenuOpen, setRunMenuOpen] = useState(false);
+  const { zb } = useChrome();
+  const styles = useMemo(() => makeStyles(tokens, zb), [tokens, zb]);
+  const icon = zb(ICON_SIZE);
   return (
-    <View testID="part-title" style={[styles.toolbar, {backgroundColor: tokens.bg}]}>
-      <Pressable onPress={onFiles} style={shared.iconBtn} accessibilityLabel="Files">
-        <Icon name="menu" />
+    <View testID="part-title" style={styles.toolbar}>
+      <Pressable onPress={onFiles} style={styles.iconBtn} accessibilityLabel="Files">
+        <Icon name="menu" size={icon} />
       </Pressable>
       <Text testID="title-text" style={styles.title} numberOfLines={1} ellipsizeMode="head">
         {titleFor(workspaceName, openFile)}
       </Text>
-      <Pressable onPress={onPalette} style={shared.iconBtn} accessibilityLabel="Command palette">
-        <Icon name="keyboard" />
+      <Pressable onPress={onPalette} style={styles.iconBtn} accessibilityLabel="Command palette">
+        <Icon name="keyboard" size={icon} />
       </Pressable>
       <Pressable
         testID="run-active"
         onPress={onRun}
         onLongPress={() => setRunMenuOpen(true)}
-        style={shared.iconBtn}
+        style={styles.iconBtn}
         accessibilityLabel="Run"
         accessibilityActions={[{name: 'longpress', label: 'Run menu'}]}
         onAccessibilityAction={() => setRunMenuOpen(true)}>
-        <Icon name="play" />
+        <Icon name="play" size={icon} />
       </Pressable>
       {debugStopped ? null : (
         <Pressable
           testID="run-menu"
           onPress={() => setRunMenuOpen(true)}
-          style={shared.iconBtn}
+          style={styles.iconBtn}
           accessibilityRole="button"
           accessibilityLabel="Run menu">
-          <Icon name="chevron-down" />
+          <Icon name="chevron-down" size={icon} />
         </Pressable>
       )}
       {debugStopped ? (
         <>
-          <Pressable onPress={onContinueDebug} style={shared.iconBtn} accessibilityLabel="Continue">
-            <Icon name="debug-continue" />
+          <Pressable onPress={onContinueDebug} style={styles.iconBtn} accessibilityLabel="Continue">
+            <Icon name="debug-continue" size={icon} />
           </Pressable>
-          <Pressable onPress={onStopDebug} style={shared.iconBtn} accessibilityLabel="Stop">
-            <Icon name="debug-stop" />
+          <Pressable onPress={onStopDebug} style={styles.iconBtn} accessibilityLabel="Stop">
+            <Icon name="debug-stop" size={icon} />
           </Pressable>
         </>
       ) : null}
-      <Pressable onPress={onTerminal} style={shared.iconBtn} accessibilityLabel="Terminal">
-        <Icon name="terminal" />
+      <Pressable onPress={onTerminal} style={styles.iconBtn} accessibilityLabel="Terminal">
+        <Icon name="terminal" size={icon} />
       </Pressable>
-      <Pressable onPress={onMenu} style={shared.iconBtn} accessibilityLabel="Menu">
-        <Icon name="kebab-vertical" />
+      <Pressable onPress={onMenu} style={styles.iconBtn} accessibilityLabel="Menu">
+        <Icon name="kebab-vertical" size={icon} />
       </Pressable>
       <RunMenu
         visible={runMenuOpen}
@@ -102,16 +105,21 @@ export function TitleBar({
   );
 }
 
-const styles = StyleSheet.create({
-  toolbar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: 48,
-    paddingHorizontal: 4,
-    backgroundColor: '#2d2d2d',
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#111',
-    gap: 4,
-  },
-  title: { color: '#fff', fontSize: 15, fontWeight: '600', flex: 1 },
-});
+const ICON_SIZE = 24;
+
+// The bar and its buttons keep their size at every zoom level: only the glyphs and the title text grow.
+const makeStyles = (tokens: ChromeTokens, zb: Chrome['zb']) =>
+  StyleSheet.create({
+    toolbar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      height: TITLE_BAR_HEIGHT,
+      paddingHorizontal: 4,
+      backgroundColor: tokens.titleBar,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: tokens.border,
+      gap: 4,
+    },
+    iconBtn: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+    title: { color: tokens.fg, fontSize: zb(15), fontWeight: '600', flex: 1 },
+  });

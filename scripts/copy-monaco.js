@@ -82,6 +82,7 @@ self.MonacoEnvironment = {
 <script>
 require.config({ paths: { vs: 'file:///android_asset/monaco/vs' } });
 require(['vs/editor/editor.main'], function () {
+  var editorTheme = 'vs-dark';
   var EDITOR_OPTIONS = {
     theme: 'vs-dark',
     automaticLayout: true,
@@ -513,7 +514,7 @@ require(['vs/editor/editor.main'], function () {
   function makeGroup(index, el) {
     var inherited = groups[0] ? groups[0].editor.getRawOptions() : EDITOR_OPTIONS;
     var model = monaco.editor.createModel('', 'plaintext');
-    var editor = monaco.editor.create(el, Object.assign({}, inherited, { model: model }));
+    var editor = monaco.editor.create(el, Object.assign({}, inherited, { model: model, theme: editorTheme }));
     var g = {
       index: index, el: el, editor: editor, model: model, shown: index === 0,
       uri: null, dirty: false, version: 0, timer: null, loading: false,
@@ -710,7 +711,7 @@ require(['vs/editor/editor.main'], function () {
       diffEditor.updateOptions({ fontSize: fontSize });
     } else {
       diffEditor = monaco.editor.createDiffEditor(host, {
-        theme: 'vs-dark',
+        theme: editorTheme,
         automaticLayout: true,
         readOnly: true,
         renderSideBySide: false,
@@ -899,6 +900,11 @@ require(['vs/editor/editor.main'], function () {
       if (msg.reveal) { editor.revealRangeInCenterIfOutsideViewport(target); }
     } else if (msg.type === 'decorations' && Array.isArray(msg.items)) {
       updateExtensionDecorations(g, msg.items);
+    } else if (msg.type === 'theme' && (msg.theme === 'vs' || msg.theme === 'vs-dark')) {
+      // The standalone setTheme is global: the diff editor follows too, and later diff editors reuse editorTheme.
+      editorTheme = msg.theme;
+      monaco.editor.setTheme(editorTheme);
+      document.documentElement.style.background = editorTheme === 'vs' ? '#ffffff' : '#1e1e1e';
     } else if (msg.type === 'breakpoints' && Array.isArray(msg.lines)) {
       updateBreakpointDecorations(g, msg.lines.filter(function (line) { return typeof line === 'number'; }));
     }

@@ -10,6 +10,7 @@ import { getConfiguration, updateConfiguration, type Json } from '../host/config
 import { COLOR_THEME_IDS } from '../host/themes';
 import { SafeModal } from './overlays/SafeModal';
 import { onEscapeKey } from './overlays/CardModal';
+import { MAX_ZOOM_LEVEL, MIN_ZOOM_LEVEL, useChrome, useStyles, type Chrome } from './shell/useChrome';
 import { useConfigVersion } from './shell/useConfigVersion';
 
 type Control =
@@ -34,6 +35,8 @@ const SETTINGS: SettingRow[] = [
   { id: 'editor.minimap.enabled', title: 'Editor > Minimap: Enabled', control: { kind: 'switch' } },
   { id: 'workbench.colorTheme', title: 'Workbench: Color Theme', control: { kind: 'choice', options: COLOR_THEME_IDS } },
   { id: 'window.autoDetectColorScheme', title: 'Window: Auto Detect Color Scheme', control: { kind: 'switch' } },
+  { id: 'window.zoomLevel', title: 'Window: Zoom Level', control: { kind: 'stepper', min: MIN_ZOOM_LEVEL, max: MAX_ZOOM_LEVEL, step: 1 } },
+  { id: 'terminal.integrated.fontSize', title: 'Terminal > Integrated: Font Size', control: { kind: 'stepper', min: 6, max: 100, step: 1 } },
   {
     id: 'files.autoSave',
     title: 'Files: Auto Save',
@@ -57,6 +60,8 @@ function read(id: string): Json | undefined {
 function SettingControl(props: { row: SettingRow; onWrite: (value: Json | undefined) => void }) {
   const { row, onWrite } = props;
   const { control } = row;
+  const { tokens } = useChrome();
+  const styles = useStyles(makeStyles);
   const value = read(row.id);
   if (control.kind === 'stepper') {
     const current = typeof value === 'number' ? value : control.min;
@@ -96,7 +101,7 @@ function SettingControl(props: { row: SettingRow; onWrite: (value: Json | undefi
             accessibilityState={{ selected: current === option }}
             accessibilityLabel={`${row.id}: ${option}`}
           >
-            <Text style={styles.label}>{option}</Text>
+            <Text style={[styles.label, current === option && styles.labelOn]}>{option}</Text>
           </Pressable>
         ))}
       </View>
@@ -123,7 +128,7 @@ function SettingControl(props: { row: SettingRow; onWrite: (value: Json | undefi
       autoCapitalize="none"
       autoCorrect={false}
       placeholder="Default"
-      placeholderTextColor="#777"
+      placeholderTextColor={tokens.placeholder}
       accessibilityLabel={row.id}
       style={styles.input}
     />
@@ -139,6 +144,8 @@ export function SettingsView(props: {
   onEditSettingsJson: () => void;
 }) {
   useConfigVersion();
+  const { tokens } = useChrome();
+  const styles = useStyles(makeStyles);
   const [query, setQuery] = useState('');
   const [error, setError] = useState('');
 
@@ -172,7 +179,7 @@ export function SettingsView(props: {
           autoCapitalize="none"
           autoCorrect={false}
           placeholder="Search settings"
-          placeholderTextColor="#777"
+          placeholderTextColor={tokens.placeholder}
           accessibilityLabel="Search settings"
           style={styles.search}
         />
@@ -210,49 +217,53 @@ export function SettingsView(props: {
   );
 }
 
-const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: '#1e1e1e' },
-  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4 },
-  back: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  title: { color: '#fff', fontSize: 18, fontWeight: '600' },
-  search: {
-    backgroundColor: '#2d2d2d',
-    color: '#fff',
-    minHeight: 44,
-    marginHorizontal: 16,
-    paddingHorizontal: 10,
-    borderRadius: 4,
-  },
-  error: { color: '#f66', paddingHorizontal: 16, paddingVertical: 4 },
-  body: { padding: 16 },
-  section: { color: '#9d9d9d', fontSize: 13, fontWeight: '700', marginTop: 16, marginBottom: 8 },
-  row: { paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#2d2d2d' },
-  rowTitle: { color: '#eee', fontSize: 16 },
-  rowId: { color: '#888', fontSize: 12, marginBottom: 8 },
-  controlRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
-  btn: {
-    minHeight: 44,
-    minWidth: 56,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 16,
-    borderWidth: 1,
-    borderColor: '#3c3c3c',
-    borderRadius: 4,
-    backgroundColor: '#2d2d2d',
-  },
-  btnOn: { backgroundColor: '#007acc', borderColor: '#007acc' },
-  label: { color: '#eee', fontSize: 16 },
-  value: { minWidth: 40, textAlign: 'center' },
-  input: { backgroundColor: '#2d2d2d', color: '#fff', minHeight: 44, paddingHorizontal: 10, borderRadius: 4 },
-  link: {
-    minHeight: 44,
-    justifyContent: 'center',
-    paddingHorizontal: 12,
-    marginTop: 8,
-    borderWidth: 1,
-    borderColor: '#3c3c3c',
-    borderRadius: 4,
-    backgroundColor: '#2d2d2d',
-  },
-});
+const makeStyles = ({ tokens, z, tap }: Chrome) =>
+  StyleSheet.create({
+    page: { flex: 1, backgroundColor: tokens.bg },
+    header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: z(4) },
+    back: { minWidth: tap, minHeight: tap, alignItems: 'center', justifyContent: 'center' },
+    title: { color: tokens.fg, fontSize: z(18), fontWeight: '600' },
+    search: {
+      backgroundColor: tokens.card,
+      borderWidth: tokens.fieldBorderWidth,
+      borderColor: tokens.outline,
+      color: tokens.fg,
+      minHeight: tap,
+      marginHorizontal: z(16),
+      paddingHorizontal: z(10),
+      borderRadius: 4,
+    },
+    error: { color: tokens.error, paddingHorizontal: z(16), paddingVertical: z(4), fontSize: z(14) },
+    body: { padding: z(16) },
+    section: { color: tokens.fgMuted, fontSize: z(13), fontWeight: '700', marginTop: z(16), marginBottom: z(8) },
+    row: { paddingVertical: z(10), borderBottomWidth: 1, borderBottomColor: tokens.card },
+    rowTitle: { color: tokens.fgSoft, fontSize: z(16) },
+    rowId: { color: tokens.fgMuted, fontSize: z(12), marginBottom: z(8) },
+    controlRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: z(8) },
+    btn: {
+      minHeight: tap,
+      minWidth: z(56),
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: z(16),
+      borderWidth: 1,
+      borderColor: tokens.outline,
+      borderRadius: 4,
+      backgroundColor: tokens.card,
+    },
+    btnOn: { backgroundColor: tokens.accent, borderColor: tokens.accent },
+    label: { color: tokens.fgSoft, fontSize: z(16) },
+    labelOn: { color: tokens.buttonFg },
+    value: { minWidth: z(40), textAlign: 'center' },
+    input: { backgroundColor: tokens.card, borderWidth: tokens.fieldBorderWidth, borderColor: tokens.outline, color: tokens.fg, minHeight: tap, paddingHorizontal: z(10), borderRadius: 4 },
+    link: {
+      minHeight: tap,
+      justifyContent: 'center',
+      paddingHorizontal: z(12),
+      marginTop: z(8),
+      borderWidth: 1,
+      borderColor: tokens.outline,
+      borderRadius: 4,
+      backgroundColor: tokens.card,
+    },
+  });

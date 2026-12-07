@@ -12,7 +12,7 @@ export const MENU_ROW = 44;
 const MENU_PAD = 4;
 const EDGE = 8;
 
-export const menuHeight = (rows: number): number => rows * MENU_ROW + MENU_PAD * 2;
+export const menuHeight = (rows: number, row: number = MENU_ROW): number => rows * row + MENU_PAD * 2;
 
 /** Under the anchor; above it when the bottom would leave the screen. Always at least EDGE from each side. */
 export function placeMenu(

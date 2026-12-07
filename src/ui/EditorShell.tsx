@@ -103,7 +103,7 @@ import { SidebarPane } from './shell/SidebarPane';
 import { useOpenViews } from './shell/useOpenViews';
 import { StatusBar } from './shell/StatusBar';
 import { StatusItemsDialog } from './shell/StatusItemsDialog';
-import { shared } from './shell/styles';
+import { useShared } from './shell/styles';
 import { closeAfterConfirm, copyTabPath, revealAncestors } from './shell/tabActions';
 import { dirtyNamesAmong, tabsToClose, type CloseMode } from './shell/tabMenu';
 import { TitleBar } from './shell/TitleBar';
@@ -1231,6 +1231,7 @@ export function EditorShell() {
   };
 
   const tokens = chromeTokens(settings.themeId);
+  const shared = useShared();
 
   if (!bootDone) {
     return <View style={[styles.root, {backgroundColor: tokens.bg}]} />;
@@ -1621,7 +1622,7 @@ export function EditorShell() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#1e1e1e' },
+  root: { flex: 1 },
   landscapeRow: { flex: 1, flexDirection: 'row' },
   mainCol: { flex: 1, minWidth: 0 },
 });

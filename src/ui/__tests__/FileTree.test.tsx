@@ -14,7 +14,12 @@ import {Icon} from '../Icon';
 
 let mockSetting: unknown;
 jest.mock('../../host/configuration', () => ({
-  getConfiguration: (key: string) => (key === 'workbench.tree.renderIndentGuides' ? mockSetting : undefined),
+  getConfiguration: (key: string) => {
+    if (key === 'window.autoDetectColorScheme') {
+      return false;
+    }
+    return key === 'workbench.tree.renderIndentGuides' ? mockSetting : undefined;
+  },
   onConfigurationChange: () => () => {},
 }));
 
@@ -117,7 +122,7 @@ describe('indent guide rows', () => {
     expect(guides).toHaveLength(1);
     expect(guides[0].props.style).toEqual([
       expect.objectContaining({width: 1}),
-      {left: guideXs(1)[0], backgroundColor: chromeTokens().activity},
+      {left: guideXs(1)[0], backgroundColor: chromeTokens().guide},
     ]);
   });
 

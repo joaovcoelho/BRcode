@@ -155,7 +155,7 @@ export function SecondStrip({
     <View
       testID="tab-strip-1"
       accessibilityState={focus.accessibilityState}
-      style={[styles.strip, { left, width, backgroundColor: tokens.sidebar }, focus.style]}
+      style={[styles.strip, { left, width, backgroundColor: tokens.tabBar }, focus.style]}
     >
       <ScrollView horizontal style={styles.stripScroll} contentContainerStyle={styles.stripRow}>
         {tabs.map((tab) => {
@@ -166,7 +166,11 @@ export function SecondStrip({
               ref={(node) => {
                 refs.current[tab.uri] = node;
               }}
-              style={[styles.tab, tab.uri === activeUri && { backgroundColor: tokens.bg, borderColor: tokens.accent }]}
+              style={[
+                styles.tab,
+                { backgroundColor: tokens.tabInactive, borderColor: tokens.tabBorder },
+                tab.uri === activeUri && { backgroundColor: tokens.tabActive, borderColor: tokens.accent },
+              ]}
             >
               <Pressable
                 onPress={() => onOpen(tab)}
@@ -176,7 +180,7 @@ export function SecondStrip({
                 onAccessibilityAction={() => onMenu(tab, refs.current[tab.uri] ?? null)}
                 style={styles.tabHit}
               >
-                <Text style={[styles.tabLabel, pinned[tab.uri] && styles.tabPinned]} numberOfLines={1}>
+                <Text style={[styles.tabLabel, { color: tokens.tabFg }, pinned[tab.uri] && styles.tabPinned]} numberOfLines={1}>
                   {labels[tab.uri] ?? middleEllipsis(tab.name)}
                   {dirty ? ' •' : ''}
                 </Text>
@@ -217,7 +221,7 @@ const styles = StyleSheet.create({
     borderColor: 'transparent',
   },
   tabHit: { maxWidth: 140, minHeight: 36, justifyContent: 'center' },
-  tabLabel: { color: '#ccc', fontSize: 13 },
+  tabLabel: { fontSize: 13 },
   tabPinned: { fontWeight: '700' },
   tabClose: { minWidth: 32, minHeight: 36, alignItems: 'center', justifyContent: 'center' },
 });

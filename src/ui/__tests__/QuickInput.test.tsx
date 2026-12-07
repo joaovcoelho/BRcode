@@ -12,12 +12,28 @@ import {showNextRequest, usePanels} from '../../services/panels';
 import {ExtensionDetail} from '../ExtensionDetail';
 import {showMessage} from '../../host/messages';
 import {inputBox as hostInputBox, quickPick as hostQuickPick, useExtensionPrompts} from '../../host/quickInput';
+import {chromeTokens} from '../../host/themes';
 import {ExtensionName} from '../ExtensionName';
+import {refreshChrome} from '../shell/useChrome';
 import {ACTIVITY_BAR_SIZE, STATUS_BAR_HEIGHT} from '../layout';
 import {ExtensionRequests, QuickInput} from '../overlays/QuickInput';
 
 // ExtensionDetail renders README markdown in a WebView.
 jest.mock('react-native-webview', () => ({WebView: () => null}));
+
+let mockTheme = 'Default Dark Modern';
+jest.mock('../../host/configuration', () => ({
+  ...jest.requireActual('../../host/configuration'),
+  getConfiguration: (key: string) => {
+    if (key === 'window.autoDetectColorScheme') {
+      return false;
+    }
+    return key === 'workbench.colorTheme' ? mockTheme : undefined;
+  },
+}));
+
+const DARK = chromeTokens('Default Dark Modern');
+const LIGHT = chromeTokens('Default Light Modern');
 
 // A prompt opens after the free-screen check, one tick later.
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -95,17 +111,17 @@ test('step, Back and a validation message show, and Back sends the back button',
   );
   expect(JSON.stringify(tree.toJSON())).toContain('Step 2/3');
   const line = tree.root.findByProps({accessibilityLabel: 'Validation message'});
-  expect(StyleSheet.flatten(line.props.style).color).toBe('#f85149');
-  expect(JSON.stringify(tree.root.findByProps({accessibilityLabel: 'Back'}).findByType('Text' as never).props.style)).toContain('#4daafc');
+  expect(StyleSheet.flatten(line.props.style).color).toBe(DARK.error);
+  expect(JSON.stringify(tree.root.findByProps({accessibilityLabel: 'Back'}).findByType('Text' as never).props.style)).toContain(DARK.link);
   press(tree, 'Back');
   expect(send).toHaveBeenCalledWith(shown().id, {event: 'button', handle: -1});
 });
 
 test('warning and info messages use their own colours', async () => {
   const tree = await open(() => quickPick({items: ITEMS, validationMessage: 'Careful', severity: 2}));
-  expect(StyleSheet.flatten(tree.root.findByProps({accessibilityLabel: 'Validation message'}).props.style).color).toBe('#cca700');
+  expect(StyleSheet.flatten(tree.root.findByProps({accessibilityLabel: 'Validation message'}).props.style).color).toBe(DARK.warn);
   ReactTestRenderer.act(() => useExtensionPrompts.setState({prompt: {...shown(), validation: {message: 'FYI', severity: 1}}}));
-  expect(StyleSheet.flatten(tree.root.findByProps({accessibilityLabel: 'Validation message'}).props.style).color).toBe('#aaaaaa');
+  expect(StyleSheet.flatten(tree.root.findByProps({accessibilityLabel: 'Validation message'}).props.style).color).toBe(DARK.fgMuted);
 });
 
 test('a separator shows its label in capitals and is not tappable', async () => {
@@ -125,9 +141,22 @@ test('typing in the filter sends the value, and the filter hides rows', async ()
 test('a password input hides the text and OK accepts', async () => {
   const tree = await open(() => inputBox({password: true}));
   expect(tree.root.findByType(TextInput).props.secureTextEntry).toBe(true);
-  expect(StyleSheet.flatten(tree.root.findByProps({accessibilityLabel: 'OK'}).props.style)).toMatchObject({backgroundColor: '#0e639c', minHeight: 44});
+  expect(StyleSheet.flatten(tree.root.findByProps({accessibilityLabel: 'OK'}).props.style)).toMatchObject({backgroundColor: DARK.primaryBg, minHeight: 44});
   press(tree, 'OK');
   expect(send).toHaveBeenCalledWith(shown().id, {event: 'accept'});
+});
+
+test('a light theme paints the card and the OK button from the light tokens', async () => {
+  mockTheme = 'Default Light Modern';
+  ReactTestRenderer.act(() => refreshChrome());
+  try {
+    const tree = await open(() => inputBox({}));
+    expect(StyleSheet.flatten(tree.root.findByProps({accessibilityLabel: 'OK'}).props.style).backgroundColor).toBe(LIGHT.primaryBg);
+    expect(JSON.stringify(tree.toJSON())).not.toContain(DARK.card);
+  } finally {
+    mockTheme = 'Default Dark Modern';
+    ReactTestRenderer.act(() => refreshChrome());
+  }
 });
 
 test('dismiss tells the sidecar to hide and closes the card', async () => {
@@ -220,7 +249,7 @@ test('the chip is red for an error message and hidden while the Extensions drawe
     chip = ReactTestRenderer.create(<ExtensionRequests />);
   });
   expect(JSON.stringify(chip.toJSON())).toContain('reported a problem');
-  expect(JSON.stringify(chip.toJSON())).toContain('#c72e2e');
+  expect(JSON.stringify(chip.toJSON())).toContain(DARK.errorChip);
   ReactTestRenderer.act(() => useExtensionFocus.setState({drawerOpen: true}));
   expect(chip.toJSON()).toBeNull();
   ReactTestRenderer.act(() => useExtensionFocus.setState({drawerOpen: false}));
@@ -295,7 +324,7 @@ test('ExtensionName onColor renders white', () => {
   ReactTestRenderer.act(() => {
     tree = ReactTestRenderer.create(<ExtensionName onColor>Ext</ExtensionName>);
   });
-  expect(StyleSheet.flatten(tree.root.findByType('Text' as never).props.style).color).toBe('#ffffff');
+  expect(StyleSheet.flatten(tree.root.findByType('Text' as never).props.style).color).toBe(DARK.buttonFg);
 });
 
 test('OK is greyed out and does nothing while the extension disables the input', async () => {

@@ -7,11 +7,15 @@
 import {ScrollView, StyleSheet, Text} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import ReactTestRenderer from 'react-test-renderer';
-import {chromeTokens} from '../../host/themes';
+import {chromeTokens, LIGHT_TOKENS} from '../../host/themes';
+import {ACTIVITY_BAR_SIZE, STATUS_BAR_HEIGHT, TAB_BAR_HEIGHT, TITLE_BAR_HEIGHT} from '../layout';
+import {ActivityBar} from '../ActivityBar';
+import {TitleBar} from '../shell/TitleBar';
 import {useStatusEntries} from '../../services/statusEntries';
 import {EditorArea} from '../shell/EditorArea';
 import {StatusBar} from '../shell/StatusBar';
 import {StatusItemsDialog} from '../shell/StatusItemsDialog';
+import {refreshChrome} from '../shell/useChrome';
 
 let mockConfig: Record<string, unknown> = {};
 let mockWorkspaceConfig: Record<string, unknown> = {};
@@ -72,8 +76,8 @@ const nativeMethods = jest.requireActual('@react-native/jest-preset/jest/MockNat
 beforeEach(() => {
   mockConfig = {};
   mockWorkspaceConfig = {};
-  mockListeners.clear();
   jest.clearAllMocks();
+  act(() => refreshChrome());
   nativeMethods.measureInWindow.mockImplementation((done: (...r: number[]) => void) => done(30, 40, 100, 36));
   act(() => useStatusEntries.setState({entries: {}}));
 });
@@ -139,6 +143,18 @@ describe('tab menu', () => {
     tree.root.findAll(n => typeof n.props.onLongPress === 'function' && !!n.props.accessibilityActions, {deep: false});
   const longPress = (tree: ReactTestRenderer.ReactTestRenderer, index: number) =>
     act(() => tabHits(tree)[index].props.onLongPress({nativeEvent: {pageX: 60}}));
+
+  test.each([-3, 0, 2, 5])('the tab strip and its tabs keep their size at zoom level %d; the label grows to level +2', level => {
+    mockConfig['window.zoomLevel'] = level;
+    act(() => refreshChrome());
+    const tree = render(area());
+    const strip = StyleSheet.flatten(tree.root.findByType(ScrollView).props.style);
+    expect(strip.maxHeight).toBe(TAB_BAR_HEIGHT);
+    const hit = tree.root.findByProps({accessibilityLabel: 'a.ts'});
+    expect(StyleSheet.flatten(hit.props.style)).toMatchObject({maxWidth: 140, minHeight: 36});
+    const label = StyleSheet.flatten(hit.findAllByType(Text)[0].props.style).fontSize;
+    expect(label).toBe(Math.round(13 * Math.min(1.2 ** level, 1.44)));
+  });
 
   test('a long press on a file tab opens the Tab menu with every row', () => {
     const tree = render(area());
@@ -382,6 +398,33 @@ describe('status bar', () => {
     expect(scrolls[0].props.horizontal).toBe(true);
   });
 
+  test.each([-3, 0, 2, 5])('the bar paints with its tokens and keeps its height at zoom level %d', level => {
+    mockConfig['window.zoomLevel'] = level;
+    act(() => refreshChrome());
+    const tree = render(bar({tokens: LIGHT_TOKENS}));
+    expect(tree.root.findByProps({testID: 'part-status'}).props.style).toEqual({
+      backgroundColor: LIGHT_TOKENS.status,
+      height: STATUS_BAR_HEIGHT,
+    });
+  });
+
+  test('an extension colour with too little contrast against the bar is dropped', () => {
+    mockConfig['window.autoDetectColorScheme'] = false;
+    act(() => refreshChrome());
+    act(() =>
+      useStatusEntries.setState({
+        entries: {
+          'ext.low': {id: 'ext.low', name: 'Low', text: 'Low', alignLeft: true, color: '#007acc'},
+          'ext.high': {id: 'ext.high', name: 'High', text: 'High', alignLeft: true, color: '#ffff00'},
+        },
+      }),
+    );
+    const tree = render(bar());
+    const colorOf = (label: string) => StyleSheet.flatten(tree.root.findByProps({accessibilityLabel: label}).findByType(Text).props.style).color;
+    expect(colorOf('Status: Low')).toBe(chromeTokens().statusFg);
+    expect(colorOf('Status: High')).toBe('#ffff00');
+  });
+
   test('built-in items run their command on tap', () => {
     const tree = render(bar());
     press(tree, 'Status: Ln 3, Col 7');
@@ -462,5 +505,52 @@ describe('status bar', () => {
   test('items without a file stay out of the bar', () => {
     const tree = render(bar({hasFile: false, branch: null}));
     expect(labels(tree)).toEqual(['Status: Wrap', 'Status: 14px']);
+  });
+});
+
+describe('title and activity bars', () => {
+  const title = () => (
+    <TitleBar
+      tokens={chromeTokens()}
+      workspaceName="ws"
+      openFile={null}
+      debugStopped={false}
+      onFiles={noop}
+      onPalette={noop}
+      onRun={noop}
+      onStartDebugging={noop}
+      onRunAndDebug={noop}
+      onContinueDebug={noop}
+      onStopDebug={noop}
+      onTerminal={noop}
+      onMenu={noop}
+    />
+  );
+  const activity = (landscape = false) => (
+    <ActivityBar landscape={landscape} active="explorer" sidebarOpen panelOpen={false} scmCount={3} onActivity={noop} onTogglePanel={noop} />
+  );
+
+  test.each([-3, 0, 2, 5])('both keep their height and button size at zoom level %d', level => {
+    mockConfig['window.zoomLevel'] = level;
+    act(() => refreshChrome());
+    const bar = StyleSheet.flatten(render(title()).root.findByProps({testID: 'part-title'}).props.style);
+    expect(bar.height).toBe(TITLE_BAR_HEIGHT);
+    const button = render(title()).root.findByProps({accessibilityLabel: 'Files'});
+    expect(StyleSheet.flatten(button.props.style)).toMatchObject({minWidth: 44, minHeight: 44});
+    const rail = StyleSheet.flatten(render(activity()).root.findByProps({testID: 'part-activity'}).props.style);
+    expect(rail.height).toBe(ACTIVITY_BAR_SIZE);
+    const tab = render(activity()).root.findByProps({accessibilityLabel: 'Explorer'});
+    expect(StyleSheet.flatten(tab.props.style)).toMatchObject({width: ACTIVITY_BAR_SIZE, height: ACTIVITY_BAR_SIZE});
+  });
+
+  test('the glyphs and the title grow with zoom up to level +2', () => {
+    const titleSize = (level: number) => {
+      mockConfig['window.zoomLevel'] = level;
+      act(() => refreshChrome());
+      return StyleSheet.flatten(render(title()).root.findByProps({testID: 'title-text'}).props.style).fontSize;
+    };
+    expect(titleSize(0)).toBe(15);
+    expect(titleSize(2)).toBe(22);
+    expect(titleSize(5)).toBe(22);
   });
 });
