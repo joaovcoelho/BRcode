@@ -30,12 +30,14 @@ jest.mock('../../host/configuration', () => ({
 import {
   AUTOSAVE_DELAY_MS,
   autoSaveMode,
+  changedOnDisk,
+  isInternalPath,
   shouldAutoSave,
   useAutoSave,
   type AutoSaveState,
 } from '../shell/useAutoSave';
 
-const ready: AutoSaveState = {dirty: true, stale: false, untitled: false, saving: false};
+const ready: AutoSaveState = {dirty: true, stale: false, untitled: false, saving: false, internal: false};
 
 beforeEach(() => {
   jest.useFakeTimers();
@@ -66,8 +68,38 @@ describe('shouldAutoSave decision table', () => {
     ['skips a stale buffer', {...ready, stale: true}, false],
     ['skips an untitled buffer', {...ready, untitled: true}, false],
     ['skips while a save is in flight', {...ready, saving: true}, false],
+    ['skips the app own .brcode files', {...ready, internal: true}, false],
   ])('%s', (_name, state, expected) => {
     expect(shouldAutoSave(state)).toBe(expected);
+  });
+});
+
+describe('isInternalPath', () => {
+  test.each([
+    ['file:///ws/.brcode/settings.json', true],
+    ['content://tree/primary%3Aws%2F.brcode%2Fcache%2Fa.json', true],
+    ['file:///ws/src/a.ts', false],
+    ['file:///ws/.brcode', false],
+    ['file:///ws/.brcode-conflict/a.ts', false],
+    ['file:///ws/%E0%A4%A/.brcode/a', true],
+  ])('%s', (uri, expected) => {
+    expect(isInternalPath(uri)).toBe(expected);
+  });
+});
+
+describe('changedOnDisk', () => {
+  const buffer = {text: 'x', baseSize: 3, baseMtime: 1};
+  test('compares the disk stat with the buffer base', async () => {
+    const stat = (now: {size: number; mtime: number | null} | null) => jest.fn(async () => now);
+    expect(await changedOnDisk('u', buffer, stat({size: 3, mtime: 1}))).toBe(false);
+    expect(await changedOnDisk('u', buffer, stat({size: 4, mtime: 1}))).toBe(true);
+    expect(await changedOnDisk('u', buffer, stat({size: 3, mtime: 2}))).toBe(true);
+    expect(await changedOnDisk('u', buffer, stat(null))).toBe(true);
+  });
+
+  test('a buffer with no base record is not judged', async () => {
+    const stat = jest.fn(async () => null);
+    expect(await changedOnDisk('u', undefined, stat)).toBe(false);
   });
 });
 
@@ -106,6 +138,7 @@ describe('useAutoSave', () => {
       {...ready, dirty: false},
       {...ready, stale: true},
       {...ready, untitled: true},
+      {...ready, internal: true},
       null,
     ]) {
       const h = mount(state);
@@ -150,6 +183,27 @@ describe('useAutoSave', () => {
     h.api().flush();
     expect(h.save).toHaveBeenCalledTimes(1);
     jest.advanceTimersByTime(AUTOSAVE_DELAY_MS * 2);
+    expect(h.save).toHaveBeenCalledTimes(1);
+  });
+
+  test('cancel drops a pending timer and a pending flush', () => {
+    const h = mount(ready);
+    h.api().touch();
+    h.api().cancel();
+    jest.advanceTimersByTime(AUTOSAVE_DELAY_MS * 2);
+    h.api().flush();
+    expect(h.save).not.toHaveBeenCalled();
+    h.api().touch();
+    jest.advanceTimersByTime(AUTOSAVE_DELAY_MS);
+    expect(h.save).toHaveBeenCalledTimes(1);
+  });
+
+  test('focus loss flushes an onFocusChange buffer once', () => {
+    mockMode = 'onFocusChange';
+    const h = mount(ready);
+    h.api().touch();
+    h.api().flush();
+    h.api().flush();
     expect(h.save).toHaveBeenCalledTimes(1);
   });
 

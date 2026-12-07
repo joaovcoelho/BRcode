@@ -7,16 +7,44 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { AppState } from 'react-native';
 import { getConfiguration } from '../../host/configuration';
+import { isStale, type FileBase, type HotExitDirty } from '../../host/hotExit';
 
 export const AUTOSAVE_DELAY_MS = 1000;
 
 export type AutoSaveMode = 'off' | 'afterDelay' | 'onFocusChange';
 
-export type AutoSaveState = { dirty: boolean; stale: boolean; untitled: boolean; saving: boolean };
+export type AutoSaveState = {
+  dirty: boolean;
+  stale: boolean;
+  untitled: boolean;
+  saving: boolean;
+  /** Under the workspace `.brcode/` folder: the app's own files, never autosaved. */
+  internal: boolean;
+};
 
 /** Autosave never opens a dialog or toast, so every case that needs one is skipped. */
 export function shouldAutoSave(s: AutoSaveState): boolean {
-  return s.dirty && !s.stale && !s.untitled && !s.saving;
+  return s.dirty && !s.stale && !s.untitled && !s.saving && !s.internal;
+}
+
+/** Decoded first, because a SAF document uri encodes its slashes. */
+export function isInternalPath(uri: string): boolean {
+  let path = uri;
+  try {
+    path = decodeURIComponent(uri);
+  } catch {
+    // an undecodable uri is tested as is
+  }
+  return path.split('/').slice(0, -1).includes('.brcode');
+}
+
+/** True when the file on disk no longer matches the base the buffer was edited from. */
+export async function changedOnDisk(
+  uri: string,
+  buffer: HotExitDirty | undefined,
+  stat: (uri: string) => Promise<FileBase | null>,
+): Promise<boolean> {
+  return !!buffer && isStale(buffer, await stat(uri));
 }
 
 /** files.autoSave; a missing or unknown value means afterDelay. */
@@ -32,11 +60,11 @@ export function autoSaveMode(): AutoSaveMode {
 type Options = {
   /** Null when the editor shows no text buffer (welcome page, diff, webview). */
   getState: () => AutoSaveState | null;
-  save: () => void;
+  save: () => void | Promise<void>;
 };
 
-/** `touch` on every edit; `flush` on tab switch, before exit. App background flushes by itself. */
-export function useAutoSave(options: Options): { touch: () => void; flush: () => void } {
+/** `touch` on every edit; `flush` on tab switch, focus loss, before exit; `cancel` when the buffer is gone. App background flushes by itself. */
+export function useAutoSave(options: Options): { touch: () => void; flush: () => void; cancel: () => void } {
   const latest = useRef(options);
   latest.current = options;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -59,7 +87,7 @@ export function useAutoSave(options: Options): { touch: () => void; flush: () =>
     } else {
       pending.current = false;
       if (shouldAutoSave(state)) {
-        latest.current.save();
+        void latest.current.save();
       }
     }
   }, [clear]);
@@ -82,6 +110,11 @@ export function useAutoSave(options: Options): { touch: () => void; flush: () =>
     }
   }, [attempt]);
 
+  const cancel = useCallback(() => {
+    clear();
+    pending.current = false;
+  }, [clear]);
+
   useEffect(() => {
     const sub = AppState.addEventListener('change', (next) => {
       if (next !== 'active') {
@@ -94,5 +127,5 @@ export function useAutoSave(options: Options): { touch: () => void; flush: () =>
     };
   }, [flush, clear]);
 
-  return useMemo(() => ({ touch, flush }), [touch, flush]);
+  return useMemo(() => ({ touch, flush, cancel }), [touch, flush, cancel]);
 }
