@@ -7,6 +7,7 @@
 import {useEffect} from 'react';
 import {AppState} from 'react-native';
 import {create} from 'zustand';
+import {toWorkspaceUri} from '../core/files';
 import {
   flushHotExit,
   scheduleHotExit,
@@ -144,16 +145,56 @@ function without<T>(rec: Record<string, T>, key: string): Record<string, T> {
   return rest;
 }
 
+/** Two unsaved texts of one file: both stay in the buffer between conflict markers. */
+function joinTexts(workspace: string, mirror: string): string {
+  return `<<<<<<< workspace\n${workspace}\n=======\n${mirror}\n>>>>>>> mirror\n`;
+}
+
+/** A joined buffer never matches a real file size, so every boot flags it stale until the user picks. */
+const JOINED_BASE_SIZE = -1;
+
+/**
+ * A session saved before tabs were keyed by workspace uri can hold one file under both its workspace
+ * and its file:// mirror uri. Folds each pair into one tab and one buffer; a file:// uri whose
+ * workspace uri is not in the session stays as it is (a mirror-only file). Two different unsaved
+ * texts join in one buffer that stays stale until the user picks, so save waits.
+ */
+function foldMirrorUris(saved: HotExitState | null, stale: string[]) {
+  const inSession = new Set([...(saved?.tabs ?? []).map(t => t.uri), ...Object.keys(saved?.dirty ?? {})]);
+  const fold = (raw: string) => {
+    const uri = toWorkspaceUri(raw);
+    return uri !== raw && inSession.has(uri) ? uri : raw;
+  };
+  const tabs: Tab[] = [];
+  for (const t of saved?.tabs ?? []) {
+    const uri = fold(t.uri);
+    const at = tabs.findIndex(x => x.uri === uri);
+    if (at < 0) {
+      tabs.push({uri, name: t.name});
+    } else if (t.uri === uri) {
+      tabs[at] = {uri, name: t.name};
+    }
+  }
+  const dirty: Record<string, HotExitDirty> = {};
+  const staleUris = new Set(stale.map(fold));
+  // The workspace-uri entry goes first: its text and base win.
+  const entries = Object.entries(saved?.dirty ?? {}).sort(([a], [b]) => Number(fold(a) !== a) - Number(fold(b) !== b));
+  for (const [raw, d] of entries) {
+    const uri = fold(raw);
+    const kept = dirty[uri];
+    if (!kept) {
+      dirty[uri] = d;
+    } else if (kept.text !== d.text) {
+      dirty[uri] = {...kept, text: joinTexts(kept.text, d.text), baseSize: JOINED_BASE_SIZE};
+      staleUris.add(uri);
+    }
+  }
+  return {tabs, dirty, stale: Object.fromEntries([...staleUris].map(uri => [uri, true as const]))};
+}
+
 export const useEditorTabs = create<EditorTabsState>((set, get) => ({
   ...EMPTY,
-  restore: (sessionId, saved, stale) =>
-    set({
-      ...EMPTY,
-      sessionId,
-      tabs: saved?.tabs ?? [],
-      dirty: saved?.dirty ?? {},
-      stale: Object.fromEntries(stale.map(uri => [uri, true as const])),
-    }),
+  restore: (sessionId, saved, stale) => set({...EMPTY, sessionId, ...foldMirrorUris(saved, stale)}),
   open: (tab, group = 0) =>
     set(s => {
       const tabs = s.tabs.some(t => t.uri === tab.uri) ? s.tabs : [...s.tabs, tab];

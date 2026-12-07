@@ -78,6 +78,24 @@ test('the page gets the resolved theme on mount and whenever it changes', async 
   ReactTestRenderer.act(() => refreshChrome());
 });
 
+test('the light theme reaches the page before it loads', async () => {
+  const before = () => (webProps as unknown as {injectedJavaScriptBeforeContentLoaded: string}).injectedJavaScriptBeforeContentLoaded;
+  mockTheme = 'Default Light Modern';
+  ReactTestRenderer.act(() => refreshChrome());
+  await ReactTestRenderer.act(() => {
+    ReactTestRenderer.create(<MonacoEditor saveArmed={false} />);
+  });
+  expect(before()).toBe('window.brcodeTheme="vs";true;');
+  mockTheme = 'Default Dark Modern';
+  ReactTestRenderer.act(() => refreshChrome());
+  await ReactTestRenderer.act(() => {
+    ReactTestRenderer.create(<MonacoEditor saveArmed={false} />);
+  });
+  expect(before()).toBe('window.brcodeTheme="vs-dark";true;');
+  mockTheme = undefined;
+  ReactTestRenderer.act(() => refreshChrome());
+});
+
 test('each WebView resize (keyboard inset, panel clamp) asks the page to reveal the caret (KTD14)', async () => {
   injected.length = 0;
   await ReactTestRenderer.act(() => {

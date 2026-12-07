@@ -5,14 +5,24 @@
  */
 
 import {act, create, type ReactTestRenderer} from 'react-test-renderer';
-import {Text} from 'react-native';
+import {StyleSheet, Text, type StyleProp, type TextStyle, type ViewStyle} from 'react-native';
+import {DARK_TOKENS, LIGHT_TOKENS} from '../../host/themes';
+import {refreshChrome} from '../shell/useChrome';
 import {TermsGate} from '../TermsGate';
 import {TERMS_VERSION} from '../terms';
 
 const mockStore = new Map<string, unknown>();
+let mockTheme: string | undefined;
 jest.mock('../../host/configuration', () => ({
   storageGet: (k: string) => mockStore.get(k) ?? null,
   storageSet: async (k: string, v: unknown) => void mockStore.set(k, v),
+  onConfigurationChange: () => () => {},
+  getConfiguration: (key: string) => {
+    if (key === 'window.autoDetectColorScheme') {
+      return false;
+    }
+    return key === 'workbench.colorTheme' ? mockTheme : undefined;
+  },
 }));
 
 function render(): ReactTestRenderer {
@@ -44,5 +54,20 @@ describe('terms gate', () => {
   test('an older accepted version asks again', () => {
     mockStore.set('brcode.terms.accepted', '2000-01-01');
     expect(texts(render())).toContain('BRcode Terms of Use');
+  });
+
+  test('in a light theme the page, heading and body text use the light tokens', () => {
+    mockTheme = 'Default Light Modern';
+    act(() => refreshChrome());
+    const r = render();
+    const style = (node: {props: {style?: StyleProp<ViewStyle & TextStyle>}}) => StyleSheet.flatten(node.props.style)!;
+    expect(style(r.root.findAll(n => n.props.testID === 'terms-gate')[0]).backgroundColor).toBe(LIGHT_TOKENS.bg);
+    const heading = r.root.findAllByType(Text).find(t => t.props.children === 'BRcode Terms of Use')!;
+    expect(style(heading).color).toBe(LIGHT_TOKENS.fg);
+    expect(style(heading).color).not.toBe(DARK_TOKENS.fg);
+    const body = r.root.findAllByType(Text).find(t => t.props.children !== 'BRcode Terms of Use' && style(t).color === LIGHT_TOKENS.fgDim);
+    expect(body).toBeDefined();
+    mockTheme = undefined;
+    act(() => refreshChrome());
   });
 });

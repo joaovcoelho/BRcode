@@ -36,7 +36,7 @@ const esc = s =>
 const escText = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 const page = (title, text) =>
-  '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{background:#1e1e1e;color:#cccccc;font:14px sans-serif;margin:0;padding:12px 16px}a.back{display:inline-block;color:#3794ff;padding:12px 0;font-size:16px;text-decoration:none}pre{white-space:pre-wrap;word-wrap:break-word;font:13px/1.5 monospace;margin:8px 0 24px}</style></head><body><a class="back" href="index.html">Back to the list</a><h3>' +
+  '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{background:var(--bg,#1e1e1e);color:var(--fg,#cccccc);font:14px sans-serif;margin:0;padding:12px 16px}a.back{display:inline-block;color:var(--link,#3794ff);padding:12px 0;font-size:16px;text-decoration:none}pre{white-space:pre-wrap;word-wrap:break-word;font:13px/1.5 monospace;margin:8px 0 24px}</style></head><body><a class="back" href="index.html">Back to the list</a><h3>' +
   escText(title) +
   '</h3><pre>' +
   escText(text) +
@@ -61,7 +61,7 @@ for (const [rel, dest, title] of FILES) {
 
 fs.writeFileSync(
   path.join(out, 'index.html'),
-  '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{background:#1e1e1e;color:#cccccc;font:14px sans-serif;margin:16px}a{display:block;color:#3794ff;padding:14px 12px;margin:8px 0;border:1px solid #3c3c3c;border-radius:4px;background:#252526;text-decoration:none}</style></head><body><h3>Open-source licenses</h3>' +
+  '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{background:var(--bg,#1e1e1e);color:var(--fg,#cccccc);font:14px sans-serif;margin:16px}a{display:block;color:var(--link,#3794ff);padding:14px 12px;margin:8px 0;border:1px solid var(--border,#3c3c3c);border-radius:4px;background:var(--card,#252526);text-decoration:none}</style></head><body><h3>Open-source licenses</h3>' +
     links +
     '</body></html>',
 );

@@ -15,6 +15,7 @@ import {bootHost} from './src/host';
 import {EditorShell} from './src/ui/EditorShell';
 import {TermsGate} from './src/ui/TermsGate';
 import {useKeyboardInset} from './src/ui/layout';
+import {useThemeTokens} from './src/ui/shell/useChrome';
 
 function App() {
   return (
@@ -29,6 +30,7 @@ function AppContent() {
   // KTD14: edge-to-edge disables adjustResize, so the root lifts its content above the IME.
   const keyboard = useKeyboardInset();
   const [ready, setReady] = useState(false);
+  const tokens = useThemeTokens();
 
   useEffect(() => {
     let alive = true;
@@ -45,7 +47,7 @@ function AppContent() {
   }, []);
 
   return (
-    <View style={[styles.root, {paddingTop: insets.top, paddingBottom: insets.bottom + keyboard}]}>
+    <View style={[styles.root, {backgroundColor: tokens.bg, paddingTop: insets.top, paddingBottom: insets.bottom + keyboard}]}>
       {ready ? (
         <TermsGate>
           <EditorShell />
@@ -56,7 +58,7 @@ function AppContent() {
 }
 
 const styles = StyleSheet.create({
-  root: {flex: 1, backgroundColor: '#1e1e1e'},
+  root: {flex: 1},
 });
 
 export default App;

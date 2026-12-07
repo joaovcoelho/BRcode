@@ -217,6 +217,9 @@ export async function saveDocumentRequest(args: unknown): Promise<boolean> {
   if (!before) {
     return true;
   }
+  if (tabs.stale[tab]) {
+    return false;
+  }
   const result = await saveActive({uri: tab, text: before.text});
   if (!result.ok || result.conflict) {
     return false;

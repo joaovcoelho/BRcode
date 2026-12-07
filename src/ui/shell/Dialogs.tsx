@@ -102,6 +102,7 @@ export function NameDialog(props: {
 export function LicensesDialog(props: { visible: boolean; onClose: () => void }) {
   return (
     <CardModal
+      themed
       visible={props.visible}
       onClose={props.onClose}
       title="Open-Source Licenses"

@@ -74,7 +74,7 @@ class FakeEditor {
   focus = () => this.handlers.focus?.();
 }
 
-function startPage() {
+function startPage(brcodeTheme?: string) {
   const {html} = require('../../../../scripts/copy-monaco') as {html: string};
   const script = html.split('<script>')[2].split('</script>')[0];
   const editors: FakeEditor[] = [];
@@ -118,6 +118,7 @@ function startPage() {
     activeElement: null,
   };
   const win = {
+    brcodeTheme,
     ReactNativeWebView: {postMessage: (s: string) => posted.push(JSON.parse(s))},
     addEventListener: (type: string, cb: (e: {data: string}) => void) => {
       if (type === 'message') {
@@ -148,6 +149,11 @@ describe('Monaco page groups', () => {
     expect(reply).toMatchObject({text: 'ab', uri: 'content://a', group: 0});
     page.send({type: 'saveResult', ok: true, uri: 'content://a', versionId: reply.versionId});
     expect(only(page.posted, 'dirty').pop()).toMatchObject({dirty: false, group: 0});
+  });
+
+  test('the page creates its editor in the theme the host set before load', () => {
+    expect(startPage().editors[0].options).toMatchObject({theme: 'vs-dark'});
+    expect(startPage('vs').editors[0].options).toMatchObject({theme: 'vs'});
   });
 
   test('split shows the second editor with the divider fraction and hides it again', () => {
