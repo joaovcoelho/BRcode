@@ -94,5 +94,15 @@ class BrcodeWebViewClientTest {
       withWebviewAncestor("default-src 'self'; frame-ancestors 'self' vscode-webview:; img-src *"),
     )
     assertEquals("default-src 'self'", withWebviewAncestor("default-src 'self'"))
+    assertEquals(
+      "Frame-Ancestors vscode-webview: https://$WEBVIEW_HOST,frame-ancestors 'self' vscode-webview: https://$WEBVIEW_HOST",
+      withWebviewAncestor("Frame-Ancestors vscode-webview:,frame-ancestors 'self' vscode-webview:"),
+    )
+  }
+
+  @Test
+  fun pagesThatRefuseWebviewsStayUnframeable() {
+    assertEquals("frame-ancestors 'none'", withWebviewAncestor("frame-ancestors 'none'"))
+    assertEquals("frame-ancestors 'self'; img-src *", withWebviewAncestor("frame-ancestors 'self'; img-src *"))
   }
 }

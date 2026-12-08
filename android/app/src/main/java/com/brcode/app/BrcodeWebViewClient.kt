@@ -82,9 +82,14 @@ private const val WEBVIEW_CSP =
 /** The extension host can already reach these; the webview gets nothing new. */
 internal fun isLoopback(host: String) = host == "127.0.0.1" || host == "localhost"
 
-/** Local servers list VS Code desktop's vscode-webview: origin as a frame ancestor; ours is the web origin, so it is added. */
+/** Pages that let VS Code desktop's vscode-webview: frame them also accept ours, the web origin; no other page gains a framer. */
 internal fun withWebviewAncestor(csp: String) =
-  csp.split(';').joinToString(";") { if (it.trim().startsWith("frame-ancestors")) "$it https://$WEBVIEW_HOST" else it }
+  csp.split(',').joinToString(",") { policy ->
+    policy.split(';').joinToString(";") {
+      val tokens = it.trim().split(Regex("\\s+"))
+      if (tokens[0].equals("frame-ancestors", true) && "vscode-webview:" in tokens) "$it https://$WEBVIEW_HOST" else it
+    }
+  }
 
 /** Fetches a loopback page an extension webview frames, so its frame-ancestors can name our origin. */
 private fun loopbackPage(request: WebResourceRequest): WebResourceResponse? {
@@ -92,6 +97,9 @@ private fun loopbackPage(request: WebResourceRequest): WebResourceResponse? {
   val conn = URL(url).openConnection() as HttpURLConnection
   return try {
     conn.instanceFollowRedirects = false
+    // A hung local server then falls back to the WebView's own load instead of holding this thread.
+    conn.connectTimeout = 3_000
+    conn.readTimeout = 30_000
     // No Accept-Encoding: the body is handed on as read, so it must not be compressed.
     request.requestHeaders.filterKeys { !it.equals("Accept-Encoding", true) }.forEach { (k, v) -> conn.setRequestProperty(k, v) }
     CookieManager.getInstance().getCookie(url)?.let { conn.setRequestProperty("Cookie", it) }
