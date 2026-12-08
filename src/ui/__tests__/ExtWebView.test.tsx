@@ -72,6 +72,7 @@ test('loads from the fixed https origin and blocks other navigation', async () =
   expect(web.props.source).toEqual({uri: URL});
   expect(web.props.setSupportMultipleWindows).toBe(false);
   expect(web.props.originWhitelist).toEqual(['*']);
+  expect(web.props.scalesPageToFit).toBe(false);
   expect(web.props.onShouldStartLoadWithRequest({url: 'https://example.com/'})).toBe(false);
   expect(web.props.onShouldStartLoadWithRequest({url: URL})).toBe(true);
   await ReactTestRenderer.act(() => {

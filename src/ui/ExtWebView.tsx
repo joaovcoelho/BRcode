@@ -221,6 +221,8 @@ export function ExtHostWebView({handle}: {handle: string}) {
       // '*' so every navigation reaches onShouldStartLoadWithRequest; a whitelist miss would hand the url to Linking.openURL, any scheme.
       originWhitelist={['*']}
       mixedContentMode="never"
+      // Lay out at the view's width, as in VS Code's iframe; the wide 980 px viewport shrank pages with no viewport meta.
+      scalesPageToFit={false}
       javaScriptEnabled={(dto.options as {enableScripts?: boolean} | undefined)?.enableScripts === true}
       source={{uri: url}}
       onLoadStart={() => {
