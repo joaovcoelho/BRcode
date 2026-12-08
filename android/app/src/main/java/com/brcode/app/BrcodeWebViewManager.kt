@@ -50,6 +50,9 @@ class BrcodeWebViewManager : RNCWebViewManager() {
   }
 
   private companion object {
+    // Must match WEBVIEW_ORIGIN in src/ui/ExtWebView.tsx.
+    const val WEBVIEW_ORIGIN = "https://vscode-webview.vscode-cdn.net"
+
     // Local agent UIs (Antigravity) accept messages only from a VS Code desktop parent (vscode-webview://),
     // or from a vscode-cdn.net frame whose top window is localhost. Our extension view is a vscode-cdn.net
     // top window, so its messages were dropped and the page never started. Inside a loopback frame, messages
@@ -93,8 +96,5 @@ if (!Map.groupBy) {
   };
 }
 """
-
-    // Must match WEBVIEW_ORIGIN in src/ui/ExtWebView.tsx.
-    const val WEBVIEW_ORIGIN = "https://vscode-webview.vscode-cdn.net"
   }
 }

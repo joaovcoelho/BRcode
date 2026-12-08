@@ -9,9 +9,9 @@ import {useChrome} from './shell/useChrome';
 
 /**
  * Tree lines of one row: a rail at each `rails` x (an ancestor level with more rows below), and the L connector
- * at `x` to this row: down the whole row (├), or to its middle for the `last` row (└), then across to `tickEnd`.
+ * at `x` to this row: down the whole row (├), or to its middle for the `last` row (└), then across to `tickEnd`
+ * (the row's chevron, or its icon when it has none).
  */
-/** Rails for open ancestors, then an L to this row: the tick runs to the row's chevron, or to its icon when it has none. */
 export function TreeGuides({rails, x, tickEnd, last}: {rails: number[]; x: number; tickEnd: number; last: boolean}) {
   const {tokens} = useChrome();
   const color = {backgroundColor: tokens.guide};
