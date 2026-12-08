@@ -7,7 +7,6 @@ package com.brcode.app
 
 import android.net.Uri
 import android.util.Log
-import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -18,13 +17,11 @@ import com.reactnativecommunity.webview.RNCWebViewClient
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileInputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.Collections
 import java.util.WeakHashMap
 
 const val RESOURCE_HOST = "file+.vscode-resource.vscode-cdn.net"
-const val WEBVIEW_HOST = "vscode-webview.vscode-cdn.net"
+const val WEBVIEW_HOST = "localhost"
 
 /** HTML and allowed local roots of each extension webview, registered by NativeBRCoreAppModule. */
 object WebviewRegistry {
@@ -82,51 +79,6 @@ private const val WEBVIEW_CSP =
 /** The extension host can already reach these; the webview gets nothing new. */
 internal fun isLoopback(host: String) = host == "127.0.0.1" || host == "localhost"
 
-/** Pages that let VS Code desktop's vscode-webview: frame them also accept ours, the web origin; no other page gains a framer. */
-internal fun withWebviewAncestor(csp: String) =
-  csp.split(',').joinToString(",") { policy ->
-    policy.split(';').joinToString(";") {
-      val tokens = it.trim().split(Regex("\\s+"))
-      if (tokens[0].equals("frame-ancestors", true) && "vscode-webview:" in tokens) "$it https://$WEBVIEW_HOST" else it
-    }
-  }
-
-/** Fetches a loopback page an extension webview frames, so its frame-ancestors can name our origin. */
-private fun loopbackPage(request: WebResourceRequest): WebResourceResponse? {
-  val url = request.url.toString()
-  val conn = URL(url).openConnection() as HttpURLConnection
-  return try {
-    conn.instanceFollowRedirects = false
-    // A hung local server then falls back to the WebView's own load instead of holding this thread.
-    conn.connectTimeout = 3_000
-    conn.readTimeout = 30_000
-    // No Accept-Encoding: the body is handed on as read, so it must not be compressed.
-    request.requestHeaders.filterKeys { !it.equals("Accept-Encoding", true) }.forEach { (k, v) -> conn.setRequestProperty(k, v) }
-    CookieManager.getInstance().getCookie(url)?.let { conn.setRequestProperty("Cookie", it) }
-    val status = conn.responseCode
-    // WebResourceResponse cannot carry a redirect; the WebView then loads the page itself.
-    if (status in 300..399) return null.also { conn.disconnect() }
-    conn.headerFields["Set-Cookie"]?.forEach { CookieManager.getInstance().setCookie(url, it) }
-    val dropped = setOf("transfer-encoding", "content-length", "content-encoding")
-    val headers = conn.headerFields.filterKeys { it != null && it.lowercase() !in dropped }.mapValues { (k, v) ->
-      if (k.equals("Content-Security-Policy", true)) withWebviewAncestor(v.joinToString(",")) else v.joinToString(",")
-    }
-    val type = conn.contentType ?: "text/html"
-    WebResourceResponse(
-      type.substringBefore(';').trim(),
-      type.substringAfter("charset=", "").trim().ifEmpty { null },
-      status,
-      conn.responseMessage?.ifEmpty { null } ?: "OK",
-      headers,
-      (if (status >= 400) conn.errorStream else conn.inputStream) ?: ByteArrayInputStream(ByteArray(0)),
-    )
-  } catch (err: Exception) {
-    conn.disconnect()
-    Log.w("BRWebView", "loopback page failed: ${err.message}")
-    null
-  }
-}
-
 /** WebViewClient for every react-native-webview WebView: serves vscode-resource URLs from extension files. */
 class BrcodeWebViewClient : RNCWebViewClient() {
   // View to the extension webview handle it loaded; absent for other WebViews (Monaco, legacy ExtWebView).
@@ -135,7 +87,9 @@ class BrcodeWebViewClient : RNCWebViewClient() {
   override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
     // The authority arrives percent-encoded (file%2B.vscode-resource...), so compare it decoded.
     val host = Uri.decode(request.url.host ?: "")
-    if (host == WEBVIEW_HOST && request.isForMainFrame) {
+    // Only the default port is ours; localhost:PORT is a real local server.
+    val ours = host == WEBVIEW_HOST && request.url.port == -1 && request.url.scheme == "http"
+    if (ours && request.isForMainFrame) {
       val seg = request.url.pathSegments
       val entry = if (seg.size == 2 && seg[1] == "index.html") WebviewRegistry.get(seg[0]) else null
       if (entry == null) return notFound()
@@ -161,12 +115,8 @@ class BrcodeWebViewClient : RNCWebViewClient() {
       }
       return serve(file)
     }
-    if (host == WEBVIEW_HOST) return notFound()
-    if (isLoopback(host)) {
-      val accept = request.requestHeaders.entries.firstOrNull { it.key.equals("Accept", true) }?.value
-      val page = request.method == "GET" && (accept == null || accept.contains("text/html"))
-      return (if (page) loopbackPage(request) else null) ?: super.shouldInterceptRequest(view, request)
-    }
+    if (ours) return notFound()
+    if (isLoopback(host)) return super.shouldInterceptRequest(view, request)
     if (host != RESOURCE_HOST) {
       Log.w("BRWebView", "blocked $host")
       return forbidden()

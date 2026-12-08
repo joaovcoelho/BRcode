@@ -46,7 +46,7 @@ import {ExtHostWebView, WEBVIEW_ORIGIN, fromWebviewOrigin} from '../ExtWebView';
 import {refreshChrome} from '../shell/useChrome';
 
 const app = NativeBRCoreApp as unknown as {registerWebview: jest.Mock; unregisterWebview: jest.Mock};
-const URL = 'https://vscode-webview.vscode-cdn.net/h1/index.html';
+const URL = 'http://localhost/h1/index.html';
 
 beforeEach(() => {
   resetExtWebviews();
@@ -147,13 +147,13 @@ test('a host message reaches the page through a real postMessage to its own orig
   });
   const posted: {data: unknown; targetOrigin: string}[] = [];
   const page = {postMessage: (data: unknown, targetOrigin: string) => posted.push({data, targetOrigin})};
-  const location = {origin: 'https://vscode-webview.vscode-cdn.net'};
+  const location = {origin: 'http://localhost'};
   for (const js of injected) {
     require('vm').runInNewContext(js, {window: page, location, JSON});
   }
   // A synthetic MessageEvent is never isTrusted; Kilo Code drops untrusted messages.
   expect(injected.join('')).not.toContain('new MessageEvent');
-  expect(posted).toEqual([{data: {type: 'init'}, targetOrigin: 'https://vscode-webview.vscode-cdn.net'}]);
+  expect(posted).toEqual([{data: {type: 'init'}, targetOrigin: 'http://localhost'}]);
   await ReactTestRenderer.act(() => {
     root.unmount();
   });
@@ -161,7 +161,7 @@ test('a host message reaches the page through a real postMessage to its own orig
 
 test('accepts a message from the view origin (bare origin or handle path) and drops others', () => {
   // WebMessageListener reports only the bare origin; the old path-prefix check dropped every message.
-  expect(fromWebviewOrigin('https://vscode-webview.vscode-cdn.net', 'h1')).toBe(true);
+  expect(fromWebviewOrigin('http://localhost', 'h1')).toBe(true);
   expect(fromWebviewOrigin(URL, 'h1')).toBe(true);
   expect(fromWebviewOrigin(null, 'h1')).toBe(true);
   expect(fromWebviewOrigin('https://evil.example.com/', 'h1')).toBe(false);
