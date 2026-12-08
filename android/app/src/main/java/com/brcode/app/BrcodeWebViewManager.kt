@@ -26,6 +26,8 @@ class BrcodeWebViewManager : RNCWebViewManager() {
     // their loopback frames call (Antigravity: Promise.withResolvers); every frame gets them before its scripts.
     if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
       WebViewCompat.addDocumentStartJavaScript(view.webView, POLYFILLS, setOf("*"))
+      // Origin rules cannot match any port, so the script checks the host itself.
+      WebViewCompat.addDocumentStartJavaScript(view.webView, LOOPBACK_PARENT, setOf("*"))
     }
   }
 
@@ -48,6 +50,24 @@ class BrcodeWebViewManager : RNCWebViewManager() {
   }
 
   private companion object {
+    // Local agent UIs (Antigravity) accept messages only from a VS Code desktop parent (vscode-webview://),
+    // or from a vscode-cdn.net frame whose top window is localhost. Our extension view is a vscode-cdn.net
+    // top window, so its messages were dropped and the page never started. Inside a loopback frame, messages
+    // from that parent now carry a vscode-webview:// origin; nothing else changes.
+    const val LOOPBACK_PARENT = """
+(() => {
+  const host = location.hostname;
+  if ((host !== '127.0.0.1' && host !== 'localhost') || window.parent === window) return;
+  const origin = Object.getOwnPropertyDescriptor(MessageEvent.prototype, 'origin');
+  Object.defineProperty(MessageEvent.prototype, 'origin', {
+    configurable: true,
+    get() {
+      const value = origin.get.call(this);
+      return value === '$WEBVIEW_ORIGIN' && this.source === window.parent ? 'vscode-webview://brcode' : value;
+    },
+  });
+})();
+"""
     const val POLYFILLS = """
 if (!Promise.withResolvers) {
   Promise.withResolvers = function () {
