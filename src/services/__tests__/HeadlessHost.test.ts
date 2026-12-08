@@ -56,7 +56,7 @@ describe('G-HOST-BOOT', () => {
 
   test('bootHost ready=true and ping is invoked once', async () => {
     const handle = await bootHost();
-    expect(handle).toEqual({ready: true, vscodeVersion: '1.133.0', version: 'v0.93.1'});
+    expect(handle).toEqual({ready: true, vscodeVersion: '1.133.0', version: 'v0.93.2'});
     expect(NativeBRCore.getArchitecture).toHaveBeenCalledTimes(1);
     await expect(bootHost()).resolves.toEqual(handle);
     expect(NativeBRCore.getArchitecture).toHaveBeenCalledTimes(1);
