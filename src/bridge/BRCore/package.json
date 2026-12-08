@@ -1,6 +1,6 @@
 {
   "name": "brcore",
-  "version": "0.93.2",
+  "version": "0.93.3",
   "private": true,
   "description": "Thin JS re-export of the NativeBRCore TurboModule spec",
   "main": "index.ts",

@@ -86,4 +86,13 @@ class BrcodeWebViewClientTest {
     assertEquals(false, isLoopback("127.0.0.1.evil.com"))
     assertEquals(false, isLoopback("example.com"))
   }
+
+  @Test
+  fun frameAncestorsGainsTheWebviewOrigin() {
+    assertEquals(
+      "default-src 'self'; frame-ancestors 'self' vscode-webview: https://$WEBVIEW_HOST; img-src *",
+      withWebviewAncestor("default-src 'self'; frame-ancestors 'self' vscode-webview:; img-src *"),
+    )
+    assertEquals("default-src 'self'", withWebviewAncestor("default-src 'self'"))
+  }
 }
