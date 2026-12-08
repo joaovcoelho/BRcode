@@ -7,6 +7,7 @@ package com.brcode.app
 
 import android.net.Uri
 import android.util.Log
+import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -17,6 +18,8 @@ import com.reactnativecommunity.webview.RNCWebViewClient
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileInputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Collections
 import java.util.WeakHashMap
 
@@ -79,6 +82,43 @@ private const val WEBVIEW_CSP =
 /** The extension host can already reach these; the webview gets nothing new. */
 internal fun isLoopback(host: String) = host == "127.0.0.1" || host == "localhost"
 
+/** Local servers list VS Code desktop's vscode-webview: origin as a frame ancestor; ours is the web origin, so it is added. */
+internal fun withWebviewAncestor(csp: String) =
+  csp.split(';').joinToString(";") { if (it.trim().startsWith("frame-ancestors")) "$it https://$WEBVIEW_HOST" else it }
+
+/** Fetches a loopback page an extension webview frames, so its frame-ancestors can name our origin. */
+private fun loopbackPage(request: WebResourceRequest): WebResourceResponse? {
+  val url = request.url.toString()
+  val conn = URL(url).openConnection() as HttpURLConnection
+  return try {
+    conn.instanceFollowRedirects = false
+    // No Accept-Encoding: the body is handed on as read, so it must not be compressed.
+    request.requestHeaders.filterKeys { !it.equals("Accept-Encoding", true) }.forEach { (k, v) -> conn.setRequestProperty(k, v) }
+    CookieManager.getInstance().getCookie(url)?.let { conn.setRequestProperty("Cookie", it) }
+    val status = conn.responseCode
+    // WebResourceResponse cannot carry a redirect; the WebView then loads the page itself.
+    if (status in 300..399) return null.also { conn.disconnect() }
+    conn.headerFields["Set-Cookie"]?.forEach { CookieManager.getInstance().setCookie(url, it) }
+    val dropped = setOf("transfer-encoding", "content-length", "content-encoding")
+    val headers = conn.headerFields.filterKeys { it != null && it.lowercase() !in dropped }.mapValues { (k, v) ->
+      if (k.equals("Content-Security-Policy", true)) withWebviewAncestor(v.joinToString(",")) else v.joinToString(",")
+    }
+    val type = conn.contentType ?: "text/html"
+    WebResourceResponse(
+      type.substringBefore(';').trim(),
+      type.substringAfter("charset=", "").trim().ifEmpty { null },
+      status,
+      conn.responseMessage?.ifEmpty { null } ?: "OK",
+      headers,
+      (if (status >= 400) conn.errorStream else conn.inputStream) ?: ByteArrayInputStream(ByteArray(0)),
+    )
+  } catch (err: Exception) {
+    conn.disconnect()
+    Log.w("BRWebView", "loopback page failed: ${err.message}")
+    null
+  }
+}
+
 /** WebViewClient for every react-native-webview WebView: serves vscode-resource URLs from extension files. */
 class BrcodeWebViewClient : RNCWebViewClient() {
   // View to the extension webview handle it loaded; absent for other WebViews (Monaco, legacy ExtWebView).
@@ -114,7 +154,11 @@ class BrcodeWebViewClient : RNCWebViewClient() {
       return serve(file)
     }
     if (host == WEBVIEW_HOST) return notFound()
-    if (isLoopback(host)) return super.shouldInterceptRequest(view, request)
+    if (isLoopback(host)) {
+      val accept = request.requestHeaders.entries.firstOrNull { it.key.equals("Accept", true) }?.value
+      val page = request.method == "GET" && (accept == null || accept.contains("text/html"))
+      return (if (page) loopbackPage(request) else null) ?: super.shouldInterceptRequest(view, request)
+    }
     if (host != RESOURCE_HOST) {
       Log.w("BRWebView", "blocked $host")
       return forbidden()
