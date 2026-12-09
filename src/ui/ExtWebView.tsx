@@ -119,7 +119,7 @@ const vscodeApi = (light: boolean) =>
   '})();true;';
 const VSCODE_API = {dark: vscodeApi(false), light: vscodeApi(true)};
 
-export const WEBVIEW_ORIGIN = 'https://vscode-webview.vscode-cdn.net';
+export const WEBVIEW_ORIGIN = 'http://localhost';
 
 /** True for a message from this view's page: the bare origin (WebMessageListener) or a URL under its handle. */
 export function fromWebviewOrigin(url: string | null | undefined, handle: string): boolean {
