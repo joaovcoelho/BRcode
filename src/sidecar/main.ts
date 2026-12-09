@@ -148,7 +148,7 @@ function initData(dto: StartDTO, runnable: Json[], workspaceId: string, name: st
     environment: {
       isExtensionDevelopmentDebug: false,
       appName: 'BRcode',
-      appHost: 'brcode',
+      appHost: 'desktop', // as VS Code desktop reports it; extensions branch on 'desktop' vs a web embedder
       appRoot: file(DIST),
       appLanguage: 'en',
       isExtensionTelemetryLoggingOnly: true,
