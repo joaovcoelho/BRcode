@@ -10,7 +10,7 @@ import ReactTestRenderer from 'react-test-renderer';
 const injected: string[] = [];
 let webProps: {
   onMessage: (e: {nativeEvent: {data: string}}) => void;
-  onLayout?: () => void;
+  onLayout?: (e?: {currentTarget?: {measureInWindow?: (cb: (x: number, y: number) => void) => void}}) => void;
 } | null = null;
 
 jest.mock('react-native-webview', () => {
@@ -48,6 +48,7 @@ jest.mock('../../host/configuration', () => ({
   },
 }));
 
+import * as controller from '../keyboard/controller';
 import {getKeyboardState, show} from '../keyboard/controller';
 import {MonacoEditor, type MonacoHandle} from '../MonacoEditor';
 import {refreshChrome} from '../shell/useChrome';
@@ -368,4 +369,17 @@ describe('split groups', () => {
     ref.current?.wrap(false);
     expect(injected).toHaveLength(1);
   });
+});
+
+test('a page tap hint is placed at the page y plus the WebView window top', async () => {
+  const hint = jest.spyOn(controller, 'showTapHint').mockImplementation(() => {});
+  await ReactTestRenderer.act(() => {
+    ReactTestRenderer.create(<MonacoEditor saveArmed={false} />);
+  });
+  webProps?.onLayout?.({currentTarget: {measureInWindow: cb => cb(0, 100)}});
+  await ReactTestRenderer.act(() => {
+    webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'tapHint', y: 20})}});
+  });
+  expect(hint).toHaveBeenCalledWith('editor', 120);
+  hint.mockRestore();
 });

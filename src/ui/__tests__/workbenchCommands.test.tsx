@@ -6,13 +6,13 @@
 
 import ReactTestRenderer from 'react-test-renderer';
 
-const mockHandlers: Record<string, () => Promise<unknown>> = {};
+const mockHandlers: Record<string, (args?: unknown[]) => Promise<unknown>> = {};
 
 jest.mock('../../host/commands', () => ({
   SAVE_FILE_COMMAND_ID: 'workbench.action.files.save',
   EDITOR_MENU_COMMANDS: [],
   setSaveBridge: jest.fn(),
-  bindCommand: (id: string, handler: () => Promise<unknown>) => {
+  bindCommand: (id: string, handler: (args?: unknown[]) => Promise<unknown>) => {
     mockHandlers[id] = handler;
   },
   listCommands: () => [
@@ -22,6 +22,7 @@ jest.mock('../../host/commands', () => ({
     {id: 'editor.action.goToReferences', title: 'Go to References'},
     {id: 'editor.action.quickOutline', title: 'Go to Symbol in Editor'},
     {id: 'workbench.action.showAllSymbols', title: 'Go to Symbol in Workspace'},
+    {id: 'workbench.action.openSettings', title: 'Open Settings'},
   ],
 }));
 jest.mock('../../host/app', () => ({clipboard: jest.fn()}));
@@ -125,4 +126,19 @@ test('menu bar commands: a view opens its sidebar, zoom steps window.zoomLevel, 
   mockConfig['files.autoSave'] = 'off';
   await mockHandlers['workbench.action.toggleAutoSave']();
   expect(mockUpdate).toHaveBeenLastCalledWith('files.autoSave', 'afterDelay', 'user');
+});
+
+test('openSettings passes its first string argument as the search query, like VS Code', async () => {
+  const openSettings = jest.fn();
+  function Probe() {
+    useWorkbenchCommands({monaco: {current: null}, openSettings} as unknown as Parameters<typeof useWorkbenchCommands>[0]);
+    return null;
+  }
+  ReactTestRenderer.act(() => {
+    ReactTestRenderer.create(<Probe />);
+  });
+  await mockHandlers['workbench.action.openSettings'](['brcode.keyboard.openOn']);
+  expect(openSettings).toHaveBeenLastCalledWith('brcode.keyboard.openOn');
+  await mockHandlers['workbench.action.openSettings']([]);
+  expect(openSettings).toHaveBeenLastCalledWith('');
 });

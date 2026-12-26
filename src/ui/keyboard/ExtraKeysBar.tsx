@@ -38,15 +38,32 @@ export function useLayout() {
 }
 
 const NAV_ICON = 16;
-// Owner choice 12-26: light green keys on black, in every theme.
-const BAR_BG = '#000000';
-const KEY_FG = '#9cf29c';
-const KEY_PRESSED = '#173d1c';
+// Owner choice 12-26: light green keys on a greenish black, in every theme; user settings override both.
+const DEFAULT_BG = '#0f1f14';
+const DEFAULT_FG = '#9cf29c';
+const HEX = /^#[0-9a-fA-F]{6}$/;
+
+function colour(id: string, fallback: string): string {
+  try {
+    const value = getConfiguration(id);
+    return typeof value === 'string' && HEX.test(value) ? value : fallback;
+  } catch {
+    return fallback; // no services yet
+  }
+}
+
+/** brcode.extraKeys.background/foreground as #rrggbb; a pressed key shows the foreground at 20%. */
+export function useBarColours(): {bg: string; fg: string; pressed: string} {
+  useConfigVersion();
+  const fg = colour('brcode.extraKeys.foreground', DEFAULT_FG);
+  return {bg: colour('brcode.extraKeys.background', DEFAULT_BG), fg, pressed: `${fg}33`};
+}
 const ARROW = /^[←↑→↓]$/;
 
 /** Drag from the key to send arrows along the dominant axis, faster the farther the finger is. */
 function NavKey({nav}: {nav: Key}) {
   const styles = useStyles(makeStyles);
+  const colours = useBarColours();
   const drag = useRef<{x: number; y: number; dir?: string; distance: number; timer?: ReturnType<typeof setTimeout>}>({
     x: 0,
     y: 0,
@@ -93,7 +110,7 @@ function NavKey({nav}: {nav: Key}) {
       accessibilityRole="button"
       accessibilityLabel={keyName(nav.id)}
       accessibilityHint="Drag to move the cursor"
-      style={[styles.nav, active && styles.on]}
+      style={[styles.nav, active && {backgroundColor: colours.pressed}]}
       onStartShouldSetResponder={() => true}
       onResponderTerminationRequest={() => false}
       onResponderGrant={({nativeEvent}) => {
@@ -105,10 +122,10 @@ function NavKey({nav}: {nav: Key}) {
       onResponderRelease={end}
       onResponderTerminate={end}
     >
-      <View style={[styles.navIcon, styles.navUp]}><Icon name="chevron-up" size={NAV_ICON} color={KEY_FG} /></View>
-      <View style={[styles.navIcon, styles.navLeft]}><Icon name="chevron-left" size={NAV_ICON} color={KEY_FG} /></View>
-      <View style={[styles.navIcon, styles.navRight]}><Icon name="chevron-right" size={NAV_ICON} color={KEY_FG} /></View>
-      <View style={[styles.navIcon, styles.navDown]}><Icon name="chevron-down" size={NAV_ICON} color={KEY_FG} /></View>
+      <View style={[styles.navIcon, styles.navUp]}><Icon name="chevron-up" size={NAV_ICON} color={colours.fg} /></View>
+      <View style={[styles.navIcon, styles.navLeft]}><Icon name="chevron-left" size={NAV_ICON} color={colours.fg} /></View>
+      <View style={[styles.navIcon, styles.navRight]}><Icon name="chevron-right" size={NAV_ICON} color={colours.fg} /></View>
+      <View style={[styles.navIcon, styles.navDown]}><Icon name="chevron-down" size={NAV_ICON} color={colours.fg} /></View>
     </View>
   );
 }
@@ -116,6 +133,7 @@ function NavKey({nav}: {nav: Key}) {
 /** Two rows of keys for the focused surface. No key takes Android focus from it. */
 export function ExtraKeysBar({onMore}: {onMore?: () => void}) {
   const styles = useStyles(makeStyles);
+  const colours = useBarColours();
   const state = useKeyboardState();
   const layout = useLayout();
   const [pageWidth, setPageWidth] = useState(0);
@@ -143,23 +161,23 @@ export function ExtraKeysBar({onMore}: {onMore?: () => void}) {
             : undefined
         }
         onPress={() => (k.kind === 'more' ? onMore?.() : deliver(k))}
-        style={({pressed}) => [styles.key, (pressed || held) && styles.on]}
+        style={({pressed}) => [styles.key, (pressed || held) && {backgroundColor: colours.pressed}]}
       >
         {k.kind === 'keyboard' ? (
-          <Icon name="keyboard" size={20} color={KEY_FG} />
+          <Icon name="keyboard" size={20} color={colours.fg} />
         ) : k.kind === 'more' ? (
-          <Icon name="kebab-vertical" size={20} color={KEY_FG} />
+          <Icon name="kebab-vertical" size={20} color={colours.fg} />
         ) : (
-          <Text style={[styles.label, ARROW.test(k.label) && styles.arrow]} numberOfLines={1}>
+          <Text style={[styles.label, {color: colours.fg}, ARROW.test(k.label) && styles.arrow]} numberOfLines={1}>
             {k.label}
           </Text>
         )}
-        {mod === 'locked' ? <View testID={`locked-${k.id}`} style={styles.underline} /> : null}
+        {mod === 'locked' ? <View testID={`locked-${k.id}`} style={[styles.underline, {backgroundColor: colours.fg}]} /> : null}
       </Pressable>
     );
   };
   return (
-    <View testID="extra-keys" style={styles.bar}>
+    <View testID="extra-keys" style={[styles.bar, {backgroundColor: colours.bg}]}>
       <View style={styles.row}>{layout.row.map(renderKey)}</View>
       <View style={styles.row}>
         <NavKey nav={layout.nav} />
@@ -185,7 +203,6 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
   StyleSheet.create({
     bar: {
       height: EXTRA_KEYS_HEIGHT,
-      backgroundColor: BAR_BG,
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: tokens.outline,
     },
@@ -197,8 +214,7 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     navDown: {bottom: 0, left: (tap - NAV_ICON) / 2},
     navLeft: {top: (ROW_HEIGHT - NAV_ICON) / 2, left: 2},
     navRight: {top: (ROW_HEIGHT - NAV_ICON) / 2, right: 2},
-    on: {backgroundColor: KEY_PRESSED},
-    underline: {position: 'absolute', bottom: 4, width: 20, height: 2, backgroundColor: KEY_FG},
-    label: {color: KEY_FG, fontSize: z(14), fontFamily: 'monospace'},
+    underline: {position: 'absolute', bottom: 4, width: 20, height: 2},
+    label: {fontSize: z(14), fontFamily: 'monospace'},
     arrow: {fontSize: z(22)},
   });

@@ -74,6 +74,8 @@ export function TerminalView({
       });
     }
   };
+  // A tap means Termux has the focus, even when its focus event was lost.
+  const focusSelf = () => setFocus('terminal', undefined, sendStroke);
   const following = useRef(true);
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const {contentOffset, contentSize, layoutMeasurement} = e.nativeEvent;
@@ -100,11 +102,15 @@ export function TerminalView({
         light={isLightTheme(themeId)}
         openOn={openOn}
         onCtrlUsed={onCtrlUsed}
-        onOpenKeyboard={show}
-        onTapHint={e => showTapHint('terminal', e.nativeEvent.y)}
-        onFocusChange={e =>
-          e.nativeEvent.focused ? setFocus('terminal', undefined, sendStroke) : clearFocus('terminal')
-        }
+        onOpenKeyboard={() => {
+          focusSelf();
+          show();
+        }}
+        onTapHint={e => {
+          focusSelf();
+          showTapHint('terminal', e.nativeEvent.y);
+        }}
+        onFocusChange={e => (e.nativeEvent.focused ? focusSelf() : clearFocus('terminal'))}
         style={styles.native}
       />
     );

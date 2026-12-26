@@ -81,6 +81,7 @@ class BRTerminalViewManager :
     view.setBackgroundColor(TermBridge.background(false))
     // React Native wraps this listener, so it stays after its own focus events are attached.
     view.setOnFocusChangeListener { _, focused ->
+      client.focusReported = focused
       UIManagerHelper.getEventDispatcherForReactTag(context, view.id)
         ?.dispatchEvent(FocusChangeEvent(UIManagerHelper.getSurfaceId(view), view.id, focused))
     }
@@ -185,6 +186,17 @@ class BRTerminalViewManager :
       FocusChangeEvent.NAME to mapOf("registrationName" to "onFocusChange"),
     )
 
+  // A focus gained while the view was created has no React tag yet, so its event is lost: report it once the props land.
+  override fun onAfterUpdateTransaction(view: TerminalView) {
+    super.onAfterUpdateTransaction(view)
+    val client = client(view)
+    if (view.hasFocus() && !client.focusReported) {
+      client.focusReported = true
+      UIManagerHelper.getEventDispatcherForReactTag(view.context as ThemedReactContext, view.id)
+        ?.dispatchEvent(FocusChangeEvent(UIManagerHelper.getSurfaceId(view), view.id, true))
+    }
+  }
+
   override fun onDropViewInstance(view: TerminalView) {
     hideKeyboard(view)
     clients.remove(view)?.bridge?.view = null
@@ -195,6 +207,7 @@ class BRTerminalViewManager :
   private class Client(private val view: TerminalView) : TerminalViewClient {
     var bridge: TermBridge? = null
     var ctrlArmed = false
+    var focusReported = false
     var altArmed = false
     var shiftArmed = false
     var lockedMods = 0
