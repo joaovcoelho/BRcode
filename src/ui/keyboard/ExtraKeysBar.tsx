@@ -38,6 +38,10 @@ export function useLayout() {
 }
 
 const NAV_ICON = 16;
+// Owner choice 12-26: light green keys on black, in every theme.
+const BAR_BG = '#000000';
+const KEY_FG = '#9cf29c';
+const KEY_PRESSED = '#173d1c';
 const ARROW = /^[←↑→↓]$/;
 
 /** Drag from the key to send arrows along the dominant axis, faster the farther the finger is. */
@@ -101,10 +105,10 @@ function NavKey({nav}: {nav: Key}) {
       onResponderRelease={end}
       onResponderTerminate={end}
     >
-      <View style={[styles.navIcon, styles.navUp]}><Icon name="chevron-up" size={NAV_ICON} /></View>
-      <View style={[styles.navIcon, styles.navLeft]}><Icon name="chevron-left" size={NAV_ICON} /></View>
-      <View style={[styles.navIcon, styles.navRight]}><Icon name="chevron-right" size={NAV_ICON} /></View>
-      <View style={[styles.navIcon, styles.navDown]}><Icon name="chevron-down" size={NAV_ICON} /></View>
+      <View style={[styles.navIcon, styles.navUp]}><Icon name="chevron-up" size={NAV_ICON} color={KEY_FG} /></View>
+      <View style={[styles.navIcon, styles.navLeft]}><Icon name="chevron-left" size={NAV_ICON} color={KEY_FG} /></View>
+      <View style={[styles.navIcon, styles.navRight]}><Icon name="chevron-right" size={NAV_ICON} color={KEY_FG} /></View>
+      <View style={[styles.navIcon, styles.navDown]}><Icon name="chevron-down" size={NAV_ICON} color={KEY_FG} /></View>
     </View>
   );
 }
@@ -142,9 +146,9 @@ export function ExtraKeysBar({onMore}: {onMore?: () => void}) {
         style={({pressed}) => [styles.key, (pressed || held) && styles.on]}
       >
         {k.kind === 'keyboard' ? (
-          <Icon name="keyboard" size={20} />
+          <Icon name="keyboard" size={20} color={KEY_FG} />
         ) : k.kind === 'more' ? (
-          <Icon name="kebab-vertical" size={20} />
+          <Icon name="kebab-vertical" size={20} color={KEY_FG} />
         ) : (
           <Text style={[styles.label, ARROW.test(k.label) && styles.arrow]} numberOfLines={1}>
             {k.label}
@@ -181,7 +185,7 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
   StyleSheet.create({
     bar: {
       height: EXTRA_KEYS_HEIGHT,
-      backgroundColor: tokens.sidebar,
+      backgroundColor: BAR_BG,
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: tokens.outline,
     },
@@ -193,8 +197,8 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     navDown: {bottom: 0, left: (tap - NAV_ICON) / 2},
     navLeft: {top: (ROW_HEIGHT - NAV_ICON) / 2, left: 2},
     navRight: {top: (ROW_HEIGHT - NAV_ICON) / 2, right: 2},
-    on: {backgroundColor: tokens.selection},
-    underline: {position: 'absolute', bottom: 4, width: 20, height: 2, backgroundColor: tokens.accent},
-    label: {color: tokens.fgDim, fontSize: z(14), fontFamily: 'monospace'},
+    on: {backgroundColor: KEY_PRESSED},
+    underline: {position: 'absolute', bottom: 4, width: 20, height: 2, backgroundColor: KEY_FG},
+    label: {color: KEY_FG, fontSize: z(14), fontFamily: 'monospace'},
     arrow: {fontSize: z(22)},
   });
