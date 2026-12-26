@@ -119,7 +119,7 @@ import { useTerminal } from './shell/useTerminal';
 import { useWorkbenchCommands } from './shell/useWorkbenchCommands';
 import { useWorkspaceSearch } from './shell/useWorkspaceSearch';
 import { useExplorer } from './shell/useExplorer';
-import { useExplorerActions } from './shell/useExplorerActions';
+import { BUSY_STATUS, useExplorerActions } from './shell/useExplorerActions';
 
 export function EditorShell() {
   const monaco = useRef<MonacoHandle>(null);
@@ -342,7 +342,6 @@ export function EditorShell() {
     reloadTree,
     onOpenDir,
     explorerRoot,
-    resetExplorer,
   } = explorer;
   const selectedName =
     entries.concat(Object.values(childrenByUri).flat()).find((e) => e.uri === selectedUri)?.name ??
@@ -390,7 +389,7 @@ export function EditorShell() {
 
   const openFolder = async () => {
     try {
-      const uri = await files().pickTree();
+      const uri = await pickFolder();
       await flushHotExit();
       editorTabs().reset();
       // The previous folder's file must not stay active (and savable) in the new one.
@@ -846,7 +845,7 @@ export function EditorShell() {
       void stopExtHost().catch(() => {});
       void unpublishFolder();
       reset();
-      resetExplorer();
+      resetFolder();
       setLang('plaintext');
     }, dirty || Object.keys(dirtyBuffers).length > 0);
   };
@@ -922,7 +921,16 @@ export function EditorShell() {
     });
   };
 
-  const { renameTarget, transfer, explorerMenu, createEntry, renameEntry } = useExplorerActions({
+  const {
+    renameTarget,
+    transfer,
+    explorerMenu,
+    createEntry,
+    renameEntry,
+    isTransferring,
+    pickFolder,
+    resetFolder,
+  } = useExplorerActions({
     workspaceUri,
     selectedUri,
     selectedUriRef,
@@ -933,7 +941,7 @@ export function EditorShell() {
     cancelAutoSave: autoSave.cancel,
     setSelectedUri,
     setLang,
-    bufferUri: (uri) => monaco.current?.bufferUri(uri),
+    bufferUri: (uri, group) => monaco.current?.bufferUri(uri, group),
     setStatus,
     setError,
     setNameKind,
@@ -951,6 +959,10 @@ export function EditorShell() {
         text: 'Delete',
         style: 'destructive',
         onPress: () => {
+          if (isTransferring()) {
+            setStatus(BUSY_STATUS);
+            return;
+          }
           void (async () => {
             try {
               await files().remove(workspaceUri, selectedUri);

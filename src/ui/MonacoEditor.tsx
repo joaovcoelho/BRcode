@@ -39,7 +39,7 @@ export type MonacoHandle = {
   /** Echo the SaveAck from onText; the page stays dirty if the buffer moved on (#1). */
   saved: (ack?: SaveAck) => void;
   /** The active buffer was renamed: keep hot-exit streaming under the new uri. */
-  bufferUri: (uri: string) => void;
+  bufferUri: (uri: string, group?: Group) => void;
   find: () => void;
   /** Runs a Monaco editor action (format, rename) with the providers the page has. */
   action: (id: string) => void;
@@ -148,7 +148,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     },
     requestSave: (group?: Group) => sendTo({type: 'saveRequest'}, group),
     saved: (ack?: SaveAck) => sendTo({type: 'saveResult', ok: true, ...ack}, ack?.group),
-    bufferUri: (uri: string) => sendTo({type: 'bufferUri', uri}),
+    bufferUri: (uri: string, group?: Group) => sendTo({type: 'bufferUri', uri}, group),
     find: () => sendTo({type: 'find'}),
     action: (id: string) => {
       // The rename box needs the soft keyboard, which needs Android focus on the WebView.
