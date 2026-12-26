@@ -56,13 +56,19 @@ test('the native terminal gets openOn from the setting and its open request show
   expect(host().props.openOn).toBe('doubleTap');
   config.mockImplementation((key: string) => (key === 'brcode.keyboard.openOn' ? 'singleTap' : undefined));
   expect(host().props.openOn).toBe('singleTap');
-  expect(host().props.onOpenKeyboard).toBe(keyboard.show);
+  const shown = jest.spyOn(keyboard, 'show').mockImplementation(() => {});
+  host().props.onOpenKeyboard();
+  expect(shown).toHaveBeenCalledTimes(1);
+  // The open request also marks the terminal focused, in case its focus event was lost.
+  expect(keyboard.getKeyboardState().surface).toBe('terminal');
+  shown.mockRestore();
 });
 
 test('a native single tap that left the keyboard down asks for the tap hint at its window y', () => {
   const hint = jest.spyOn(keyboard, 'showTapHint').mockImplementation(() => {});
   render(<TerminalView text="" nativeSessionId="s1" />).root.findByProps({testID: 'term-native'}).props.onTapHint({nativeEvent: {y: 50}});
   expect(hint).toHaveBeenCalledWith('terminal', 50);
+  expect(keyboard.getKeyboardState().surface).toBe('terminal');
   hint.mockRestore();
 });
 
