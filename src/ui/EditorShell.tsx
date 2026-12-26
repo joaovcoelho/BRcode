@@ -58,12 +58,11 @@ import {
   createNamed,
   editorTab,
   explorerRootUri,
-  copyTree,
   formatFileError,
-  freeName,
   listExplorerRoot,
 } from './explorer';
 import { isInside, movedUri } from './shell/treeDrag';
+import { transfer as transferEntry } from './shell/transfer';
 import { ActivityBar } from './ActivityBar';
 import { languageOf } from './languageOf';
 import {
@@ -955,13 +954,26 @@ export function EditorShell() {
     ]);
   };
 
-  /** Copies `entry` into `dir` under a free name (" copy" before the extension, like VS Code); `cut` moves it. */
   const transfer = async (entry: FileEntryDTO, dir: string, cut: boolean) => {
-    if (!workspaceUri) {
-      return;
-    }
-    if (entry.type === 'directory' && isInside(dir, entry.uri)) {
-      setStatus(`Cannot put ${entry.name} inside itself`);
+    const run = () =>
+      transferEntry(
+        { entry, dir, cut, workspaceUri, explorerRoot, selectedUri: () => selectedUriRef.current, entries, childrenByUri },
+        {
+          list,
+          mkdir,
+          copy: (root, uri, destDir, name) => files().copy(root, uri, destDir, name),
+          remove: (root, uri) => files().remove(root, uri),
+          cancelAutoSave: autoSave.cancel,
+          onMoved: movedTo,
+          expand: (uri) => setExpanded(uri, true),
+          reload: reloadTree,
+          status: setStatus,
+          error: setError,
+        },
+      );
+    // A folder dropped into itself is refused before any file work: no lock, and it keeps its own message.
+    if (!workspaceUri || (entry.type === 'directory' && isInside(dir, entry.uri))) {
+      await run();
       return;
     }
     if (transferring.current) {
@@ -969,42 +981,8 @@ export function EditorShell() {
       return;
     }
     transferring.current = true;
-    let partial: string | null = null;
     try {
-      const siblings = dir === explorerRoot ? entries : (childrenByUri[dir] ?? (await list(dir)));
-      if (cut && siblings.some((e) => e.uri === entry.uri)) {
-        return;
-      }
-      const name = freeName(entry.name, new Set(siblings.map((e) => e.name)));
-      if (cut && selectedUriRef.current && isInside(selectedUriRef.current, entry.uri)) {
-        // An autosave mid-copy would write to the original; the dirty buffer follows the tab instead.
-        autoSave.cancel();
-      }
-      const copied = await copyTree(entry, dir, name, {
-        list,
-        mkdir: async (parent, folder) => {
-          const made = await mkdir(parent, folder);
-          partial ??= made.uri;
-          return made;
-        },
-        copyFile: (uri, destDir, newName) => files().copy(workspaceUri, uri, destDir, newName),
-      });
-      partial = null;
-      if (cut) {
-        // The copy exists before the original goes, so a failed copy loses nothing.
-        await files().remove(workspaceUri, entry.uri);
-        movedTo(entry.uri, { uri: copied.uri, name });
-      }
-      setExpanded(dir, true);
-      await reloadTree();
-      setStatus(`${cut ? 'Moved' : 'Copied'} ${entry.name}${name === entry.name ? '' : ` as ${name}`}`);
-    } catch (err) {
-      if (partial) {
-        // A folder copy that failed midway is removed, so no half copy is left behind.
-        await files().remove(workspaceUri, partial).catch(() => undefined);
-        await reloadTree();
-      }
-      setError(err instanceof Error ? err.message : String(err));
+      await run();
     } finally {
       transferring.current = false;
     }
