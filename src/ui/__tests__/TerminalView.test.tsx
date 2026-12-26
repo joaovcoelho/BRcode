@@ -64,6 +64,16 @@ test('the native terminal gets openOn from the setting and its open request show
   shown.mockRestore();
 });
 
+test('in double-tap mode the open gesture closes a keyboard that is up', () => {
+  config.mockReturnValue(undefined);
+  const hidden = jest.spyOn(keyboard, 'hide').mockImplementation(() => {});
+  const state = jest.spyOn(keyboard, 'getKeyboardState').mockReturnValue({surface: 'terminal', visible: true, modifiers: {ctrl: 'off', alt: 'off', shift: 'off'}});
+  render(<TerminalView text="" nativeSessionId="s1" />).root.findByProps({testID: 'term-native'}).props.onOpenKeyboard();
+  expect(hidden).toHaveBeenCalledTimes(1);
+  hidden.mockRestore();
+  state.mockRestore();
+});
+
 test('a native single tap that left the keyboard down asks for the tap hint at its window y', () => {
   const hint = jest.spyOn(keyboard, 'showTapHint').mockImplementation(() => {});
   render(<TerminalView text="" nativeSessionId="s1" />).root.findByProps({testID: 'term-native'}).props.onTapHint({nativeEvent: {y: 50}});

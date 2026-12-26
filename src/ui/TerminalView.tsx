@@ -16,7 +16,7 @@ import {
 import BRTerminalView, {Commands} from '../../specs/BRTerminalViewNativeComponent';
 import {getConfiguration} from '../host/configuration';
 import {isLightTheme} from '../host/themes';
-import {clearFocus, setFocus, show, showTapHint, type Stroke} from './keyboard/controller';
+import {clearFocus, getKeyboardState, hide, setFocus, show, showTapHint, type Stroke} from './keyboard/controller';
 import {sendNativeKey} from './keyboard/deliver';
 import type {OpenOn} from './monaco/protocol';
 import {useChrome} from './shell/useChrome';
@@ -104,7 +104,12 @@ export function TerminalView({
         onCtrlUsed={onCtrlUsed}
         onOpenKeyboard={() => {
           focusSelf();
-          show();
+          // In double-tap mode the same gesture closes an open keyboard.
+          if (openOn === 'doubleTap' && getKeyboardState().visible) {
+            hide();
+          } else {
+            show();
+          }
         }}
         onTapHint={e => {
           focusSelf();

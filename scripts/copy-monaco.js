@@ -79,7 +79,8 @@ function saveAcked(msg, uri, version) {
 // R3: in double-tap mode a hidden keyboard opens on the second tap on the text; one tap only places the caret.
 // 'raise' is the tap-opens behaviour, also kept while the keyboard is up.
 function tapAction(openOn, keyboardOff, tapCount, onText) {
-  if (openOn !== 'doubleTap' || !keyboardOff) { return 'raise'; }
+  if (openOn !== 'doubleTap') { return 'raise'; }
+  if (!keyboardOff) { return tapCount === 2 && onText ? 'close' : 'raise'; }
   return tapCount === 2 && onText ? 'open' : 'place';
 }
 
@@ -593,10 +594,10 @@ require(['vs/editor/editor.main'], function () {
           var y = e.pageY;
           tapHintTimer = setTimeout(function () { post({ type: 'tapHint', y: y }, g); }, TAP_HINT_DELAY_MS);
         }
-        if (action === 'open') {
+        if (action === 'open' || action === 'close') {
           // Capture phase: Monaco's own tap handler never runs, so no word is selected.
           e.stopPropagation();
-          post({ type: 'openKeyboard' }, g);
+          post({ type: action === 'open' ? 'openKeyboard' : 'closeKeyboard' }, g);
         }
         return;
       }

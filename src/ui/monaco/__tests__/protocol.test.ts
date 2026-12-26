@@ -222,11 +222,15 @@ describe('monaco protocol', () => {
     expect(tapAction('doubleTap', true, 1, true)).toBe('place');
     expect(tapAction('doubleTap', true, 2, true)).toBe('open');
     expect(tapAction('doubleTap', true, 2, false)).toBe('place');
-    expect(tapAction('doubleTap', false, 2, true)).toBe('raise');
+    // Keyboard up: a double tap on text closes it, other taps keep it up.
+    expect(tapAction('doubleTap', false, 2, true)).toBe('close');
+    expect(tapAction('doubleTap', false, 1, true)).toBe('raise');
+    expect(tapAction('doubleTap', false, 2, false)).toBe('raise');
+    expect(parseWebMessage(JSON.stringify({type: 'closeKeyboard'}))).toEqual({type: 'closeKeyboard'});
     expect(tapAction('singleTap', true, 1, true)).toBe('raise');
     expect(JSON.parse(encodeHostMessage({type: 'openOn', value: 'singleTap'}))).toEqual({type: 'openOn', value: 'singleTap'});
     expect(html).toContain("openOn = msg.value;");
-    expect(html).toContain("post({ type: 'openKeyboard' }, g);");
+    expect(html).toContain("post({ type: action === 'open' ? 'openKeyboard' : 'closeKeyboard' }, g);");
     expect(parseWebMessage(JSON.stringify({type: 'openKeyboard'}))).toEqual({type: 'openKeyboard'});
   });
 
