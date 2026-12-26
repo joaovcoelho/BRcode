@@ -127,6 +127,15 @@ describe('G-CFG', () => {
     expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({editor: {}});
   });
 
+  test('a flat VS Code-style key is replaced by a write and removed by a reset', async () => {
+    await writeUserSettings('{"editor.fontSize": 20}');
+    await updateConfiguration('editor.fontSize', 14, 'user');
+    expect(getConfiguration('editor.fontSize', 'user')).toBe(14);
+    await updateConfiguration('editor.fontSize', undefined, 'user');
+    const file = path.join(paths.userDataPath, 'user-settings.json');
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({editor: {}});
+  });
+
   test('workspace update writes .brcode/settings.json and maps to font message', async () => {
     await updateConfiguration('editor.fontSize', 18, 'workspace');
     const file = path.join(paths.posixRoot, '.brcode', 'settings.json');

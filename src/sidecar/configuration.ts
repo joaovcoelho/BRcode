@@ -24,7 +24,9 @@ import {
   isConfigurationOverrides,
 } from '../../vendor/vscode/src/vs/platform/configuration/common/configuration.js';
 import {Configuration, ConfigurationChangeEvent, ConfigurationModel, UserSettings} from '../../vendor/vscode/src/vs/platform/configuration/common/configurationModels.js';
-import {ConfigurationScope} from '../../vendor/vscode/src/vs/platform/configuration/common/configurationRegistry.js';
+import {ConfigurationScope, Extensions, type IConfigurationRegistry} from '../../vendor/vscode/src/vs/platform/configuration/common/configurationRegistry.js';
+import {Registry} from '../../vendor/vscode/src/vs/platform/registry/common/platform.js';
+import '../../vendor/vscode/src/vs/editor/common/config/editorConfigurationSchema.js'; // registers every editor.* schema
 import {DefaultConfiguration} from '../../vendor/vscode/src/vs/platform/configuration/common/configurations.js';
 import {IFileService} from '../../vendor/vscode/src/vs/platform/files/common/files.js';
 import {ILogService} from '../../vendor/vscode/src/vs/platform/log/common/log.js';
@@ -39,6 +41,97 @@ type Json = Record<string, any>;
 const WORKSPACE_FILE_SCOPES = [ConfigurationScope.WINDOW, ConfigurationScope.RESOURCE, ConfigurationScope.LANGUAGE_OVERRIDABLE, ConfigurationScope.MACHINE_OVERRIDABLE];
 
 const users = new Map<string, IExtensionPointUser<unknown>>();
+
+const registry = Registry.as<IConfigurationRegistry>(Extensions.Configuration);
+
+const colour = (description: string, value: string) => ({
+  type: 'string', default: value, description, pattern: '^#[0-9a-fA-F]{6}$', patternErrorMessage: 'Use a colour as #rrggbb.',
+});
+
+registry.registerConfiguration({
+  id: 'brcode',
+  title: 'BRcode',
+  order: 1000,
+  properties: {
+    'brcode.keyboard.openOn': {
+      type: 'string', enum: ['doubleTap', 'singleTap'], enumItemLabels: ['Double tap', 'Single tap'], default: 'doubleTap',
+      description: 'The gesture that opens a hidden keyboard.',
+    },
+    'brcode.extraKeys.layout': {type: ['object', 'null'], default: null, description: 'The layout of the extra keys bar. Null uses the default layout.'},
+    'brcode.extraKeys.background': colour('Background colour of the extra keys bar.', '#0f1f14'),
+    'brcode.extraKeys.foreground': colour('Key colour of the extra keys bar.', '#9cf29c'),
+    'brcode.openLinks': {
+      type: 'string', enum: ['inApp', 'browser'], enumDescriptions: ['Open web links in a tab over the app.', 'Open web links in the browser.'],
+      default: 'inApp', description: 'Where web links open.',
+    },
+    'brcode.layout.mode': {
+      type: 'string', enum: ['auto', 'code', 'agent'], enumDescriptions: ['Code layout in landscape, agent layout in portrait.', 'Always the code layout.', 'Always the agent layout.'],
+      default: 'auto', description: 'The workbench layout.',
+    },
+    'brcode.terminal.renderer': {
+      type: 'string', enum: ['grid', 'line'], enumDescriptions: ['Full terminal screen.', 'Line mode.'],
+      default: 'grid', description: 'How the terminal draws its output.',
+    },
+    'brcode.terminal.promptName': {type: 'string', default: '', description: 'The name in the terminal prompt. Empty uses the folder name.'},
+    'brcode.marketplace.url': {type: 'string', default: 'https://open-vsx.org', description: 'The extension registry. Only https addresses work.'},
+    'brcode.glibc.buildOverrides': {type: 'array', default: [], description: 'Extension builds to replace when an extension does not run on this device.'},
+  },
+});
+
+// shortcut: workbench contribution modules are browser code and must not load, so these schemas are copies
+// (source file in each comment); copy again when the vendor pin changes one.
+registry.registerConfiguration({
+  id: 'workbench',
+  title: 'Workbench',
+  properties: {
+    // workbench/services/themes/common/themeConfiguration.ts
+    'workbench.colorTheme': {type: 'string', default: 'Default Dark Modern', markdownDescription: 'Specifies the color theme used in the workbench when `#window.autoDetectColorScheme#` is not enabled.'},
+    'window.autoDetectColorScheme': {type: 'boolean', default: false, markdownDescription: 'If enabled, will automatically select a color theme based on the system color mode.'},
+    // workbench/electron-browser/desktop.contribution.ts
+    'window.zoomLevel': {type: 'number', default: 0, markdownDescription: 'Adjust the default zoom level for all windows. Each increment above `0` (e.g. `1`) or below (e.g. `-1`) represents zooming `20%` larger or smaller.'},
+    // platform/list/browser/listService.ts
+    'workbench.tree.renderIndentGuides': {type: 'string', enum: ['none', 'onHover', 'always'], default: 'always', description: 'Controls whether the tree should render indent guides.'},
+    // BRcode only: src/services/statusEntries.ts
+    'workbench.statusBar.hidden': {type: 'array', items: {type: 'string'}, default: [], description: 'Ids of the status bar items to hide.'},
+  },
+});
+registry.registerConfiguration({
+  id: 'files',
+  title: 'Files',
+  properties: {
+    // workbench/contrib/files/browser/files.contribution.ts
+    'files.autoSave': {
+      type: 'string', enum: ['off', 'afterDelay', 'onFocusChange'], default: 'afterDelay', scope: ConfigurationScope.LANGUAGE_OVERRIDABLE,
+      markdownEnumDescriptions: [
+        'An editor with changes is never automatically saved.',
+        'An editor with changes is automatically saved after a delay.',
+        'An editor with changes is automatically saved when the editor loses focus.',
+      ],
+      markdownDescription: 'Controls [auto save](https://code.visualstudio.com/docs/editor/codebasics#_save-auto-save) of editors that have unsaved changes.',
+    },
+    'files.exclude': {
+      type: 'object', scope: ConfigurationScope.RESOURCE,
+      default: {'**/.git': true, '**/.svn': true, '**/.hg': true, '**/.DS_Store': true, '**/Thumbs.db': true},
+      markdownDescription: 'Configure glob patterns for excluding files and folders.',
+    },
+    // workbench/contrib/search/browser/search.contribution.ts
+    'search.exclude': {
+      type: 'object', scope: ConfigurationScope.RESOURCE,
+      default: {'**/node_modules': true, '**/bower_components': true, '**/*.code-search': true},
+      markdownDescription: 'Configure glob patterns for excluding files and folders in searches. Inherits all glob patterns from the `#files.exclude#` setting.',
+    },
+  },
+});
+registry.registerConfiguration({
+  id: 'terminal',
+  title: 'Terminal',
+  properties: {
+    // workbench/contrib/terminal/common/terminalConfiguration.ts
+    'terminal.integrated.fontSize': {type: 'number', default: 14, minimum: 6, maximum: 100, description: 'Controls the font size in pixels of the terminal.'},
+  },
+});
+// Where BRcode's editor differs from desktop VS Code (src/core/configuration.ts DEFAULTS, src/ui/layout.ts WRAP_DEFAULT_ON).
+registry.registerDefaultConfigurations([{overrides: {'editor.fontSize': 14, 'editor.wordWrap': 'on', 'editor.minimap.enabled': false}}]);
 
 /**
  * The vendor `configuration` extension point validates the manifests and fills the vendor registry,

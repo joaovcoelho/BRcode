@@ -120,6 +120,7 @@ import { changedOnDisk, isInternalPath, autoSaveMode, silentReplyMatches, useAut
 import { STATUS_TOAST_MS, useToasts } from './shell/useToasts';
 import { useSettings } from './shell/useSettings';
 import { SettingsView } from './SettingsView';
+import { settingLine } from './settings/filter';
 import { useWorkbenchFeeds } from './shell/useWorkbenchFeeds';
 import { useTerminal } from './shell/useTerminal';
 import { useTerminalPanelRequests } from './shell/TerminalTabs';
@@ -254,23 +255,19 @@ export function EditorShell() {
   const onHardwareKey = useKeybindings(workspaceUri);
   const wrapSetting = wordWrapSetting();
   const [wrapOn, setWrapOn] = useState(() => wrapStateFor(wrapSetting));
-  const settings = useSettings(monaco, () => {
-    const uri = userSettingsUri();
-    if (uri) {
-      void loadFile({ uri, name: 'settings.json' });
-    }
-  });
-  const {fontSize, bumpFont} = settings;
-  const [moreOpen, setMoreOpen] = useState(false);
   const [customizeOpen, setCustomizeOpen] = useState(false);
-  const openLayoutSetting = () => {
+  const openSettingsJsonAt = (key?: string) => {
     const uri = userSettingsUri();
     if (uri) {
-      const lines = (editorTabs().dirty[uri]?.text ?? readUserSettings()).split('\n');
       // An unset key has no line (0): the file opens at the top.
-      void loadFile({ uri, name: 'settings.json' }, lines.findIndex((l) => l.includes('"brcode.extraKeys.layout"')) + 1);
+      const at = key ? settingLine(editorTabs().dirty[uri]?.text ?? readUserSettings(), key) : undefined;
+      void loadFile({ uri, name: 'settings.json' }, at);
     }
   };
+  const settings = useSettings(monaco, openSettingsJsonAt);
+  const {fontSize, bumpFont} = settings;
+  const [moreOpen, setMoreOpen] = useState(false);
+  const openLayoutSetting = () => openSettingsJsonAt('brcode.extraKeys.layout');
   const [deviceCheckOpen, setDeviceCheckOpen] = useState(false);
   const [launchCardsDone, setLaunchCardsDone] = useState(() => !deviceCheckWillAutoOpen());
   useEffect(() => {
@@ -1599,7 +1596,7 @@ export function EditorShell() {
         }}
       />
       <UpdateDialog autoReady={launchCardsDone} />
-      <SettingsView {...settings.settingsProps} />
+      <SettingsView {...settings.settingsProps} onCommand={(id, args) => void executeCommand(id, args)} />
       <LicensesDialog {...settings.licensesProps} />
       <StatusItemsDialog visible={statusItemsOpen} onClose={() => setStatusItemsOpen(false)} />
       <VsixDialog {...commands.vsixProps} />
