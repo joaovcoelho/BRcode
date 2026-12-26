@@ -31,6 +31,16 @@ const NAME_TITLE: Record<Exclude<NameKind, null>, string> = {
   copy: 'Copy as',
   goto: 'Go to Line',
 };
+const NAME_LABEL: Record<Exclude<NameKind, null>, string> = {
+  new: 'File name',
+  file: 'File name',
+  folder: 'Folder name',
+  rename: 'New name',
+  copy: 'New name',
+  goto: 'Line number',
+};
+
+export type DeleteRequest = { title: string; message: string; onDelete: () => void };
 
 export function QuickOpenDialog(props: {
   visible: boolean;
@@ -51,6 +61,7 @@ export function QuickOpenDialog(props: {
         autoCapitalize="none"
         autoCorrect={false}
         placeholder="Filename"
+        accessibilityLabel="Go to file"
         placeholderTextColor={placeholder}
         style={shared.input}
       />
@@ -85,6 +96,9 @@ export function NameDialog(props: {
         onChangeText={props.onValue}
         onKeyPress={onEscapeKey(props.onClose)}
         autoFocus
+        returnKeyType="done"
+        onSubmitEditing={props.onOk}
+        accessibilityLabel={props.kind ? NAME_LABEL[props.kind] : undefined}
         style={shared.input}
         placeholderTextColor={placeholder}
       />
@@ -94,6 +108,32 @@ export function NameDialog(props: {
         </Pressable>
         <Pressable onPress={props.onOk} style={[shared.cardBtn, shared.cardOk]}>
           <Text style={shared.primaryLabel}>OK</Text>
+        </Pressable>
+      </View>
+    </CardModal>
+  );
+}
+
+export function ConfirmDialog(props: { request: DeleteRequest | null; onClose: () => void }) {
+  const shared = useShared();
+  const { request, onClose } = props;
+  return (
+    <CardModal themed visible={request !== null} onClose={onClose} title={request?.title}>
+      <Text style={shared.menuLabel}>{request?.message}</Text>
+      <View style={shared.cardRow}>
+        <Pressable onPress={onClose} style={shared.cardBtn} accessibilityRole="button" accessibilityLabel="Cancel">
+          <Text style={shared.menuLabel}>Cancel</Text>
+        </Pressable>
+        <Pressable
+          onPress={() => {
+            onClose();
+            request?.onDelete();
+          }}
+          style={[shared.cardBtn, shared.cardOk]}
+          accessibilityRole="button"
+          accessibilityLabel="Delete"
+        >
+          <Text style={shared.primaryLabel}>Delete</Text>
         </Pressable>
       </View>
     </CardModal>
@@ -133,6 +173,7 @@ export function VsixDialog(props: {
         autoCapitalize="none"
         autoCorrect={false}
         placeholder="file:// path under workspace"
+        accessibilityLabel="VSIX path"
         placeholderTextColor={placeholder}
         style={shared.input}
       />
@@ -190,7 +231,7 @@ export function SymbolDialog(props: {
         autoCapitalize="none"
         autoCorrect={false}
         placeholder="Symbol name"
-        accessibilityLabel="Symbol name"
+        accessibilityLabel="Symbol"
         placeholderTextColor={placeholder}
         style={shared.input}
       />

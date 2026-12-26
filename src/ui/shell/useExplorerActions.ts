@@ -5,7 +5,6 @@
  */
 
 import {useRef, useState, type MutableRefObject} from 'react';
-import {Alert} from 'react-native';
 import {clipboard} from '../../host/app';
 import {list, mkdir, type FileEntryDTO} from '../../host/files';
 import {getWorkspaceIdentity, relativeToWorkspace} from '../../host/workspace';
@@ -14,7 +13,7 @@ import {useWorkspaceStore} from '../../services/workspaceStore';
 import {createNamed, explorerRootUri} from '../explorer';
 import {languageOf} from '../languageOf';
 import type {GroupId, useEditorTabs} from '../useEditorTabs';
-import type {NameKind} from './Dialogs';
+import type {DeleteRequest, NameKind} from './Dialogs';
 import type {MenuItem} from './DropTray';
 import {copyTabPath} from './tabActions';
 import {transfer as transferEntry} from './transfer';
@@ -78,7 +77,21 @@ export function useExplorerActions({
   // A rename started from an Explorer row; null renames the open file.
   const renameTarget = useRef<FileEntryDTO | null>(null);
   const transferring = useRef(false);
-  const isTransferring = () => transferring.current;
+  const [deleteRequest, setDeleteRequest] = useState<DeleteRequest | null>(null);
+
+  /** Asks first; the delete is refused while a move or copy runs. */
+  const askDelete = (title: string, message: string, remove: () => Promise<void>) =>
+    setDeleteRequest({
+      title,
+      message,
+      onDelete: () => {
+        if (transferring.current) {
+          setStatus(BUSY_STATUS);
+          return;
+        }
+        void remove().catch((err) => setError(err instanceof Error ? err.message : String(err)));
+      },
+    });
 
   /** The tree and the clip belong to the open folder. */
   const resetFolder = () => {
@@ -124,34 +137,21 @@ export function useExplorerActions({
       return;
     }
     const folder = entry.type === 'directory';
-    Alert.alert(folder ? 'Delete folder?' : 'Delete file?', folder ? `${entry.name} and its contents will be removed.` : entry.name, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: () => {
-          if (isTransferring()) {
-            setStatus(BUSY_STATUS);
-            return;
+    askDelete(
+      folder ? 'Delete folder?' : 'Delete file?',
+      folder ? `${entry.name} and its contents will be removed.` : entry.name,
+      async () => {
+        await files().remove(workspaceUri, entry.uri);
+        for (const tab of editorTabs().tabs.filter((t) => isInside(t.uri, entry.uri))) {
+          if (tab.uri === selectedUriRef.current) {
+            cancelAutoSave();
           }
-          void (async () => {
-            try {
-              await files().remove(workspaceUri, entry.uri);
-              for (const tab of editorTabs().tabs.filter((t) => isInside(t.uri, entry.uri))) {
-                if (tab.uri === selectedUriRef.current) {
-                  cancelAutoSave();
-                }
-                deleteEverywhere(tab.uri);
-              }
-              await reloadTree();
-              setStatus(`Deleted ${entry.name}`);
-            } catch (err) {
-              setError(err instanceof Error ? err.message : String(err));
-            }
-          })();
-        },
+          deleteEverywhere(tab.uri);
+        }
+        await reloadTree();
+        setStatus(`Deleted ${entry.name}`);
       },
-    ]);
+    );
   };
 
   const transfer = async (entry: FileEntryDTO, dir: string, cut: boolean) => {
@@ -271,7 +271,7 @@ export function useExplorerActions({
       return;
     }
     renameTarget.current = null;
-    if (isTransferring()) {
+    if (transferring.current) {
       setStatus(BUSY_STATUS);
       return;
     }
@@ -281,5 +281,15 @@ export function useExplorerActions({
     setStatus(`Renamed to ${name}`);
   };
 
-  return {renameTarget, transfer, explorerMenu, createEntry, renameEntry, isTransferring, pickFolder, resetFolder};
+  return {
+    renameTarget,
+    transfer,
+    explorerMenu,
+    createEntry,
+    renameEntry,
+    pickFolder,
+    resetFolder,
+    askDelete,
+    deleteDialogProps: {request: deleteRequest, onClose: () => setDeleteRequest(null)},
+  };
 }

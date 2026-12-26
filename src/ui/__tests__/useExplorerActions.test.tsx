@@ -4,7 +4,6 @@
  * See LICENSE file in the project root for details.
  */
 
-import {Alert} from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 
 jest.mock('../../host/app', () => ({clipboard: jest.fn(), haptic: jest.fn()}));
@@ -84,16 +83,15 @@ function mount(openTabs: string[] = [], selected: string | null = null, second: 
 }
 
 test('deleting a folder closes every open tab inside it', async () => {
-  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   const h = mount(['root/d/a', 'root/d/sub/b', 'root/c'], 'root/d/a');
   await h.press('Delete', dir('root/d') as never);
-  expect(alert.mock.calls[0].slice(0, 2)).toEqual(['Delete folder?', 'd and its contents will be removed.']);
-  await h.run(() => alert.mock.calls[0][2]![1].onPress!());
+  expect(h.api().deleteDialogProps.request).toMatchObject({title: 'Delete folder?', message: 'd and its contents will be removed.'});
+  expect(h.fs.remove).not.toHaveBeenCalled();
+  await h.run(() => h.api().deleteDialogProps.request!.onDelete());
   expect(h.fs.remove).toHaveBeenCalledWith('root', 'root/d');
   expect(h.ctx.deleteEverywhere.mock.calls).toEqual([['root/d/a'], ['root/d/sub/b']]);
   expect(h.ctx.cancelAutoSave).toHaveBeenCalledTimes(1);
   expect(h.ctx.setStatus).toHaveBeenCalledWith('Deleted d');
-  alert.mockRestore();
 });
 
 test('renaming the selected file updates the tab and the selected uri', async () => {
@@ -239,24 +237,33 @@ test('rename is refused while a transfer runs', async () => {
 });
 
 test('deleting a row is refused while a transfer runs', async () => {
-  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   const h = mount();
   const finish = await startTransfer(h);
   await h.press('Delete');
-  await h.run(() => alert.mock.calls[0][2]![1].onPress!());
+  await h.run(() => h.api().deleteDialogProps.request!.onDelete());
   expect(h.fs.remove).not.toHaveBeenCalled();
   expect(h.ctx.setStatus).toHaveBeenCalledWith(BUSY_STATUS);
   await finish();
-  alert.mockRestore();
 });
 
-test('isTransferring, which command-palette delete checks, is true only while a transfer runs', async () => {
+test('a delete asked outside the menu (command palette) is refused only while a transfer runs', async () => {
   const h = mount();
-  expect(h.api().isTransferring()).toBe(false);
+  const remove = jest.fn(async () => {});
   const finish = await startTransfer(h);
-  expect(h.api().isTransferring()).toBe(true);
+  await h.run(() => h.api().askDelete('Delete file?', 'a', remove));
+  await h.run(() => h.api().deleteDialogProps.request!.onDelete());
+  expect(remove).not.toHaveBeenCalled();
   await finish();
-  expect(h.api().isTransferring()).toBe(false);
+  await h.run(() => h.api().deleteDialogProps.request!.onDelete());
+  expect(remove).toHaveBeenCalledTimes(1);
+});
+
+test('a failed delete shows the error', async () => {
+  const h = mount();
+  h.fs.remove.mockRejectedValueOnce(new Error('denied'));
+  await h.press('Delete');
+  await h.run(() => h.api().deleteDialogProps.request!.onDelete());
+  expect(h.ctx.setError).toHaveBeenCalledWith('denied');
 });
 
 test('a moved file shown in the unfocused group gets its new uri there', async () => {
