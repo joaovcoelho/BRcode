@@ -5,7 +5,6 @@
  */
 
 import {useRef, useState, type MutableRefObject} from 'react';
-import {Alert} from 'react-native';
 import {clipboard} from '../../host/app';
 import {list, mkdir, type FileEntryDTO} from '../../host/files';
 import {getWorkspaceIdentity, relativeToWorkspace} from '../../host/workspace';
@@ -13,8 +12,8 @@ import type {createFileService} from '../../services/HeadlessHost';
 import {useWorkspaceStore} from '../../services/workspaceStore';
 import {createNamed, explorerRootUri} from '../explorer';
 import {languageOf} from '../languageOf';
-import type {useEditorTabs} from '../useEditorTabs';
-import type {NameKind} from './Dialogs';
+import type {GroupId, useEditorTabs} from '../useEditorTabs';
+import type {DeleteRequest, NameKind} from './Dialogs';
 import type {MenuItem} from './DropTray';
 import {copyTabPath} from './tabActions';
 import {transfer as transferEntry} from './transfer';
@@ -32,13 +31,15 @@ type Context = {
   cancelAutoSave: () => void;
   setSelectedUri: (uri: string) => void;
   setLang: (lang: string) => void;
-  bufferUri: (uri: string) => void;
+  bufferUri: (uri: string, group?: GroupId) => void;
   setStatus: (text: string) => void;
   setError: (message: string | null) => void;
   setNameKind: (kind: NameKind) => void;
   setNameValue: (value: string) => void;
   explorer: ReturnType<typeof useExplorer>;
 };
+
+export const BUSY_STATUS = 'Wait for the current move or copy to finish';
 
 /** Explorer actions: clipboard, move/copy, delete, create, rename and the row menu. */
 export function useExplorerActions({
@@ -68,6 +69,7 @@ export function useExplorerActions({
     refresh,
     reloadTree,
     explorerRoot,
+    resetExplorer,
   } = explorer;
   const setExpanded = useWorkspaceStore((s) => s.setExpanded);
   // Explorer Cut/Copy: the file Paste copies (and, for Cut, removes from its folder).
@@ -75,9 +77,38 @@ export function useExplorerActions({
   // A rename started from an Explorer row; null renames the open file.
   const renameTarget = useRef<FileEntryDTO | null>(null);
   const transferring = useRef(false);
+  const [deleteRequest, setDeleteRequest] = useState<DeleteRequest | null>(null);
+
+  /** Asks first; the delete is refused while a move or copy runs. */
+  const askDelete = (title: string, message: string, remove: () => Promise<void>) =>
+    setDeleteRequest({
+      title,
+      message,
+      onDelete: () => {
+        if (transferring.current) {
+          setStatus(BUSY_STATUS);
+          return;
+        }
+        void remove().catch((err) => setError(err instanceof Error ? err.message : String(err)));
+      },
+    });
+
+  /** The tree and the clip belong to the open folder. */
+  const resetFolder = () => {
+    resetExplorer();
+    setExplorerClip(null);
+  };
+
+  /** Rejects on a cancelled picker, which leaves the tree and the clip as they are. */
+  const pickFolder = async () => {
+    const uri = await files().pickTree();
+    resetFolder();
+    return uri;
+  };
 
   /** A file or folder now lives at `to`: its tabs (and every tab inside a folder) and the open file follow. */
   const movedTo = (from: string, to: { uri: string; name: string }) => {
+    const {active} = editorTabs();
     for (const tab of editorTabs().tabs) {
       const uri = movedUri(tab.uri, from, to.uri);
       if (uri) {
@@ -91,8 +122,14 @@ export function useExplorerActions({
       if (current === from) {
         setLang(languageOf(to.name));
       }
-      bufferUri(open);
     }
+    ([0, 1] as const).forEach((group) => {
+      const shown = active[group];
+      const uri = shown ? movedUri(shown, from, to.uri) : null;
+      if (uri) {
+        bufferUri(uri, group);
+      }
+    });
   };
 
   const deleteEntry = (entry: FileEntryDTO) => {
@@ -100,30 +137,21 @@ export function useExplorerActions({
       return;
     }
     const folder = entry.type === 'directory';
-    Alert.alert(folder ? 'Delete folder?' : 'Delete file?', folder ? `${entry.name} and its contents will be removed.` : entry.name, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: () => {
-          void (async () => {
-            try {
-              await files().remove(workspaceUri, entry.uri);
-              for (const tab of editorTabs().tabs.filter((t) => isInside(t.uri, entry.uri))) {
-                if (tab.uri === selectedUriRef.current) {
-                  cancelAutoSave();
-                }
-                deleteEverywhere(tab.uri);
-              }
-              await reloadTree();
-              setStatus(`Deleted ${entry.name}`);
-            } catch (err) {
-              setError(err instanceof Error ? err.message : String(err));
-            }
-          })();
-        },
+    askDelete(
+      folder ? 'Delete folder?' : 'Delete file?',
+      folder ? `${entry.name} and its contents will be removed.` : entry.name,
+      async () => {
+        await files().remove(workspaceUri, entry.uri);
+        for (const tab of editorTabs().tabs.filter((t) => isInside(t.uri, entry.uri))) {
+          if (tab.uri === selectedUriRef.current) {
+            cancelAutoSave();
+          }
+          deleteEverywhere(tab.uri);
+        }
+        await reloadTree();
+        setStatus(`Deleted ${entry.name}`);
       },
-    ]);
+    );
   };
 
   const transfer = async (entry: FileEntryDTO, dir: string, cut: boolean) => {
@@ -145,16 +173,15 @@ export function useExplorerActions({
       );
     // A folder dropped into itself is refused before any file work: no lock, and it keeps its own message.
     if (!workspaceUri || (entry.type === 'directory' && isInside(dir, entry.uri))) {
-      await run();
-      return;
+      return run();
     }
     if (transferring.current) {
-      setStatus('Wait for the current move or copy to finish');
-      return;
+      setStatus(BUSY_STATUS);
+      return false;
     }
     transferring.current = true;
     try {
-      await run();
+      return await run();
     } finally {
       transferring.current = false;
     }
@@ -162,8 +189,8 @@ export function useExplorerActions({
 
   const pasteInto = async (dir: string) => {
     if (explorerClip) {
-      await transfer(explorerClip.entry, dir, explorerClip.cut);
-      if (explorerClip.cut) {
+      const done = await transfer(explorerClip.entry, dir, explorerClip.cut);
+      if (done && explorerClip.cut) {
         setExplorerClip(null);
       }
     }
@@ -244,11 +271,25 @@ export function useExplorerActions({
       return;
     }
     renameTarget.current = null;
+    if (transferring.current) {
+      setStatus(BUSY_STATUS);
+      return;
+    }
     const next = await files().rename(workspaceUri, old, name);
     movedTo(old, {uri: next, name});
     await reloadTree();
     setStatus(`Renamed to ${name}`);
   };
 
-  return {renameTarget, transfer, explorerMenu, createEntry, renameEntry};
+  return {
+    renameTarget,
+    transfer,
+    explorerMenu,
+    createEntry,
+    renameEntry,
+    pickFolder,
+    resetFolder,
+    askDelete,
+    deleteDialogProps: {request: deleteRequest, onClose: () => setDeleteRequest(null)},
+  };
 }

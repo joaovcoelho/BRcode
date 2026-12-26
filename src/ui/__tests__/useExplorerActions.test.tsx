@@ -4,7 +4,6 @@
  * See LICENSE file in the project root for details.
  */
 
-import {Alert} from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 
 jest.mock('../../host/app', () => ({clipboard: jest.fn(), haptic: jest.fn()}));
@@ -25,7 +24,7 @@ import {create, list} from '../../host/files';
 import {getWorkspaceIdentity} from '../../host/workspace';
 import {useWorkspaceStore} from '../../services/workspaceStore';
 import {useExplorer} from '../shell/useExplorer';
-import {useExplorerActions} from '../shell/useExplorerActions';
+import {BUSY_STATUS, useExplorerActions} from '../shell/useExplorerActions';
 
 const file = (uri: string) => ({uri, name: uri.split('/').pop()!, type: 'file' as const});
 const dir = (uri: string) => ({uri, name: uri.split('/').pop()!, type: 'directory' as const});
@@ -39,9 +38,10 @@ beforeEach(() => {
 });
 afterEach(() => ReactTestRenderer.act(() => renderer.unmount()));
 
-function mount(openTabs: string[] = [], selected: string | null = null) {
-  const tabs = {tabs: openTabs.map((uri) => ({uri, name: file(uri).name})), rename: jest.fn()};
+function mount(openTabs: string[] = [], selected: string | null = null, second: string | null = null) {
+  const tabs = {tabs: openTabs.map((uri) => ({uri, name: file(uri).name})), active: [selected, second], rename: jest.fn()};
   const fs = {
+    pickTree: jest.fn(async () => 'other'),
     remove: jest.fn(async () => {}),
     copy: jest.fn(async (_root: string, _uri: string, destDir: string, name: string) => file(`${destDir}/${name}`)),
     rename: jest.fn(async (_root: string, _uri: string, name: string) => `root/${name}`),
@@ -83,16 +83,15 @@ function mount(openTabs: string[] = [], selected: string | null = null) {
 }
 
 test('deleting a folder closes every open tab inside it', async () => {
-  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   const h = mount(['root/d/a', 'root/d/sub/b', 'root/c'], 'root/d/a');
   await h.press('Delete', dir('root/d') as never);
-  expect(alert.mock.calls[0].slice(0, 2)).toEqual(['Delete folder?', 'd and its contents will be removed.']);
-  await h.run(() => alert.mock.calls[0][2]![1].onPress!());
+  expect(h.api().deleteDialogProps.request).toMatchObject({title: 'Delete folder?', message: 'd and its contents will be removed.'});
+  expect(h.fs.remove).not.toHaveBeenCalled();
+  await h.run(() => h.api().deleteDialogProps.request!.onDelete());
   expect(h.fs.remove).toHaveBeenCalledWith('root', 'root/d');
   expect(h.ctx.deleteEverywhere.mock.calls).toEqual([['root/d/a'], ['root/d/sub/b']]);
   expect(h.ctx.cancelAutoSave).toHaveBeenCalledTimes(1);
   expect(h.ctx.setStatus).toHaveBeenCalledWith('Deleted d');
-  alert.mockRestore();
 });
 
 test('renaming the selected file updates the tab and the selected uri', async () => {
@@ -102,7 +101,7 @@ test('renaming the selected file updates the tab and the selected uri', async ()
   expect(h.tabs.rename).toHaveBeenCalledWith('root/a.txt', {uri: 'root/b.ts', name: 'b.ts'});
   expect(h.ctx.setSelectedUri).toHaveBeenCalledWith('root/b.ts');
   expect(h.ctx.setLang).toHaveBeenCalledWith('typescript');
-  expect(h.ctx.bufferUri).toHaveBeenCalledWith('root/b.ts');
+  expect(h.ctx.bufferUri.mock.calls).toEqual([['root/b.ts', 0]]);
   expect(h.ctx.setStatus).toHaveBeenCalledWith('Renamed to b.ts');
 });
 
@@ -137,7 +136,7 @@ test('a second transfer is refused while one runs', async () => {
   const h = mount();
   let finish!: () => void;
   h.fs.copy.mockImplementationOnce(() => new Promise((resolve) => (finish = () => resolve(file('root/d/a.txt')))));
-  let first!: Promise<void>;
+  let first!: Promise<unknown>;
   await h.run(() => {
     first = h.api().transfer(file('root/a.txt'), 'root/d', false);
   });
@@ -165,4 +164,110 @@ test('a new file goes into the folder of the menu row and opens', async () => {
   expect(create).toHaveBeenCalledWith('root/d', 'n');
   expect(h.ctx.loadFile).toHaveBeenCalledWith(file('root/d/n'));
   expect(useWorkspaceStore.getState().expanded['root/d']).toBe(true);
+});
+
+const labels = (h: ReturnType<typeof mount>) => h.items().map((i) => i.label);
+
+/** Starts a copy that stays running until the returned function is called. */
+async function startTransfer(h: ReturnType<typeof mount>) {
+  let finish!: () => void;
+  h.fs.copy.mockImplementationOnce(() => new Promise((resolve) => (finish = () => resolve(file('root/d/x')))));
+  let running!: Promise<unknown>;
+  await h.run(() => {
+    running = h.api().transfer(file('root/x'), 'root/d', false);
+  });
+  return () =>
+    h.run(async () => {
+      finish();
+      await running;
+    });
+}
+
+test('a refused paste keeps the Cut clip', async () => {
+  const h = mount();
+  jest.mocked(list).mockResolvedValue([file('root/d/a.txt')] as never);
+  await h.press('Cut', file('root/d/a.txt'));
+  await h.press('Paste a.txt', dir('root/d') as never);
+  expect(h.fs.copy).not.toHaveBeenCalled();
+  expect(labels(h)).toContain('Paste a.txt');
+});
+
+test('a paste that fails to copy keeps the Cut clip', async () => {
+  const h = mount();
+  h.fs.copy.mockRejectedValueOnce(new Error('disk full'));
+  await h.press('Cut');
+  await h.press('Paste a.txt', dir('root/d') as never);
+  expect(h.ctx.setError).toHaveBeenCalledWith('disk full');
+  expect(labels(h)).toContain('Paste a.txt');
+});
+
+test('opening another folder drops the clip', async () => {
+  const h = mount();
+  await h.press('Copy');
+  await h.run(() => h.api().pickFolder());
+  expect(labels(h)).not.toContain('Paste a.txt');
+});
+
+test('closing the folder drops the clip', async () => {
+  const h = mount();
+  await h.press('Copy');
+  await h.run(() => h.api().resetFolder());
+  expect(labels(h)).not.toContain('Paste a.txt');
+});
+
+test('a cancelled folder picker keeps the tree and the clip', async () => {
+  const h = mount();
+  await h.press('New File...', dir('root/d') as never);
+  h.fs.pickTree.mockRejectedValueOnce(new Error('CANCELLED'));
+  await h.press('Copy');
+  await h.run(() => expect(h.api().pickFolder()).rejects.toThrow('CANCELLED'));
+  expect(labels(h)).toContain('Paste a.txt');
+  jest.mocked(create).mockResolvedValue(file('root/d/n') as never);
+  await h.run(() => h.api().createEntry('file', 'n'));
+  expect(create).toHaveBeenCalledWith('root/d', 'n');
+});
+
+test('rename is refused while a transfer runs', async () => {
+  const h = mount([], 'root/a.txt');
+  const finish = await startTransfer(h);
+  await h.run(() => h.api().renameEntry('b'));
+  expect(h.fs.rename).not.toHaveBeenCalled();
+  expect(h.ctx.setStatus).toHaveBeenCalledWith(BUSY_STATUS);
+  await finish();
+});
+
+test('deleting a row is refused while a transfer runs', async () => {
+  const h = mount();
+  const finish = await startTransfer(h);
+  await h.press('Delete');
+  await h.run(() => h.api().deleteDialogProps.request!.onDelete());
+  expect(h.fs.remove).not.toHaveBeenCalled();
+  expect(h.ctx.setStatus).toHaveBeenCalledWith(BUSY_STATUS);
+  await finish();
+});
+
+test('a delete asked outside the menu (command palette) is refused only while a transfer runs', async () => {
+  const h = mount();
+  const remove = jest.fn(async () => {});
+  const finish = await startTransfer(h);
+  await h.run(() => h.api().askDelete('Delete file?', 'a', remove));
+  await h.run(() => h.api().deleteDialogProps.request!.onDelete());
+  expect(remove).not.toHaveBeenCalled();
+  await finish();
+  await h.run(() => h.api().deleteDialogProps.request!.onDelete());
+  expect(remove).toHaveBeenCalledTimes(1);
+});
+
+test('a failed delete shows the error', async () => {
+  const h = mount();
+  h.fs.remove.mockRejectedValueOnce(new Error('denied'));
+  await h.press('Delete');
+  await h.run(() => h.api().deleteDialogProps.request!.onDelete());
+  expect(h.ctx.setError).toHaveBeenCalledWith('denied');
+});
+
+test('a moved file shown in the unfocused group gets its new uri there', async () => {
+  const h = mount(['root/a', 'root/b'], 'root/a', 'root/b');
+  await h.run(() => h.api().transfer(file('root/b'), 'root/d', true));
+  expect(h.ctx.bufferUri.mock.calls).toEqual([['root/d/b', 1]]);
 });

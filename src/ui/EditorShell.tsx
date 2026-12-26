@@ -88,6 +88,7 @@ import { toggleTerminalPanel, type PanelTabId } from './panelHost';
 import { EditorArea } from './shell/EditorArea';
 import {
   CodeActionsDialog,
+  ConfirmDialog,
   LicensesDialog,
   NameDialog,
   QuickOpenDialog,
@@ -342,7 +343,6 @@ export function EditorShell() {
     reloadTree,
     onOpenDir,
     explorerRoot,
-    resetExplorer,
   } = explorer;
   const selectedName =
     entries.concat(Object.values(childrenByUri).flat()).find((e) => e.uri === selectedUri)?.name ??
@@ -390,7 +390,7 @@ export function EditorShell() {
 
   const openFolder = async () => {
     try {
-      const uri = await files().pickTree();
+      const uri = await pickFolder();
       await flushHotExit();
       editorTabs().reset();
       // The previous folder's file must not stay active (and savable) in the new one.
@@ -846,7 +846,7 @@ export function EditorShell() {
       void stopExtHost().catch(() => {});
       void unpublishFolder();
       reset();
-      resetExplorer();
+      resetFolder();
       setLang('plaintext');
     }, dirty || Object.keys(dirtyBuffers).length > 0);
   };
@@ -922,7 +922,17 @@ export function EditorShell() {
     });
   };
 
-  const { renameTarget, transfer, explorerMenu, createEntry, renameEntry } = useExplorerActions({
+  const {
+    renameTarget,
+    transfer,
+    explorerMenu,
+    createEntry,
+    renameEntry,
+    pickFolder,
+    resetFolder,
+    askDelete,
+    deleteDialogProps,
+  } = useExplorerActions({
     workspaceUri,
     selectedUri,
     selectedUriRef,
@@ -933,7 +943,7 @@ export function EditorShell() {
     cancelAutoSave: autoSave.cancel,
     setSelectedUri,
     setLang,
-    bufferUri: (uri) => monaco.current?.bufferUri(uri),
+    bufferUri: (uri, group) => monaco.current?.bufferUri(uri, group),
     setStatus,
     setError,
     setNameKind,
@@ -945,32 +955,19 @@ export function EditorShell() {
     if (!workspaceUri || !selectedUri) {
       return;
     }
-    Alert.alert('Delete file?', selectedName ?? 'This file will be removed.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: () => {
-          void (async () => {
-            try {
-              await files().remove(workspaceUri, selectedUri);
-              autoSave.cancel();
-              if (splitOn) {
-                deleteEverywhere(selectedUri);
-              } else {
-                editorTabs().close(selectedUri);
-                setSelectedUri(null);
-                setLang('plaintext');
-                setDirty(false);
-              }
-              await refresh(workspaceUri);
-            } catch (err) {
-              setError(err instanceof Error ? err.message : String(err));
-            }
-          })();
-        },
-      },
-    ]);
+    askDelete('Delete file?', selectedName ?? 'This file will be removed.', async () => {
+      await files().remove(workspaceUri, selectedUri);
+      autoSave.cancel();
+      if (splitOn) {
+        deleteEverywhere(selectedUri);
+      } else {
+        editorTabs().close(selectedUri);
+        setSelectedUri(null);
+        setLang('plaintext');
+        setDirty(false);
+      }
+      await refresh(workspaceUri);
+    });
   };
 
   const openQuickOpen = async () => {
@@ -1586,6 +1583,8 @@ export function EditorShell() {
         onClose={() => setNameKind(null)}
         onOk={() => void runNamed()}
       />
+
+      <ConfirmDialog {...deleteDialogProps} />
 
       <DeviceCheck
         forceOpen={deviceCheckOpen}
