@@ -140,3 +140,16 @@ test('the keyboard dropdown lists both gestures and writes the chosen value', as
     expect(byLabel(tree, label)).toHaveLength(0);
   }
 });
+
+test('an initial query from a link filters the page to that setting', () => {
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  ReactTestRenderer.act(() => {
+    tree = ReactTestRenderer.create(
+      <SafeAreaProvider initialMetrics={METRICS}>
+        <SettingsView visible initialQuery="brcode.keyboard.openOn" {...handlers} />
+      </SafeAreaProvider>,
+    );
+  });
+  expect(tree.root.findAllByType(TextInput)[0].props.value).toBe('brcode.keyboard.openOn');
+  expect(filterSettings('brcode.keyboard.openOn').map(row => row.title)).toEqual(['Open keyboard with']);
+});

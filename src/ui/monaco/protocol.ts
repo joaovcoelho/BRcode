@@ -176,6 +176,8 @@ type WebToHostMessage =
   | {type: 'keyboardAllowed'}
   // A double tap with the keyboard hidden.
   | {type: 'openKeyboard'}
+  /** A single tap that left the keyboard down (openOn doubleTap); y in page px. */
+  | {type: 'tapHint'; y: number}
   // Monaco's text input gained or lost focus; the extra-keys row shows only while focused (U7).
   | {type: 'focus'; focused: boolean}
   // Debounced full text of a dirty model; versionId increases on every change (KTD9).
@@ -218,6 +220,7 @@ function parseTyped(parsed: object): WebToHostMessage | {type: 'focusGroup'} | n
     uri?: string;
     line?: number;
     column?: number;
+    y?: number;
     requestId?: number;
     versionId?: number;
     position?: {line?: number; column?: number; uri?: unknown; text?: unknown; versionId?: unknown};
@@ -293,6 +296,9 @@ function parseTyped(parsed: object): WebToHostMessage | {type: 'focusGroup'} | n
   }
   if (msg.type === 'openKeyboard') {
     return {type: 'openKeyboard'};
+  }
+  if (msg.type === 'tapHint' && typeof msg.y === 'number' && Number.isFinite(msg.y)) {
+    return {type: 'tapHint', y: msg.y};
   }
   if (msg.type === 'focus' && typeof msg.focused === 'boolean') {
     return {type: 'focus', focused: msg.focused};

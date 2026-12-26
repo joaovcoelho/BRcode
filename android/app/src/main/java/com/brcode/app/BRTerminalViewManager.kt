@@ -61,6 +61,13 @@ class BRTerminalViewManager :
             }
             return false
           }
+
+          override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+            if (!client.singleTapOpens) {
+              client.tapHint(e)
+            }
+            return false
+          }
         },
       )
     view.setOnTouchListener { _, event ->
@@ -168,6 +175,7 @@ class BRTerminalViewManager :
     mapOf(
       CtrlUsedEvent.NAME to mapOf("registrationName" to "onCtrlUsed"),
       OpenKeyboardEvent.NAME to mapOf("registrationName" to "onOpenKeyboard"),
+      TapHintEvent.NAME to mapOf("registrationName" to "onTapHint"),
       FocusChangeEvent.NAME to mapOf("registrationName" to "onFocusChange"),
     )
 
@@ -212,6 +220,15 @@ class BRTerminalViewManager :
       }
       UIManagerHelper.getEventDispatcherForReactTag(view.context as ThemedReactContext, view.id)
         ?.dispatchEvent(OpenKeyboardEvent(UIManagerHelper.getSurfaceId(view), view.id))
+    }
+
+    /** A single tap that left the keyboard down: JS shows the hint at the tap's window y (dp). */
+    fun tapHint(e: MotionEvent) {
+      val location = IntArray(2)
+      view.getLocationInWindow(location)
+      val y = (location[1] + e.y) / view.resources.displayMetrics.density
+      UIManagerHelper.getEventDispatcherForReactTag(view.context as ThemedReactContext, view.id)
+        ?.dispatchEvent(TapHintEvent(UIManagerHelper.getSurfaceId(view), view.id, y))
     }
 
     override fun shouldBackButtonBeMappedToEscape() = false
@@ -307,6 +324,17 @@ class BRTerminalViewManager :
 
     companion object {
       const val NAME = "topOpenKeyboard"
+    }
+  }
+
+  private class TapHintEvent(surfaceId: Int, viewId: Int, private val y: Float) :
+    Event<TapHintEvent>(surfaceId, viewId) {
+    override fun getEventName() = NAME
+
+    override fun getEventData(): WritableMap = Arguments.createMap().apply { putDouble("y", y.toDouble()) }
+
+    companion object {
+      const val NAME = "topTapHint"
     }
   }
 

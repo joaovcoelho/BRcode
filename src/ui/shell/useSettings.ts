@@ -16,6 +16,7 @@ export function useSettings(monaco: RefObject<MonacoHandle | null>, onEditSettin
   const { themeId, editorFontSize: fontSize } = useChrome();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [licensesOpen, setLicensesOpen] = useState(false);
+  const [settingsQuery, setSettingsQuery] = useState('');
 
   const bumpFont = (delta: number) => {
     const next = Math.min(MAX_EDITOR_FONT, Math.max(MIN_EDITOR_FONT, fontSize + delta));
@@ -23,10 +24,15 @@ export function useSettings(monaco: RefObject<MonacoHandle | null>, onEditSettin
     void updateConfiguration('editor.fontSize', next, 'user').catch(() => {});
   };
 
-  const openSettings = () => setSettingsOpen(true);
+  /** `query` filters the page, like VS Code's openSettings argument. */
+  const openSettings = (query = '') => {
+    setSettingsQuery(query);
+    setSettingsOpen(true);
+  };
 
   const settingsProps: ComponentProps<typeof SettingsView> = {
     visible: settingsOpen,
+    initialQuery: settingsQuery,
     onClose: () => setSettingsOpen(false),
     onOpenLicenses: () => setLicensesOpen(true),
     onCheckUpdates: () => void checkForUpdates({ manual: true }),

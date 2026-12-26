@@ -25,6 +25,8 @@ export interface NativeProps extends ViewProps {
   openOn?: CodegenTypes.WithDefault<'doubleTap' | 'singleTap', 'doubleTap'>;
   /** The openOn gesture happened; the app's keyboard controller opens the keyboard. */
   onOpenKeyboard?: CodegenTypes.DirectEventHandler<null>;
+  /** A single tap left the keyboard down (openOn doubleTap); `y` is the tap's window y in dp. */
+  onTapHint?: CodegenTypes.DirectEventHandler<Readonly<{y: CodegenTypes.Double}>>;
   /** A key used the armed modifiers; JS disarms them. */
   onCtrlUsed?: CodegenTypes.DirectEventHandler<null>;
   /** The view gained or lost Android focus. */
