@@ -10,9 +10,11 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <spawn.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ucontext.h>
 #include <unistd.h>
 
 int brcode_exec_rewrite(const char *path, char *const argv[], const char **npath, char ***nargv);
@@ -111,4 +113,49 @@ __attribute__((visibility("default"))) int posix_spawnp(pid_t *pid, const char *
   int r = posix_spawn(pid, found, actions, attr, argv, envp);
   free(found);
   return r;
+}
+
+/*
+ * Android's app seccomp filter traps syscalls bionic never makes (faccessat2, clone3, ...). brexec sets a
+ * SIGSYS handler that turns them into ENOSYS, but a Go program installs its own SIGSYS handler, which
+ * crashes instead (Antigravity's agy died on faccessat2 in exec.LookPath). Go with cgo installs handlers
+ * through libc's sigaction, so this keeps the ENOSYS answer for seccomp traps and hands every other
+ * SIGSYS to the program's handler.
+ */
+#ifndef SYS_SECCOMP
+#define SYS_SECCOMP 1 /* si_code of a seccomp trap (linux/signal.h) */
+#endif
+typedef int (*sigaction_fn)(int, const struct sigaction *, struct sigaction *);
+static struct sigaction program_sigsys; /* what the program asked for; SIG_DFL until it asks */
+
+static void brcode_sigsys(int sig, siginfo_t *si, void *ctx) {
+  if (si->si_code == SYS_SECCOMP) {
+#if defined(__aarch64__)
+    ((ucontext_t *)ctx)->uc_mcontext.regs[0] = (unsigned long long)-ENOSYS;
+#elif defined(__x86_64__)
+    ((ucontext_t *)ctx)->uc_mcontext.gregs[REG_RAX] = -ENOSYS;
+#endif
+    return;
+  }
+  if (program_sigsys.sa_flags & SA_SIGINFO) {
+    program_sigsys.sa_sigaction(sig, si, ctx);
+  } else if (program_sigsys.sa_handler != SIG_IGN && program_sigsys.sa_handler != SIG_DFL) {
+    program_sigsys.sa_handler(sig);
+  } else if (program_sigsys.sa_handler == SIG_DFL) {
+    signal(SIGSYS, SIG_DFL);
+    raise(SIGSYS);
+  }
+}
+
+__attribute__((visibility("default"))) int sigaction(int sig, const struct sigaction *act, struct sigaction *old) {
+  static sigaction_fn real;
+  if (!real) real = (sigaction_fn)dlsym(RTLD_NEXT, "sigaction");
+  if (sig != SIGSYS) return real(sig, act, old);
+  if (old) *old = program_sigsys;
+  if (!act) return 0;
+  program_sigsys = *act;
+  struct sigaction mine = *act;
+  mine.sa_sigaction = brcode_sigsys;
+  mine.sa_flags |= SA_SIGINFO;
+  return real(sig, &mine, NULL);
 }
