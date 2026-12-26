@@ -407,6 +407,10 @@ function getPath(tree: {[key: string]: Json}, section?: string): Json {
 }
 
 function setPath(tree: {[key: string]: Json}, key: string, value: Json | undefined): void {
+  // VS Code also accepts the flat form ("editor.fontSize": 20); left in place it would win over the nested write.
+  if (key.includes('.')) {
+    delete tree[key];
+  }
   const parts = key.split('.');
   let cur: {[key: string]: Json} = tree;
   for (let i = 0; i < parts.length - 1; i++) {
