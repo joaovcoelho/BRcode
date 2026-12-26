@@ -16,6 +16,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
+import android.view.inputmethod.InputMethodManager
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.view.WindowCompat
 import com.brcode.specs.NativeBRCoreAppSpec
@@ -151,6 +152,23 @@ class NativeBRCoreAppModule(reactContext: ReactApplicationContext) :
   override fun moveTaskToBack() {
     val activity = reactApplicationContext.currentActivity ?: return
     activity.runOnUiThread { activity.moveTaskToBack(true) }
+  }
+
+  override fun showKeyboard() {
+    val activity = reactApplicationContext.currentActivity ?: return
+    activity.runOnUiThread {
+      val view = activity.currentFocus ?: return@runOnUiThread
+      view.requestFocus()
+      activity.getSystemService(InputMethodManager::class.java)?.showSoftInput(view, 0)
+    }
+  }
+
+  override fun hideKeyboard() {
+    val activity = reactApplicationContext.currentActivity ?: return
+    activity.runOnUiThread {
+      val view = activity.currentFocus ?: activity.window.decorView
+      activity.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(view.windowToken, 0)
+    }
   }
 
   override fun setLightNavigationBar(light: Boolean) {

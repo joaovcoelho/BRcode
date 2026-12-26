@@ -97,6 +97,11 @@ export function contributeConfigurationDefaults(properties: {
   contributeCoreDefaults(properties);
 }
 
+contributeConfigurationDefaults({
+  'brcode.keyboard.openOn': {default: 'doubleTap'},
+  'brcode.extraKeys.layout': {default: null},
+});
+
 export function toFontMessage(size: number): {type: 'font'; size: number} {
   return {type: 'font', size};
 }

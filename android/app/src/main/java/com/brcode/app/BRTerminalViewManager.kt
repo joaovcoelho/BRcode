@@ -5,6 +5,9 @@
  */
 package com.brcode.app
 
+import android.annotation.SuppressLint
+import android.view.GestureDetector
+import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.inputmethod.InputMethodManager
@@ -18,6 +21,7 @@ import com.facebook.react.uimanager.ViewManagerDelegate
 import com.facebook.react.uimanager.events.Event
 import com.facebook.react.viewmanagers.BRTerminalViewManagerDelegate
 import com.facebook.react.viewmanagers.BRTerminalViewManagerInterface
+import com.termux.terminal.KeyHandler
 import com.termux.terminal.TermBridge
 import com.termux.terminal.TerminalSession
 import com.termux.view.TerminalView
@@ -39,16 +43,40 @@ class BRTerminalViewManager :
 
   override fun getName() = NAME
 
+  // The listener returns false: Termux still handles every touch, and keeps the click behaviour.
+  @SuppressLint("ClickableViewAccessibility")
   override fun createViewInstance(context: ThemedReactContext): TerminalView {
     val view = TerminalView(context, null)
     val client = Client(view)
     clients[view] = client
     view.setTerminalViewClient(client)
+    // Termux's client has no double-tap callback.
+    val doubleTap =
+      GestureDetector(
+        context,
+        object : GestureDetector.SimpleOnGestureListener() {
+          override fun onDoubleTap(e: MotionEvent): Boolean {
+            if (!client.singleTapOpens) {
+              client.requestKeyboard()
+            }
+            return false
+          }
+        },
+      )
+    view.setOnTouchListener { _, event ->
+      doubleTap.onTouchEvent(event)
+      false
+    }
     view.setTextSize(client.fontPx())
     view.isFocusable = true
     view.isFocusableInTouchMode = true
     view.keepScreenOn = true
     view.setBackgroundColor(TermBridge.background(false))
+    // React Native wraps this listener, so it stays after its own focus events are attached.
+    view.setOnFocusChangeListener { _, focused ->
+      UIManagerHelper.getEventDispatcherForReactTag(context, view.id)
+        ?.dispatchEvent(FocusChangeEvent(UIManagerHelper.getSurfaceId(view), view.id, focused))
+    }
     return view
   }
 
@@ -104,8 +132,50 @@ class BRTerminalViewManager :
     client(view).ctrlArmed = value
   }
 
+  override fun setAltArmed(view: TerminalView, value: Boolean) {
+    client(view).altArmed = value
+  }
+
+  override fun setShiftArmed(view: TerminalView, value: Boolean) {
+    client(view).shiftArmed = value
+  }
+
+  override fun setLockedMods(view: TerminalView, value: Int) {
+    client(view).lockedMods = value
+  }
+
+  /** handleKeyCode applies application cursor mode; it has no code for letters, which are typed instead. */
+  override fun sendKey(view: TerminalView, keyCode: Int, mods: Int) {
+    if (view.currentSession == null) {
+      return
+    }
+    val ctrl = mods and MOD_CTRL != 0
+    val alt = mods and MOD_ALT != 0
+    val shift = mods and MOD_SHIFT != 0
+    val keyMod =
+      (if (ctrl) KeyHandler.KEYMOD_CTRL else 0) or
+        (if (alt) KeyHandler.KEYMOD_ALT else 0) or
+        (if (shift) KeyHandler.KEYMOD_SHIFT else 0)
+    if (!view.handleKeyCode(keyCode, keyMod)) {
+      val char =
+        KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD)
+          .get(keyCode, if (shift) KeyEvent.META_SHIFT_ON else 0)
+      if (char != 0) {
+        view.inputCodePoint(char, ctrl, alt)
+      }
+    }
+  }
+
+  override fun setOpenOn(view: TerminalView, value: String?) {
+    client(view).singleTapOpens = value == "singleTap"
+  }
+
   override fun getExportedCustomDirectEventTypeConstants(): Map<String, Any> =
-    mapOf(CtrlUsedEvent.NAME to mapOf("registrationName" to "onCtrlUsed"))
+    mapOf(
+      CtrlUsedEvent.NAME to mapOf("registrationName" to "onCtrlUsed"),
+      OpenKeyboardEvent.NAME to mapOf("registrationName" to "onOpenKeyboard"),
+      FocusChangeEvent.NAME to mapOf("registrationName" to "onFocusChange"),
+    )
 
   override fun onDropViewInstance(view: TerminalView) {
     hideKeyboard(view)
@@ -113,11 +183,15 @@ class BRTerminalViewManager :
     super.onDropViewInstance(view)
   }
 
-  /** TerminalViewClient: tap shows the soft keyboard, pinch changes the font size. */
+  /** TerminalViewClient: a tap can ask for the soft keyboard, pinch changes the font size. */
   private class Client(private val view: TerminalView) : TerminalViewClient {
     var bridge: TermBridge? = null
     var ctrlArmed = false
+    var altArmed = false
+    var shiftArmed = false
+    var lockedMods = 0
     var light = false
+    var singleTapOpens = false
     private var fontDp = DEFAULT_FONT_DP
 
     fun fontPx(): Int = (fontDp * view.resources.displayMetrics.scaledDensity).toInt()
@@ -132,10 +206,18 @@ class BRTerminalViewManager :
     }
 
     override fun onSingleTapUp(e: MotionEvent) {
+      if (singleTapOpens) {
+        requestKeyboard()
+      }
+    }
+
+    /** JS owns the keyboard: nothing here raises the IME. */
+    fun requestKeyboard() {
       if (!view.isFocusable) {
         return
       }
-      view.context.getSystemService(InputMethodManager::class.java)?.showSoftInput(view, 0)
+      UIManagerHelper.getEventDispatcherForReactTag(view.context as ThemedReactContext, view.id)
+        ?.dispatchEvent(OpenKeyboardEvent(UIManagerHelper.getSurfaceId(view), view.id))
     }
 
     override fun shouldBackButtonBeMappedToEscape() = false
@@ -154,20 +236,34 @@ class BRTerminalViewManager :
 
     override fun onLongPress(event: MotionEvent) = false
 
-    /** Read once per typed key: an armed Ctrl applies to that key, then JS disarms it. */
+    /** Termux reads these once per typed key; an armed modifier applies to that key, then JS disarms it. */
     override fun readControlKey(): Boolean {
-      if (!ctrlArmed) {
-        return false
-      }
-      ctrlArmed = false
-      UIManagerHelper.getEventDispatcherForReactTag(view.context as ThemedReactContext, view.id)
-        ?.dispatchEvent(CtrlUsedEvent(UIManagerHelper.getSurfaceId(view), view.id))
-      return true
+      val on = ctrlArmed
+      ctrlArmed = keep(on, MOD_CTRL)
+      return on
     }
 
-    override fun readAltKey() = false
+    override fun readAltKey(): Boolean {
+      val on = altArmed
+      altArmed = keep(on, MOD_ALT)
+      return on
+    }
 
-    override fun readShiftKey() = false
+    override fun readShiftKey(): Boolean {
+      val on = shiftArmed
+      shiftArmed = keep(on, MOD_SHIFT)
+      return on
+    }
+
+    /** Whether the modifier stays on after this read: only a locked one does. */
+    private fun keep(on: Boolean, bit: Int): Boolean {
+      val locked = lockedMods and bit != 0
+      if (on && !locked) {
+        UIManagerHelper.getEventDispatcherForReactTag(view.context as ThemedReactContext, view.id)
+          ?.dispatchEvent(CtrlUsedEvent(UIManagerHelper.getSurfaceId(view), view.id))
+      }
+      return on && locked
+    }
 
     override fun readFnKey() = false
 
@@ -209,8 +305,33 @@ class BRTerminalViewManager :
     }
   }
 
+  private class OpenKeyboardEvent(surfaceId: Int, viewId: Int) :
+    Event<OpenKeyboardEvent>(surfaceId, viewId) {
+    override fun getEventName() = NAME
+
+    override fun getEventData(): WritableMap = Arguments.createMap()
+
+    companion object {
+      const val NAME = "topOpenKeyboard"
+    }
+  }
+
+  private class FocusChangeEvent(surfaceId: Int, viewId: Int, private val focused: Boolean) :
+    Event<FocusChangeEvent>(surfaceId, viewId) {
+    override fun getEventName() = NAME
+
+    override fun getEventData(): WritableMap = Arguments.createMap().apply { putBoolean("focused", focused) }
+
+    companion object {
+      const val NAME = "topFocusChange"
+    }
+  }
+
   companion object {
     const val NAME = "BRTerminalView"
+    private const val MOD_CTRL = 1
+    private const val MOD_ALT = 2
+    private const val MOD_SHIFT = 4
     private const val DEFAULT_FONT_DP = 13
     private const val MIN_FONT_DP = 8
     private const val MAX_FONT_DP = 28

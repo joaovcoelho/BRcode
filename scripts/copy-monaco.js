@@ -20,35 +20,74 @@ function copyDir(from, to) {
   }
 }
 
-// Extra-keys row (U7). Runs in the page (inlined below via toString) and in Jest.
-// Named keys run Monaco commands; one character is typed so auto-closing brackets apply.
+// Extra-keys bar. Runs in the page (inlined below via toString) and in Jest.
+// Named keys run Monaco commands; one character is typed so auto-closing brackets apply. A chord, or a
+// named key without a command, reaches Monaco's keybindings as a synthetic keydown on `target`.
 // Anything else is ignored so new key names stay forward compatible (C-EDITOR).
 // ponytail: Esc closes every transient widget at once, not just the topmost as desktop does.
-function applyKey(editor, key) {
+// shortcut: a synthetic Ctrl+C/X/V keydown cannot use the clipboard; route them to clipboard actions if wanted.
+function applyKey(editor, key, mods, target, isText) {
+  /* global KeyboardEvent */
   var commands = {
     Tab: ['tab'],
     Escape: ['hideSuggestWidget', 'closeParameterHints', 'closeFindWidget', 'removeSecondaryCursors', 'cancelSelection'],
     ArrowLeft: ['cursorLeft'],
     ArrowRight: ['cursorRight'],
     ArrowUp: ['cursorUp'],
-    ArrowDown: ['cursorDown']
+    ArrowDown: ['cursorDown'],
+    Home: ['cursorHome'],
+    End: ['cursorEnd'],
+    PageUp: ['cursorPageUp'],
+    PageDown: ['cursorPageDown'],
+    Delete: ['deleteRight']
   };
-  if (typeof key !== 'string') { return false; }
-  if (Object.prototype.hasOwnProperty.call(commands, key)) {
-    commands[key].forEach(function (id) { editor.trigger('keyboard', id, null); });
-    return true;
+  var codes = {
+    Tab: 9, Enter: 13, Escape: 27, PageUp: 33, PageDown: 34, End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38,
+    ArrowRight: 39, ArrowDown: 40, Insert: 45, Delete: 46, ';': 186, '=': 187, ',': 188, '-': 189, '.': 190,
+    '/': 191, '`': 192, '[': 219, '\\': 220, ']': 221, "'": 222
+  };
+  for (var f = 1; f <= 12; f++) { codes['F' + f] = 111 + f; }
+  if (typeof key !== 'string' || !key) { return false; }
+  var held = Array.isArray(mods) ? mods : [];
+  var has = function (map) { return Object.prototype.hasOwnProperty.call(map, key); };
+  var shift = held.indexOf('shift') >= 0;
+  if (held.indexOf('ctrl') < 0 && held.indexOf('alt') < 0) {
+    if (isText || key.length === 1) {
+      editor.trigger('keyboard', 'type', { text: shift ? key.toUpperCase() : key });
+      return true;
+    }
+    if (!shift && has(commands)) {
+      commands[key].forEach(function (id) { editor.trigger('keyboard', id, null); });
+      return true;
+    }
   }
-  if (key.length === 1) {
-    editor.trigger('keyboard', 'type', { text: key });
-    return true;
-  }
-  return false;
+  var code = /^[a-z0-9]$/i.test(key) ? key.toUpperCase().charCodeAt(0) : has(codes) ? codes[key] : 0;
+  if (!code || !target) { return false; }
+  target.dispatchEvent(new KeyboardEvent('keydown', {
+    key: key, keyCode: code, which: code, bubbles: true, cancelable: true,
+    ctrlKey: held.indexOf('ctrl') >= 0, altKey: held.indexOf('alt') >= 0, shiftKey: shift
+  }));
+  return true;
 }
 
 // Save acknowledgement (#1). Runs in the page (inlined below) and in Jest. The host echoes the
 // {uri, versionId} the page sent with the save text; anything typed since, or a tab switch, keeps dirty.
 function saveAcked(msg, uri, version) {
   return msg.ok === true && (msg.uri || null) === uri && msg.versionId === version;
+}
+
+// R3: in double-tap mode a hidden keyboard opens on the second tap on the text; one tap only places the caret.
+// 'raise' is the tap-opens behaviour, also kept while the keyboard is up.
+function tapAction(openOn, keyboardOff, tapCount, onText) {
+  if (openOn !== 'doubleTap' || !keyboardOff) { return 'raise'; }
+  return tapCount === 2 && onText ? 'open' : 'place';
+}
+
+// Focus the app did not get from a tap (load, restore, action, goto) must not raise the keyboard (R1).
+// A textarea that already has the focus keeps its state, so a visible keyboard stays.
+function focusQuietly(editor, input, active) {
+  if (input !== active) { input.inputMode = 'none'; }
+  editor.focus();
 }
 
 const html = `<!doctype html>
@@ -461,6 +500,7 @@ require(['vs/editor/editor.main'], function () {
     if (g) { msg.group = g.index; }
     window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify(msg));
   }
+  var refocusing = false;
   // Hot exit (R2): stream the dirty model's text, debounced, with a versionId that
   // increases on every change for the whole page lifetime (KTD9).
   function flushBuffer(g) {
@@ -506,7 +546,7 @@ require(['vs/editor/editor.main'], function () {
   // ponytail: blur+focus per tap; Gboard verified on API 34. Other IMEs: re-run the KTD12 spike.
   function raiseKeyboard() {
     var ta = document.activeElement;
-    if (ta && ta.classList.contains('inputarea')) { ta.blur(); ta.focus(); }
+    if (ta && ta.classList.contains('inputarea')) { refocusing = true; ta.inputMode = ''; ta.blur(); ta.focus(); refocusing = false; }
   }
   function takeFocus(g) {
     if (focused !== g.index) {
@@ -527,9 +567,10 @@ require(['vs/editor/editor.main'], function () {
     editor.onDidChangeModelContent(function () { onContentChange(g); });
     editor.onDidFocusEditorText(function () {
       takeFocus(g);
-      post({ type: 'focus', focused: true }, g);
+      // Monaco marks a quiet focus() as focused even while another Android view has the focus.
+      if (!refocusing && document.hasFocus()) { post({ type: 'focus', focused: true }, g); }
     });
-    editor.onDidBlurEditorText(function () { post({ type: 'focus', focused: false }, g); });
+    editor.onDidBlurEditorText(function () { if (!refocusing) { post({ type: 'focus', focused: false }, g); } });
     editor.onDidChangeCursorPosition(function (e) {
       post({ type: 'cursor', line: e.position.lineNumber, column: e.position.column }, g);
     });
@@ -537,7 +578,22 @@ require(['vs/editor/editor.main'], function () {
       var visible = editor.getVisibleRanges()[0];
       post({ type: 'selection', selection: toRange(editor.getSelection()), visibleRange: visible ? toRange(visible) : undefined }, g);
     });
-    el.addEventListener('-monaco-gesturetap', function () {
+    // The keyboard stays down until a gesture or the app allows it; a new group follows the first.
+    g.input.inputMode = groups[0] ? groups[0].input.inputMode : 'none';
+    el.addEventListener('-monaco-gesturetap', function (e) {
+      // Content widgets (suggest, hover) sit inside lines-content and keep their own taps.
+      var t = e.initialTarget;
+      var onText = !!(t && t.closest && t.closest('.lines-content') && !t.closest('[widgetid]'));
+      var action = tapAction(openOn, g.input.inputMode === 'none', e.tapCount, onText);
+      if (action !== 'raise') {
+        if (!document.hasFocus()) { post({ type: 'requestFocus' }, g); }
+        if (action === 'open') {
+          // Capture phase: Monaco's own tap handler never runs, so no word is selected.
+          e.stopPropagation();
+          post({ type: 'openKeyboard' }, g);
+        }
+        return;
+      }
       if (document.hasFocus()) {
         setTimeout(raiseKeyboard, 0);
         return;
@@ -730,6 +786,9 @@ require(['vs/editor/editor.main'], function () {
   }
   ${applyKey}
   ${saveAcked}
+  ${focusQuietly}
+  ${tapAction}
+  var openOn = window.brcodeOpenOn === 'singleTap' ? 'singleTap' : 'doubleTap';
   function loadInto(g, msg) {
     closeDiff();
     flushBuffer(g);
@@ -760,7 +819,7 @@ require(['vs/editor/editor.main'], function () {
     }
     if (msg.focus !== false) {
       takeFocus(g);
-      g.editor.focus();
+      focusQuietly(g.editor, g.input, document.activeElement);
     }
     postDirty(g);
   }
@@ -836,7 +895,7 @@ require(['vs/editor/editor.main'], function () {
       if (action) { action.run(); }
     } else if (msg.type === 'action' && typeof msg.id === 'string') {
       var editorAction = editor.getAction(msg.id);
-      editor.focus();
+      focusQuietly(editor, g.input, document.activeElement);
       // undo, redo and select all are editor commands, not actions: trigger runs them by id.
       if (editorAction) { editorAction.run(); } else { editor.trigger('menu', msg.id, null); }
     } else if (msg.type === 'codeActions' && typeof msg.requestId === 'number') {
@@ -847,7 +906,7 @@ require(['vs/editor/editor.main'], function () {
     } else if (msg.type === 'goto' && msg.line > 0) {
       editor.setPosition({ lineNumber: msg.line, column: 1 });
       editor.revealLineInCenter(msg.line);
-      editor.focus();
+      focusQuietly(editor, g.input, document.activeElement);
     } else if (msg.type === 'wrap') {
       editor.updateOptions({ wordWrap: msg.enabled ? 'on' : 'off' });
     } else if (msg.type === 'options' && msg.options && typeof msg.options === 'object') {
@@ -884,10 +943,22 @@ require(['vs/editor/editor.main'], function () {
     } else if (msg.type === 'key') {
       // Gboard keeps a composing region on the word at the caret. A model edit inside it leaves
       // Monaco drawing the stale composed word; blur+focus in one task commits it and keeps the IME up.
-      if (document.activeElement === g.input) { g.input.blur(); g.input.focus(); }
-      applyKey(editor, msg.key);
-    } else if (msg.type === 'blur') {
-      if (document.activeElement) { document.activeElement.blur(); }
+      // refocusing: that blur is not a focus change, and reporting it would drop the extra-keys bar.
+      if (document.activeElement === g.input) { refocusing = true; g.input.blur(); g.input.focus(); refocusing = false; }
+      applyKey(editor, msg.key, msg.mods, g.input, msg.text);
+    } else if (msg.type === 'keyboard') {
+      // The textarea keeps the focus; inputmode none stops a scroll or a focus call from raising the IME.
+      groups.forEach(function (h) { if (h) { h.input.inputMode = msg.allowed ? '' : 'none'; } });
+      // Refocus so the IME connection sees the new inputmode, then the app shows the keyboard.
+      // passive: the keyboard is already up, only the inputmode has to follow.
+      if (msg.allowed && !msg.passive) {
+        refocusing = document.activeElement === g.input;
+        g.input.blur(); g.input.focus();
+        refocusing = false;
+        post({ type: 'keyboardAllowed' }, g);
+      }
+    } else if (msg.type === 'openOn') {
+      openOn = msg.value;
     } else if (msg.type === 'diff') {
       openDiff(msg);
     } else if (msg.type === 'diffClose') {
@@ -914,6 +985,12 @@ require(['vs/editor/editor.main'], function () {
       updateBreakpointDecorations(g, msg.lines.filter(function (line) { return typeof line === 'number'; }));
     }
   }
+  // The WebView got the Android focus back: report the editor that kept the DOM focus.
+  window.addEventListener('focus', function () {
+    groups.forEach(function (g) {
+      if (g && g.input === document.activeElement) { post({ type: 'focus', focused: true }, g); }
+    });
+  });
   document.addEventListener('message', function (e) { onHost(e.data); });
   window.addEventListener('message', function (e) { onHost(e.data); });
   groupAt(0);
@@ -924,7 +1001,7 @@ require(['vs/editor/editor.main'], function () {
 </html>
 `;
 
-module.exports = {html, applyKey, saveAcked};
+module.exports = {html, applyKey, saveAcked, focusQuietly, tapAction};
 
 if (require.main === module) {
   if (!fs.existsSync(src)) {

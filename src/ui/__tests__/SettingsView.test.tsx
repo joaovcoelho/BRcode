@@ -128,3 +128,15 @@ test('the back control and the About entries call their handlers', () => {
   expect(handlers.onCheckUpdates).toHaveBeenCalled();
   expect(handlers.onClose).toHaveBeenCalledTimes(3);
 });
+
+test('the keyboard dropdown lists both gestures and writes the chosen value', async () => {
+  const tree = render();
+  for (const [label, value] of [['Single tap', 'singleTap'], ['Double tap', 'doubleTap']]) {
+    await ReactTestRenderer.act(async () => byLabel(tree, 'brcode.keyboard.openOn: Double tap')[0].props.onPress());
+    expect(byLabel(tree, 'Double tap')).toHaveLength(1);
+    expect(byLabel(tree, 'Single tap')).toHaveLength(1);
+    await ReactTestRenderer.act(async () => byLabel(tree, label)[0].props.onPress());
+    expect(mockUpdate).toHaveBeenLastCalledWith('brcode.keyboard.openOn', value, 'user');
+    expect(byLabel(tree, label)).toHaveLength(0);
+  }
+});

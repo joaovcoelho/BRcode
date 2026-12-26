@@ -195,6 +195,51 @@ describe('monaco protocol', () => {
     expect(load).toEqual({type: 'load', text: 't', language: 'ts', uri: 'content://a', dirty: true});
   });
 
+  test('a restored session, an action and goto focus the editor with the keyboard off (R1)', () => {
+    const {focusQuietly, html} = require('../../../../scripts/copy-monaco') as {
+      focusQuietly: (editor: {focus: () => void}, input: {inputMode?: string}, active: unknown) => void;
+      html: string;
+    };
+    const editor = {focus: jest.fn()};
+    const input: {inputMode?: string} = {};
+    focusQuietly(editor, input, null);
+    expect(input.inputMode).toBe('none');
+    expect(editor.focus).toHaveBeenCalledTimes(1);
+    // Already focused: a visible keyboard is left alone.
+    const typing = {inputMode: ''};
+    focusQuietly(editor, typing, typing);
+    expect(typing.inputMode).toBe('');
+    // load, action and goto; no other path focuses an editor.
+    expect(html.match(/focusQuietly\((g\.)?editor, g\.input, document\.activeElement\);/g)).toHaveLength(3);
+    expect(html.match(/editor\.focus\(\)/g)).toHaveLength(1);
+  });
+
+  test('double-tap mode: a tapCount 2 on the text asks to open a hidden keyboard, not a visible one (R3)', () => {
+    const {tapAction, html} = require('../../../../scripts/copy-monaco') as {
+      tapAction: (openOn: string, keyboardOff: boolean, tapCount: number, onText: boolean) => string;
+      html: string;
+    };
+    expect(tapAction('doubleTap', true, 1, true)).toBe('place');
+    expect(tapAction('doubleTap', true, 2, true)).toBe('open');
+    expect(tapAction('doubleTap', true, 2, false)).toBe('place');
+    expect(tapAction('doubleTap', false, 2, true)).toBe('raise');
+    expect(tapAction('singleTap', true, 1, true)).toBe('raise');
+    expect(JSON.parse(encodeHostMessage({type: 'openOn', value: 'singleTap'}))).toEqual({type: 'openOn', value: 'singleTap'});
+    expect(html).toContain("openOn = msg.value;");
+    expect(html).toContain("post({ type: 'openKeyboard' }, g);");
+    expect(parseWebMessage(JSON.stringify({type: 'openKeyboard'}))).toEqual({type: 'openKeyboard'});
+  });
+
+  test('keyboard message: the page keeps the focus and switches inputmode; a tap switches it back on', () => {
+    expect(JSON.parse(encodeHostMessage({type: 'keyboard', allowed: false}))).toEqual({type: 'keyboard', allowed: false});
+    const {html} = require('../../../../scripts/copy-monaco') as {html: string};
+    expect(html).toContain("h.input.inputMode = msg.allowed ? '' : 'none';");
+    expect(html).toContain("ta.inputMode = ''; ta.blur(); ta.focus(); refocusing = false;");
+    expect(html).toMatch(/msg\.allowed && !msg\.passive\) \{[^}]*g\.input\.blur\(\); g\.input\.focus\(\);[^}]*post\(\{ type: 'keyboardAllowed' \}, g\);/);
+    expect(parseWebMessage(JSON.stringify({type: 'keyboardAllowed'}))).toEqual({type: 'keyboardAllowed'});
+    expect(html).not.toContain('document.activeElement.blur()');
+  });
+
   test('requestFocus (tap without Android focus) parses; extra fields are dropped', () => {
     expect(parseWebMessage(JSON.stringify({type: 'requestFocus', x: 1}))).toEqual({type: 'requestFocus'});
   });

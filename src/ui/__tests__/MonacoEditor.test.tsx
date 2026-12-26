@@ -24,10 +24,18 @@ jest.mock('react-native-webview', () => {
   };
 });
 
+const mockKeyboard: Record<string, () => void> = {};
 jest.mock('react-native/Libraries/Components/Keyboard/Keyboard', () => ({
   __esModule: true,
-  default: {addListener: () => ({remove: () => {}})},
+  default: {
+    addListener: (event: string, listener: () => void) => {
+      mockKeyboard[event] = listener;
+      return {remove: () => {}};
+    },
+  },
 }));
+const mockNative = {showKeyboard: jest.fn()};
+jest.mock('../../../specs/NativeBRCoreApp', () => ({__esModule: true, default: mockNative}));
 
 let mockTheme: string | undefined;
 jest.mock('../../host/configuration', () => ({
@@ -40,6 +48,7 @@ jest.mock('../../host/configuration', () => ({
   },
 }));
 
+import {getKeyboardState, show} from '../keyboard/controller';
 import {MonacoEditor, type MonacoHandle} from '../MonacoEditor';
 import {refreshChrome} from '../shell/useChrome';
 
@@ -185,6 +194,28 @@ const ready = () =>
   ReactTestRenderer.act(() => {
     webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'ready'})}});
   });
+
+test('hiding the keyboard keeps the editor surface; show() posts allowed and waits for the page to show it', async () => {
+  await ReactTestRenderer.act(() => {
+    ReactTestRenderer.create(<MonacoEditor saveArmed={false} />);
+  });
+  await ready();
+  await ReactTestRenderer.act(() => {
+    webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'focus', focused: true})}});
+  });
+  const sent = (allowed: boolean) => JSON.stringify(JSON.stringify({type: 'keyboard', allowed}));
+  injected.length = 0;
+  await ReactTestRenderer.act(() => mockKeyboard.keyboardDidHide());
+  expect(injected.at(-1)).toContain(sent(false));
+  expect(getKeyboardState().surface).toBe('editor');
+  show();
+  expect(injected.at(-1)).toContain(sent(true));
+  expect(mockNative.showKeyboard).not.toHaveBeenCalled();
+  await ReactTestRenderer.act(() => {
+    webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'keyboardAllowed'})}});
+  });
+  expect(mockNative.showKeyboard).toHaveBeenCalledTimes(1);
+});
 
 test('onReady fires once per ready transition, not on every re-render (#26)', async () => {
   const calls: number[] = [];

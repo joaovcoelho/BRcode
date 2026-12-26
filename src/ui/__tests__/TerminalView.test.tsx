@@ -5,6 +5,7 @@
  */
 
 import {Appearance, StyleSheet} from 'react-native';
+import {Commands} from '../../../specs/BRTerminalViewNativeComponent';
 import ReactTestRenderer from 'react-test-renderer';
 
 jest.mock('../../host/pty', () => ({resize: jest.fn(() => Promise.resolve())}));
@@ -17,6 +18,7 @@ import {getConfiguration} from '../../host/configuration';
 import {resize} from '../../host/pty';
 import {refreshChrome} from '../shell/useChrome';
 import {TerminalView} from '../TerminalView';
+import * as keyboard from '../keyboard/controller';
 import {createTermBind, nativeTerminal, onPanelMetrics} from '../terminal';
 
 const config = getConfiguration as jest.Mock;
@@ -46,6 +48,15 @@ test('line mode renders the text; a native session id renders BRTerminalView bou
   host.props.onCtrlUsed();
   expect(onCtrlUsed).toHaveBeenCalledTimes(1);
   expect(native.root.findAllByProps({testID: 'term-text'})).toHaveLength(0);
+});
+
+test('the native terminal gets openOn from the setting and its open request shows the keyboard', () => {
+  const host = () => render(<TerminalView text="" nativeSessionId="s1" />).root.findByProps({testID: 'term-native'});
+  config.mockReturnValue(undefined);
+  expect(host().props.openOn).toBe('doubleTap');
+  config.mockImplementation((key: string) => (key === 'brcode.keyboard.openOn' ? 'singleTap' : undefined));
+  expect(host().props.openOn).toBe('singleTap');
+  expect(host().props.onOpenKeyboard).toBe(keyboard.show);
 });
 
 test('the native terminal gets the light colours on a light theme', () => {
@@ -107,4 +118,17 @@ test('the renderer setting defaults to native; native skips the JS resize estima
   await onPanelMetrics(bind, 640, 160);
   expect(resize).toHaveBeenCalledWith('s1', 80, 10);
   expect(config).toHaveBeenCalledWith('brcode.terminal.renderer');
+});
+
+test('the focused native terminal receives a bar key as a sendKey command', () => {
+  const sendKey = jest.spyOn(Commands, 'sendKey').mockImplementation(() => {});
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  ReactTestRenderer.act(() => {
+    tree = ReactTestRenderer.create(<TerminalView text="" nativeSessionId="s1" />, {createNodeMock: () => ({})});
+  });
+  tree.root.findByProps({testID: 'term-native'}).props.onFocusChange({nativeEvent: {focused: true}});
+  keyboard.getTarget()!({key: 'ArrowUp', mods: []});
+  expect(sendKey).toHaveBeenCalledWith(expect.anything(), 19, 0);
+  ReactTestRenderer.act(() => tree.unmount());
+  sendKey.mockRestore();
 });

@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   BackHandler,
@@ -71,6 +71,7 @@ import {
   openExplorer,
   toLayoutDTO,
   useKeyboardInset,
+  EXTRA_KEYS_HEIGHT,
 } from './layout';
 import { getConfiguration, isUserSettingsUri, onConfigurationChange, readUserSettings, userSettingsUri } from '../host/configuration';
 import { monacoOptionsFor, wordWrapSetting, wrapStateFor } from './layout/monacoOptions';
@@ -82,7 +83,9 @@ import { useExtensionFocus } from '../services/extensionFocus';
 import { ExtensionProgress, ExtensionRequests, QuickInput } from './overlays/QuickInput';
 import type { MonacoHandle } from './MonacoEditor';
 import { nameOf } from './ScmView';
-import { ExtraKeys } from './ExtraKeys';
+import { useBarVisible } from './keyboard/controller';
+import { ExtraKeysBar } from './keyboard/ExtraKeysBar';
+import { MoreSheet } from './keyboard/MoreSheet';
 import { groupUris, isSplit, useEditorTabs, useHotExit, type GroupId, type Tab } from './useEditorTabs';
 import { toggleTerminalPanel, type PanelTabId } from './panelHost';
 import { EditorArea } from './shell/EditorArea';
@@ -164,11 +167,13 @@ export function EditorShell() {
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardInset();
   const usableHeight = height - insets.top - insets.bottom;
+  // With the keyboard up clampPanelHeight already reserves the bar.
+  const barRoom = useBarVisible() && !keyboard ? EXTRA_KEYS_HEIGHT : 0;
   // ponytail: dragged height lives in state only; persist it in user settings if people ask.
   const [panelPx, setPanelPx] = useState<number | null>(null);
   const panelHeight = clampPanelHeight(
     panelPx ?? Math.round(usableHeight * DEFAULT_PANEL_FRACTION),
-    usableHeight,
+    usableHeight - barRoom,
     keyboard,
   );
   const menuTray = useTrayAnchor();
@@ -237,7 +242,6 @@ export function EditorShell() {
     }
   };
   const [line, setLine] = useState(1);
-  const [editorFocused, setEditorFocused] = useState(false);
   const [col, setCol] = useState(1);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState('');
@@ -255,6 +259,15 @@ export function EditorShell() {
     }
   });
   const {fontSize, bumpFont} = settings;
+  const [moreOpen, setMoreOpen] = useState(false);
+  const openLayoutSetting = () => {
+    const uri = userSettingsUri();
+    if (uri) {
+      const lines = (editorTabs().dirty[uri]?.text ?? readUserSettings()).split('\n');
+      // An unset key has no line (0): the file opens at the top.
+      void loadFile({ uri, name: 'settings.json' }, lines.findIndex((l) => l.includes('"brcode.extraKeys.layout"')) + 1);
+    }
+  };
   const [deviceCheckOpen, setDeviceCheckOpen] = useState(false);
   const [launchCardsDone, setLaunchCardsDone] = useState(() => !deviceCheckWillAutoOpen());
   useEffect(() => {
@@ -1097,7 +1110,7 @@ export function EditorShell() {
   };
 
   const overlayOpen =
-    paletteOpen || quickOpen || menuOpen || statusItemsOpen || !!nameKind || settings.settingsOpen || settings.licensesOpen || commands.overlayOpen;
+    paletteOpen || quickOpen || menuOpen || statusItemsOpen || !!nameKind || settings.settingsOpen || settings.licensesOpen || moreOpen || commands.overlayOpen;
   // A Modal consumes its own Back without reaching this handler: the next exit needs a fresh toast.
   useEffect(() => {
     if (overlayOpen) {
@@ -1336,6 +1349,9 @@ export function EditorShell() {
     />
   );
 
+  const keysBar = <ExtraKeysBar key="keys" onMore={() => setMoreOpen(true)} />;
+  const activityRow = landscape ? null : <Fragment key="activity">{activityPart}</Fragment>;
+
   const mainColumn = (
     <View style={styles.mainCol}>
       <View style={styles.mainCol}>
@@ -1449,7 +1465,6 @@ export function EditorShell() {
           }}
           onToggleBreakpoint={commands.onToggleBreakpoint}
           onFocusChange={(focused) => {
-            setEditorFocused(focused);
             if (!focused && autoSaveMode() === 'onFocusChange') {
               autoSave.flush();
             }
@@ -1521,7 +1536,8 @@ export function EditorShell() {
           </Drawer>
         )}
       </View>
-      {landscape ? null : activityPart}
+      {/* Above the keyboard when it is up, else above the activity bar. Keyed: a swap keeps both mounted. */}
+      {keyboard > 0 ? [activityRow, keysBar] : [keysBar, activityRow]}
     </View>
   );
 
@@ -1540,23 +1556,6 @@ export function EditorShell() {
       ) : (
         mainColumn
       )}
-      {(terminal.termFocused || terminal.termNativeId) && layout.panelOpen && panelTab === 'terminal' ? (
-        <ExtraKeys
-          mode="terminal"
-          keyboardHeight={keyboard}
-          focused
-          ctrlActive={terminal.ctrlArmed}
-          onKey={terminal.onExtraKey}
-        />
-      ) : (
-        <ExtraKeys
-          mode="editor"
-          keyboardHeight={keyboard}
-          focused={editorFocused && !!selectedUri && !activeWebview}
-          onKey={(key) => monaco.current?.key(key)}
-        />
-      )}
-
       <WorkbenchMenu anchor={menuTray.anchor} onClose={menuTray.close} commands={menuCommands} />
 
       <Palette
@@ -1605,6 +1604,7 @@ export function EditorShell() {
       <CodeActionsDialog {...commands.codeActionProps} />
 
       <HoverOverlay {...commands.hoverProps} />
+      {moreOpen ? <MoreSheet onClose={() => setMoreOpen(false)} onCustomize={openLayoutSetting} /> : null}
     </View>
   );
 }

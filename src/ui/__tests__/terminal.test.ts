@@ -47,7 +47,7 @@ import {
 } from '../terminal';
 import {create, get, kill as closeTerm, list} from '../../host/terminals';
 import {syncPosix} from '../../host/mirror';
-import {terminalKeyBytes} from '../ExtraKeys';
+import {terminalKeyBytes} from '../keyboard/deliver';
 
 const POSIX = 'file:///data/user/0/com.brcode.app/files/ws';
 const FILES_DIR = '/data/user/0/com.brcode.app/files';
@@ -251,14 +251,14 @@ describe('line-mode renderer (KTD6)', () => {
 });
 
 describe('terminal-mode extra keys', () => {
-  test('arrows are escape sequences, ^C and ^D control bytes, Ctrl+letter', () => {
+  test('arrows are escape sequences, Ctrl+letter a control byte, Alt an ESC prefix', () => {
     expect(terminalKeyBytes('ArrowUp')).toBe('\x1b[A');
     expect(terminalKeyBytes('ArrowLeft')).toBe('\x1b[D');
-    expect(terminalKeyBytes('^C')).toBe('\x03');
-    expect(terminalKeyBytes('^D')).toBe('\x04');
     expect(terminalKeyBytes('Escape')).toBe('\x1b');
-    expect(terminalKeyBytes('d', true)).toBe('\x04');
-    expect(terminalKeyBytes('C', true)).toBe('\x03');
+    expect(terminalKeyBytes('d', ['ctrl'])).toBe('\x04');
+    expect(terminalKeyBytes('C', ['ctrl'])).toBe('\x03');
+    expect(terminalKeyBytes('b', ['alt'])).toBe('\x1bb');
+    expect(terminalKeyBytes('Tab', ['shift'])).toBe('\x1b[Z');
     expect(terminalKeyBytes('d')).toBe('d');
   });
 });

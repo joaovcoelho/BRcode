@@ -13,6 +13,7 @@ import {useExtensionFocus} from '../../services/extensionFocus';
 import {safeName, shortName} from '../../services/extensionName';
 import {hideChip, showRequest, usePanels} from '../../services/panels';
 import {ExtensionName} from '../ExtensionName';
+import {useBarVisible} from '../keyboard/controller';
 import {ACTIVITY_BAR_SIZE, EXTRA_KEYS_HEIGHT, STATUS_BAR_HEIGHT, useKeyboardInset} from '../layout';
 import {useLayoutMode} from '../layout/policy';
 import {useChrome, useStyles, type Chrome} from '../shell/useChrome';
@@ -166,6 +167,22 @@ function useTyped(prompt: Quick) {
   return [text, type] as const;
 }
 
+/**
+ * A prompt the extension opened shows no keyboard until its field is tapped (R1). The native showKeyboard only
+ * sees the activity window, not this Modal, so the tap turns the field's own keyboard on and focuses it again.
+ */
+function useTapKeyboard() {
+  const ref = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const [tapped, setTapped] = useState(false);
+  useEffect(() => {
+    if (tapped) {
+      ref.current?.blur();
+      ref.current?.focus();
+    }
+  }, [tapped]);
+  return {ref, showSoftInputOnFocus: tapped, onPressIn: () => setTapped(true)};
+}
+
 function PickCard({prompt}: {prompt: Pick}) {
   const {tokens} = useChrome();
   const styles = useStyles(makeStyles);
@@ -173,6 +190,7 @@ function PickCard({prompt}: {prompt: Pick}) {
   const [chosen, setChosen] = useState(prompt.selected);
   useEffect(() => setChosen(prompt.selected), [prompt.selected]);
   const dismiss = () => dismissCard(prompt);
+  const keyboard = useTapKeyboard();
   const press = (item: PickItem) => {
     if (prompt.canPickMany) {
       const next = chosen.includes(item.handle) ? chosen.filter(h => h !== item.handle) : [...chosen, item.handle];
@@ -186,6 +204,7 @@ function PickCard({prompt}: {prompt: Pick}) {
   return (
     <Card extensionName={prompt.extensionName} reason={prompt.reason} onDismiss={dismiss} header={<Header prompt={prompt} />}>
       <TextInput
+        {...keyboard}
         value={filter}
         onChangeText={type}
         onKeyPress={escapeKey(dismiss)}
@@ -226,9 +245,11 @@ function InputCard({prompt}: {prompt: Input}) {
   const [text, type] = useTyped(prompt);
   const dismiss = () => dismissCard(prompt);
   const submit = () => prompt.send({event: 'accept'});
+  const keyboard = useTapKeyboard();
   return (
     <Card extensionName={prompt.extensionName} reason={prompt.reason} onDismiss={dismiss} header={<Header prompt={prompt} />}>
       <TextInput
+        {...keyboard}
         value={text}
         onChangeText={type}
         onSubmitEditing={submit}
@@ -294,6 +315,7 @@ export function ExtensionRequests() {
   const {width, height} = useWindowDimensions();
   const layoutMode = useLayoutMode();
   const keyboard = useKeyboardInset();
+  const barShown = useBarVisible();
   if (!first || hidden || drawerOpen) {
     return null;
   }
@@ -309,9 +331,8 @@ export function ExtensionRequests() {
   const suffix = kind === 'message' ? (first.request.severity === 'info' ? 'has a message' : 'reported a problem') : 'needs your attention';
   const open = () => (extensionId ? useExtensionFocus.getState().focus(extensionId) : showRequest(first.id));
   // The app root already lifts the shell above the keyboard, so only the bars below the chip count.
-  // The extra-keys row (Esc, Tab, arrows) shows above the keyboard while it is open.
   const bottom =
-    CHIP_GAP + z(STATUS_BAR_HEIGHT) + (layoutMode === 'agent' ? ACTIVITY_BAR_SIZE : 0) + (keyboard > 0 ? EXTRA_KEYS_HEIGHT : 0);
+    CHIP_GAP + z(STATUS_BAR_HEIGHT) + (layoutMode === 'agent' ? ACTIVITY_BAR_SIZE : 0) + (barShown ? EXTRA_KEYS_HEIGHT : 0);
   const compact = keyboard > 0 && bottom + tap > (height - keyboard) / 4;
   const background = color ? {backgroundColor: color} : null;
   if (compact) {

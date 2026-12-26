@@ -4,10 +4,12 @@
  * See LICENSE file in the project root for details.
  */
 
+import {useRef} from 'react';
 import {ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
 import {Pressable} from './Pressable';
 import type {TestItemDTO} from '../host/testing';
 import {Icon} from './Icon';
+import {clearFocus, setFocus, type Target} from './keyboard/controller';
 import {TerminalView} from './TerminalView';
 import {TerminalTabs} from './shell/TerminalTabs';
 import type {MarkerDTO} from './monaco/protocol';
@@ -45,12 +47,15 @@ export function PanelHost(props: {
   termLog: string;
   onTermCmd: (cmd: string) => void;
   onRun: () => void;
-  /** Terminal input focus drives the terminal-mode extra keys. */
-  onTermFocus?: (focused: boolean) => void;
+  /** Extra-keys strokes while the line-mode input has the focus. */
+  onTermKey?: Target;
   termPlaceholder?: string;
   /** Session rendered by the native Termux view (T1); hides the line-mode input. */
   termNativeId?: string | null;
   termCtrlArmed?: boolean;
+  termAltArmed?: boolean;
+  termShiftArmed?: boolean;
+  termLockedMods?: number;
   onTermCtrlUsed?: () => void;
   termCwd?: string;
   showRestart?: boolean;
@@ -95,6 +100,8 @@ export function PanelHost(props: {
     onTestPress,
   } = props;
   const {tokens, z} = useChrome();
+  const onTermKey = useRef(props.onTermKey);
+  onTermKey.current = props.onTermKey;
   const styles = useStyles(makeStyles);
   return (
     <View testID="part-panel-body" style={styles.body}>
@@ -133,6 +140,9 @@ export function PanelHost(props: {
             nativeSessionId={props.termNativeId}
             editable={props.open !== false}
             ctrlArmed={props.termCtrlArmed}
+            altArmed={props.termAltArmed}
+            shiftArmed={props.termShiftArmed}
+            lockedMods={props.termLockedMods}
             onCtrlUsed={props.onTermCtrlUsed}
           />
           <View style={styles.termInputRow}>
@@ -144,8 +154,8 @@ export function PanelHost(props: {
                   onChangeText={onTermCmd}
                   onSubmitEditing={onRun}
                   submitBehavior="submit"
-                  onFocus={() => props.onTermFocus?.(true)}
-                  onBlur={() => props.onTermFocus?.(false)}
+                  onFocus={() => setFocus('terminal', undefined, stroke => onTermKey.current?.(stroke))}
+                  onBlur={() => clearFocus('terminal')}
                   testID="term-input"
                   autoCapitalize="none"
                   autoCorrect={false}
