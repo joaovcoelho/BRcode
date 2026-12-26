@@ -154,7 +154,7 @@ export function useWorkbenchCommands(ctx: Context) {
       setError(lastTaskError() || 'No tasks');
       return;
     }
-    terminal.attach(session);
+    terminal.attach(session.id);
     setPanelOpen(true);
     setPanelTab('terminal');
     terminal.resize();

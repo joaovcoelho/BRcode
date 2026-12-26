@@ -67,6 +67,12 @@ class BRTerminalViewManager :
       if (bridge.describeScreen) {
         bridge.describeNow.run()
       }
+    } else {
+      // No session: the previous shell must not stay on screen or take keys.
+      view.mTermSession = null
+      view.mEmulator = null
+      view.contentDescription = null
+      view.invalidate()
     }
   }
 

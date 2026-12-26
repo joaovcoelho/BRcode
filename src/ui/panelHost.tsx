@@ -9,6 +9,7 @@ import {Pressable} from './Pressable';
 import type {TestItemDTO} from '../host/testing';
 import {Icon} from './Icon';
 import {TerminalView} from './TerminalView';
+import {TerminalTabs} from './shell/TerminalTabs';
 import type {MarkerDTO} from './monaco/protocol';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
 
@@ -54,6 +55,7 @@ export function PanelHost(props: {
   termCwd?: string;
   showRestart?: boolean;
   onRestart?: () => void;
+  onNewTerminal?: () => void;
   markers?: MarkerDTO[];
   markersAvailable?: boolean;
   onProblemPress?: (marker: MarkerDTO) => void;
@@ -118,12 +120,15 @@ export function PanelHost(props: {
       </View>
       {activeTab === 'terminal' ? (
         <View testID="panel-terminal" style={styles.term}>
+          <TerminalTabs onNew={() => props.onNewTerminal?.()} />
           {termCwd ? (
             <Text testID="term-cwd" style={styles.cwd} numberOfLines={1}>
               {termCwd}
             </Text>
           ) : null}
           <TerminalView
+            // A new view per session, so none inherits another shell's screen.
+            key={props.termNativeId ?? 'line'}
             text={termLog || termPlaceholder}
             nativeSessionId={props.termNativeId}
             editable={props.open !== false}

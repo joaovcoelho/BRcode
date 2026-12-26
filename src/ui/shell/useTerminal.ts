@@ -5,9 +5,8 @@
  */
 
 import { useCallback, useEffect, useRef, useState, type ComponentProps, type MutableRefObject } from 'react';
-import type { TerminalSessionDTO } from '../../host/pty';
 import { write as ptyWrite } from '../../host/pty';
-import { openInBrowser } from '../../host/browserLink';
+import { feedTerm, get, list, setVisible, subscribe } from '../../host/terminals';
 import { getWorkspaceIdentity } from '../../host/workspace';
 import { TERM_CHROME_HEIGHT } from '../layout';
 import type { PanelHost, PanelTabId } from '../panelHost';
@@ -15,18 +14,15 @@ import { terminalKeyBytes } from '../ExtraKeys';
 import {
   PROBE_LABEL,
   attachTerm,
-  commandEndSync,
   createScreen,
   createTermBind,
-  feedScreen,
-  formatPtyEvent,
   nativeTerminal,
   onPanelMetrics,
   openTerm,
   ptySize,
+  refreshTerm,
   restartTerm,
   screenText,
-  startPump,
   submitTerm,
   type ProbeRun,
   type TermMode,
@@ -46,6 +42,7 @@ type PanelTerminalProps = Pick<
   | 'termCwd'
   | 'showRestart'
   | 'onRestart'
+  | 'onNewTerminal'
 >;
 
 type Params = {
@@ -79,11 +76,16 @@ export function useTerminal({
   const [termSessionId, setTermSessionId] = useState<string | null>(null);
   const term = useRef(createTermBind());
   const termScreen = useRef(createScreen());
-  const onCommandEnd = useRef(commandEndSync());
+  // The attached terminal's buffer; `termScreen` holds the notes shown when there is none.
+  const shownScreen = useCallback(
+    () => (term.current.id === null ? undefined : get(term.current.id)?.screen) ?? termScreen.current,
+    [],
+  );
   const appendTerm = useCallback((text: string) => {
-    feedScreen(termScreen.current, text, onCommandEnd.current, url => void openInBrowser(url).catch(() => {}));
-    setTermLog(screenText(termScreen.current));
-  }, []);
+    const screen = shownScreen();
+    feedTerm(screen, text);
+    setTermLog(screenText(screen));
+  }, [shownScreen]);
   const [termFocused, setTermFocused] = useState(false);
   const [ctrlArmed, setCtrlArmed] = useState(false);
   const termBytes = (bytes: string) => {
@@ -92,11 +94,33 @@ export function useTerminal({
       void ptyWrite(session.id, bytes).catch(() => {});
     }
   };
-  const syncTermChrome = () => {
+  const syncTermView = useCallback(() => {
+    refreshTerm(term.current);
     setTermMode(term.current.mode);
     setTermSessionId(term.current.session?.id ?? null);
+    setTermLog(screenText(shownScreen()));
+  }, [shownScreen]);
+  const syncTermChrome = () => {
+    syncTermView();
     if (term.current.mode === 'probe') {
       setStatus(PROBE_LABEL);
+    }
+  };
+
+  /** A new user terminal in the view; the one it showed keeps running. */
+  const openNew = async () => {
+    Object.assign(term.current, createTermBind());
+    try {
+      // Latest height via the ref: a drag must not re-run the panel effect and race a second spawn.
+      const rows = panelHeightRef.current.height - TERM_CHROME_HEIGHT;
+      const note = await openTerm(term.current, ptySize(width, rows));
+      if (note) {
+        appendTerm(note);
+      }
+      syncTermChrome();
+    } catch (err) {
+      appendTerm(`${err instanceof Error ? err.message : String(err)}\n${PROBE_LABEL}\n`);
+      syncTermChrome();
     }
   };
 
@@ -104,36 +128,37 @@ export function useTerminal({
     if (!panelOpen || panelTab !== 'terminal' || term.current.mode !== 'idle') {
       return;
     }
-    void (async () => {
-      try {
-        // Latest height via the ref: a drag must not re-run this effect and race a second spawn.
-        const rows = panelHeightRef.current.height - TERM_CHROME_HEIGHT;
-        const note = await openTerm(term.current, ptySize(width, rows));
-        if (note) {
-          appendTerm(note);
-        }
-        syncTermChrome();
-      } catch (err) {
-        appendTerm(`${err instanceof Error ? err.message : String(err)}\n${PROBE_LABEL}\n`);
-        syncTermChrome();
-      }
-    })();
+    const shown = list().filter((entry) => !entry.hidden);
+    const next = shown.find((entry) => entry.active) ?? shown[0];
+    if (next) {
+      attachTerm(term.current, next.id);
+      syncTermView();
+      return;
+    }
+    void openNew();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- a new spawn only on panel, workspace or width change
   }, [panelOpen, panelTab, workspaceUri, width, appendTerm]);
 
+  // Every bind change re-renders, so this follows the shown terminal.
   useEffect(() => {
-    if (!panelOpen || panelTab !== 'terminal' || termMode !== 'pty' || !termSessionId) {
-      return;
+    setVisible(panelOpen && panelTab === 'terminal' ? term.current.id : null);
+  });
+
+  // The panel shows the active terminal. Output re-renders only while it is visible.
+  useEffect(() => {
+    const visible = panelOpen && panelTab === 'terminal';
+    if (visible) {
+      syncTermView();
     }
-    return startPump(term.current, (event) => {
-      appendTerm(formatPtyEvent(event));
-      if (event.type === 'exit') {
-        onCommandEnd.current();
+    return subscribe((event) => {
+      if (event.type === 'active' && event.id !== term.current.id) {
+        attachTerm(term.current, event.id);
+        syncTermView();
+      } else if (event.id === term.current.id && (event.type !== 'output' || visible)) {
+        syncTermView();
       }
-      setTermMode(term.current.mode);
-      setTermSessionId(term.current.session?.id ?? null);
     });
-  }, [panelOpen, panelTab, termMode, termSessionId, appendTerm]);
+  }, [panelOpen, panelTab, syncTermView]);
 
   useEffect(() => {
     if (!panelOpen || panelTab !== 'terminal') {
@@ -203,7 +228,9 @@ export function useTerminal({
     try {
       const note = await restartTerm(term.current, ptySize(width, panelHeight - TERM_CHROME_HEIGHT));
       termScreen.current = createScreen();
-      appendTerm(note);
+      if (note) {
+        appendTerm(note);
+      }
       syncTermChrome();
     } catch (err) {
       termScreen.current = createScreen();
@@ -212,9 +239,9 @@ export function useTerminal({
     }
   };
 
-  /** Show a session that a task or run started. */
-  const attach = (session: TerminalSessionDTO) => {
-    attachTerm(term.current, session);
+  /** Show a terminal that a task or run started. */
+  const attach = (id: number) => {
+    attachTerm(term.current, id);
     syncTermChrome();
   };
   const resize = () => void onPanelMetrics(term.current, width, panelHeight - TERM_CHROME_HEIGHT);
@@ -232,6 +259,7 @@ export function useTerminal({
     termCwd: term.current.session?.cwd ?? getWorkspaceIdentity()?.posixRoot ?? '',
     showRestart: termMode === 'exited',
     onRestart: () => void onRestartTerm(),
+    onNewTerminal: openNew,
   };
 
   return {

@@ -33,19 +33,19 @@ import {
   formatPtyEvent,
   onPanelMetrics,
   openTerm,
-  pumpTerm,
+  refreshTerm,
   ptySize,
   resizeTerm,
   restartTerm,
   submitTerm,
   attachTerm,
-  startPump,
   SCROLLBACK,
   createScreen,
   feedScreen,
   screenText,
   commandEndSync,
 } from '../terminal';
+import {create, get, kill as closeTerm, list} from '../../host/terminals';
 import {syncPosix} from '../../host/mirror';
 import {terminalKeyBytes} from '../ExtraKeys';
 
@@ -59,12 +59,13 @@ const read = pty.read as jest.Mock;
 const resize = pty.resize as jest.Mock;
 const kill = pty.kill as jest.Mock;
 const identity = getWorkspaceIdentity as jest.Mock;
+const tick = () => new Promise<void>(r => setTimeout(r, 0));
 
 describe('G-PTY from UI', () => {
   beforeEach(() => {
     spawn.mockReset().mockResolvedValue({id: 'sess-1', title: 'sh', cwd: POSIX});
     write.mockReset().mockResolvedValue(undefined);
-    read.mockReset().mockResolvedValue({type: 'data', bytes: 'hi\n'});
+    read.mockReset().mockResolvedValue({type: 'data', bytes: ''});
     resize.mockReset().mockResolvedValue(undefined);
     kill.mockReset().mockResolvedValue({type: 'exit', code: 0});
     identity.mockReset().mockReturnValue({
@@ -76,9 +77,14 @@ describe('G-PTY from UI', () => {
     });
   });
 
+  afterEach(async () => {
+    await Promise.all(list().map(entry => closeTerm(entry.id)));
+  });
+
   test('echo hi uses posixRoot spawn and write, not runCommand', async () => {
     const bind = createTermBind();
     const runCommand = jest.fn();
+    read.mockResolvedValueOnce({type: 'data', bytes: 'hi\n'});
     await openTerm(bind, SIZE);
     expect(spawn).toHaveBeenCalledWith({
       cwd: POSIX,
@@ -88,9 +94,8 @@ describe('G-PTY from UI', () => {
     expect(spawn.mock.calls[0][0].cwd).not.toBe(FILES_DIR);
     await submitTerm(bind, 'echo hi\n', {size: SIZE, probe: runCommand});
     expect(write).toHaveBeenCalledWith('sess-1', 'echo hi\n');
-    const event = await pumpTerm(bind);
-    expect(event).toEqual({type: 'data', bytes: 'hi\n'});
-    expect(formatPtyEvent(event!)).toContain('hi');
+    await tick();
+    expect(screenText(get(bind.id!)!.screen)).toContain('hi');
     expect(runCommand).not.toHaveBeenCalled();
   });
 
@@ -118,57 +123,66 @@ describe('G-PTY from UI', () => {
     expect(resize).toHaveBeenCalledTimes(1);
   });
 
-  test('an exit read while the pump is being cancelled is still delivered', async () => {
+  test('attaching another terminal keeps both alive and switches the native session', async () => {
     const bind = createTermBind();
     await openTerm(bind, SIZE);
-    let finish: (e: unknown) => void = () => {};
-    read.mockReturnValueOnce(new Promise(res => (finish = res)));
-    const events: unknown[] = [];
-    const stop = startPump(bind, e => events.push(e));
-    stop();
-    finish({type: 'exit', code: 0});
-    await new Promise<void>(r => setTimeout(r, 0));
-    expect(events).toEqual([{type: 'exit', code: 0}]);
-    expect(bind.mode).toBe('exited');
+    const first = bind.id!;
+    spawn.mockResolvedValue({id: 'run-2', title: 'sh', cwd: POSIX});
+    const second = await create({name: 'Run'});
+    attachTerm(bind, second.id);
+    expect(bind.session).toEqual({id: 'run-2', title: 'Run', cwd: POSIX});
+    expect(get(first)!.active).toBe(false);
+    expect(get(second.id)!.active).toBe(true);
+    expect(kill).not.toHaveBeenCalled();
   });
 
-  test('a read from a session replaced by attachTerm is dropped', async () => {
+  test('restart keeps the view off the neighbouring terminal', async () => {
+    const other = await create();
     const bind = createTermBind();
     await openTerm(bind, SIZE);
-    let fail: (err: Error) => void = () => {};
-    read.mockReturnValueOnce(new Promise((_res, rej) => (fail = rej)));
-    kill.mockResolvedValue({type: 'exit', code: 0});
-    const pending = pumpTerm(bind);
-    attachTerm(bind, {id: 'run-2', title: 'Run', cwd: POSIX});
-    fail(new Error('no session'));
-    await expect(pending).resolves.toBeNull();
-    expect(bind.mode).toBe('pty');
-    expect(bind.session?.id).toBe('run-2');
+    spawn.mockResolvedValue({id: 'sess-2', title: 'sh', cwd: POSIX});
+    await restartTerm(bind, SIZE);
+    expect(get(other.id)!.active).toBe(false);
+    expect(bind.session?.id).toBe('sess-2');
+  });
+
+  test('selecting an exited tab after a live one attaches the exited session with its exit note', async () => {
+    read.mockResolvedValueOnce({type: 'exit', code: 7});
+    const ended = await create();
+    spawn.mockResolvedValue({id: 'sess-2', title: 'sh', cwd: POSIX});
+    const live = await create();
+    await tick();
+    const bind = createTermBind();
+    attachTerm(bind, live.id);
+    attachTerm(bind, ended.id);
+    expect(bind.session?.id).toBe('sess-1');
+    expect(bind.mode).toBe('exited');
+    expect(screenText(get(ended.id)!.screen)).toContain(formatPtyEvent({type: 'exit', code: 7}).trim());
+    expect(kill).not.toHaveBeenCalled();
+    // Lets the exit's debounced mirror sync fire before the environment is torn down.
+    await new Promise<void>(r => setTimeout(r, 1100));
   });
 
   test('exit shows restart path; next type spawns again', async () => {
     const bind = createTermBind();
-    await openTerm(bind, SIZE);
     read.mockResolvedValueOnce({type: 'exit', code: 0});
-    const event = await pumpTerm(bind);
-    expect(event).toEqual({type: 'exit', code: 0});
+    await openTerm(bind, SIZE);
+    await tick();
+    refreshTerm(bind);
     expect(bind.mode).toBe('exited');
-    expect(formatPtyEvent(event!)).toContain('exit 0');
+    expect(screenText(get(bind.id!)!.screen)).toContain(formatPtyEvent({type: 'exit', code: 0}).trim());
     spawn.mockResolvedValue({id: 'sess-2', title: 'sh', cwd: POSIX});
     await submitTerm(bind, 'echo hi', {size: SIZE});
     expect(spawn).toHaveBeenCalledTimes(2);
     expect(write).toHaveBeenCalledWith('sess-2', 'echo hi\n');
+    expect(list()).toHaveLength(1);
     const note = await restartTerm(bind, SIZE);
     expect(kill).toHaveBeenCalledWith('sess-2');
     expect(note).toBe('');
     expect(bind.session?.id).toBe('sess-2');
-  });
-
-  test('attachTerm reuses a C-TERM session as the panel bind', () => {
-    const bind = createTermBind();
-    attachTerm(bind, {id: 'sess-task', title: 'echo', cwd: POSIX});
-    expect(bind.mode).toBe('pty');
-    expect(bind.session?.title).toBe('echo');
+    expect(list()).toHaveLength(1);
+    // Lets the exit's debounced mirror sync fire before the environment is torn down.
+    await new Promise<void>(r => setTimeout(r, 1100));
   });
 });
 

@@ -117,6 +117,7 @@ import { useSettings } from './shell/useSettings';
 import { SettingsView } from './SettingsView';
 import { useWorkbenchFeeds } from './shell/useWorkbenchFeeds';
 import { useTerminal } from './shell/useTerminal';
+import { useTerminalPanelRequests } from './shell/TerminalTabs';
 import { useWorkbenchCommands } from './shell/useWorkbenchCommands';
 import { useWorkspaceSearch } from './shell/useWorkspaceSearch';
 import { useExplorer } from './shell/useExplorer';
@@ -196,6 +197,7 @@ export function EditorShell() {
     setStatus,
     setError,
   });
+  useTerminalPanelRequests(panelTab, setPanelOpen, setPanelTab);
   const runAfterSave = useRef<string | null>(null);
   const [nameKind, setNameKind] = useState<NameKind>(null);
   const [nameValue, setNameValue] = useState('');
@@ -1004,7 +1006,7 @@ export function EditorShell() {
       setStatus(runFailureMessage());
       return;
     }
-    terminal.attach(session);
+    terminal.attach(session.id);
     setPanelOpen(true);
     setPanelTab('terminal');
     terminal.resize();

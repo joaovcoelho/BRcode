@@ -68,6 +68,8 @@ const invoke = invokeMainThread as jest.Mock;
 const status = getExtHostStatus as jest.Mock;
 
 const BASH = `${FILES}/bin/bash`;
+// args, unsetEnv, strictShell when the caller sets none.
+const DEFAULTS = [[], [], false] as const;
 
 const ENV = {
   PATH: `${FILES}/bin:${FILES}/home/.local/bin:${FILES}/alpine/usr/bin:${FILES}/alpine/usr/sbin:${FILES}/alpine/bin:${FILES}/alpine/sbin:/system/bin`,
@@ -95,7 +97,7 @@ describe('G-PTY', () => {
     registerWorkspace();
     invoke.mockReset();
     status.mockReset().mockReturnValue({state: 'stopped'});
-    pty.spawn.mockReset().mockResolvedValue('sess-1');
+    pty.spawn.mockReset().mockResolvedValue({id: 'sess-1', pid: 4242});
     pty.write.mockReset().mockResolvedValue(undefined);
     pty.resize.mockReset().mockResolvedValue(undefined);
     pty.kill.mockReset().mockResolvedValue(undefined);
@@ -111,12 +113,23 @@ describe('G-PTY', () => {
 
   test('spawn uses posixRoot and echo hi returns data', async () => {
     const session = await spawn();
-    expect(session).toEqual({id: 'sess-1', title: 'bash', cwd: POSIX});
-    expect(pty.spawn).toHaveBeenCalledWith(POSIX, 80, 24, ENV, BASH);
+    expect(session).toEqual({id: 'sess-1', title: 'bash', cwd: POSIX, pid: 4242});
+    expect(session.pid).toBeGreaterThan(0);
+    expect(pty.spawn).toHaveBeenCalledWith(POSIX, 80, 24, ENV, BASH, ...DEFAULTS);
     await write(session.id, 'echo hi\n');
     expect(pty.write).toHaveBeenCalledWith('sess-1', 'echo hi\n');
     await expect(read(session.id)).resolves.toEqual({type: 'data', bytes: 'hi'});
     await expect(kill(session.id)).resolves.toEqual({type: 'exit', code: 0});
+  });
+
+  test('args, unsetEnv and strictShell reach the native spawn', async () => {
+    await spawn({args: ['-c', 'echo hi'], unsetEnv: ['FOO'], strictShell: true});
+    expect(pty.spawn).toHaveBeenCalledWith(POSIX, 80, 24, ENV, BASH, ['-c', 'echo hi'], ['FOO'], true);
+  });
+
+  test('a rejected spawn (strict shell missing) reaches the caller', async () => {
+    pty.spawn.mockRejectedValue(new Error('shell not found: /nope'));
+    await expect(spawn({shell: '/nope', strictShell: true})).rejects.toThrow('shell not found');
   });
 
   test('the promptName setting renames the prompt; blank keeps the folder name', async () => {
@@ -129,7 +142,7 @@ describe('G-PTY', () => {
 
   test('env is forwarded on spawn over the shell env', async () => {
     await spawn({env: {FOO: 'bar'}});
-    expect(pty.spawn).toHaveBeenCalledWith(POSIX, 80, 24, {...ENV, FOO: 'bar'}, BASH);
+    expect(pty.spawn).toHaveBeenCalledWith(POSIX, 80, 24, {...ENV, FOO: 'bar'}, BASH, ...DEFAULTS);
   });
 
   test('spawn passes the env returned by the extension host', async () => {
@@ -137,7 +150,7 @@ describe('G-PTY', () => {
     invoke.mockResolvedValue({...ENV, FOO: 'ext'});
     await spawn();
     expect(invoke).toHaveBeenCalledWith('terminalEnv', ENV);
-    expect(pty.spawn).toHaveBeenCalledWith(POSIX, 80, 24, {...ENV, FOO: 'ext'}, BASH);
+    expect(pty.spawn).toHaveBeenCalledWith(POSIX, 80, 24, {...ENV, FOO: 'ext'}, BASH, ...DEFAULTS);
   });
 
   test('spawn keeps the base env when the extension host rejects or answers nothing', async () => {
@@ -145,8 +158,8 @@ describe('G-PTY', () => {
     invoke.mockRejectedValueOnce(new Error('boom')).mockResolvedValueOnce(undefined);
     await spawn();
     await spawn();
-    expect(pty.spawn).toHaveBeenNthCalledWith(1, POSIX, 80, 24, ENV, BASH);
-    expect(pty.spawn).toHaveBeenNthCalledWith(2, POSIX, 80, 24, ENV, BASH);
+    expect(pty.spawn).toHaveBeenNthCalledWith(1, POSIX, 80, 24, ENV, BASH, ...DEFAULTS);
+    expect(pty.spawn).toHaveBeenNthCalledWith(2, POSIX, 80, 24, ENV, BASH, ...DEFAULTS);
   });
 
   test('spawn does not ask a stopped extension host', async () => {
@@ -179,7 +192,15 @@ describe('G-PTY', () => {
     await Promise.resolve();
     await expect(read(session.id)).resolves.toEqual({type: 'data', bytes: 'bye\n'});
     await expect(read(session.id)).resolves.toEqual({type: 'exit', code: 3});
-    expect(pty.kill).toHaveBeenCalledWith('sess-1');
+    // Kept for replay until the tab is closed.
+    expect(pty.kill).not.toHaveBeenCalled();
+  });
+
+  test('anyCwdUnderFiles passes a cwd outside the workspace to the native check', async () => {
+    pty.spawn.mockResolvedValue({id: 's', pid: 1});
+    pty.waitFor.mockReturnValue(new Promise(() => {}));
+    await spawn({cwd: '/data/user/0/com.brcode.app/other', anyCwdUnderFiles: true});
+    expect(pty.spawn.mock.calls[0][0]).toBe('/data/user/0/com.brcode.app/other');
   });
 
   test('FOREIGN cwd is rejected', async () => {

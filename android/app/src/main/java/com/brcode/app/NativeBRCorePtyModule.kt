@@ -13,8 +13,10 @@ import android.os.ParcelFileDescriptor
 import android.system.Os
 import android.system.OsConstants
 import com.brcode.specs.NativeBRCorePtySpec
+import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReadableMap
 import com.termux.terminal.TermBridge
 import java.io.ByteArrayOutputStream
@@ -58,6 +60,9 @@ class NativeBRCorePtyModule(reactContext: ReactApplicationContext) :
     rows: Double,
     env: ReadableMap,
     shell: String,
+    args: ReadableArray,
+    unsetEnv: ReadableArray,
+    strictShell: Boolean,
     promise: Promise,
   ) {
     val dir = resolveCwd(cwd)
@@ -69,16 +74,18 @@ class NativeBRCorePtyModule(reactContext: ReactApplicationContext) :
     Thread {
       try {
         prepareExecDirs(reactApplicationContext)
-        // bash ships only for arm64; a missing shell falls back to the system mksh.
-        val sh = shell.takeIf { it.isNotBlank() && File(it).exists() } ?: DEFAULT_SHELL
+        // pty.cpp only prints a chdir failure, then runs the shell in the app's own directory.
+        require(dir.isDirectory) { "cwd is not a directory: ${dir.path}" }
+        val argv = ptyArgv(shell, args.toArrayList().map { it.toString() }, strictShell)
         val pid = IntArray(1)
         val envp = mergeEnv(
           System.getenv() + gitEnv(reactApplicationContext.filesDir) + toolEnv(reactApplicationContext.filesDir, BUILD_FLAVOR) + nodeEnv(System.getenv("NODE_OPTIONS"), nodePreload(reactApplicationContext.filesDir)) +
             FlavorSupport.execEnv(reactApplicationContext),
           env.toHashMap(),
+          unsetEnv.toArrayList().map { it.toString() },
         )
         // bash reads HOME/.bashrc (which sources BRCODE_RC); mksh reads $ENV. No login shell needed.
-        val fd = Pty.spawn(sh, dir.path, arrayOf(sh), envp, pid, rows.toInt(), cols.toInt())
+        val fd = Pty.spawn(argv[0], dir.path, argv, envp, pid, rows.toInt(), cols.toInt())
         val id = UUID.randomUUID().toString()
         val session = Session(fd, pid[0], cols.toInt(), rows.toInt())
         sessions[id] = session
@@ -91,7 +98,12 @@ class NativeBRCorePtyModule(reactContext: ReactApplicationContext) :
           android.util.Log.w("BRCorePty", "foreground service refused: ${err.message}")
         }
         session.start { SessionService.release(reactApplicationContext, tag) }
-        promise.resolve(id)
+        promise.resolve(
+          Arguments.createMap().apply {
+            putString("id", id)
+            putInt("pid", pid[0])
+          },
+        )
       } catch (err: Throwable) {
         promise.reject("SPAWN_FAILED", err.message, err)
       }
@@ -324,7 +336,6 @@ class NativeBRCorePtyModule(reactContext: ReactApplicationContext) :
     internal val sessions = ConcurrentHashMap<String, Session>()
     private const val COMMAND_END = "\u001b]633;D\u0007"
     private const val REPLAY_CAP = 256 * 1024
-    private const val DEFAULT_SHELL = "/system/bin/sh"
     @Volatile private var asked = false
   }
 }

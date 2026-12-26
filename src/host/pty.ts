@@ -17,6 +17,12 @@ export type PtySpawnDTO = {
   rows: number;
   env: {[k: string]: string};
   shell: string;
+  args: string[];
+  unsetEnv: string[];
+  /** Fail the spawn on a missing shell instead of falling back to the system sh. */
+  strictShell: boolean;
+  /** Allows a cwd outside the workspace; native resolveCwd still confines it to the app files dir. */
+  anyCwdUnderFiles: boolean;
 };
 
 export type PtyEvent =
@@ -90,25 +96,37 @@ async function extensionEnv(base: {[k: string]: string}): Promise<{[k: string]: 
   return base;
 }
 
-export async function spawn(dto: Partial<PtySpawnDTO> = {}): Promise<TerminalSessionDTO> {
+export async function spawn(
+  dto: Partial<PtySpawnDTO> = {},
+): Promise<TerminalSessionDTO & {pid: number}> {
   const identity = getPublishedIdentity();
   if (!identity) {
     throw new FileError('PERM', 'no workspace');
   }
   const cwd = dto.cwd ?? identity.posixRoot;
-  if (!underPosixRoot(cwd, identity.posixRoot)) {
+  if (!dto.anyCwdUnderFiles && !underPosixRoot(cwd, identity.posixRoot)) {
     throw new FileError('FOREIGN', 'outside posixRoot', cwd);
   }
   const cols = dto.cols ?? 80;
   const rows = dto.rows ?? 24;
   const env = await extensionEnv({...shellEnv(), ...promptEnv(identity), ...dto.env});
   const shell = dto.shell ?? `${NativeBRCoreApp.appDirs().appRoot}/bin/bash`;
-  const id = await NativeBRCorePty.spawn(cwd, cols, rows, env, shell);
+  // TurboModules check the argument count, so the optional fields are always sent.
+  const {id, pid} = await NativeBRCorePty.spawn(
+    cwd,
+    cols,
+    rows,
+    env,
+    shell,
+    dto.args ?? [],
+    dto.unsetEnv ?? [],
+    dto.strictShell ?? false,
+  );
   NativeBRCorePty.waitFor(id).then(
     code => exits.set(id, code),
     () => {},
   );
-  return {id, title: shellName(shell), cwd};
+  return {id, title: shellName(shell), cwd, pid};
 }
 
 export async function write(sessionId: string, bytes: string): Promise<void> {
@@ -121,8 +139,7 @@ export async function read(sessionId: string): Promise<PtyEvent> {
   const code = exits.get(sessionId);
   if (!bytes && code !== undefined) {
     exits.delete(sessionId);
-    // Frees the native session; the process is already reaped, so nothing is signalled.
-    NativeBRCorePty.kill(sessionId).catch(() => {});
+    // The native session stays, so the tab can still replay its output; closing the tab kills it.
     return {type: 'exit', code};
   }
   return {type: 'data', bytes};
