@@ -192,8 +192,8 @@ export function SettingsView(props: {
   const styles = useStyles(makeStyles);
   const [query, setQuery] = useState('');
   useEffect(() => {
-    if (props.visible) {
-      setQuery(props.initialQuery ?? '');
+    if (props.visible && props.initialQuery) {
+      setQuery(props.initialQuery);
     }
   }, [props.visible, props.initialQuery]);
   const [error, setError] = useState('');
