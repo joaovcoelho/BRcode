@@ -1,0 +1,21 @@
+{
+  "name": "terminal-smoke",
+  "displayName": "BRcode Terminal Smoke",
+  "description": "Device journeys for the extension terminal API (plan 2026-12-26-002, U7).",
+  "publisher": "brcode-e2e",
+  "version": "0.0.1",
+  "license": "UNLICENSED",
+  "engines": {"vscode": "^1.80.0"},
+  "main": "./extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "commands": [
+      {"command": "terminalSmoke.basic", "title": "Smoke: Terminal echo"},
+      {"command": "terminalSmoke.list", "title": "Smoke: List terminals"},
+      {"command": "terminalSmoke.dispose", "title": "Smoke: Dispose last terminal"},
+      {"command": "terminalSmoke.hidden", "title": "Smoke: Hidden terminal, shown after 2 s"},
+      {"command": "terminalSmoke.badCwd", "title": "Smoke: Terminal with a bad cwd"},
+      {"command": "terminalSmoke.pty", "title": "Smoke: Pseudoterminal"}
+    ]
+  }
+}
