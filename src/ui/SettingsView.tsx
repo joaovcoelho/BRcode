@@ -49,6 +49,8 @@ const SETTINGS: SettingRow[] = [
     title: 'Open keyboard with',
     control: { kind: 'dropdown', options: [{ value: 'doubleTap', label: 'Double tap' }, { value: 'singleTap', label: 'Single tap' }] },
   },
+  { id: 'brcode.extraKeys.background', title: 'Extra keys: Background colour (#rrggbb)', control: { kind: 'text' } },
+  { id: 'brcode.extraKeys.foreground', title: 'Extra keys: Key colour (#rrggbb)', control: { kind: 'text' } },
   { id: 'brcode.openLinks', title: 'BRcode: Open Links', control: { kind: 'choice', options: ['inApp', 'browser'] } },
 ];
 

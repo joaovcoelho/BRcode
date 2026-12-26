@@ -168,3 +168,16 @@ describe('navigation key', () => {
     expect(send).not.toHaveBeenCalled();
   });
 });
+
+test('the bar takes its colours from user settings and falls back on invalid values', () => {
+  const config = require('../../host/configuration').getConfiguration as jest.Mock;
+  const bg = () => [tree.root.findByProps({testID: 'extra-keys'}).props.style].flat().find(s => s && s.backgroundColor)?.backgroundColor;
+  config.mockImplementation((key: string) => ({'brcode.extraKeys.background': '#102030', 'brcode.extraKeys.foreground': 'green'})[key]);
+  mount();
+  expect(bg()).toBe('#102030');
+  const label = tree.root.findAllByType(require('react-native').Text).find(t => t.props.children === 'Esc');
+  expect([label!.props.style].flat().find(s => s && s.color)?.color).toBe('#9cf29c');
+  config.mockImplementation(() => undefined);
+  act(() => tree.update(<ExtraKeysBar />));
+  expect(bg()).toBe('#0f1f14');
+});

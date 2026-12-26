@@ -100,6 +100,8 @@ export function contributeConfigurationDefaults(properties: {
 contributeConfigurationDefaults({
   'brcode.keyboard.openOn': {default: 'doubleTap'},
   'brcode.extraKeys.layout': {default: null},
+  'brcode.extraKeys.background': {default: '#0f1f14'},
+  'brcode.extraKeys.foreground': {default: '#9cf29c'},
 });
 
 export function toFontMessage(size: number): {type: 'font'; size: number} {
