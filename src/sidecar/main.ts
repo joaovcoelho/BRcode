@@ -40,7 +40,7 @@ import {URI} from '../../vendor/vscode/src/vs/base/common/uri.js';
 import {PersistentProtocol} from '../../vendor/vscode/src/vs/base/parts/ipc/common/ipc.net.js';
 import {NodeSocket} from '../../vendor/vscode/src/vs/base/parts/ipc/node/ipc.net.js';
 import {CommandsRegistry} from '../../vendor/vscode/src/vs/platform/commands/common/commands.js';
-import {IConfigurationService} from '../../vendor/vscode/src/vs/platform/configuration/common/configuration.js';
+import {ConfigurationTarget, IConfigurationService} from '../../vendor/vscode/src/vs/platform/configuration/common/configuration.js';
 import {MainThreadConfiguration} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadConfiguration.js';
 import {MainThreadSecretState} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadSecretState.js';
 import {MainThreadClipboard} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadClipboard.js';
@@ -65,6 +65,7 @@ import {MainThreadFileSystemEventService} from '../../vendor/vscode/src/vs/workb
 import {MainThreadMessageService} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadMessageService.js';
 import {MainThreadProgress} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadProgress.js';
 import {createActors, type FallbackHit} from './mainThread.js';
+import {settingsModel} from './settingsModel.js';
 import {ModalSourceMessages} from './hostServices.js';
 import {MainThreadQuickOpen} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadQuickOpen.js';
 import {HostSchemeGuardFileSystem} from './fileSystem.js';
@@ -403,6 +404,18 @@ async function handleRpc(msg: {id: number; name: string; args?: unknown}): Promi
     }
     if (isFeatureRequest(msg.name)) {
       emit({type: 'rpcResult', id: msg.id, result: (await provide(rpc, msg.name, msg.args as never, applyWorkspaceEdit, executeCommand)) ?? null});
+      return;
+    }
+    if (msg.name === 'settingsModel' || msg.name === 'updateSetting') {
+      const configuration = storage!.instantiation.invokeFunction(a => a.get(IConfigurationService));
+      let result: unknown = null;
+      if (msg.name === 'updateSetting') {
+        const {key, value} = msg.args as {key: string; value?: unknown};
+        await configuration.updateValue(key, value, ConfigurationTarget.USER);
+      } else {
+        result = settingsModel(key => configuration.inspect(key).userValue);
+      }
+      emit({type: 'rpcResult', id: msg.id, result});
       return;
     }
     if (msg.name === 'quickInputEvent') {

@@ -12,7 +12,7 @@ import type { SettingsView } from '../SettingsView';
 import { MAX_EDITOR_FONT, MIN_EDITOR_FONT, useChrome } from './useChrome';
 
 /** Editor font size and the effective color theme, plus the Settings page and Licenses dialog state. */
-export function useSettings(monaco: RefObject<MonacoHandle | null>, onEditSettingsJson: () => void) {
+export function useSettings(monaco: RefObject<MonacoHandle | null>, onEditSettingsJson: (key?: string) => void) {
   const { themeId, editorFontSize: fontSize } = useChrome();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [licensesOpen, setLicensesOpen] = useState(false);
@@ -36,9 +36,9 @@ export function useSettings(monaco: RefObject<MonacoHandle | null>, onEditSettin
     onClose: () => setSettingsOpen(false),
     onOpenLicenses: () => setLicensesOpen(true),
     onCheckUpdates: () => void checkForUpdates({ manual: true }),
-    onEditSettingsJson: () => {
+    onEditSettingsJson: key => {
       setSettingsOpen(false);
-      onEditSettingsJson();
+      onEditSettingsJson(key);
     },
   };
 

@@ -118,6 +118,8 @@ const RPC_METHODS = new Set([
   'fallbackInventory',
   'terminalEnv',
   'handleExternalUri',
+  'settingsModel',
+  'updateSetting',
 ]);
 
 const RPC_TIMEOUT_MS = 2000;
