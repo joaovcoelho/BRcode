@@ -16,7 +16,7 @@ import {
 import BRTerminalView, {Commands} from '../../specs/BRTerminalViewNativeComponent';
 import {getConfiguration} from '../host/configuration';
 import {isLightTheme} from '../host/themes';
-import {clearFocus, setFocus, show, type Stroke} from './keyboard/controller';
+import {clearFocus, setFocus, show, showTapHint, type Stroke} from './keyboard/controller';
 import {sendNativeKey} from './keyboard/deliver';
 import type {OpenOn} from './monaco/protocol';
 import {useChrome} from './shell/useChrome';
@@ -101,6 +101,7 @@ export function TerminalView({
         openOn={openOn}
         onCtrlUsed={onCtrlUsed}
         onOpenKeyboard={show}
+        onTapHint={e => showTapHint('terminal', e.nativeEvent.y)}
         onFocusChange={e =>
           e.nativeEvent.focused ? setFocus('terminal', undefined, sendStroke) : clearFocus('terminal')
         }

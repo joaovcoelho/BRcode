@@ -10,7 +10,7 @@ import {WebView} from 'react-native-webview';
 import type {WebViewMessageEvent} from 'react-native-webview';
 import {getDecorations, getProviders, onDecorationsChanged, onProvidersChanged, requestFeature} from '../host/languageFeatures';
 import {isLightTheme} from '../host/themes';
-import {clearFocus, raise, setFocus, show} from './keyboard/controller';
+import {clearFocus, raise, setFocus, show, showTapHint} from './keyboard/controller';
 import type {Modifier} from './keyboard/keys';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
 import {useOpenOn} from './TerminalView';
@@ -99,6 +99,8 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
   const styles = useStyles(makeStyles);
   const openOn = useOpenOn();
   const monacoTheme = isLightTheme(themeId) ? 'vs' : 'vs-dark';
+  /** The page's window y, for the tap hint. */
+  const windowTop = useRef(0);
   const web = useRef<{injectJavaScript: (s: string) => void; requestFocus?: () => void} | null>(
     null,
   );
@@ -311,6 +313,9 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     if (msg.type === 'openKeyboard') {
       show();
     }
+    if (msg.type === 'tapHint') {
+      showTapHint('editor', windowTop.current + msg.y);
+    }
     if (msg.type === 'toggleBreakpoint') {
       onToggleBreakpoint?.(msg.line, msg.group);
     }
@@ -325,7 +330,12 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     <AnyWebView
       ref={web}
       style={styles.web}
-      onLayout={() => sendAll({type: 'revealCaret'})}
+      onLayout={(e?: {currentTarget?: {measureInWindow?: (cb: (x: number, y: number) => void) => void}}) => {
+        sendAll({type: 'revealCaret'});
+        e?.currentTarget?.measureInWindow?.((_x, y) => {
+          windowTop.current = y;
+        });
+      }}
       originWhitelist={['file://*']}
       allowFileAccess
       allowingReadAccessToURL="file:///android_asset/"

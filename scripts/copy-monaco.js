@@ -585,8 +585,14 @@ require(['vs/editor/editor.main'], function () {
       var t = e.initialTarget;
       var onText = !!(t && t.closest && t.closest('.lines-content') && !t.closest('[widgetid]'));
       var action = tapAction(openOn, g.input.inputMode === 'none', e.tapCount, onText);
+      clearTimeout(tapHintTimer);
       if (action !== 'raise') {
         if (!document.hasFocus()) { post({ type: 'requestFocus' }, g); }
+        if (action === 'place' && onText && e.tapCount === 1) {
+          // After the double-tap window, so a double tap shows no hint.
+          var y = e.pageY;
+          tapHintTimer = setTimeout(function () { post({ type: 'tapHint', y: y }, g); }, TAP_HINT_DELAY_MS);
+        }
         if (action === 'open') {
           // Capture phase: Monaco's own tap handler never runs, so no word is selected.
           e.stopPropagation();
@@ -789,6 +795,8 @@ require(['vs/editor/editor.main'], function () {
   ${focusQuietly}
   ${tapAction}
   var openOn = window.brcodeOpenOn === 'singleTap' ? 'singleTap' : 'doubleTap';
+  var tapHintTimer;
+  var TAP_HINT_DELAY_MS = 350;
   function loadInto(g, msg) {
     closeDiff();
     flushBuffer(g);

@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { Pressable } from './Pressable';
 import { getConfiguration, updateConfiguration, type Json } from '../host/configuration';
@@ -181,6 +181,7 @@ function SettingControl(props: { row: SettingRow; onWrite: (value: Json | undefi
 /** Full-screen VS Code-style Settings page over the user settings. */
 export function SettingsView(props: {
   visible: boolean;
+  initialQuery?: string;
   onClose: () => void;
   onOpenLicenses: () => void;
   onCheckUpdates: () => void;
@@ -190,6 +191,11 @@ export function SettingsView(props: {
   const { tokens } = useChrome();
   const styles = useStyles(makeStyles);
   const [query, setQuery] = useState('');
+  useEffect(() => {
+    if (props.visible) {
+      setQuery(props.initialQuery ?? '');
+    }
+  }, [props.visible, props.initialQuery]);
   const [error, setError] = useState('');
 
   const write = (id: string, value: Json | undefined) => {

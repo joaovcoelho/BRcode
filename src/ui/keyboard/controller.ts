@@ -28,6 +28,12 @@ let opener: Opener | undefined;
 let target: Target | undefined;
 const armedAt: Partial<Record<Modifier, number>> = {};
 const listeners = new Set<() => void>();
+/** Bumps on every focus change, so the tap hint shows once per focus session. */
+let focusEpoch = 0;
+let hintEpoch = -1;
+/** Window y (dp) of the tap the hint points at; null when no hint is up. */
+let hint: {y: number; id: number} | null = null;
+const hintListeners = new Set<() => void>();
 
 const native = (): {showKeyboard(): void; hideKeyboard(): void} => require('../../../specs/NativeBRCoreApp').default;
 
@@ -52,6 +58,9 @@ export function subscribe(listener: () => void): () => void {
 export function setFocus(surface: Surface, open?: Opener, send?: Target): void {
   opener = open;
   target = send;
+  if (surface !== state.surface) {
+    focusEpoch++;
+  }
   update({surface});
 }
 
@@ -60,6 +69,7 @@ export function clearFocus(surface: Surface): void {
   if (state.surface === surface) {
     opener = undefined;
     target = undefined;
+    focusEpoch++;
     update({surface: 'none'});
   }
 }
@@ -126,9 +136,40 @@ export function toggle(): void {
   }
 }
 
+/** A single tap on `surface` that did not open the keyboard (openOn doubleTap). */
+export function showTapHint(surface: Surface, y: number): void {
+  if (state.visible || state.surface !== surface || hintEpoch === focusEpoch) {
+    return;
+  }
+  hintEpoch = focusEpoch;
+  hint = {y, id: (hint?.id ?? 0) + 1};
+  hintListeners.forEach(listener => listener());
+}
+
+export function dismissTapHint(): void {
+  if (hint) {
+    hint = null;
+    hintListeners.forEach(listener => listener());
+  }
+}
+
+function subscribeHint(listener: () => void): () => void {
+  hintListeners.add(listener);
+  return () => {
+    hintListeners.delete(listener);
+  };
+}
+
+export const useTapHint = (): {y: number; id: number} | null => useSyncExternalStore(subscribeHint, () => hint);
+
 export function useKeyboardVisibility(): void {
   const inset = useKeyboardInset();
-  useEffect(() => update({visible: inset > 0}), [inset]);
+  useEffect(() => {
+    update({visible: inset > 0});
+    if (inset > 0) {
+      dismissTapHint();
+    }
+  }, [inset]);
 }
 
 export function contributeToggleCommand(): void {

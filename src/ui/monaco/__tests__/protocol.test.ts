@@ -230,6 +230,14 @@ describe('monaco protocol', () => {
     expect(parseWebMessage(JSON.stringify({type: 'openKeyboard'}))).toEqual({type: 'openKeyboard'});
   });
 
+  test('a single tap that left the keyboard down asks for the tap hint after the double-tap window', () => {
+    const {html} = require('../../../../scripts/copy-monaco') as {html: string};
+    expect(html).toContain("post({ type: 'tapHint', y: y }, g); }, TAP_HINT_DELAY_MS);");
+    expect(html).toContain('clearTimeout(tapHintTimer);');
+    expect(parseWebMessage(JSON.stringify({type: 'tapHint', y: 120}))).toEqual({type: 'tapHint', y: 120});
+    expect(parseWebMessage(JSON.stringify({type: 'tapHint', y: 'x'}))).toBeNull();
+  });
+
   test('keyboard message: the page keeps the focus and switches inputmode; a tap switches it back on', () => {
     expect(JSON.parse(encodeHostMessage({type: 'keyboard', allowed: false}))).toEqual({type: 'keyboard', allowed: false});
     const {html} = require('../../../../scripts/copy-monaco') as {html: string};
