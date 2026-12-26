@@ -33,6 +33,8 @@ const listeners = new Set<() => void>();
 let focusEpoch = 0;
 let hintEpoch = -1;
 let hintId: number | undefined;
+/** Closes only the tap hint, never another feature's hint. */
+const dropTapHint = () => hintId !== undefined && dismissHint(hintId);
 
 const native = (): {showKeyboard(): void; hideKeyboard(): void} => require('../../../specs/NativeBRCoreApp').default;
 
@@ -59,7 +61,7 @@ export function setFocus(surface: Surface, open?: Opener, send?: Target): void {
   target = send;
   if (surface !== state.surface) {
     focusEpoch++;
-    dismissHint(hintId);
+    dropTapHint();
   }
   update({surface});
 }
@@ -70,7 +72,7 @@ export function clearFocus(surface: Surface): void {
     opener = undefined;
     target = undefined;
     focusEpoch++;
-    dismissHint(hintId);
+    dropTapHint();
     update({surface: 'none'});
   }
 }
@@ -156,7 +158,7 @@ export function useKeyboardVisibility(): void {
   useEffect(() => {
     update({visible: inset > 0});
     if (inset > 0) {
-      dismissHint(hintId);
+      dropTapHint();
     }
   }, [inset]);
 }

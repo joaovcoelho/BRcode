@@ -59,6 +59,13 @@ test('the native terminal gets openOn from the setting and its open request show
   expect(host().props.onOpenKeyboard).toBe(keyboard.show);
 });
 
+test('a native single tap that left the keyboard down asks for the tap hint at its window y', () => {
+  const hint = jest.spyOn(keyboard, 'showTapHint').mockImplementation(() => {});
+  render(<TerminalView text="" nativeSessionId="s1" />).root.findByProps({testID: 'term-native'}).props.onTapHint({nativeEvent: {y: 50}});
+  expect(hint).toHaveBeenCalledWith('terminal', 50);
+  hint.mockRestore();
+});
+
 test('the native terminal gets the light colours on a light theme', () => {
   const lightProp = () => {
     ReactTestRenderer.act(() => refreshChrome());
