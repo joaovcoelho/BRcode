@@ -29,12 +29,16 @@ let opener: Opener | undefined;
 let target: Target | undefined;
 const armedAt: Partial<Record<Modifier, number>> = {};
 const listeners = new Set<() => void>();
-/** Bumps on every focus change, so the tap hint shows once per focus session. */
-let focusEpoch = 0;
-let hintEpoch = -1;
+/** The tap hint shows once per focus session. */
+let tapHinted = false;
 let hintId: number | undefined;
 /** Closes only the tap hint, never another feature's hint. */
 const dropTapHint = () => hintId !== undefined && dismissHint(hintId);
+
+function endTapHintSession(): void {
+  tapHinted = false;
+  dropTapHint();
+}
 
 const native = (): {showKeyboard(): void; hideKeyboard(): void} => require('../../../specs/NativeBRCoreApp').default;
 
@@ -60,8 +64,7 @@ export function setFocus(surface: Surface, open?: Opener, send?: Target): void {
   opener = open;
   target = send;
   if (surface !== state.surface) {
-    focusEpoch++;
-    dropTapHint();
+    endTapHintSession();
   }
   update({surface});
 }
@@ -71,8 +74,7 @@ export function clearFocus(surface: Surface): void {
   if (state.surface === surface) {
     opener = undefined;
     target = undefined;
-    focusEpoch++;
-    dropTapHint();
+    endTapHintSession();
     update({surface: 'none'});
   }
 }
@@ -146,10 +148,10 @@ export const TAP_HINT = {
 
 /** A single tap on `surface` at window y (dp) that did not open the keyboard (openOn doubleTap). */
 export function showTapHint(surface: Surface, y: number): void {
-  if (state.visible || state.surface !== surface || hintEpoch === focusEpoch) {
+  if (state.visible || state.surface !== surface || tapHinted) {
     return;
   }
-  hintEpoch = focusEpoch;
+  tapHinted = true;
   hintId = showHint({...TAP_HINT, y});
 }
 

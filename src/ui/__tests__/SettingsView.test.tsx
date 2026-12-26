@@ -153,3 +153,18 @@ test('an initial query from a link filters the page to that setting', () => {
   expect(tree.root.findAllByType(TextInput)[0].props.value).toBe('brcode.keyboard.openOn');
   expect(filterSettings('brcode.keyboard.openOn').map(row => row.title)).toEqual(['Open keyboard with']);
 });
+
+test("a link's filter is cleared when the page closes; a plain reopen shows every setting", () => {
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  const page = (visible: boolean, initialQuery?: string) => (
+    <SafeAreaProvider initialMetrics={METRICS}>
+      <SettingsView visible={visible} initialQuery={initialQuery} {...handlers} />
+    </SafeAreaProvider>
+  );
+  ReactTestRenderer.act(() => {
+    tree = ReactTestRenderer.create(page(true, 'brcode.keyboard.openOn'));
+  });
+  ReactTestRenderer.act(() => tree.update(page(false, 'brcode.keyboard.openOn')));
+  ReactTestRenderer.act(() => tree.update(page(true, '')));
+  expect(tree.root.findAllByType(TextInput)[0].props.value).toBe('');
+});

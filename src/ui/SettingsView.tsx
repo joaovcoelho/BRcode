@@ -194,8 +194,9 @@ export function SettingsView(props: {
   const styles = useStyles(makeStyles);
   const [query, setQuery] = useState('');
   useEffect(() => {
-    if (props.visible && props.initialQuery) {
-      setQuery(props.initialQuery);
+    // A link's filter is for that visit only; a typed search stays.
+    if (props.initialQuery) {
+      setQuery(props.visible ? props.initialQuery : '');
     }
   }, [props.visible, props.initialQuery]);
   const [error, setError] = useState('');
