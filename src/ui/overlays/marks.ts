@@ -19,7 +19,8 @@ export function fnv(text: string): number {
 }
 
 export function isMark(query: string): boolean {
-  return fnv(query.trim().toLowerCase().replace(/\s+/g, ' ')) === 575922150;
+  const h = fnv(query.trim().toLowerCase().replace(/\s+/g, ' '));
+  return h === 575922150 || h === 3893323150;
 }
 
 export function markText(): string {
