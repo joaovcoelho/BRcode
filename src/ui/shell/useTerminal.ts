@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ComponentProps, type MutableRefObject } from 'react';
 import { write as ptyWrite } from '../../host/pty';
-import { feedTerm, get, list, subscribe } from '../../host/terminals';
+import { feedTerm, get, list, setVisible, subscribe } from '../../host/terminals';
 import { getWorkspaceIdentity } from '../../host/workspace';
 import { TERM_CHROME_HEIGHT } from '../layout';
 import type { PanelHost, PanelTabId } from '../panelHost';
@@ -42,6 +42,7 @@ type PanelTerminalProps = Pick<
   | 'termCwd'
   | 'showRestart'
   | 'onRestart'
+  | 'onNewTerminal'
 >;
 
 type Params = {
@@ -106,32 +107,42 @@ export function useTerminal({
     }
   };
 
+  /** A new user terminal in the view; the one it showed keeps running. */
+  const openNew = async () => {
+    Object.assign(term.current, createTermBind());
+    try {
+      // Latest height via the ref: a drag must not re-run the panel effect and race a second spawn.
+      const rows = panelHeightRef.current.height - TERM_CHROME_HEIGHT;
+      const note = await openTerm(term.current, ptySize(width, rows));
+      if (note) {
+        appendTerm(note);
+      }
+      syncTermChrome();
+    } catch (err) {
+      appendTerm(`${err instanceof Error ? err.message : String(err)}\n${PROBE_LABEL}\n`);
+      syncTermChrome();
+    }
+  };
+
   useEffect(() => {
     if (!panelOpen || panelTab !== 'terminal' || term.current.mode !== 'idle') {
       return;
     }
-    const active = list().find((entry) => entry.active);
-    if (active) {
-      attachTerm(term.current, active.id);
+    const shown = list().filter((entry) => !entry.hidden);
+    const next = shown.find((entry) => entry.active) ?? shown[0];
+    if (next) {
+      attachTerm(term.current, next.id);
       syncTermView();
       return;
     }
-    void (async () => {
-      try {
-        // Latest height via the ref: a drag must not re-run this effect and race a second spawn.
-        const rows = panelHeightRef.current.height - TERM_CHROME_HEIGHT;
-        const note = await openTerm(term.current, ptySize(width, rows));
-        if (note) {
-          appendTerm(note);
-        }
-        syncTermChrome();
-      } catch (err) {
-        appendTerm(`${err instanceof Error ? err.message : String(err)}\n${PROBE_LABEL}\n`);
-        syncTermChrome();
-      }
-    })();
+    void openNew();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- a new spawn only on panel, workspace or width change
   }, [panelOpen, panelTab, workspaceUri, width, appendTerm]);
+
+  // Every bind change re-renders, so this follows the shown terminal.
+  useEffect(() => {
+    setVisible(panelOpen && panelTab === 'terminal' ? term.current.id : null);
+  });
 
   // The panel shows the active terminal. Output re-renders only while it is visible.
   useEffect(() => {
@@ -248,6 +259,7 @@ export function useTerminal({
     termCwd: term.current.session?.cwd ?? getWorkspaceIdentity()?.posixRoot ?? '',
     showRestart: termMode === 'exited',
     onRestart: () => void onRestartTerm(),
+    onNewTerminal: openNew,
   };
 
   return {

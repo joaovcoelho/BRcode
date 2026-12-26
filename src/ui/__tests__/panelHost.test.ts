@@ -4,6 +4,9 @@
  * See LICENSE file in the project root for details.
  */
 
+// The terminal tab strip reads the registry, whose PTY module is native.
+jest.mock('../../host/pty', () => ({}));
+
 import {encodeHostMessage, type MarkerDTO} from '../monaco/protocol';
 import {PANEL_TABS, toggleTerminalPanel} from '../panelHost';
 

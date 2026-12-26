@@ -24,7 +24,7 @@ import {openInBrowser} from '../browserLink';
 import {syncPosix} from '../mirror';
 import * as pty from '../pty';
 import {runActive} from '../run';
-import {create, get, hide, kill, list, resize, show, subscribe, type TerminalEvent} from '../terminals';
+import {create, get, hide, kill, list, resize, setVisible, show, subscribe, type TerminalEvent} from '../terminals';
 
 const spawn = pty.spawn as jest.Mock;
 const read = pty.read as jest.Mock;
@@ -106,4 +106,30 @@ test('show reveals and activates; hide does nothing on an entry that is not acti
   expect(events).toEqual([]);
   hide(a.id);
   expect(events).toEqual([{type: 'hide', id: a.id}]);
+});
+
+test('an idle terminal off screen is polled less often; output or becoming visible resets it', async () => {
+  jest.useFakeTimers();
+  try {
+    const {id} = await create();
+    // Reads at 0, 50, 150, 350, 750, 1550, 2550, 3550 ms.
+    await jest.advanceTimersByTimeAsync(3550);
+    expect(read).toHaveBeenCalledTimes(8);
+
+    // Output resets the delay: the data read, one more at once, then 50 ms later.
+    output.p1 = [{type: 'data', bytes: 'x'}];
+    await jest.advanceTimersByTimeAsync(1000);
+    expect(read).toHaveBeenCalledTimes(10);
+    await jest.advanceTimersByTimeAsync(50);
+    expect(read).toHaveBeenCalledTimes(11);
+
+    await jest.advanceTimersByTimeAsync(3500);
+    read.mockClear();
+    setVisible(id);
+    await jest.advanceTimersByTimeAsync(500);
+    expect(read).toHaveBeenCalledTimes(11);
+  } finally {
+    setVisible(null);
+    jest.useRealTimers();
+  }
 });

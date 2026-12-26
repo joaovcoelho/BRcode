@@ -42,11 +42,15 @@ export type TerminalEvent =
   | {type: 'exit'; id: number; code: number};
 
 const POLL_MS = 50;
+const IDLE_POLL_MS = 1000;
 
 const entries = new Map<number, TerminalEntry>();
 const listeners = new Set<(event: TerminalEvent) => void>();
 let lastId = 0;
 let replacing: Promise<unknown> = Promise.resolve();
+let visibleId: number | null = null;
+/** Ends a pump's idle sleep early. */
+const wakers = new Map<number, () => void>();
 
 export function subscribe(listener: (event: TerminalEvent) => void): () => void {
   listeners.add(listener);
@@ -157,7 +161,30 @@ export function hide(id: number): void {
   }
 }
 
+/** The terminal on screen in an open panel, or null. It is polled at full rate. */
+export function setVisible(id: number | null): void {
+  if (id !== visibleId) {
+    visibleId = id;
+    if (id !== null) {
+      wakers.get(id)?.();
+    }
+  }
+}
+
+function idle(id: number, ms: number): Promise<void> {
+  return new Promise(resolve => {
+    const done = () => {
+      clearTimeout(timer);
+      wakers.delete(id);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    wakers.set(id, done);
+  });
+}
+
 async function pump(entry: TerminalEntry): Promise<void> {
+  let delay = POLL_MS;
   while (entries.get(entry.id) === entry) {
     let event: PtyEvent;
     try {
@@ -171,9 +198,11 @@ async function pump(entry: TerminalEntry): Promise<void> {
     }
     if (event.type === 'data') {
       if (!event.bytes) {
-        await new Promise<void>(resolve => setTimeout(resolve, POLL_MS));
+        await idle(entry.id, delay);
+        delay = visibleId === entry.id ? POLL_MS : Math.min(delay * 2, IDLE_POLL_MS);
         continue;
       }
+      delay = POLL_MS;
       feedTerm(entry.screen, event.bytes);
       emit({type: 'output', id: entry.id});
       continue;
