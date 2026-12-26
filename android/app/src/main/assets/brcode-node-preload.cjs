@@ -10,7 +10,7 @@
 
 if ((process.platform === 'android' || process.env.BRCODE_REAL_PLATFORM === 'android') && !process.__brcodeNodePreload) {
   process.__brcodeNodePreload = true;
-  for (const step of [xdgOpen, idCalls, androidShells, linuxMuslForInstalls]) {
+  for (const step of [xdgOpen, idCalls, androidShells, linuxMuslForInstalls, dnsProxy]) {
     try {
       step();
     } catch {
@@ -146,3 +146,69 @@ function linuxMuslForInstalls() {
     };
   }
 }
+
+/**
+ * Linux programs that resolve names themselves (Go's resolver, glibc) read /etc/resolv.conf, which
+ * Android lacks, so every lookup fails (Antigravity's agy could not finish sign-in). The extension host
+ * runs a local CONNECT proxy and gives the programs it spawns HTTPS_PROXY, so HTTPS goes through it and
+ * Node resolves the names through Android. A token keeps other apps on the device from using it.
+ */
+function dnsProxy() {
+  if (!process.argv.includes('--type=extensionHost')) {
+    return;
+  }
+  let url = null;
+  startConnectProxy(ready => (url = ready));
+  const proto = require('child_process').ChildProcess.prototype;
+  const spawn = proto.spawn;
+  proto.spawn = function (options) {
+    if (url && options && Array.isArray(options.envPairs)) {
+      options = {...options, envPairs: proxyPairs(options.envPairs, url)};
+    }
+    return spawn.call(this, options);
+  };
+}
+
+/** Starts the proxy on a free loopback port; `onReady` gets its URL, credentials included. */
+function startConnectProxy(onReady) {
+  const net = require('net');
+  const token = require('crypto').randomBytes(18).toString('hex');
+  const auth = `Basic ${require('buffer').Buffer.from(`brcode:${token}`).toString('base64')}`;
+  const server = require('http').createServer((_, res) => {
+    res.writeHead(405);
+    res.end();
+  });
+  server.on('connect', (req, sock, head) => {
+    const target = /^\[?([^\]]+?)\]?:(\d+)$/.exec(req.url || '');
+    if (req.headers['proxy-authorization'] !== auth || !target) {
+      sock.end(`HTTP/1.1 ${target ? '407 Proxy Authentication Required' : '400 Bad Request'}\r\n\r\n`);
+      return;
+    }
+    const up = net.connect(Number(target[2]), target[1], () => {
+      sock.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+      up.write(head);
+      up.pipe(sock);
+      sock.pipe(up);
+    });
+    up.on('error', () => sock.destroy());
+    sock.on('error', () => up.destroy());
+  });
+  server.on('error', () => undefined);
+  server.listen(0, '127.0.0.1', () => onReady(`http://brcode:${token}@127.0.0.1:${server.address().port}`));
+  server.unref();
+  return server;
+}
+
+/** Adds HTTPS_PROXY and loopback NO_PROXY entries unless the caller already chose a proxy. */
+function proxyPairs(pairs, url) {
+  const has = name => pairs.some(p => p.toUpperCase().startsWith(`${name}=`));
+  if (has('HTTPS_PROXY')) {
+    return pairs;
+  }
+  const local = 'localhost,127.0.0.1,::1';
+  const noProxy = pairs.find(p => p.toUpperCase().startsWith('NO_PROXY='));
+  const rest = pairs.filter(p => p !== noProxy);
+  return [...rest, `HTTPS_PROXY=${url}`, `NO_PROXY=${noProxy ? `${noProxy.slice(9)},${local}` : local}`];
+}
+
+module.exports = {startConnectProxy, proxyPairs};
