@@ -23,7 +23,11 @@ const REPEAT_SLOWEST = 200;
 const REPEAT_FASTEST = 40;
 
 /** `openBrace` reads "Key Open brace". Never the glyph: a screen reader skips most symbols. */
-function keyName(id: string): string {
+function keyName(id: string, label: string): string {
+  // A user-made key has a generated id; its label is the name the user gave it.
+  if (id.startsWith('custom-')) {
+    return `Key ${label}`;
+  }
   const words = id.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/-/g, ' ').toLowerCase();
   return `Key ${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 }
@@ -108,7 +112,7 @@ function NavKey({nav}: {nav: Key}) {
       accessible
       focusable={false}
       accessibilityRole="button"
-      accessibilityLabel={keyName(nav.id)}
+      accessibilityLabel={keyName(nav.id, nav.label)}
       accessibilityHint="Drag to move the cursor"
       style={[styles.nav, active && {backgroundColor: colours.pressed}]}
       onStartShouldSetResponder={() => true}
@@ -148,7 +152,7 @@ export function ExtraKeysBar({onMore}: {onMore?: () => void}) {
         key={k.id}
         focusable={false}
         accessibilityRole="button"
-        accessibilityLabel={held ? `${keyName(k.id)}, ${mod}` : keyName(k.id)}
+        accessibilityLabel={held ? `${keyName(k.id, k.label)}, ${mod}` : keyName(k.id, k.label)}
         accessibilityState={mod ? {selected: held} : undefined}
         accessibilityActions={mod ? [{name: 'lock', label: 'Lock'}] : undefined}
         onAccessibilityAction={

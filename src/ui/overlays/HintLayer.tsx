@@ -14,7 +14,8 @@ import { dismissHint, parseHintText, useHint } from './hint';
 
 const SHOW_MS = 4000;
 const EXPANDED_MS = 8000;
-const CARD_GAP = 56;
+const GAP = 24;
+const ROOM_ABOVE = 120;
 
 /** The window's one hint card (overlays/hint.ts); never blocks touches outside the card. */
 export function HintLayer({ onCommand }: { onCommand: (id: string, args?: Json[]) => void }) {
@@ -22,7 +23,7 @@ export function HintLayer({ onCommand }: { onCommand: (id: string, args?: Json[]
   const hint = useHint();
   const [expanded, setExpanded] = useState(false);
   // Hints carry window y; the layer may start below a safe-area inset.
-  const [layerTop, setLayerTop] = useState(0);
+  const [layerBox, setLayerBox] = useState({ top: 0, height: 0 });
   const layer = useRef<React.ComponentRef<typeof View>>(null);
   useEffect(() => setExpanded(false), [hint?.id]);
   useEffect(() => {
@@ -36,17 +37,22 @@ export function HintLayer({ onCommand }: { onCommand: (id: string, args?: Json[]
     );
     return () => clearTimeout(timer);
   }, [hint, expanded]);
-  const y = (hint?.y ?? 0) - layerTop;
-  const top = y > CARD_GAP * 2 ? y - CARD_GAP * (expanded ? 2 : 1) : y + CARD_GAP / 2;
+  const y = (hint?.y ?? 0) - layerBox.top;
+  // Above the point when there is room, held by its bottom edge so a taller card never covers it.
+  const place = y > ROOM_ABOVE ? { bottom: layerBox.height - y + GAP } : { top: y + GAP };
   return (
     <View
       pointerEvents="box-none"
       style={StyleSheet.absoluteFill}
       ref={layer}
-      onLayout={() => layer.current?.measureInWindow((_x, windowY) => setLayerTop(windowY))}
+      onLayout={(e) => {
+        const { height } = e.nativeEvent.layout;
+        setLayerBox((box) => ({ ...box, height }));
+        layer.current?.measureInWindow((_x, windowY) => setLayerBox((box) => ({ ...box, top: windowY })));
+      }}
     >
       {hint ? (
-        <View testID="hint" accessibilityLiveRegion="polite" style={[styles.card, { top }]}>
+        <View testID="hint" accessibilityLiveRegion="polite" style={[styles.card, place]}>
           <View style={styles.row}>
             <Text style={styles.text}>{hint.message}</Text>
             {hint.more ? (

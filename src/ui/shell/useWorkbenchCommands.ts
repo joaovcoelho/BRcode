@@ -37,6 +37,7 @@ import { getWorkspaceIdentity, toFileUri } from '../../host/workspace';
 import { OPEN_FILE_COMMAND_ID, SHOW_EXTENSION_VIEWS_COMMAND_ID, SHOW_PALETTE_COMMAND_ID } from '../../host/workbench';
 import { confirmCode } from '../ExtensionsView';
 import { contributeToggleCommand, useKeyboardVisibility } from '../keyboard/controller';
+import { CUSTOMIZE_KEYS_COMMAND_ID, contributeCustomizeCommand } from '../keyboard/customize';
 import { finishCodeActions, presentCodeActions } from '../codeActions';
 import type { CodeActionDTO } from '../monaco/protocol';
 import type { ActivityId } from '../layout';
@@ -112,6 +113,7 @@ type Context = {
   openSettings: (query?: string) => void;
   openLicenses: () => void;
   openStatusItems: () => void;
+  openCustomizeKeys: () => void;
   fileAction: (kind: 'rename' | 'copy' | 'delete') => void;
 };
 
@@ -423,6 +425,8 @@ export function useWorkbenchCommands(ctx: Context) {
       ctx.fileAction(id === 'brcode.renameFile' ? 'rename' : id === 'brcode.copyFile' ? 'copy' : 'delete');
     } else if (id === 'brcode.statusBarItems') {
       ctx.openStatusItems();
+    } else if (id === CUSTOMIZE_KEYS_COMMAND_ID) {
+      ctx.openCustomizeKeys();
     } else if (id === 'brcode.openLicenses') {
       ctx.openLicenses();
     }
@@ -457,6 +461,7 @@ export function useWorkbenchCommands(ctx: Context) {
       setPaletteOpen(true);
     });
     contributeToggleCommand();
+    contributeCustomizeCommand(async () => dispatchRef.current(CUSTOMIZE_KEYS_COMMAND_ID));
     return () => {
       setSaveBridge(null);
     };

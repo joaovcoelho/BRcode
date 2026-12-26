@@ -118,3 +118,17 @@ test('keyboard: no hint for a surface without the focus, or with the keyboard up
   act(() => showTapHint('editor', 400));
   expect(card()).toHaveLength(0);
 });
+
+test('the card sits above a point with room, held by its bottom edge, and below a point near the top', () => {
+  const layer = () => tree.root.findAll(n => n.props.pointerEvents === 'box-none' && typeof n.type !== 'string')[0];
+  act(() => layer().props.onLayout({nativeEvent: {layout: {height: 800}}}));
+  const style = () => Object.assign({}, ...[card()[0].props.style].flat(2).filter(Boolean));
+  act(() => {
+    showHint({message: 'm', y: 500});
+  });
+  expect(style()).toMatchObject({bottom: 800 - 500 + 24});
+  act(() => {
+    showHint({message: 'm', y: 60});
+  });
+  expect(style()).toMatchObject({top: 60 + 24});
+});

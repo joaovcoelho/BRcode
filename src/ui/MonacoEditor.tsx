@@ -10,7 +10,7 @@ import {WebView} from 'react-native-webview';
 import type {WebViewMessageEvent} from 'react-native-webview';
 import {getDecorations, getProviders, onDecorationsChanged, onProvidersChanged, requestFeature} from '../host/languageFeatures';
 import {isLightTheme} from '../host/themes';
-import {clearFocus, raise, setFocus, show, showTapHint} from './keyboard/controller';
+import {clearFocus, hide, raise, setFocus, show, showTapHint} from './keyboard/controller';
 import type {Modifier} from './keyboard/keys';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
 import {useOpenOn} from './TerminalView';
@@ -312,6 +312,9 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     }
     if (msg.type === 'openKeyboard') {
       show();
+    }
+    if (msg.type === 'closeKeyboard') {
+      hide();
     }
     if (msg.type === 'tapHint') {
       showTapHint('editor', windowTop.current + msg.y);
