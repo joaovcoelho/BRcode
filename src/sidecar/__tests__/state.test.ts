@@ -70,6 +70,14 @@ const parse = (v: string | null) => v && JSON.parse(v);
   const fresh = () => fs.mkdtempSync(path.join(tmp, 'd'));
   const workspaceDirs = (dir: string) => fs.readdirSync(path.join(dir, 'workspaceStorage'));
 
+  test('the storage hands out the dialog that extension messages use', () => {
+    const out = run(fresh(), `const {s} = await open('/w/ws1');
+const ran = s.dialog.withSource({id: 'pub.ext'}, () => 'ran');
+await s.storage.close();
+console.log(JSON.stringify(ran));`);
+    expect(out).toBe('ran');
+  });
+
   test('$setValue then $initializeExtensionStorage returns the written value', () => {
     const out = run(fresh(), `const {s, main} = await open('/w/ws1');
 await main.$setValue(true, 'pub.ext', {count: 1});
