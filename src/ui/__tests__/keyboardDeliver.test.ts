@@ -37,6 +37,16 @@ test('native terminal: Up is KEYCODE_DPAD_UP without mods; armed Ctrl then c car
   expect(view.write).toHaveBeenLastCalledWith('{');
 });
 
+test('a text or snippet key named like a special key is typed, not sent as that key', () => {
+  for (const value of ['Insert', 'Delete', 'End', 'Home', 'Tab', 'Enter']) {
+    native({key: value, mods: [], text: true});
+    expect(view.write).toHaveBeenLastCalledWith(value);
+  }
+  native({key: 'Tab', mods: ['shift'], text: true});
+  expect(view.write).toHaveBeenLastCalledWith('Tab');
+  expect(view.sendKey).not.toHaveBeenCalled();
+});
+
 test('line-mode terminal: Up is ESC [ A', () => {
   expect(terminalKeyBytes('ArrowUp')).toBe('\x1b[A');
 });

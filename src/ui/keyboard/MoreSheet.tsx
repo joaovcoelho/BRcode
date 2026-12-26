@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {ScrollView, StyleSheet, Text, View} from 'react-native';
 import {SafeModal} from '../overlays/SafeModal';
 import {useSheet} from '../overlays/sheet';
@@ -18,6 +18,8 @@ import {MORE_GROUPS} from './layout';
 
 // The surface has the focus again only after the dialog window is gone.
 const RESTORE_DELAY = 250;
+// These open a field of their own: restoring the keyboard would take the focus back from it.
+const MOVES_FOCUS = ['actions.find', 'editor.action.startFindReplaceAction', 'brcode.showPalette', 'workbench.action.gotoLine'];
 
 /** The keys that do not fit the bar. Mounted only while open. */
 export function MoreSheet({onClose, onCustomize}: {onClose: () => void; onCustomize: () => void}) {
@@ -25,25 +27,48 @@ export function MoreSheet({onClose, onCustomize}: {onClose: () => void; onCustom
   const styles = useStyles(makeStyles);
   const {snippets} = useLayout();
   // Read before the dialog shows: a WebView page blurs under it and the controller drops its target.
-  const [opened] = useState(() => ({target: getTarget(), keyboard: getKeyboardState().visible}));
+  const [opened] = useState(() => {
+    const {surface, visible} = getKeyboardState();
+    return {surface, target: getTarget(), keyboard: visible};
+  });
   useEffect(() => {
     if (opened.keyboard) {
       hide();
     }
   }, [opened]);
 
-  const close = () => {
-    onClose();
-    if (opened.keyboard) {
-      setTimeout(show, RESTORE_DELAY);
+  // The sheet stays mounted, with its dialog gone, until the surface can take a key or the keyboard again.
+  const [closing, setClosing] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const close = (later?: () => void, restore = opened.keyboard) => {
+    if (!later && !restore) {
+      onClose();
+      return;
     }
+    setClosing(true);
+    timer.current = setTimeout(() => {
+      later?.();
+      if (restore) {
+        show();
+      }
+      onClose();
+    }, RESTORE_DELAY);
   };
   const press = (key: Key) => {
-    close();
-    if (key.kind === 'key' || key.kind === 'text' || key.kind === 'snippet') {
-      opened.target?.(toStroke(key, takeModifiers()));
-    } else {
+    if (key.kind !== 'key' && key.kind !== 'text' && key.kind !== 'snippet') {
+      close(undefined, opened.keyboard && !MOVES_FOCUS.includes(key.value));
       deliver(key);
+      return;
+    }
+    const stroke = toStroke(key, takeModifiers());
+    const send = () => opened.target?.(stroke);
+    // Monaco's textarea is blurred under the dialog, and most keybindings need it focused.
+    if (opened.surface === 'editor') {
+      close(send);
+    } else {
+      send();
+      close();
     }
   };
   const customize = () => {
@@ -68,11 +93,11 @@ export function MoreSheet({onClose, onCustomize}: {onClose: () => void; onCustom
   );
 
   return (
-    <SafeModal visible onRequestClose={close}>
+    <SafeModal visible={!closing} onRequestClose={() => close()}>
       <Pressable
         feedback={false}
         style={[styles.scrim, sheet.scrim]}
-        onPress={close}
+        onPress={() => close()}
         accessibilityRole="button"
         accessibilityLabel="Dismiss more keys"
       >

@@ -71,13 +71,17 @@ const SEQUENCES: {[key: string]: string} = {
   F12: '\x1b[24~',
 };
 
+/** A text or snippet key such as `Insert` is typed as written, never read as the key of that name. */
+const isLiteral = ({key, text}: {key: string; text?: boolean}) => !!text && key.length > 1;
+
 /** PTY bytes of a key where Termux cannot build them: the line-mode terminal and typed text. */
-export function terminalKeyBytes(key: string, mods: Modifier[] = []): string {
-  let bytes = SEQUENCES[key] ?? key;
+export function terminalKeyBytes(key: string, mods: Modifier[] = [], text?: boolean): string {
+  const literal = isLiteral({key, text});
+  let bytes = literal ? key : SEQUENCES[key] ?? key;
   if (mods.includes('ctrl') && /^[a-z[\\\]^_]$/i.test(key)) {
     bytes = String.fromCharCode(key.toUpperCase().charCodeAt(0) & 31);
   } else if (mods.includes('shift')) {
-    bytes = key === 'Tab' ? '\x1b[Z' : key.length === 1 ? key.toUpperCase() : bytes;
+    bytes = key === 'Tab' && !literal ? '\x1b[Z' : key.length === 1 ? key.toUpperCase() : bytes;
   }
   return mods.includes('alt') ? `\x1b${bytes}` : bytes;
 }
@@ -103,7 +107,11 @@ const KEYCODES: {[key: string]: number} = {
 const BITS: Record<Modifier, number> = {ctrl: 1, alt: 2, shift: 4};
 
 /** A letter or digit has a key code too, needed only to carry modifiers. */
-function keyCodeOf({key, mods}: Stroke): number | undefined {
+function keyCodeOf(stroke: Stroke): number | undefined {
+  const {key, mods} = stroke;
+  if (isLiteral(stroke)) {
+    return undefined;
+  }
   if (KEYCODES[key]) {
     return KEYCODES[key];
   }
@@ -121,7 +129,7 @@ export function sendNativeKey(
 ): void {
   const code = keyCodeOf(stroke);
   if (code === undefined) {
-    view.write(terminalKeyBytes(stroke.key, stroke.mods));
+    view.write(terminalKeyBytes(stroke.key, stroke.mods, stroke.text));
   } else {
     view.sendKey(
       code,

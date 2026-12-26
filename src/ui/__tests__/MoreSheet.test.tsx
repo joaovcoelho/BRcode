@@ -38,10 +38,12 @@ function Visibility() {
   return null;
 }
 
-function open(keyboard = false) {
+const opener = jest.fn();
+
+function open(keyboard = false, surface: controller.Surface = 'webview') {
   mockKeyboard = keyboard ? 300 : 0;
   act(() => {
-    controller.setFocus('webview', undefined, send);
+    controller.setFocus(surface, opener, send);
     ReactTestRenderer.create(<Visibility />);
   });
   act(() => {
@@ -72,8 +74,8 @@ test('the keyboard hides on open and returns on close only if it was open', () =
   open(true);
   expect(mockNative.hideKeyboard).toHaveBeenCalledTimes(1);
   press('Dismiss more keys');
-  expect(onClose).toHaveBeenCalled();
   act(() => jest.runAllTimers());
+  expect(onClose).toHaveBeenCalled();
   expect(mockNative.showKeyboard).toHaveBeenCalledTimes(1);
 });
 
@@ -120,4 +122,39 @@ test.each(['No snippets yet', 'Customize'])('"%s" opens the layout setting', lab
   press(label);
   expect(onCustomize).toHaveBeenCalled();
   expect(onClose).toHaveBeenCalled();
+});
+
+test('on the editor the key arrives only after the dialog is gone', () => {
+  open(false, 'editor');
+  press('More key F2');
+  expect(tree.root.findByType(SafeModal).props.visible).toBe(false);
+  expect(send).not.toHaveBeenCalled();
+  act(() => jest.runAllTimers());
+  expect(send).toHaveBeenCalledWith({key: 'F2', mods: []});
+  expect(onClose).toHaveBeenCalled();
+  expect(mockNative.showKeyboard).not.toHaveBeenCalled();
+});
+
+test('unmounting cancels the pending key and keyboard restore', () => {
+  open(true, 'editor');
+  press('More key F2');
+  act(() => tree.unmount());
+  act(() => jest.runAllTimers());
+  expect(send).not.toHaveBeenCalled();
+  expect(mockNative.showKeyboard).not.toHaveBeenCalled();
+});
+
+test.each(['Find', 'Go to Line', 'Command Palette'])('%s keeps the focus it takes: no keyboard restore', name => {
+  open(true, 'editor');
+  press(`Run ${name}`);
+  act(() => jest.runAllTimers());
+  expect(onClose).toHaveBeenCalled();
+  expect(mockNative.showKeyboard).not.toHaveBeenCalled();
+});
+
+test('a held modifier and a chord key merge their modifiers', () => {
+  open();
+  act(() => controller.tapModifier('shift'));
+  press('More key Ctrl+C');
+  expect(send).toHaveBeenCalledWith({key: 'c', mods: ['shift', 'ctrl']});
 });

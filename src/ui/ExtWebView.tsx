@@ -133,6 +133,15 @@ type Props = {
   dto: WebviewDTO;
 };
 
+// Gives back the inputmode WEBVIEW_FOCUS_JS took from an autofocused field. The refocus is not reported:
+// its focusout is stopped at the window, and brcodeDown marks the focus as asked for.
+// shortcut: top frame only; a field inside a nested frame still needs a tap.
+export const WEBVIEW_SHOW_KEYBOARD_JS =
+  '(function(){var t=document.activeElement;if(!t||t.brcodeInputMode===undefined){return;}' +
+  't.inputMode=t.brcodeInputMode;delete t.brcodeInputMode;var stop=function(e){e.stopImmediatePropagation();};' +
+  "window.addEventListener('focusout',stop,true);t.blur();window.removeEventListener('focusout',stop,true);" +
+  't.brcodeDown=Date.now();t.focus();})();true;';
+
 type WebRef = {injectJavaScript: (js: string) => void; requestFocus?: () => void};
 
 /** Reports this view's page focus to the keyboard controller. */
@@ -142,7 +151,10 @@ function useWebviewKeyboard(web: React.RefObject<WebRef | null>) {
     if (next) {
       setFocus(
         'webview',
-        () => web.current?.requestFocus?.(),
+        () => {
+          web.current?.injectJavaScript(WEBVIEW_SHOW_KEYBOARD_JS);
+          web.current?.requestFocus?.();
+        },
         stroke => web.current?.injectJavaScript(webviewKeyJs(stroke)),
       );
     } else if (focused.current) {

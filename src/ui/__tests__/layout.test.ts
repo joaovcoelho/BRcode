@@ -206,6 +206,9 @@ describe('layout', () => {
       expect(got).toBeGreaterThanOrEqual(0);
       expect(h - kb - got).toBeGreaterThanOrEqual(reserved);
     }
+    // A short window cannot fit both: the 88 dp bar leaves the editor under 120 dp even with the panel gone.
+    expect(clampPanelHeight(400, 640, 280)).toBe(0);
+    expect(640 - 280 - WORKBENCH_CHROME_HEIGHT - EXTRA_KEYS_HEIGHT).toBeLessThan(EDITOR_MIN_HEIGHT);
     // No room at all: the panel collapses rather than eat the editor.
     expect(clampPanelHeight(400, 500, 300)).toBe(0);
     // Room to spare: the default height is kept.

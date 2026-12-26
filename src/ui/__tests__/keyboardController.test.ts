@@ -9,6 +9,8 @@ import ReactTestRenderer from 'react-test-renderer';
 
 const mockNative = {showKeyboard: jest.fn(), hideKeyboard: jest.fn(), registerWebview: jest.fn(), unregisterWebview: jest.fn()};
 jest.mock('../../../specs/NativeBRCoreApp', () => ({__esModule: true, default: mockNative}));
+let mockInset = 0;
+jest.mock('../layout', () => ({useKeyboardInset: () => mockInset}));
 const mockCommands: Record<string, {title: string; run: () => Promise<unknown>}> = {};
 jest.mock('../../core/commands', () => ({
   contributeCommand: (cmd: {id: string; title: string}, run: () => Promise<unknown>) => {
@@ -24,6 +26,7 @@ import {
   setFocus,
   subscribe,
   toggle,
+  useKeyboardVisibility,
 } from '../keyboard/controller';
 import {WEBVIEW_FOCUS_JS, parseWebviewFocus} from '../monaco/protocol';
 
@@ -56,6 +59,27 @@ test('toggle with the keyboard hidden calls the surface opener and showKeyboard 
   expect(open).toHaveBeenCalledTimes(1);
   expect(mockNative.showKeyboard).toHaveBeenCalledTimes(1);
   expect(mockNative.hideKeyboard).not.toHaveBeenCalled();
+});
+
+test('toggle with the keyboard shown hides it and shows nothing', () => {
+  function Visibility() {
+    useKeyboardVisibility();
+    return null;
+  }
+  let root!: ReactTestRenderer.ReactTestRenderer;
+  mockInset = 300;
+  ReactTestRenderer.act(() => {
+    root = ReactTestRenderer.create(React.createElement(Visibility));
+  });
+  const open = jest.fn();
+  setFocus('editor', open);
+  toggle();
+  expect(mockNative.hideKeyboard).toHaveBeenCalledTimes(1);
+  expect(mockNative.showKeyboard).not.toHaveBeenCalled();
+  expect(open).not.toHaveBeenCalled();
+  mockInset = 0;
+  ReactTestRenderer.act(() => root.update(React.createElement(Visibility)));
+  expect(getKeyboardState().visible).toBe(false);
 });
 
 test('the Toggle Keyboard command toggles', async () => {

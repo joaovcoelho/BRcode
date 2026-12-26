@@ -234,8 +234,8 @@ describe('monaco protocol', () => {
     expect(JSON.parse(encodeHostMessage({type: 'keyboard', allowed: false}))).toEqual({type: 'keyboard', allowed: false});
     const {html} = require('../../../../scripts/copy-monaco') as {html: string};
     expect(html).toContain("h.input.inputMode = msg.allowed ? '' : 'none';");
-    expect(html).toContain("ta.inputMode = ''; ta.blur(); ta.focus();");
-    expect(html).toContain("if (msg.allowed && !msg.passive) { g.input.blur(); g.input.focus(); post({ type: 'keyboardAllowed' }, g); }");
+    expect(html).toContain("ta.inputMode = ''; ta.blur(); ta.focus(); refocusing = false;");
+    expect(html).toMatch(/msg\.allowed && !msg\.passive\) \{[^}]*g\.input\.blur\(\); g\.input\.focus\(\);[^}]*post\(\{ type: 'keyboardAllowed' \}, g\);/);
     expect(parseWebMessage(JSON.stringify({type: 'keyboardAllowed'}))).toEqual({type: 'keyboardAllowed'});
     expect(html).not.toContain('document.activeElement.blur()');
   });

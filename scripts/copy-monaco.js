@@ -500,9 +500,9 @@ require(['vs/editor/editor.main'], function () {
     if (g) { msg.group = g.index; }
     window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify(msg));
   }
+  var refocusing = false;
   // Hot exit (R2): stream the dirty model's text, debounced, with a versionId that
   // increases on every change for the whole page lifetime (KTD9).
-  var refocusing = false;
   function flushBuffer(g) {
     if (!g.timer) { return; }
     clearTimeout(g.timer);
@@ -546,7 +546,7 @@ require(['vs/editor/editor.main'], function () {
   // ponytail: blur+focus per tap; Gboard verified on API 34. Other IMEs: re-run the KTD12 spike.
   function raiseKeyboard() {
     var ta = document.activeElement;
-    if (ta && ta.classList.contains('inputarea')) { ta.inputMode = ''; ta.blur(); ta.focus(); }
+    if (ta && ta.classList.contains('inputarea')) { refocusing = true; ta.inputMode = ''; ta.blur(); ta.focus(); refocusing = false; }
   }
   function takeFocus(g) {
     if (focused !== g.index) {
@@ -567,7 +567,8 @@ require(['vs/editor/editor.main'], function () {
     editor.onDidChangeModelContent(function () { onContentChange(g); });
     editor.onDidFocusEditorText(function () {
       takeFocus(g);
-      if (!refocusing) { post({ type: 'focus', focused: true }, g); }
+      // Monaco marks a quiet focus() as focused even while another Android view has the focus.
+      if (!refocusing && document.hasFocus()) { post({ type: 'focus', focused: true }, g); }
     });
     editor.onDidBlurEditorText(function () { if (!refocusing) { post({ type: 'focus', focused: false }, g); } });
     editor.onDidChangeCursorPosition(function (e) {
@@ -950,7 +951,12 @@ require(['vs/editor/editor.main'], function () {
       groups.forEach(function (h) { if (h) { h.input.inputMode = msg.allowed ? '' : 'none'; } });
       // Refocus so the IME connection sees the new inputmode, then the app shows the keyboard.
       // passive: the keyboard is already up, only the inputmode has to follow.
-      if (msg.allowed && !msg.passive) { g.input.blur(); g.input.focus(); post({ type: 'keyboardAllowed' }, g); }
+      if (msg.allowed && !msg.passive) {
+        refocusing = document.activeElement === g.input;
+        g.input.blur(); g.input.focus();
+        refocusing = false;
+        post({ type: 'keyboardAllowed' }, g);
+      }
     } else if (msg.type === 'openOn') {
       openOn = msg.value;
     } else if (msg.type === 'diff') {
@@ -979,6 +985,12 @@ require(['vs/editor/editor.main'], function () {
       updateBreakpointDecorations(g, msg.lines.filter(function (line) { return typeof line === 'number'; }));
     }
   }
+  // The WebView got the Android focus back: report the editor that kept the DOM focus.
+  window.addEventListener('focus', function () {
+    groups.forEach(function (g) {
+      if (g && g.input === document.activeElement) { post({ type: 'focus', focused: true }, g); }
+    });
+  });
   document.addEventListener('message', function (e) { onHost(e.data); });
   window.addEventListener('message', function (e) { onHost(e.data); });
   groupAt(0);

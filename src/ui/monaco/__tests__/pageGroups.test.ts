@@ -57,7 +57,8 @@ class FakeEditor {
   onContextMenu = () => {};
   onMouseDown = () => {};
   addCommand = () => {};
-  getDomNode = () => ({querySelector: () => ({addEventListener: () => {}, selectionStart: 1, selectionEnd: 1})});
+  input = {addEventListener: () => {}, selectionStart: 1, selectionEnd: 1, blur: () => {}, focus: () => {}};
+  getDomNode = () => ({querySelector: () => this.input});
   createDecorationsCollection = () => ({set: () => {}});
   getRawOptions = () => ({fontSize: 12, wordWrap: 'on'});
   getVisibleRanges = () => [];
@@ -107,6 +108,7 @@ function startPage(brcodeTheme?: string) {
     MarkerSeverity: {},
   };
   let onMessage: ((e: {data: string}) => void) | null = null;
+  let onWindowFocus = () => {};
   const doc = {
     getElementById: (id: string) => (els[id] ??= {style: {}, addEventListener: noop} as never),
     createElement: () => ({appendChild: noop}),
@@ -115,7 +117,7 @@ function startPage(brcodeTheme?: string) {
     addEventListener: noop,
     hasFocus: () => true,
     hidden: false,
-    activeElement: null,
+    activeElement: null as unknown,
   };
   const win = {
     brcodeTheme,
@@ -124,12 +126,15 @@ function startPage(brcodeTheme?: string) {
       if (type === 'message') {
         onMessage = cb;
       }
+      if (type === 'focus') {
+        onWindowFocus = cb as () => void;
+      }
     },
   };
   const req = Object.assign((_deps: string[], cb: () => void) => cb(), {config: noop});
   vm.runInNewContext(script, {require: req, monaco, window: win, document: doc, self: {}, setTimeout, clearTimeout});
   const send = (msg: Msg) => onMessage?.({data: JSON.stringify(msg)});
-  return {send, posted, editors, models, els};
+  return {send, posted, editors, models, els, doc, windowFocus: () => onWindowFocus()};
 }
 
 const only = (posted: Msg[], type: string) => posted.filter(m => m.type === type);
@@ -204,6 +209,29 @@ describe('Monaco page groups', () => {
     page.send({type: 'load', text: 'b', uri: 'content://b', group: 1, focus: false});
     expect(page.editors[1].model.value).toBe('b');
     expect(only(page.posted, 'focusGroup')).toEqual([]);
+  });
+
+  test('editor focus is reported only while the page has the Android focus', () => {
+    const page = startPage();
+    page.doc.hasFocus = () => false;
+    page.editors[0].focus();
+    expect(only(page.posted, 'focus')).toEqual([]);
+    page.doc.hasFocus = () => true;
+    page.windowFocus(); // the DOM focus is elsewhere
+    expect(only(page.posted, 'focus')).toEqual([]);
+    page.doc.activeElement = page.editors[0].input;
+    page.windowFocus();
+    expect(only(page.posted, 'focus')).toEqual([{type: 'focus', focused: true, group: 0}]);
+  });
+
+  test('the refocus that opens the keyboard is not reported', () => {
+    const page = startPage();
+    const editor = page.editors[0];
+    editor.input.focus = () => editor.focus();
+    page.doc.activeElement = editor.input;
+    page.send({type: 'keyboard', allowed: true});
+    expect(only(page.posted, 'focus')).toEqual([]);
+    expect(only(page.posted, 'keyboardAllowed')).toHaveLength(1);
   });
 
   test('closing group 0 keeps group 1 buffer in group 0', () => {

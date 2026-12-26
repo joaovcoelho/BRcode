@@ -16,7 +16,9 @@ import {chromeTokens} from '../../host/themes';
 import {ExtensionName} from '../ExtensionName';
 import {refreshChrome} from '../shell/useChrome';
 import {ACTIVITY_BAR_SIZE, STATUS_BAR_HEIGHT} from '../layout';
+import {Palette} from '../overlays/Palette';
 import {ExtensionRequests, QuickInput} from '../overlays/QuickInput';
+import {NameDialog, QuickOpenDialog, SymbolDialog, VsixDialog} from '../shell/Dialogs';
 
 // ExtensionDetail renders README markdown in a WebView.
 jest.mock('react-native-webview', () => ({WebView: () => null}));
@@ -155,12 +157,23 @@ test.each([
   expect(calls).toEqual(['blur', 'focus']);
 });
 
-test('the fields of overlays the user opens keep the keyboard (R4)', () => {
-  for (const file of ['../overlays/Palette.tsx', '../shell/Dialogs.tsx']) {
-    const source = require('fs').readFileSync(require('path').join(__dirname, file), 'utf8');
-    expect(source).toContain('autoFocus');
-    expect(source).not.toContain('showSoftInputOnFocus');
-  }
+const noop = () => {};
+
+test.each([
+  ['Command Palette', <Palette visible query="" onQuery={noop} onClose={noop} onRun={noop} />],
+  ['Go to File', <QuickOpenDialog visible query="" onQuery={noop} files={[]} onClose={noop} onOpenFile={noop} />],
+  ['Name', <NameDialog kind="file" value="" onValue={noop} onClose={noop} onOk={noop} />],
+  ['VSIX', <VsixDialog visible error="" path="" onPath={noop} onClose={noop} onInstall={noop} />],
+  ['Symbol', <SymbolDialog visible query="" onQuery={noop} hits={[]} onClose={noop} onPick={noop} />],
+])('the %s field the user opens keeps the keyboard (R4)', (_name, element) => {
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  ReactTestRenderer.act(() => {
+    tree = ReactTestRenderer.create(<SafeAreaProvider initialMetrics={METRICS}>{element}</SafeAreaProvider>);
+  });
+  const field = tree.root.findByType(TextInput);
+  expect(field.props.autoFocus).toBe(true);
+  expect(field.props.showSoftInputOnFocus).toBeUndefined();
+  ReactTestRenderer.act(() => tree.unmount());
 });
 
 test('a password input hides the text and OK accepts', async () => {

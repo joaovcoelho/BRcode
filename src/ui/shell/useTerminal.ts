@@ -181,14 +181,14 @@ export function useTerminal({
 
   // Extra-keys strokes while the line-mode input has the focus.
   const onTermKey = ({ key, mods, text }: Stroke) => {
-    if (key === 'Tab' && !mods.length) {
+    if (key === 'Tab' && !mods.length && !text) {
       // ponytail: line-mode input; Tab hands the typed prefix to the shell for completion.
       termBytes(`${termCmd}\t`);
       setTermCmd('');
     } else if ((text || key.length === 1) && !mods.includes('ctrl') && !mods.includes('alt')) {
-      setTermCmd((cmd) => cmd + (mods.includes('shift') ? key.toUpperCase() : key));
+      setTermCmd((cmd) => cmd + (mods.includes('shift') && key.length === 1 ? key.toUpperCase() : key));
     } else {
-      termBytes(terminalKeyBytes(key, mods));
+      termBytes(terminalKeyBytes(key, mods, text));
     }
   };
   const termNativeId = termSessionId && nativeTerminal() ? termSessionId : null;

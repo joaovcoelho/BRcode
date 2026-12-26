@@ -5,6 +5,7 @@
  */
 
 import {Appearance, StyleSheet} from 'react-native';
+import {Commands} from '../../../specs/BRTerminalViewNativeComponent';
 import ReactTestRenderer from 'react-test-renderer';
 
 jest.mock('../../host/pty', () => ({resize: jest.fn(() => Promise.resolve())}));
@@ -117,4 +118,17 @@ test('the renderer setting defaults to native; native skips the JS resize estima
   await onPanelMetrics(bind, 640, 160);
   expect(resize).toHaveBeenCalledWith('s1', 80, 10);
   expect(config).toHaveBeenCalledWith('brcode.terminal.renderer');
+});
+
+test('the focused native terminal receives a bar key as a sendKey command', () => {
+  const sendKey = jest.spyOn(Commands, 'sendKey').mockImplementation(() => {});
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  ReactTestRenderer.act(() => {
+    tree = ReactTestRenderer.create(<TerminalView text="" nativeSessionId="s1" />, {createNodeMock: () => ({})});
+  });
+  tree.root.findByProps({testID: 'term-native'}).props.onFocusChange({nativeEvent: {focused: true}});
+  keyboard.getTarget()!({key: 'ArrowUp', mods: []});
+  expect(sendKey).toHaveBeenCalledWith(expect.anything(), 19, 0);
+  ReactTestRenderer.act(() => tree.unmount());
+  sendKey.mockRestore();
 });
