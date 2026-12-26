@@ -113,3 +113,9 @@ describe('keyboard layout', () => {
     }
   });
 });
+
+test('a list with the same key id twice is invalid', () => {
+  const esc = {id: 'escape', label: 'Esc', kind: 'key', value: 'Escape'};
+  const {error} = validateLayout({...DEFAULT_LAYOUT, row: [...DEFAULT_LAYOUT.row, esc]});
+  expect(error).toBe('Row 1 has the key "escape" twice');
+});

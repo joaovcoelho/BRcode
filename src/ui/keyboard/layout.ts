@@ -141,7 +141,13 @@ function listError(list: unknown, where: string, only?: KeyKind): string | undef
     return `${where} is not a list`;
   }
   // Array.from visits holes, which map and some skip.
-  return Array.from(list, (item, i) => keyError(item, `${where}, key ${i + 1}`, only)).find(Boolean);
+  const error = Array.from(list, (item, i) => keyError(item, `${where}, key ${i + 1}`, only)).find(Boolean);
+  if (error) {
+    return error;
+  }
+  const ids = (list as Key[]).map(k => k.id);
+  const twin = ids.find((id, i) => ids.indexOf(id) !== i);
+  return twin ? `${where} has the key "${twin}" twice` : undefined;
 }
 
 function pagesError(pages: unknown): string | undefined {

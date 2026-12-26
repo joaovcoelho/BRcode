@@ -155,3 +155,14 @@ test('the focused native terminal receives a bar key as a sendKey command', () =
   ReactTestRenderer.act(() => tree.unmount());
   sendKey.mockRestore();
 });
+
+test('in double-tap mode the open gesture opens a hidden keyboard', () => {
+  config.mockReturnValue(undefined);
+  const shown = jest.spyOn(keyboard, 'show').mockImplementation(() => {});
+  const hidden = jest.spyOn(keyboard, 'hide').mockImplementation(() => {});
+  render(<TerminalView text="" nativeSessionId="s1" />).root.findByProps({testID: 'term-native'}).props.onOpenKeyboard();
+  expect(shown).toHaveBeenCalledTimes(1);
+  expect(hidden).not.toHaveBeenCalled();
+  shown.mockRestore();
+  hidden.mockRestore();
+});
