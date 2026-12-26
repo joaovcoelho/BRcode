@@ -20,29 +20,54 @@ function copyDir(from, to) {
   }
 }
 
-// Extra-keys row (U7). Runs in the page (inlined below via toString) and in Jest.
-// Named keys run Monaco commands; one character is typed so auto-closing brackets apply.
+// Extra-keys bar. Runs in the page (inlined below via toString) and in Jest.
+// Named keys run Monaco commands; one character is typed so auto-closing brackets apply. A chord, or a
+// named key without a command, reaches Monaco's keybindings as a synthetic keydown on `target`.
 // Anything else is ignored so new key names stay forward compatible (C-EDITOR).
 // ponytail: Esc closes every transient widget at once, not just the topmost as desktop does.
-function applyKey(editor, key) {
+// shortcut: a synthetic Ctrl+C/X/V keydown cannot use the clipboard; route them to clipboard actions if wanted.
+function applyKey(editor, key, mods, target, isText) {
+  /* global KeyboardEvent */
   var commands = {
     Tab: ['tab'],
     Escape: ['hideSuggestWidget', 'closeParameterHints', 'closeFindWidget', 'removeSecondaryCursors', 'cancelSelection'],
     ArrowLeft: ['cursorLeft'],
     ArrowRight: ['cursorRight'],
     ArrowUp: ['cursorUp'],
-    ArrowDown: ['cursorDown']
+    ArrowDown: ['cursorDown'],
+    Home: ['cursorHome'],
+    End: ['cursorEnd'],
+    PageUp: ['cursorPageUp'],
+    PageDown: ['cursorPageDown'],
+    Delete: ['deleteRight']
   };
-  if (typeof key !== 'string') { return false; }
-  if (Object.prototype.hasOwnProperty.call(commands, key)) {
-    commands[key].forEach(function (id) { editor.trigger('keyboard', id, null); });
-    return true;
+  var codes = {
+    Tab: 9, Enter: 13, Escape: 27, PageUp: 33, PageDown: 34, End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38,
+    ArrowRight: 39, ArrowDown: 40, Insert: 45, Delete: 46, ';': 186, '=': 187, ',': 188, '-': 189, '.': 190,
+    '/': 191, '`': 192, '[': 219, '\\': 220, ']': 221, "'": 222
+  };
+  for (var f = 1; f <= 12; f++) { codes['F' + f] = 111 + f; }
+  if (typeof key !== 'string' || !key) { return false; }
+  var held = Array.isArray(mods) ? mods : [];
+  var has = function (map) { return Object.prototype.hasOwnProperty.call(map, key); };
+  var shift = held.indexOf('shift') >= 0;
+  if (held.indexOf('ctrl') < 0 && held.indexOf('alt') < 0) {
+    if (isText || key.length === 1) {
+      editor.trigger('keyboard', 'type', { text: shift ? key.toUpperCase() : key });
+      return true;
+    }
+    if (!shift && has(commands)) {
+      commands[key].forEach(function (id) { editor.trigger('keyboard', id, null); });
+      return true;
+    }
   }
-  if (key.length === 1) {
-    editor.trigger('keyboard', 'type', { text: key });
-    return true;
-  }
-  return false;
+  var code = /^[a-z0-9]$/i.test(key) ? key.toUpperCase().charCodeAt(0) : has(codes) ? codes[key] : 0;
+  if (!code || !target) { return false; }
+  target.dispatchEvent(new KeyboardEvent('keydown', {
+    key: key, keyCode: code, which: code, bubbles: true, cancelable: true,
+    ctrlKey: held.indexOf('ctrl') >= 0, altKey: held.indexOf('alt') >= 0, shiftKey: shift
+  }));
+  return true;
 }
 
 // Save acknowledgement (#1). Runs in the page (inlined below) and in Jest. The host echoes the
@@ -477,6 +502,7 @@ require(['vs/editor/editor.main'], function () {
   }
   // Hot exit (R2): stream the dirty model's text, debounced, with a versionId that
   // increases on every change for the whole page lifetime (KTD9).
+  var refocusing = false;
   function flushBuffer(g) {
     if (!g.timer) { return; }
     clearTimeout(g.timer);
@@ -541,9 +567,9 @@ require(['vs/editor/editor.main'], function () {
     editor.onDidChangeModelContent(function () { onContentChange(g); });
     editor.onDidFocusEditorText(function () {
       takeFocus(g);
-      post({ type: 'focus', focused: true }, g);
+      if (!refocusing) { post({ type: 'focus', focused: true }, g); }
     });
-    editor.onDidBlurEditorText(function () { post({ type: 'focus', focused: false }, g); });
+    editor.onDidBlurEditorText(function () { if (!refocusing) { post({ type: 'focus', focused: false }, g); } });
     editor.onDidChangeCursorPosition(function (e) {
       post({ type: 'cursor', line: e.position.lineNumber, column: e.position.column }, g);
     });
@@ -916,8 +942,9 @@ require(['vs/editor/editor.main'], function () {
     } else if (msg.type === 'key') {
       // Gboard keeps a composing region on the word at the caret. A model edit inside it leaves
       // Monaco drawing the stale composed word; blur+focus in one task commits it and keeps the IME up.
-      if (document.activeElement === g.input) { g.input.blur(); g.input.focus(); }
-      applyKey(editor, msg.key);
+      // refocusing: that blur is not a focus change, and reporting it would drop the extra-keys bar.
+      if (document.activeElement === g.input) { refocusing = true; g.input.blur(); g.input.focus(); refocusing = false; }
+      applyKey(editor, msg.key, msg.mods, g.input, msg.text);
     } else if (msg.type === 'keyboard') {
       // The textarea keeps the focus; inputmode none stops a scroll or a focus call from raising the IME.
       groups.forEach(function (h) { if (h) { h.input.inputMode = msg.allowed ? '' : 'none'; } });

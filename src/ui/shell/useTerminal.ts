@@ -11,7 +11,8 @@ import { openInBrowser } from '../../host/browserLink';
 import { getWorkspaceIdentity } from '../../host/workspace';
 import { TERM_CHROME_HEIGHT } from '../layout';
 import type { PanelHost, PanelTabId } from '../panelHost';
-import { terminalKeyBytes } from '../ExtraKeys';
+import { releaseArmed, takeModifiers, useKeyboardState, type Stroke } from '../keyboard/controller';
+import { terminalKeyBytes } from '../keyboard/deliver';
 import {
   PROBE_LABEL,
   attachTerm,
@@ -37,11 +38,14 @@ type PanelTerminalProps = Pick<
   | 'termCmd'
   | 'termLog'
   | 'onTermCmd'
-  | 'onTermFocus'
+  | 'onTermKey'
   | 'onRun'
   | 'termPlaceholder'
   | 'termNativeId'
   | 'termCtrlArmed'
+  | 'termAltArmed'
+  | 'termShiftArmed'
+  | 'termLockedMods'
   | 'onTermCtrlUsed'
   | 'termCwd'
   | 'showRestart'
@@ -61,7 +65,7 @@ type Params = {
   setError: (message: string | null) => void;
 };
 
-/** The panel terminal: PTY session, screen text, line-mode input and sticky Ctrl. */
+/** The panel terminal: PTY session, screen text, line-mode input and sticky modifiers. */
 export function useTerminal({
   width,
   panelHeight,
@@ -84,8 +88,7 @@ export function useTerminal({
     feedScreen(termScreen.current, text, onCommandEnd.current, url => void openInBrowser(url).catch(() => {}));
     setTermLog(screenText(termScreen.current));
   }, []);
-  const [termFocused, setTermFocused] = useState(false);
-  const [ctrlArmed, setCtrlArmed] = useState(false);
+  const { modifiers } = useKeyboardState();
   const termBytes = (bytes: string) => {
     const session = term.current.session;
     if (term.current.mode === 'pty' && session) {
@@ -165,36 +168,27 @@ export function useTerminal({
     }
   };
 
-  // Sticky Ctrl: the next letter typed into the terminal input becomes a control byte.
+  // Sticky Ctrl and Alt: the next character typed into the terminal input goes to the shell with them.
   const onTermCmd = (next: string) => {
-    if (ctrlArmed && next.length === termCmd.length + 1 && next.startsWith(termCmd)) {
-      setCtrlArmed(false);
-      termBytes(terminalKeyBytes(next.slice(-1), true));
+    const held = modifiers.ctrl !== 'off' || modifiers.alt !== 'off';
+    if (held && next.length === termCmd.length + 1 && next.startsWith(termCmd)) {
+      const mods = takeModifiers();
+      termBytes(terminalKeyBytes(next.slice(-1), mods));
       return;
     }
     setTermCmd(next);
   };
 
-  const onTermKey = (key: string) => {
-    if (key === 'Ctrl') {
-      setCtrlArmed((on) => !on);
-    } else if (key === 'Tab') {
+  // Extra-keys strokes while the line-mode input has the focus.
+  const onTermKey = ({ key, mods, text }: Stroke) => {
+    if (key === 'Tab' && !mods.length) {
       // ponytail: line-mode input; Tab hands the typed prefix to the shell for completion.
       termBytes(`${termCmd}\t`);
       setTermCmd('');
-    } else if (key.length === 1) {
-      setTermCmd((cmd) => cmd + key);
+    } else if ((text || key.length === 1) && !mods.includes('ctrl') && !mods.includes('alt')) {
+      setTermCmd((cmd) => cmd + (mods.includes('shift') ? key.toUpperCase() : key));
     } else {
-      termBytes(terminalKeyBytes(key));
-    }
-  };
-
-  // Native view: keys go straight to the PTY; sticky Ctrl is applied by the view (ctrlArmed).
-  const onNativeTermKey = (key: string) => {
-    if (key === 'Ctrl') {
-      setCtrlArmed((on) => !on);
-    } else {
-      termBytes(terminalKeyBytes(key));
+      termBytes(terminalKeyBytes(key, mods));
     }
   };
   const termNativeId = termSessionId && nativeTerminal() ? termSessionId : null;
@@ -223,12 +217,16 @@ export function useTerminal({
     termCmd,
     termLog,
     onTermCmd,
-    onTermFocus: setTermFocused,
+    onTermKey,
     onRun: () => void runTerm(),
     termPlaceholder: termMode === 'probe' ? PROBE_LABEL : '',
     termNativeId,
-    termCtrlArmed: ctrlArmed,
-    onTermCtrlUsed: () => setCtrlArmed(false),
+    termCtrlArmed: modifiers.ctrl !== 'off',
+    termAltArmed: modifiers.alt !== 'off',
+    termShiftArmed: modifiers.shift !== 'off',
+    termLockedMods:
+      (modifiers.ctrl === 'locked' ? 1 : 0) | (modifiers.alt === 'locked' ? 2 : 0) | (modifiers.shift === 'locked' ? 4 : 0),
+    onTermCtrlUsed: releaseArmed,
     termCwd: term.current.session?.cwd ?? getWorkspaceIdentity()?.posixRoot ?? '',
     showRestart: termMode === 'exited',
     onRestart: () => void onRestartTerm(),
@@ -239,8 +237,5 @@ export function useTerminal({
     attach,
     resize,
     termNativeId,
-    termFocused,
-    ctrlArmed,
-    onExtraKey: termNativeId ? onNativeTermKey : onTermKey,
   };
 }

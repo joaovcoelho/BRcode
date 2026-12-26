@@ -20,6 +20,7 @@ import {isLightTheme} from '../host/themes';
 import type {WebviewDTO} from '../host/webview';
 import {postMessage} from '../host/webview';
 import {clearFocus, setFocus, show} from './keyboard/controller';
+import {webviewKeyJs} from './keyboard/deliver';
 import {WEBVIEW_FOCUS_JS, parseWebviewFocus} from './monaco/protocol';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
 
@@ -139,7 +140,11 @@ function useWebviewKeyboard(web: React.RefObject<WebRef | null>) {
   const focused = useRef(false);
   const report = (next: boolean) => {
     if (next) {
-      setFocus('webview', () => web.current?.requestFocus?.());
+      setFocus(
+        'webview',
+        () => web.current?.requestFocus?.(),
+        stroke => web.current?.injectJavaScript(webviewKeyJs(stroke)),
+      );
     } else if (focused.current) {
       clearFocus('webview');
     }

@@ -13,10 +13,11 @@ import {
   type NativeSyntheticEvent,
   type ScrollViewInstance,
 } from 'react-native';
-import BRTerminalView from '../../specs/BRTerminalViewNativeComponent';
+import BRTerminalView, {Commands} from '../../specs/BRTerminalViewNativeComponent';
 import {getConfiguration} from '../host/configuration';
 import {isLightTheme} from '../host/themes';
-import {clearFocus, setFocus, show} from './keyboard/controller';
+import {clearFocus, setFocus, show, type Stroke} from './keyboard/controller';
+import {sendNativeKey} from './keyboard/deliver';
 import type {OpenOn} from './monaco/protocol';
 import {useChrome} from './shell/useChrome';
 import {useConfigVersion} from './shell/useConfigVersion';
@@ -40,12 +41,18 @@ export function TerminalView({
   nativeSessionId,
   editable,
   ctrlArmed,
+  altArmed,
+  shiftArmed,
+  lockedMods,
   onCtrlUsed,
 }: {
   text: string;
   nativeSessionId?: string | null;
   editable?: boolean;
   ctrlArmed?: boolean;
+  altArmed?: boolean;
+  shiftArmed?: boolean;
+  lockedMods?: number;
   onCtrlUsed?: () => void;
 }) {
   const {themeId, tokens, z, terminalFontSize} = useChrome();
@@ -53,6 +60,20 @@ export function TerminalView({
   const openOn = useOpenOn();
   const textStyle = useMemo(() => ({color: tokens.terminalFg, fontSize}), [tokens, fontSize]);
   const scroll = useRef<ScrollViewInstance>(null);
+  const native = useRef<React.ElementRef<typeof BRTerminalView>>(null);
+  // The bar's target is registered at focus time; a restarted shell changes the session under it.
+  const session = useRef(nativeSessionId);
+  session.current = nativeSessionId;
+  const sendStroke = (stroke: Stroke) => {
+    if (native.current && session.current) {
+      const id = session.current;
+      sendNativeKey(stroke, {
+        sendKey: (keyCode, mods) => Commands.sendKey(native.current!, keyCode, mods),
+        // Lazy: host/pty loads the native modules.
+        write: bytes => void require('../host/pty').write(id, bytes).catch(() => {}),
+      });
+    }
+  };
   const following = useRef(true);
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const {contentOffset, contentSize, layoutMeasurement} = e.nativeEvent;
@@ -68,15 +89,21 @@ export function TerminalView({
   if (nativeSessionId) {
     return (
       <BRTerminalView
+        ref={native}
         testID="term-native"
         sessionId={nativeSessionId}
         editable={editable !== false}
         ctrlArmed={!!ctrlArmed}
+        altArmed={!!altArmed}
+        shiftArmed={!!shiftArmed}
+        lockedMods={lockedMods ?? 0}
         light={isLightTheme(themeId)}
         openOn={openOn}
         onCtrlUsed={onCtrlUsed}
         onOpenKeyboard={show}
-        onFocusChange={e => (e.nativeEvent.focused ? setFocus('terminal') : clearFocus('terminal'))}
+        onFocusChange={e =>
+          e.nativeEvent.focused ? setFocus('terminal', undefined, sendStroke) : clearFocus('terminal')
+        }
         style={styles.native}
       />
     );

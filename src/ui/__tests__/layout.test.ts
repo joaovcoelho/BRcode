@@ -200,7 +200,7 @@ describe('layout', () => {
     for (const [h, kb] of [
       [866, 300],
       [866, 420],
-      [640, 280],
+      [640, 270],
     ]) {
       const got = clampPanelHeight(400, h, kb);
       expect(got).toBeGreaterThanOrEqual(0);

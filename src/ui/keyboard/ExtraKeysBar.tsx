@@ -1,0 +1,194 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file in the project root for details.
+ */
+
+import React, {useEffect, useRef, useState} from 'react';
+import {ScrollView, StyleSheet, Text, View, type GestureResponderEvent} from 'react-native';
+import {getConfiguration} from '../../host/configuration';
+import {Icon} from '../Icon';
+import {EXTRA_KEYS_HEIGHT} from '../layout';
+import {Pressable} from '../Pressable';
+import {useStyles, type Chrome} from '../shell/useChrome';
+import {useConfigVersion} from '../shell/useConfigVersion';
+import {barVisible, lockModifier, useKeyboardState, type ModifierState} from './controller';
+import {deliver} from './deliver';
+import type {Key, Modifier} from './keys';
+import {validateLayout} from './layout';
+
+const ROW_HEIGHT = EXTRA_KEYS_HEIGHT / 2;
+const DEAD_ZONE = 8;
+const REPEAT_SLOWEST = 200;
+const REPEAT_FASTEST = 40;
+
+/** `openBrace` reads "Key Open brace". Never the glyph: a screen reader skips most symbols. */
+function keyName(id: string): string {
+  const words = id.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/-/g, ' ').toLowerCase();
+  return `Key ${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+}
+
+function useLayout() {
+  useConfigVersion();
+  try {
+    return validateLayout(getConfiguration('brcode.extraKeys.layout')).layout;
+  } catch {
+    return validateLayout(undefined).layout; // no services yet
+  }
+}
+
+/** Drag from the key to send arrows along the dominant axis, faster the farther the finger is. */
+function NavKey({nav}: {nav: Key}) {
+  const styles = useStyles(makeStyles);
+  const drag = useRef<{x: number; y: number; dir?: string; distance: number; timer?: ReturnType<typeof setTimeout>}>({
+    x: 0,
+    y: 0,
+    distance: 0,
+  });
+  const [active, setActive] = useState(false);
+  const stop = () => {
+    clearTimeout(drag.current.timer);
+    drag.current.dir = undefined;
+  };
+  useEffect(() => stop, []);
+  const fire = () => {
+    const {dir, distance} = drag.current;
+    if (dir) {
+      deliver({id: nav.id, label: dir, kind: 'key', value: dir});
+      const interval = Math.max(REPEAT_FASTEST, REPEAT_SLOWEST - (distance - DEAD_ZONE) * 4);
+      drag.current.timer = setTimeout(fire, interval);
+    }
+  };
+  const move = ({nativeEvent}: GestureResponderEvent) => {
+    const dx = nativeEvent.pageX - drag.current.x;
+    const dy = nativeEvent.pageY - drag.current.y;
+    const horizontal = Math.abs(dx) >= Math.abs(dy);
+    drag.current.distance = Math.abs(horizontal ? dx : dy);
+    if (drag.current.distance <= DEAD_ZONE) {
+      stop();
+      return;
+    }
+    const dir = horizontal ? (dx > 0 ? 'ArrowRight' : 'ArrowLeft') : dy > 0 ? 'ArrowDown' : 'ArrowUp';
+    if (dir !== drag.current.dir) {
+      stop();
+      drag.current.dir = dir;
+      fire();
+    }
+  };
+  const end = () => {
+    stop();
+    setActive(false);
+  };
+  return (
+    <View
+      accessible
+      focusable={false}
+      accessibilityRole="button"
+      accessibilityLabel={keyName(nav.id)}
+      accessibilityHint="Drag to move the cursor"
+      style={[styles.nav, active && styles.on]}
+      onStartShouldSetResponder={() => true}
+      onResponderTerminationRequest={() => false}
+      onResponderGrant={({nativeEvent}) => {
+        drag.current.x = nativeEvent.pageX;
+        drag.current.y = nativeEvent.pageY;
+        setActive(true);
+      }}
+      onResponderMove={move}
+      onResponderRelease={end}
+      onResponderTerminate={end}
+    >
+      <Icon name="chevron-up" size={14} />
+      <View style={styles.navMiddle}>
+        <Icon name="chevron-left" size={14} />
+        <Icon name="chevron-right" size={14} />
+      </View>
+      <Icon name="chevron-down" size={14} />
+    </View>
+  );
+}
+
+/** Two rows of keys for the focused surface. No key takes Android focus from it. */
+export function ExtraKeysBar({onMore}: {onMore?: () => void}) {
+  const styles = useStyles(makeStyles);
+  const state = useKeyboardState();
+  const layout = useLayout();
+  const [pageWidth, setPageWidth] = useState(0);
+  if (!barVisible(state)) {
+    return null;
+  }
+  const renderKey = (k: Key) => {
+    const mod: ModifierState | undefined = k.kind === 'modifier' ? state.modifiers[k.value as Modifier] : undefined;
+    const held = mod !== undefined && mod !== 'off';
+    return (
+      <Pressable
+        key={k.id}
+        focusable={false}
+        accessibilityRole="button"
+        accessibilityLabel={held ? `${keyName(k.id)}, ${mod}` : keyName(k.id)}
+        accessibilityState={mod ? {selected: held} : undefined}
+        accessibilityActions={mod ? [{name: 'lock', label: 'Lock'}] : undefined}
+        onAccessibilityAction={
+          mod
+            ? e => {
+                if (e.nativeEvent.actionName === 'lock') {
+                  lockModifier(k.value as Modifier);
+                }
+              }
+            : undefined
+        }
+        onPress={() => (k.kind === 'more' ? onMore?.() : deliver(k))}
+        style={({pressed}) => [styles.key, (pressed || held) && styles.on]}
+      >
+        {k.kind === 'keyboard' ? (
+          <Icon name="keyboard" size={20} />
+        ) : k.kind === 'more' ? (
+          <Icon name="kebab-vertical" size={20} />
+        ) : (
+          <Text style={styles.label} numberOfLines={1}>
+            {k.label}
+          </Text>
+        )}
+        {mod === 'locked' ? <View testID={`locked-${k.id}`} style={styles.underline} /> : null}
+      </Pressable>
+    );
+  };
+  return (
+    <View testID="extra-keys" style={styles.bar}>
+      <View style={styles.row}>{layout.row.map(renderKey)}</View>
+      <View style={styles.row}>
+        <NavKey nav={layout.nav} />
+        <ScrollView
+          horizontal
+          pagingEnabled
+          keyboardShouldPersistTaps="always"
+          showsHorizontalScrollIndicator={false}
+          onLayout={e => setPageWidth(e.nativeEvent.layout.width)}
+        >
+          {layout.pages.map((page, i) => (
+            <View key={i} style={[styles.row, {width: pageWidth}]}>
+              {page.map(renderKey)}
+            </View>
+          ))}
+        </ScrollView>
+      </View>
+    </View>
+  );
+}
+
+const makeStyles = ({tokens, z, tap}: Chrome) =>
+  StyleSheet.create({
+    bar: {
+      height: EXTRA_KEYS_HEIGHT,
+      backgroundColor: tokens.sidebar,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: tokens.outline,
+    },
+    row: {flexDirection: 'row', height: ROW_HEIGHT},
+    key: {flex: 1, height: ROW_HEIGHT, alignItems: 'center', justifyContent: 'center'},
+    nav: {width: tap, height: ROW_HEIGHT, alignItems: 'center', justifyContent: 'center'},
+    navMiddle: {flexDirection: 'row', gap: 10},
+    on: {backgroundColor: tokens.selection},
+    underline: {position: 'absolute', bottom: 4, width: 20, height: 2, backgroundColor: tokens.accent},
+    label: {color: tokens.fgDim, fontSize: z(14), fontFamily: 'monospace'},
+  });

@@ -11,6 +11,7 @@ import type {WebViewMessageEvent} from 'react-native-webview';
 import {getDecorations, getProviders, onDecorationsChanged, onProvidersChanged, requestFeature} from '../host/languageFeatures';
 import {isLightTheme} from '../host/themes';
 import {clearFocus, raise, setFocus, show} from './keyboard/controller';
+import type {Modifier} from './keyboard/keys';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
 import {useOpenOn} from './TerminalView';
 import {acceptBufferVersion, encodeHostMessage, parseWebMessage} from './monaco/protocol';
@@ -55,7 +56,7 @@ export type MonacoHandle = {
   diagnostics: (items: MarkerDTO[]) => void;
   completions: (items: CompletionDTO[], requestId: number) => void;
   breakpoints: (lines: number[]) => void;
-  key: (key: string) => void;
+  key: (key: string, mods?: Modifier[], text?: boolean) => void;
   diff: (original: string, modified: string, language?: string) => void;
   closeDiff: () => void;
   /** All edits in one undoable step, against the current text. */
@@ -132,6 +133,9 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     }
   };
 
+  const sendKey = (key: string, mods?: Modifier[], text?: boolean) =>
+    sendTo({type: 'key', key, ...(mods?.length ? {mods} : {}), ...(text ? {text} : {})});
+
   useImperativeHandle(ref, () => ({
     load: (text: string, language = 'plaintext', buffer?: {uri: string; dirty: boolean}, group?: Group, focus = true) => {
       if (group !== undefined && focus) {
@@ -173,7 +177,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     completions: (items: CompletionDTO[], requestId: number) =>
       send({type: 'completions', items, requestId}),
     breakpoints: (lines: number[]) => sendTo({type: 'breakpoints', lines}),
-    key: (key: string) => sendTo({type: 'key', key}),
+    key: sendKey,
     diff: (original: string, modified: string, language?: string) =>
       send({type: 'diff', original, modified, language}),
     closeDiff: () => send({type: 'diffClose'}),
@@ -287,11 +291,15 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     }
     if (msg.type === 'focus') {
       if (msg.focused) {
-        setFocus('editor', () => {
-          web.current?.requestFocus?.();
-          sendTo({type: 'keyboard', allowed: true});
-          return 'deferred'; // raised on keyboardAllowed: the message is asynchronous
-        });
+        setFocus(
+          'editor',
+          () => {
+            web.current?.requestFocus?.();
+            sendTo({type: 'keyboard', allowed: true});
+            return 'deferred'; // raised on keyboardAllowed: the message is asynchronous
+          },
+          stroke => sendKey(stroke.key, stroke.mods, stroke.text),
+        );
       } else {
         clearFocus('editor');
       }

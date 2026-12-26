@@ -7,6 +7,7 @@ package com.brcode.app
 
 import android.annotation.SuppressLint
 import android.view.GestureDetector
+import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.inputmethod.InputMethodManager
@@ -20,6 +21,7 @@ import com.facebook.react.uimanager.ViewManagerDelegate
 import com.facebook.react.uimanager.events.Event
 import com.facebook.react.viewmanagers.BRTerminalViewManagerDelegate
 import com.facebook.react.viewmanagers.BRTerminalViewManagerInterface
+import com.termux.terminal.KeyHandler
 import com.termux.terminal.TermBridge
 import com.termux.terminal.TerminalSession
 import com.termux.view.TerminalView
@@ -124,6 +126,40 @@ class BRTerminalViewManager :
     client(view).ctrlArmed = value
   }
 
+  override fun setAltArmed(view: TerminalView, value: Boolean) {
+    client(view).altArmed = value
+  }
+
+  override fun setShiftArmed(view: TerminalView, value: Boolean) {
+    client(view).shiftArmed = value
+  }
+
+  override fun setLockedMods(view: TerminalView, value: Int) {
+    client(view).lockedMods = value
+  }
+
+  /** handleKeyCode applies application cursor mode; it has no code for letters, which are typed instead. */
+  override fun sendKey(view: TerminalView, keyCode: Int, mods: Int) {
+    if (view.currentSession == null) {
+      return
+    }
+    val ctrl = mods and MOD_CTRL != 0
+    val alt = mods and MOD_ALT != 0
+    val shift = mods and MOD_SHIFT != 0
+    val keyMod =
+      (if (ctrl) KeyHandler.KEYMOD_CTRL else 0) or
+        (if (alt) KeyHandler.KEYMOD_ALT else 0) or
+        (if (shift) KeyHandler.KEYMOD_SHIFT else 0)
+    if (!view.handleKeyCode(keyCode, keyMod)) {
+      val char =
+        KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD)
+          .get(keyCode, if (shift) KeyEvent.META_SHIFT_ON else 0)
+      if (char != 0) {
+        view.inputCodePoint(char, ctrl, alt)
+      }
+    }
+  }
+
   override fun setOpenOn(view: TerminalView, value: String?) {
     client(view).singleTapOpens = value == "singleTap"
   }
@@ -145,6 +181,9 @@ class BRTerminalViewManager :
   private class Client(private val view: TerminalView) : TerminalViewClient {
     var bridge: TermBridge? = null
     var ctrlArmed = false
+    var altArmed = false
+    var shiftArmed = false
+    var lockedMods = 0
     var light = false
     var singleTapOpens = false
     private var fontDp = DEFAULT_FONT_DP
@@ -191,20 +230,34 @@ class BRTerminalViewManager :
 
     override fun onLongPress(event: MotionEvent) = false
 
-    /** Read once per typed key: an armed Ctrl applies to that key, then JS disarms it. */
+    /** Termux reads these once per typed key; an armed modifier applies to that key, then JS disarms it. */
     override fun readControlKey(): Boolean {
-      if (!ctrlArmed) {
-        return false
-      }
-      ctrlArmed = false
-      UIManagerHelper.getEventDispatcherForReactTag(view.context as ThemedReactContext, view.id)
-        ?.dispatchEvent(CtrlUsedEvent(UIManagerHelper.getSurfaceId(view), view.id))
-      return true
+      val on = ctrlArmed
+      ctrlArmed = keep(on, MOD_CTRL)
+      return on
     }
 
-    override fun readAltKey() = false
+    override fun readAltKey(): Boolean {
+      val on = altArmed
+      altArmed = keep(on, MOD_ALT)
+      return on
+    }
 
-    override fun readShiftKey() = false
+    override fun readShiftKey(): Boolean {
+      val on = shiftArmed
+      shiftArmed = keep(on, MOD_SHIFT)
+      return on
+    }
+
+    /** Whether the modifier stays on after this read: only a locked one does. */
+    private fun keep(on: Boolean, bit: Int): Boolean {
+      val locked = lockedMods and bit != 0
+      if (on && !locked) {
+        UIManagerHelper.getEventDispatcherForReactTag(view.context as ThemedReactContext, view.id)
+          ?.dispatchEvent(CtrlUsedEvent(UIManagerHelper.getSurfaceId(view), view.id))
+      }
+      return on && locked
+    }
 
     override fun readFnKey() = false
 
@@ -270,6 +323,9 @@ class BRTerminalViewManager :
 
   companion object {
     const val NAME = "BRTerminalView"
+    private const val MOD_CTRL = 1
+    private const val MOD_ALT = 2
+    private const val MOD_SHIFT = 4
     private const val DEFAULT_FONT_DP = 13
     private const val MIN_FONT_DP = 8
     private const val MAX_FONT_DP = 28
