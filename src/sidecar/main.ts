@@ -15,6 +15,7 @@
 //   -> {type:'initialized', pid, socket, ms, ...}  vendor host Initialized, config + workspace sent
 //   <- {type:'rpc', id, name, args}  -> {type:'rpcResult'|'rpcError', id, ...}
 //   <- {type:'document', ...} -> {type:'diagnostics'|'output', ...}   see features.ts
+//   -> hostRequest terminal* <- {type:'terminalEvent', kind, ...}   see terminals.ts
 //   -> {type:'webview*', ...} <- rpc resolveWebviewView|postMessageToWebview   see webviews.ts
 //   -> {type:'treeView*', ...} <- rpc treeChildren|treeItemClick|treeSetVisible   see treeViews.ts
 //   -> {type:'log', text} / {type:'activated', id}
@@ -75,6 +76,7 @@ import {workbenchCommands} from './workbenchCommands.js';
 import {applyTerminalEnv, clearTerminalEnv, terminalEnvHandlers} from './terminalEnv.js';
 import {isTreeViewRequest, treeViewHandlers, treeViewRequest} from './treeViews.js';
 import {statusBarHandlers} from './statusBar.js';
+import {createTerminals} from './terminals.js';
 import {isWebviewRequest, webviewHandlers, webviewRequest} from './webviews.js';
 
 export type StartDTO = {
@@ -105,6 +107,7 @@ let host: cp.ChildProcess | undefined;
 let current: StartDTO | undefined;
 let storage: ExtensionStorage | undefined;
 let running: Json[] = [];
+let terminals: ReturnType<typeof createTerminals> | undefined;
 let versionId = 1;
 
 function emit(msg: Json): void {
@@ -177,6 +180,7 @@ function initData(dto: StartDTO, runnable: Json[], workspaceId: string, name: st
 
 function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: string, name: string, state: ExtensionStorage): RPCProtocol {
   const r = new RPCProtocol(protocol);
+  terminals = createTerminals(hostRequest, () => r.getProxy(ExtHostContext.ExtHostTerminalService) as never, log);
   const actor = createActors({log, inventory, onActivated: id => emit({type: 'activated', id}), extra: {
     ...featureHandlers(emit),
     ...editorHandlers(hostRequest, () => r, log),
@@ -185,6 +189,7 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
     ...treeViewHandlers(emit),
     ...statusBarHandlers(emit),
     ...terminalEnvHandlers(),
+    ...terminals.handlers,
     ...urlHandlers(),
     ...searchHandlers(dto.posixRoot, () => r.getProxy(ExtHostContext.ExtHostWorkspace) as never, log, () => state.instantiation.invokeFunction(a => {
       const config = a.get(IConfigurationService);
@@ -467,6 +472,8 @@ function onLine(line: string): void {
     }
   } else if (isEditorMessage(msg.type) && rpc) {
     onEditorMessage(rpc, msg as never);
+  } else if (msg.type === 'terminalEvent' && rpc) {
+    terminals?.onEvent(msg as never);
   } else if (msg.type === 'delta') {
     applyDelta(msg as {disabledExtensionIds?: unknown}).catch(err => log(`delta failed: ${err instanceof Error ? err.message : String(err)}`));
   } else if (msg.type === 'hostResult' || msg.type === 'hostError') {

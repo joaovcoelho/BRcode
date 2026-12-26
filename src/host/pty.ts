@@ -21,6 +21,8 @@ export type PtySpawnDTO = {
   unsetEnv: string[];
   /** Fail the spawn on a missing shell instead of falling back to the system sh. */
   strictShell: boolean;
+  /** Allows a cwd outside the workspace; native resolveCwd still confines it to the app files dir. */
+  anyCwdUnderFiles: boolean;
 };
 
 export type PtyEvent =
@@ -102,7 +104,7 @@ export async function spawn(
     throw new FileError('PERM', 'no workspace');
   }
   const cwd = dto.cwd ?? identity.posixRoot;
-  if (!underPosixRoot(cwd, identity.posixRoot)) {
+  if (!dto.anyCwdUnderFiles && !underPosixRoot(cwd, identity.posixRoot)) {
     throw new FileError('FOREIGN', 'outside posixRoot', cwd);
   }
   const cols = dto.cols ?? 80;

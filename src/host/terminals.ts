@@ -38,8 +38,15 @@ export type TerminalOptions = Partial<PtySpawnDTO> & {
 
 /** `show` and `hide` ask the UI to open the panel on the entry, or to close it. */
 export type TerminalEvent =
-  | {type: 'open' | 'close' | 'active' | 'show' | 'hide' | 'output'; id: number}
+  | {type: 'open' | 'active' | 'show' | 'hide' | 'output' | 'rename'; id: number}
+  | {type: 'close'; id: number; entry: TerminalEntry; reason: number}
   | {type: 'exit'; id: number; code: number};
+
+/** vendor TerminalExitReason. */
+export const EXIT_SHUTDOWN = 1;
+export const EXIT_PROCESS = 2;
+export const EXIT_USER = 3;
+export const EXIT_EXTENSION = 4;
 
 const POLL_MS = 50;
 const IDLE_POLL_MS = 1000;
@@ -79,7 +86,7 @@ export async function create(options: TerminalOptions = {}): Promise<TerminalEnt
     ptyId: session.id,
     pid: session.pid,
     cwd: session.cwd,
-    name: name ?? session.title,
+    name: replaceable && name ? name : uniqueName(name ?? (extHostTerminalId ? session.title : undefined)),
     extHostTerminalId,
     kind: 'pty',
     hidden,
@@ -93,12 +100,23 @@ export async function create(options: TerminalOptions = {}): Promise<TerminalEnt
   return entry;
 }
 
+/** User terminals are "Terminal N", lowest free; a given name gets " (2)" on a clash. */
+function uniqueName(name: string | undefined): string {
+  const taken = new Set(list().map(entry => entry.name));
+  let n = name === undefined ? 1 : 2;
+  let candidate = name ?? 'Terminal 1';
+  while (taken.has(candidate)) {
+    candidate = name === undefined ? `Terminal ${++n}` : `${name} (${n++})`;
+  }
+  return candidate;
+}
+
 /** Kills the Run or Task entry of that name and starts a fresh one. Queued, so two quick runs leave one. */
 export function replace(name: string, options: TerminalOptions = {}): Promise<TerminalEntry> {
   const next = replacing.then(async () => {
     for (const old of list()) {
       if (old.replaceable && old.name === name) {
-        await kill(old.id);
+        await kill(old.id, {activateNeighbour: false});
       }
     }
     return create({...options, name, replaceable: true});
@@ -121,17 +139,34 @@ export async function resize(id: number, cols: number, rows: number): Promise<vo
   }
 }
 
-export async function kill(id: number): Promise<void> {
+export async function kill(id: number, {reason = EXIT_USER, activateNeighbour = true} = {}): Promise<void> {
   const entry = entries.get(id);
   if (!entry) {
     return;
   }
+  if (entry.active && activateNeighbour) {
+    const shown = list().filter(other => !other.hidden);
+    const at = shown.indexOf(entry);
+    const next = shown[at + 1] ?? shown[at - 1];
+    // Before the delete, so the view moves to the neighbour and never goes blank.
+    if (at >= 0 && next) {
+      setActive(next.id);
+    }
+  }
   entries.delete(id);
-  emit({type: 'close', id});
+  emit({type: 'close', id, entry, reason});
   try {
     await ptyKill(entry.ptyId);
   } catch {
     // session already gone
+  }
+}
+
+export function rename(id: number, name: string): void {
+  const entry = entries.get(id);
+  if (entry) {
+    entry.name = name;
+    emit({type: 'rename', id});
   }
 }
 
@@ -382,4 +417,178 @@ export function feedTerm(screen: TermScreen, text: string): void {
     const {openInBrowser} = require('./browserLink') as typeof import('./browserLink');
     openInBrowser(url).catch(() => {});
   });
+}
+
+// ---- Extension terminals (vscode.window.createTerminal) --------------------
+
+type Send = (event: {type: string} & Record<string, unknown>) => void;
+
+let disconnect: (() => void) | undefined;
+let warnedShell = false;
+/** Bumped when the ext host goes away, so a spawn still in flight does not outlive it. */
+let hostGeneration = 0;
+
+/** R8: extension terminals end with their extension host; user terminals stay. */
+export function killExtensionTerminals(): void {
+  hostGeneration++;
+  disconnect?.();
+  for (const entry of list()) {
+    if (entry.extHostTerminalId) {
+      kill(entry.id, {reason: EXIT_SHUTDOWN}).catch(() => {});
+    }
+  }
+}
+
+const describeEntry = ({id, name, pid, cwd, extHostTerminalId, hidden}: TerminalEntry) => ({
+  id, name, pid, cwd, extHostTerminalId, hideFromUser: hidden,
+});
+
+/**
+ * Call on every ext host ready: replays the live entries to the new sidecar, then forwards what the
+ * extension host cannot know by itself. Extension entries are announced by the sidecar when created.
+ */
+export function connectTerminals(send: Send): void {
+  disconnect?.();
+  const out = (body: Record<string, unknown>) => send({type: 'terminalEvent', ...body});
+  const live = list().filter(entry => entry.exitCode === undefined);
+  out({kind: 'replay', terminals: live.map(describeEntry), active: live.find(entry => entry.active)?.id ?? null});
+  disconnect = subscribe(event => {
+    if (event.type === 'close') {
+      if (event.entry.active) {
+        out({kind: 'active', id: null});
+      }
+      // An ended process was already reported closed.
+      if (event.entry.exitCode === undefined) {
+        out({kind: 'closed', id: event.id, reason: event.reason});
+      }
+      return;
+    }
+    const entry = entries.get(event.id);
+    if (!entry) {
+      return;
+    }
+    if (event.type === 'open' && !entry.extHostTerminalId) {
+      out({kind: 'opened', terminal: describeEntry(entry)});
+    } else if (event.type === 'active') {
+      out({kind: 'active', id: entry.exitCode === undefined ? entry.id : null});
+    } else if (event.type === 'rename') {
+      out({kind: 'rename', id: entry.id, name: entry.name});
+    } else if (event.type === 'exit') {
+      if (entry.active) {
+        out({kind: 'active', id: null});
+      }
+      out({kind: 'closed', id: entry.id, exitCode: event.code < 0 ? undefined : event.code, reason: EXIT_PROCESS});
+    }
+  });
+}
+
+const strings = (value: unknown): string[] =>
+  (Array.isArray(value) ? value : typeof value === 'string' ? [value] : []).filter(v => typeof v === 'string');
+
+/** A string path or a file Uri; the native spawn confines it. */
+function cwdPath(cwd: unknown): string | undefined {
+  if (cwd === undefined || cwd === null || cwd === '') {
+    return undefined;
+  }
+  if (typeof cwd === 'string') {
+    return cwd;
+  }
+  const uri = cwd as {scheme?: unknown; path?: unknown};
+  if (uri.scheme !== 'file' || typeof uri.path !== 'string') {
+    throw new Error('the cwd is not a local file');
+  }
+  return uri.path;
+}
+
+/** Full flavor runs a custom shell through bash (brexec and PATH apply); play only runs bundled ones. */
+function shellOptions(shellPath: unknown, args: string[]): Partial<PtySpawnDTO> {
+  if (typeof shellPath !== 'string' || !shellPath) {
+    return {args};
+  }
+  // Lazy: these load native specs that boot-time importers must not need.
+  const {capabilities} = require('./app') as typeof import('./app');
+  if (capabilities().loader) {
+    return {args: ['-c', 'exec "$0" "$@"', shellPath, ...args], strictShell: true};
+  }
+  const app = require('../../specs/NativeBRCoreApp') as typeof import('../../specs/NativeBRCoreApp');
+  const {appRoot, nativeLibDir} = app.default.appDirs();
+  if (shellPath.startsWith(`${appRoot}/bin/`) || shellPath.startsWith(`${nativeLibDir}/`)) {
+    return {shell: shellPath, args, strictShell: true};
+  }
+  if (!warnedShell) {
+    warnedShell = true;
+    console.warn('terminal: this build runs bundled shells only; the custom shellPath is ignored');
+  }
+  return {args};
+}
+
+/**
+ * The sidecar's terminalCreate. A failure is answered, not thrown: the extension host needs an id to
+ * open and close the terminal it already lists.
+ */
+export async function createExtensionTerminal(
+  request: unknown,
+  trusted: boolean,
+): Promise<{id: number; name: string; pid?: number; error?: string}> {
+  const r = (request ?? {}) as Record<string, unknown>;
+  if (typeof r.extHostTerminalId !== 'string' || !r.extHostTerminalId) {
+    throw new Error('terminalCreate: no terminal id');
+  }
+  const name = typeof r.name === 'string' && r.name ? r.name : undefined;
+  const generation = hostGeneration;
+  try {
+    if (!trusted) {
+      throw new Error('the workspace is not trusted');
+    }
+    const env: {[k: string]: string} = {};
+    const unsetEnv: string[] = [];
+    for (const [key, value] of Object.entries((r.env ?? {}) as Record<string, unknown>)) {
+      if (typeof value === 'string') {
+        env[key] = value;
+      } else if (value === null) {
+        unsetEnv.push(key);
+      }
+    }
+    const entry = await create({
+      ...shellOptions(r.shellPath, strings(r.shellArgs)),
+      cwd: cwdPath(r.cwd),
+      anyCwdUnderFiles: true,
+      env,
+      unsetEnv,
+      name,
+      extHostTerminalId: r.extHostTerminalId,
+      hidden: r.hideFromUser === true,
+    });
+    if (generation !== hostGeneration) {
+      await kill(entry.id, {reason: EXIT_SHUTDOWN});
+    }
+    return {id: entry.id, name: entry.name, pid: entry.pid};
+  } catch (err) {
+    const error = err instanceof Error ? err.message : String(err);
+    const {showMessage} = require('./messages') as typeof import('./messages');
+    showMessage({severity: 3, message: `Terminal failed to start: ${error}`}).catch(() => {});
+    return {id: ++lastId, name: name ?? 'bash', error};
+  }
+}
+
+/** The sidecar's calls on an existing terminal. */
+export async function terminalRequest(
+  action: 'write' | 'show' | 'hide' | 'dispose' | 'rename',
+  request: unknown,
+): Promise<void> {
+  const {id, data, name} = (request ?? {}) as Record<string, unknown>;
+  if (typeof id !== 'number') {
+    throw new Error(`terminal ${action}: no id`);
+  }
+  if (action === 'write' && typeof data === 'string') {
+    await write(id, data);
+  } else if (action === 'show') {
+    show(id);
+  } else if (action === 'hide') {
+    hide(id);
+  } else if (action === 'dispose') {
+    await kill(id, {reason: EXIT_EXTENSION});
+  } else if (action === 'rename' && typeof name === 'string') {
+    rename(id, name);
+  }
 }

@@ -136,6 +136,16 @@ describe('G-PTY from UI', () => {
     expect(kill).not.toHaveBeenCalled();
   });
 
+  test('restart keeps the view off the neighbouring terminal', async () => {
+    const other = await create();
+    const bind = createTermBind();
+    await openTerm(bind, SIZE);
+    spawn.mockResolvedValue({id: 'sess-2', title: 'sh', cwd: POSIX});
+    await restartTerm(bind, SIZE);
+    expect(get(other.id)!.active).toBe(false);
+    expect(bind.session?.id).toBe('sess-2');
+  });
+
   test('exit shows restart path; next type spawns again', async () => {
     const bind = createTermBind();
     read.mockResolvedValueOnce({type: 'exit', code: 0});

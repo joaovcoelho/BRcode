@@ -67,7 +67,7 @@ export async function openTerm(
   try {
     // The ended shell this one replaces.
     if (bind.id !== null) {
-      await kill(bind.id);
+      await kill(bind.id, {activateNeighbour: false});
       refreshTerm(bind);
     }
     const entry = await create({
@@ -151,7 +151,7 @@ export async function restartTerm(
   size: {cols: number; rows: number},
 ): Promise<string> {
   if (bind.id !== null) {
-    await kill(bind.id);
+    await kill(bind.id, {activateNeighbour: false});
   }
   refreshTerm(bind);
   bind.mode = 'idle';

@@ -96,7 +96,7 @@ test('opening the panel with no session opens one user terminal', async () => {
   const tree = await render();
   expect(list()).toHaveLength(1);
   expect(list()[0]).toMatchObject({active: true, extHostTerminalId: undefined});
-  expect(find(tree, 'Terminal tab bash').length).toBeGreaterThan(0);
+  expect(find(tree, 'Terminal tab Terminal 1').length).toBeGreaterThan(0);
 });
 
 test('two entries render two tabs; tapping the second sets it active', async () => {

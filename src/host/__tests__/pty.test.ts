@@ -195,6 +195,13 @@ describe('G-PTY', () => {
     expect(pty.kill).toHaveBeenCalledWith('sess-1');
   });
 
+  test('anyCwdUnderFiles passes a cwd outside the workspace to the native check', async () => {
+    pty.spawn.mockResolvedValue({id: 's', pid: 1});
+    pty.waitFor.mockReturnValue(new Promise(() => {}));
+    await spawn({cwd: '/data/user/0/com.brcode.app/other', anyCwdUnderFiles: true});
+    expect(pty.spawn.mock.calls[0][0]).toBe('/data/user/0/com.brcode.app/other');
+  });
+
   test('FOREIGN cwd is rejected', async () => {
     await expect(spawn({cwd: 'file:///etc'})).rejects.toMatchObject({code: 'FOREIGN'});
     expect(pty.spawn).not.toHaveBeenCalled();

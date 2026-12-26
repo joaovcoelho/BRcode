@@ -20,11 +20,40 @@ jest.mock('../workspace', () => ({relativeToWorkspace: () => 'app.js'}));
 
 jest.mock('../../core/workspace', () => ({getPublishedIdentity: () => ({posixRoot: '/w'})}));
 
+jest.mock('../app', () => ({
+  capabilities: jest.fn(() => ({loader: true, abi: 'arm64-v8a'})),
+}));
+
+jest.mock('../../../specs/NativeBRCoreApp', () => ({
+  __esModule: true,
+  default: {appDirs: () => ({appRoot: '/data/files', nativeLibDir: '/data/lib'})},
+}));
+
+jest.mock('../messages', () => ({showMessage: jest.fn(() => Promise.resolve())}));
+
+import {capabilities} from '../app';
 import {openInBrowser} from '../browserLink';
+import {showMessage} from '../messages';
 import {syncPosix} from '../mirror';
 import * as pty from '../pty';
 import {runActive} from '../run';
-import {create, get, hide, kill, list, resize, setVisible, show, subscribe, type TerminalEvent} from '../terminals';
+import {
+  connectTerminals,
+  killExtensionTerminals,
+  create,
+  createExtensionTerminal,
+  get,
+  hide,
+  kill,
+  list,
+  resize,
+  setActive,
+  setVisible,
+  show,
+  subscribe,
+  terminalRequest,
+  type TerminalEvent,
+} from '../terminals';
 
 const spawn = pty.spawn as jest.Mock;
 const read = pty.read as jest.Mock;
@@ -132,4 +161,129 @@ test('an idle terminal off screen is polled less often; output or becoming visib
     setVisible(null);
     jest.useRealTimers();
   }
+});
+
+const request = (over: Record<string, unknown> = {}) => ({extHostTerminalId: 'uuid', ...over});
+
+test('user terminals take the lowest free number; extension names are suffixed on a clash', async () => {
+  const one = await create();
+  const two = await create();
+  await kill(one.id);
+  expect([(await create()).name, two.name]).toEqual(['Terminal 1', 'Terminal 2']);
+  expect((await createExtensionTerminal(request({name: 'dev'}), true)).name).toBe('dev');
+  expect((await createExtensionTerminal(request({name: 'dev'}), true)).name).toBe('dev (2)');
+  expect((await createExtensionTerminal(request(), true)).name).toBe('bash');
+});
+
+test('killing the active entry activates its visible neighbour, unless asked not to', async () => {
+  const a = await create();
+  await create({hidden: true});
+  const b = await create();
+  const c = await create();
+  setActive(a.id);
+  await terminalRequest('dispose', {id: a.id});
+  expect(b.active).toBe(true);
+  await kill(b.id, {activateNeighbour: false});
+  expect(c.active).toBe(false);
+});
+
+test('an extension terminal gets its cwd, env and hidden flag, and show reveals it', async () => {
+  const answer = await createExtensionTerminal(
+    request({cwd: {scheme: 'file', path: '/w/sub'}, env: {A: '1', B: null}, hideFromUser: true}),
+    true,
+  );
+  expect(spawn).toHaveBeenCalledWith({args: [], cwd: '/w/sub', anyCwdUnderFiles: true, env: {A: '1'}, unsetEnv: ['B']});
+  expect(get(answer.id)).toMatchObject({hidden: true, extHostTerminalId: 'uuid', pid: answer.pid});
+  await terminalRequest('show', {id: answer.id});
+  expect(get(answer.id)).toMatchObject({hidden: false, active: true});
+});
+
+test('an untrusted workspace spawns nothing and still gets an id', async () => {
+  const answer = await createExtensionTerminal(request(), false);
+  expect(answer).toMatchObject({id: expect.any(Number), error: 'the workspace is not trusted'});
+  expect(spawn).not.toHaveBeenCalled();
+  expect(list()).toEqual([]);
+  expect(showMessage).toHaveBeenCalledTimes(1);
+});
+
+test('a spawn failure is answered with an id and the error', async () => {
+  spawn.mockRejectedValueOnce(new Error('outside posixRoot'));
+  await expect(createExtensionTerminal(request({cwd: '/etc'}), true)).resolves.toMatchObject({error: 'outside posixRoot'});
+  expect(list()).toEqual([]);
+});
+
+test('full flavor runs a custom shellPath through bash', async () => {
+  await createExtensionTerminal(request({shellPath: '/usr/bin/zsh', shellArgs: ['-l']}), true);
+  expect(spawn.mock.calls[0][0]).toMatchObject({args: ['-c', 'exec "$0" "$@"', '/usr/bin/zsh', '-l'], strictShell: true});
+  expect(spawn.mock.calls[0][0].shell).toBeUndefined();
+});
+
+test('play flavor drops a custom shellPath with one warning and keeps the args', async () => {
+  (capabilities as jest.Mock).mockReturnValue({loader: false, abi: 'arm64-v8a'});
+  const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+  await createExtensionTerminal(request({shellPath: '/sdcard/zsh', shellArgs: '-l'}), true);
+  await createExtensionTerminal(request({shellPath: '/sdcard/zsh'}), true);
+  await createExtensionTerminal(request({shellPath: '/data/files/bin/bash'}), true);
+  expect(spawn.mock.calls[0][0]).toMatchObject({args: ['-l']});
+  expect(spawn.mock.calls[0][0].shell).toBeUndefined();
+  expect(spawn.mock.calls[2][0]).toMatchObject({shell: '/data/files/bin/bash'});
+  expect(warn).toHaveBeenCalledTimes(1);
+  warn.mockRestore();
+});
+
+test('connect replays the live entries, then reports user opens, exits and closes once', async () => {
+  const sent: Record<string, unknown>[] = [];
+  const user = await create();
+  setActive(user.id);
+  connectTerminals(event => sent.push(event));
+  expect(sent).toEqual([
+    {type: 'terminalEvent', kind: 'replay', active: user.id, terminals: [expect.objectContaining({id: user.id, extHostTerminalId: undefined})]},
+  ]);
+  sent.length = 0;
+  const owned = await createExtensionTerminal(request(), true);
+  expect(sent).toEqual([]);
+  const other = await create({hidden: true});
+  expect(sent).toEqual([expect.objectContaining({kind: 'opened'})]);
+  sent.length = 0;
+  output[other.ptyId] = [{type: 'exit', code: 5}];
+  setVisible(other.id);
+  await new Promise<void>(r => setTimeout(r, 120));
+  setVisible(null);
+  await kill(other.id);
+  await terminalRequest('dispose', {id: owned.id});
+  expect(sent).toEqual([
+    {type: 'terminalEvent', kind: 'closed', id: other.id, exitCode: 5, reason: 2},
+    {type: 'terminalEvent', kind: 'closed', id: owned.id, reason: 4},
+  ]);
+  connectTerminals(() => {});
+});
+
+test('a manual restart kills the extension terminal only', async () => {
+  const user = await create();
+  const owned = await createExtensionTerminal(request(), true);
+  killExtensionTerminals();
+  expect(list().map(entry => entry.id)).toEqual([user.id]);
+  expect(nativeKill.mock.calls).toEqual([['p2']]);
+  expect(get(owned.id)).toBeUndefined();
+});
+
+test('after a crash the user terminal is replayed on the next ready, the extension one is gone', async () => {
+  const user = await create();
+  await createExtensionTerminal(request(), true);
+  const sent: Record<string, unknown>[] = [];
+  connectTerminals(event => sent.push(event));
+  sent.length = 0;
+  killExtensionTerminals();
+  // The dead host is told nothing.
+  expect(sent).toEqual([]);
+  connectTerminals(event => sent.push(event));
+  expect(sent).toEqual([expect.objectContaining({kind: 'replay', terminals: [expect.objectContaining({id: user.id})]})]);
+  connectTerminals(() => {});
+});
+
+test('a terminal still spawning when the host goes away is killed', async () => {
+  const pending = createExtensionTerminal(request(), true);
+  killExtensionTerminals();
+  await pending;
+  expect(list()).toEqual([]);
 });
