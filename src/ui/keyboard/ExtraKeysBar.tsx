@@ -37,6 +37,9 @@ export function useLayout() {
   }
 }
 
+const NAV_ICON = 16;
+const ARROW = /^[←↑→↓]$/;
+
 /** Drag from the key to send arrows along the dominant axis, faster the farther the finger is. */
 function NavKey({nav}: {nav: Key}) {
   const styles = useStyles(makeStyles);
@@ -98,12 +101,10 @@ function NavKey({nav}: {nav: Key}) {
       onResponderRelease={end}
       onResponderTerminate={end}
     >
-      <Icon name="chevron-up" size={14} />
-      <View style={styles.navMiddle}>
-        <Icon name="chevron-left" size={14} />
-        <Icon name="chevron-right" size={14} />
-      </View>
-      <Icon name="chevron-down" size={14} />
+      <View style={[styles.navIcon, styles.navUp]}><Icon name="chevron-up" size={NAV_ICON} /></View>
+      <View style={[styles.navIcon, styles.navLeft]}><Icon name="chevron-left" size={NAV_ICON} /></View>
+      <View style={[styles.navIcon, styles.navRight]}><Icon name="chevron-right" size={NAV_ICON} /></View>
+      <View style={[styles.navIcon, styles.navDown]}><Icon name="chevron-down" size={NAV_ICON} /></View>
     </View>
   );
 }
@@ -145,7 +146,7 @@ export function ExtraKeysBar({onMore}: {onMore?: () => void}) {
         ) : k.kind === 'more' ? (
           <Icon name="kebab-vertical" size={20} />
         ) : (
-          <Text style={styles.label} numberOfLines={1}>
+          <Text style={[styles.label, ARROW.test(k.label) && styles.arrow]} numberOfLines={1}>
             {k.label}
           </Text>
         )}
@@ -187,8 +188,13 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     row: {flexDirection: 'row', height: ROW_HEIGHT},
     key: {flex: 1, height: ROW_HEIGHT, alignItems: 'center', justifyContent: 'center'},
     nav: {width: tap, height: ROW_HEIGHT, alignItems: 'center', justifyContent: 'center'},
-    navMiddle: {flexDirection: 'row', gap: 10},
+    navIcon: {position: 'absolute'},
+    navUp: {top: 0, left: (tap - NAV_ICON) / 2},
+    navDown: {bottom: 0, left: (tap - NAV_ICON) / 2},
+    navLeft: {top: (ROW_HEIGHT - NAV_ICON) / 2, left: 2},
+    navRight: {top: (ROW_HEIGHT - NAV_ICON) / 2, right: 2},
     on: {backgroundColor: tokens.selection},
     underline: {position: 'absolute', bottom: 4, width: 20, height: 2, backgroundColor: tokens.accent},
     label: {color: tokens.fgDim, fontSize: z(14), fontFamily: 'monospace'},
+    arrow: {fontSize: z(22)},
   });
