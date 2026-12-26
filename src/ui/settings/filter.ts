@@ -26,13 +26,13 @@ export function filterSettings(model: SettingsModel, query: string): SettingDef[
     text = '';
   }
   text = text
-    .replace(/@(id|ext):(\S*)/gi, (_, kind: string, list: string) => {
+    .replace(/(^|\s)@(id|ext):(\S*)/gi, (_, lead: string, kind: string, list: string) => {
       list.split(',').filter(Boolean).forEach(item => (kind.toLowerCase() === 'id' ? ids : extensions).add(item.toLowerCase()));
-      return '';
+      return lead;
     })
-    .replace(/@modified\b/gi, () => {
+    .replace(/(^|\s)@modified\b/gi, (_, lead: string) => {
       modifiedOnly = true;
-      return '';
+      return lead;
     })
     .trim()
     .toLowerCase();
@@ -67,7 +67,18 @@ export function buildRows(model: SettingsModel, query: string): SettingsRow[] {
     const rows = [...own, ...node.children.flatMap(child => walk(child, depth + 1))];
     return rows.length ? [{kind: 'header', id: node.id, label: node.label, depth}, ...rows] : [];
   };
-  return model.toc.flatMap(node => walk(node, 0));
+  const rows = model.toc.flatMap(node => walk(node, 0));
+  // A registered setting no section claims would otherwise never show, not even by @id.
+  const placed = new Set<string>();
+  const place = (node: TocNode): void => {
+    node.settings.forEach(key => placed.add(key));
+    node.children.forEach(place);
+  };
+  model.toc.forEach(place);
+  const other = [...shown.values()].filter(def => !placed.has(def.key));
+  return other.length
+    ? [...rows, {kind: 'header', id: 'other', label: 'Other', depth: 0}, ...other.map((def): SettingsRow => ({kind: 'setting', section: 'other', def}))]
+    : rows;
 }
 
 /** 1-based line of `key` in settings.json, flat or nested as the app writes it; 0 when unset. */

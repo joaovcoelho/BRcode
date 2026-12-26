@@ -22,7 +22,7 @@ function simpleType(def: SettingDef): string | undefined {
   return types.length === 1 ? types[0] : undefined;
 }
 
-function invalid(def: SettingDef, text: string): string {
+export function invalid(def: SettingDef, text: string): string {
   const type = simpleType(def);
   if (type === 'number' || type === 'integer') {
     const value = Number(text);
@@ -37,7 +37,14 @@ function invalid(def: SettingDef, text: string): string {
     }
     return def.maximum !== undefined && value > def.maximum ? `Value must be less than or equal to ${def.maximum}.` : '';
   }
-  return def.pattern && !new RegExp(def.pattern, 'u').test(text) ? def.patternErrorMessage ?? `Value must match ${def.pattern}.` : '';
+  if (!def.pattern) {
+    return '';
+  }
+  try {
+    return new RegExp(def.pattern, 'u').test(text) ? '' : def.patternErrorMessage ?? `Value must match ${def.pattern}.`;
+  } catch {
+    return `The setting's pattern ${def.pattern} is not valid; the value was not saved.`;
+  }
 }
 
 function TextControl({def, onWrite, value}: Omit<ControlProps, 'onEditJson'> & {value: Json | undefined}) {
