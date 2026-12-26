@@ -411,7 +411,10 @@ async function handleRpc(msg: {id: number; name: string; args?: unknown}): Promi
       let result: unknown = null;
       if (msg.name === 'updateSetting') {
         const {key, value} = msg.args as {key: string; value?: unknown};
-        await configuration.updateValue(key, value, ConfigurationTarget.USER);
+        // brcode.* settings belong to the app's own settings file, not the extension host's.
+        if (!key.startsWith('brcode.')) {
+          await configuration.updateValue(key, value, ConfigurationTarget.USER);
+        }
       } else {
         result = settingsModel(key => configuration.inspect(key).userValue);
       }
