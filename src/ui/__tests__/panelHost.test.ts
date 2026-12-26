@@ -7,8 +7,22 @@
 // The terminal tab strip reads the registry, whose PTY module is native.
 jest.mock('../../host/pty', () => ({}));
 
+// Counts mounts of the terminal view.
+const mockMounted: (string | null | undefined)[] = [];
+jest.mock('../TerminalView', () => ({
+  TerminalView: ({nativeSessionId}: {nativeSessionId?: string | null}) => {
+    require('react').useEffect(() => {
+      mockMounted.push(nativeSessionId);
+    }, []);
+    return null;
+  },
+}));
+
+import {createElement} from 'react';
+import {SafeAreaProvider} from 'react-native-safe-area-context';
+import ReactTestRenderer from 'react-test-renderer';
 import {encodeHostMessage, type MarkerDTO} from '../monaco/protocol';
-import {PANEL_TABS, toggleTerminalPanel} from '../panelHost';
+import {PANEL_TABS, PanelHost, toggleTerminalPanel} from '../panelHost';
 
 const FIXTURE: MarkerDTO = {
   severity: 'error',
@@ -37,4 +51,26 @@ test('Problems tap intent is goto(line) of the same MarkerDTO as diagnostics', (
     items,
   });
   expect({type: 'goto', line: FIXTURE.line}).toEqual({type: 'goto', line: 3});
+});
+
+test('each native session gets its own terminal view', async () => {
+  const metrics = {frame: {x: 0, y: 0, width: 400, height: 800}, insets: {top: 0, left: 0, right: 0, bottom: 0}};
+  const panel = (termNativeId: string) =>
+    createElement(SafeAreaProvider, {initialMetrics: metrics}, createElement(PanelHost, {
+      activeTab: 'terminal',
+      onSelectTab: () => {},
+      onClose: () => {},
+      termCmd: '',
+      termLog: '',
+      onTermCmd: () => {},
+      onRun: () => {},
+      termNativeId,
+    }));
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  await ReactTestRenderer.act(async () => {
+    tree = ReactTestRenderer.create(panel('a'));
+  });
+  await ReactTestRenderer.act(async () => tree.update(panel('b')));
+  expect(mockMounted).toEqual(['a', 'b']);
+  await ReactTestRenderer.act(async () => tree.unmount());
 });

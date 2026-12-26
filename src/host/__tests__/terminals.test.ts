@@ -84,6 +84,9 @@ afterEach(async () => {
   await Promise.all(list().map(entry => kill(entry.id)));
 });
 
+// Lets an exit's debounced mirror sync fire before the environment is torn down.
+afterAll(() => new Promise<void>(r => setTimeout(r, 1100)));
+
 test('a never-attached terminal raises its open-URL request', async () => {
   output.p1 = [{type: 'data', bytes: '\x1b]7777;open;https://x.test/a\x07'}];
   await create({hidden: true});
@@ -218,17 +221,41 @@ test('full flavor runs a custom shellPath through bash', async () => {
   expect(spawn.mock.calls[0][0].shell).toBeUndefined();
 });
 
-test('play flavor drops a custom shellPath with one warning and keeps the args', async () => {
+test('play flavor drops a custom shellPath and its args, with one warning', async () => {
   (capabilities as jest.Mock).mockReturnValue({loader: false, abi: 'arm64-v8a'});
   const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
   await createExtensionTerminal(request({shellPath: '/sdcard/zsh', shellArgs: '-l'}), true);
   await createExtensionTerminal(request({shellPath: '/sdcard/zsh'}), true);
   await createExtensionTerminal(request({shellPath: '/data/files/bin/bash'}), true);
-  expect(spawn.mock.calls[0][0]).toMatchObject({args: ['-l']});
+  expect(spawn.mock.calls[0][0]).toMatchObject({args: []});
   expect(spawn.mock.calls[0][0].shell).toBeUndefined();
   expect(spawn.mock.calls[2][0]).toMatchObject({shell: '/data/files/bin/bash'});
   expect(warn).toHaveBeenCalledTimes(1);
   warn.mockRestore();
+});
+
+test('play flavor does not run a shellPath that leaves the bundled directories with ..', async () => {
+  (capabilities as jest.Mock).mockReturnValue({loader: false, abi: 'arm64-v8a'});
+  const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+  for (const shellPath of ['/data/files/bin/../x/zsh', '/data/lib/../zsh']) {
+    await createExtensionTerminal(request({shellPath, shellArgs: ['a.py']}), true);
+  }
+  for (const [options] of spawn.mock.calls) {
+    expect(options).toMatchObject({args: []});
+    expect(options.shell).toBeUndefined();
+  }
+  expect(spawn).toHaveBeenCalledTimes(2);
+  warn.mockRestore();
+});
+
+test('the 21st open extension terminal is refused, also while the others are still spawning', async () => {
+  await create();
+  const answers = await Promise.all(Array.from({length: 21}, () => createExtensionTerminal(request(), true)));
+  expect(answers.filter(a => a.error)).toEqual([expect.objectContaining({error: '20 extension terminals are already open; close some first'})]);
+  expect(spawn).toHaveBeenCalledTimes(21);
+  expect(showMessage).toHaveBeenCalledTimes(1);
+  await kill(answers[0].id);
+  expect((await createExtensionTerminal(request(), true)).error).toBeUndefined();
 });
 
 test('connect replays the live entries, then reports user opens, exits and closes once', async () => {

@@ -146,6 +146,23 @@ describe('G-PTY from UI', () => {
     expect(bind.session?.id).toBe('sess-2');
   });
 
+  test('selecting an exited tab after a live one attaches the exited session with its exit note', async () => {
+    read.mockResolvedValueOnce({type: 'exit', code: 7});
+    const ended = await create();
+    spawn.mockResolvedValue({id: 'sess-2', title: 'sh', cwd: POSIX});
+    const live = await create();
+    await tick();
+    const bind = createTermBind();
+    attachTerm(bind, live.id);
+    attachTerm(bind, ended.id);
+    expect(bind.session?.id).toBe('sess-1');
+    expect(bind.mode).toBe('exited');
+    expect(screenText(get(ended.id)!.screen)).toContain(formatPtyEvent({type: 'exit', code: 7}).trim());
+    expect(kill).not.toHaveBeenCalled();
+    // Lets the exit's debounced mirror sync fire before the environment is torn down.
+    await new Promise<void>(r => setTimeout(r, 1100));
+  });
+
   test('exit shows restart path; next type spawns again', async () => {
     const bind = createTermBind();
     read.mockResolvedValueOnce({type: 'exit', code: 0});

@@ -192,7 +192,8 @@ describe('G-PTY', () => {
     await Promise.resolve();
     await expect(read(session.id)).resolves.toEqual({type: 'data', bytes: 'bye\n'});
     await expect(read(session.id)).resolves.toEqual({type: 'exit', code: 3});
-    expect(pty.kill).toHaveBeenCalledWith('sess-1');
+    // Kept for replay until the tab is closed.
+    expect(pty.kill).not.toHaveBeenCalled();
   });
 
   test('anyCwdUnderFiles passes a cwd outside the workspace to the native check', async () => {

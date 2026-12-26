@@ -139,8 +139,7 @@ export async function read(sessionId: string): Promise<PtyEvent> {
   const code = exits.get(sessionId);
   if (!bytes && code !== undefined) {
     exits.delete(sessionId);
-    // Frees the native session; the process is already reaped, so nothing is signalled.
-    NativeBRCorePty.kill(sessionId).catch(() => {});
+    // The native session stays, so the tab can still replay its output; closing the tab kills it.
     return {type: 'exit', code};
   }
   return {type: 'data', bytes};

@@ -423,6 +423,9 @@ export function feedTerm(screen: TermScreen, text: string): void {
 
 type Send = (event: {type: string} & Record<string, unknown>) => void;
 
+const MAX_EXTENSION_TERMINALS = 20;
+/** Extension terminals still spawning; they count against the cap before they have an entry. */
+let spawningForExtensions = 0;
 let disconnect: (() => void) | undefined;
 let warnedShell = false;
 /** Bumped when the ext host goes away, so a spawn still in flight does not outlive it. */
@@ -512,14 +515,16 @@ function shellOptions(shellPath: unknown, args: string[]): Partial<PtySpawnDTO> 
   }
   const app = require('../../specs/NativeBRCoreApp') as typeof import('../../specs/NativeBRCoreApp');
   const {appRoot, nativeLibDir} = app.default.appDirs();
-  if (shellPath.startsWith(`${appRoot}/bin/`) || shellPath.startsWith(`${nativeLibDir}/`)) {
+  const bundled = shellPath.startsWith(`${appRoot}/bin/`) || shellPath.startsWith(`${nativeLibDir}/`);
+  if (bundled && !shellPath.split('/').includes('..')) {
     return {shell: shellPath, args, strictShell: true};
   }
   if (!warnedShell) {
     warnedShell = true;
-    console.warn('terminal: this build runs bundled shells only; the custom shellPath is ignored');
+    console.warn('terminal: this build runs bundled shells only; the custom shellPath and shellArgs are ignored');
   }
-  return {args};
+  // Args written for another program must not reach bash.
+  return {args: []};
 }
 
 /**
@@ -540,6 +545,11 @@ export async function createExtensionTerminal(
     if (!trusted) {
       throw new Error('the workspace is not trusted');
     }
+    // Exited tabs keep their session and replay buffer until closed, so they count too.
+    const open = list().filter(entry => entry.extHostTerminalId);
+    if (open.length + spawningForExtensions >= MAX_EXTENSION_TERMINALS) {
+      throw new Error(`${MAX_EXTENSION_TERMINALS} extension terminals are already open; close some first`);
+    }
     const env: {[k: string]: string} = {};
     const unsetEnv: string[] = [];
     for (const [key, value] of Object.entries((r.env ?? {}) as Record<string, unknown>)) {
@@ -549,7 +559,7 @@ export async function createExtensionTerminal(
         unsetEnv.push(key);
       }
     }
-    const entry = await create({
+    const options: TerminalOptions = {
       ...shellOptions(r.shellPath, strings(r.shellArgs)),
       cwd: cwdPath(r.cwd),
       anyCwdUnderFiles: true,
@@ -558,7 +568,9 @@ export async function createExtensionTerminal(
       name,
       extHostTerminalId: r.extHostTerminalId,
       hidden: r.hideFromUser === true,
-    });
+    };
+    spawningForExtensions++;
+    const entry = await create(options).finally(() => spawningForExtensions--);
     if (generation !== hostGeneration) {
       await kill(entry.id, {reason: EXIT_SHUTDOWN});
     }

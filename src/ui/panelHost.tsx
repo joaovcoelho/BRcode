@@ -127,6 +127,8 @@ export function PanelHost(props: {
             </Text>
           ) : null}
           <TerminalView
+            // A new view per session, so none inherits another shell's screen.
+            key={props.termNativeId ?? 'line'}
             text={termLog || termPlaceholder}
             nativeSessionId={props.termNativeId}
             editable={props.open !== false}

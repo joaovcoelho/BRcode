@@ -74,6 +74,8 @@ class NativeBRCorePtyModule(reactContext: ReactApplicationContext) :
     Thread {
       try {
         prepareExecDirs(reactApplicationContext)
+        // pty.cpp only prints a chdir failure, then runs the shell in the app's own directory.
+        require(dir.isDirectory) { "cwd is not a directory: ${dir.path}" }
         val argv = ptyArgv(shell, args.toArrayList().map { it.toString() }, strictShell)
         val pid = IntArray(1)
         val envp = mergeEnv(
