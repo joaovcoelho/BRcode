@@ -84,4 +84,32 @@ describe('keyboard layout', () => {
       expect(got.error).toBeTruthy();
     }
   });
+
+  test('a layout without `more` is valid and gets the default More groups', () => {
+    const old = {...DEFAULT_LAYOUT, more: undefined};
+    const got = validateLayout(old);
+    expect(got.error).toBeUndefined();
+    expect(got.layout.more).toEqual(MORE_GROUPS);
+  });
+
+  test('a custom `more` is kept', () => {
+    const more = [{title: 'Mine', keys: [DEFAULT_LAYOUT.row[1]]}];
+    expect(validateLayout({...DEFAULT_LAYOUT, more}).layout.more).toEqual(more);
+  });
+
+  test('a broken `more` returns the default and an error', () => {
+    const barKey = DEFAULT_LAYOUT.row[0];
+    for (const more of ['x', [null], [{keys: []}], [{title: 'A'}], [{title: 'A', keys: [barKey]}]]) {
+      const got = validateLayout({...DEFAULT_LAYOUT, more});
+      expect(got.layout).toBe(DEFAULT_LAYOUT);
+      expect(got.error).toBeTruthy();
+    }
+  });
+
+  test('the row needs exactly one More key', () => {
+    const more = DEFAULT_LAYOUT.row[5];
+    for (const row of [DEFAULT_LAYOUT.row.slice(0, 5), [...DEFAULT_LAYOUT.row, {...more, id: 'more2'}]]) {
+      expect(validateLayout({...DEFAULT_LAYOUT, row}).error).toBe('Row 1 needs the More key');
+    }
+  });
 });

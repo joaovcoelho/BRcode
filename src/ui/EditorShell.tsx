@@ -91,6 +91,7 @@ import type { MonacoHandle } from './MonacoEditor';
 import { nameOf } from './ScmView';
 import { useBarVisible } from './keyboard/controller';
 import { ExtraKeysBar } from './keyboard/ExtraKeysBar';
+import { CustomizeKeys } from './keyboard/CustomizeKeys';
 import { MoreSheet } from './keyboard/MoreSheet';
 import { HintLayer } from './overlays/HintLayer';
 import { groupUris, isSplit, useEditorTabs, useHotExit, type GroupId, type Tab } from './useEditorTabs';
@@ -271,6 +272,7 @@ export function EditorShell() {
   });
   const {fontSize, bumpFont} = settings;
   const [moreOpen, setMoreOpen] = useState(false);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
   const openLayoutSetting = () => {
     const uri = userSettingsUri();
     if (uri) {
@@ -1291,6 +1293,7 @@ export function EditorShell() {
     openSettings: settings.openSettings,
     openLicenses: settings.openLicenses,
     openStatusItems: () => setStatusItemsOpen(true),
+    openCustomizeKeys: () => setCustomizeOpen(true),
     sidebarOpen,
     fileAction: (kind) => {
       renameTarget.current = null;
@@ -1331,7 +1334,7 @@ export function EditorShell() {
   };
 
   const overlayOpen =
-    paletteOpen || quickOpen || menuOpen || statusItemsOpen || !!nameKind || settings.settingsOpen || settings.licensesOpen || moreOpen || commands.overlayOpen;
+    paletteOpen || quickOpen || menuOpen || statusItemsOpen || !!nameKind || settings.settingsOpen || settings.licensesOpen || moreOpen || customizeOpen || commands.overlayOpen;
   // A Modal consumes its own Back without reaching this handler: the next exit needs a fresh toast.
   useEffect(() => {
     if (overlayOpen) {
@@ -1824,7 +1827,8 @@ export function EditorShell() {
 
       <HoverOverlay {...commands.hoverProps} />
       <HintLayer onCommand={(id, args) => void executeCommand(id, args)} />
-      {moreOpen ? <MoreSheet onClose={() => setMoreOpen(false)} onCustomize={openLayoutSetting} /> : null}
+      {moreOpen ? <MoreSheet onClose={() => setMoreOpen(false)} onCustomize={() => setCustomizeOpen(true)} /> : null}
+      {customizeOpen ? <CustomizeKeys onClose={() => setCustomizeOpen(false)} onOpenSettings={openLayoutSetting} /> : null}
     </View>
   );
 }

@@ -158,3 +158,20 @@ test('a held modifier and a chord key merge their modifiers', () => {
   press('More key Ctrl+C');
   expect(send).toHaveBeenCalledWith({key: 'c', mods: ['shift', 'ctrl']});
 });
+
+test('renders the More groups of the layout', () => {
+  mockLayout = {...DEFAULT_LAYOUT, more: [{title: 'Mine', keys: [{id: 'c', label: 'Stop', kind: 'key', value: 'Ctrl+c'}]}]};
+  open();
+  expect(byLabel('More key F1')).toHaveLength(0);
+  press('More key Stop');
+  expect(send).toHaveBeenCalledWith({key: 'c', mods: ['ctrl']});
+});
+
+test('an invalid layout shows one line that opens Customize, without restoring the keyboard', () => {
+  mockLayout = 'broken';
+  open(true);
+  press('Layout invalid, using default. Customize');
+  act(() => jest.runAllTimers());
+  expect(onCustomize).toHaveBeenCalled();
+  expect(mockNative.showKeyboard).not.toHaveBeenCalled();
+});

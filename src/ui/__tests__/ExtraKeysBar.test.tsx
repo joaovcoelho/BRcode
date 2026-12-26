@@ -181,3 +181,15 @@ test('the bar takes its colours from user settings and falls back on invalid val
   act(() => tree.update(<ExtraKeysBar />));
   expect(bg()).toBe('#0f1f14');
 });
+
+test('a user-made key is announced by its label', () => {
+  const config = require('../../host/configuration').getConfiguration as jest.Mock;
+  const {DEFAULT_LAYOUT} = require('../keyboard/layout');
+  const custom = {id: 'custom-1', label: 'Palette', kind: 'key', value: 'Ctrl+Shift+p'};
+  config.mockImplementation((key: string) =>
+    key === 'brcode.extraKeys.layout' ? {...DEFAULT_LAYOUT, row: [...DEFAULT_LAYOUT.row, custom]} : undefined,
+  );
+  mount();
+  expect(byLabel('Key Palette')).not.toHaveLength(0);
+  config.mockImplementation(() => undefined);
+});
