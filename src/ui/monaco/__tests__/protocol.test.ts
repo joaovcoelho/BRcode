@@ -214,12 +214,28 @@ describe('monaco protocol', () => {
     expect(html.match(/editor\.focus\(\)/g)).toHaveLength(1);
   });
 
+  test('double-tap mode: a tapCount 2 on the text asks to open a hidden keyboard, not a visible one (R3)', () => {
+    const {tapAction, html} = require('../../../../scripts/copy-monaco') as {
+      tapAction: (openOn: string, keyboardOff: boolean, tapCount: number, onText: boolean) => string;
+      html: string;
+    };
+    expect(tapAction('doubleTap', true, 1, true)).toBe('place');
+    expect(tapAction('doubleTap', true, 2, true)).toBe('open');
+    expect(tapAction('doubleTap', true, 2, false)).toBe('place');
+    expect(tapAction('doubleTap', false, 2, true)).toBe('raise');
+    expect(tapAction('singleTap', true, 1, true)).toBe('raise');
+    expect(JSON.parse(encodeHostMessage({type: 'openOn', value: 'singleTap'}))).toEqual({type: 'openOn', value: 'singleTap'});
+    expect(html).toContain("openOn = msg.value;");
+    expect(html).toContain("post({ type: 'openKeyboard' }, g);");
+    expect(parseWebMessage(JSON.stringify({type: 'openKeyboard'}))).toEqual({type: 'openKeyboard'});
+  });
+
   test('keyboard message: the page keeps the focus and switches inputmode; a tap switches it back on', () => {
     expect(JSON.parse(encodeHostMessage({type: 'keyboard', allowed: false}))).toEqual({type: 'keyboard', allowed: false});
     const {html} = require('../../../../scripts/copy-monaco') as {html: string};
     expect(html).toContain("h.input.inputMode = msg.allowed ? '' : 'none';");
     expect(html).toContain("ta.inputMode = ''; ta.blur(); ta.focus();");
-    expect(html).toContain("if (msg.allowed) { g.input.blur(); g.input.focus(); post({ type: 'keyboardAllowed' }, g); }");
+    expect(html).toContain("if (msg.allowed && !msg.passive) { g.input.blur(); g.input.focus(); post({ type: 'keyboardAllowed' }, g); }");
     expect(parseWebMessage(JSON.stringify({type: 'keyboardAllowed'}))).toEqual({type: 'keyboardAllowed'});
     expect(html).not.toContain('document.activeElement.blur()');
   });

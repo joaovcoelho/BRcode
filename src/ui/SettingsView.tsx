@@ -18,6 +18,7 @@ type Control =
   | { kind: 'stepper'; min: number; max: number; step: number }
   | { kind: 'choice'; options: Array<string | number>; fallback?: string | number }
   | { kind: 'switch' }
+  | { kind: 'dropdown'; options: Array<{ value: string; label: string }> }
   | { kind: 'text' };
 
 type SettingRow = { id: string; title: string; control: Control };
@@ -43,6 +44,11 @@ const SETTINGS: SettingRow[] = [
     title: 'Files: Auto Save',
     control: { kind: 'choice', options: ['off', 'afterDelay', 'onFocusChange'] },
   },
+  {
+    id: 'brcode.keyboard.openOn',
+    title: 'Open keyboard with',
+    control: { kind: 'dropdown', options: [{ value: 'doubleTap', label: 'Double tap' }, { value: 'singleTap', label: 'Single tap' }] },
+  },
   { id: 'brcode.openLinks', title: 'BRcode: Open Links', control: { kind: 'choice', options: ['inApp', 'browser'] } },
 ];
 
@@ -65,6 +71,7 @@ function SettingControl(props: { row: SettingRow; onWrite: (value: Json | undefi
   const { tokens } = useChrome();
   const styles = useStyles(makeStyles);
   const value = read(row.id);
+  const [open, setOpen] = useState(false);
   if (control.kind === 'stepper') {
     const current = typeof value === 'number' ? value : control.min;
     const bump = (delta: number) => onWrite(Math.min(control.max, Math.max(control.min, current + delta)));
@@ -106,6 +113,40 @@ function SettingControl(props: { row: SettingRow; onWrite: (value: Json | undefi
             <Text style={[styles.label, current === option && styles.labelOn]}>{option}</Text>
           </Pressable>
         ))}
+      </View>
+    );
+  }
+  if (control.kind === 'dropdown') {
+    // The first option is the contributed default.
+    const current = control.options.find((option) => option.value === value) ?? control.options[0];
+    return (
+      <View style={styles.dropdown}>
+        <Pressable
+          style={styles.btn}
+          onPress={() => setOpen(!open)}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+          accessibilityLabel={`${row.id}: ${current.label}`}
+        >
+          <Text style={styles.label}>{`${current.label} ▾`}</Text>
+        </Pressable>
+        {open
+          ? control.options.map((option) => (
+              <Pressable
+                key={option.value}
+                style={[styles.btn, option === current && styles.btnOn]}
+                onPress={() => {
+                  setOpen(false);
+                  onWrite(option.value);
+                }}
+                accessibilityRole="menuitem"
+                accessibilityState={{ selected: option === current }}
+                accessibilityLabel={option.label}
+              >
+                <Text style={[styles.label, option === current && styles.labelOn]}>{option.label}</Text>
+              </Pressable>
+            ))
+          : null}
       </View>
     );
   }
@@ -242,6 +283,7 @@ const makeStyles = ({ tokens, z, tap }: Chrome) =>
     rowTitle: { color: tokens.fgSoft, fontSize: z(16) },
     rowId: { color: tokens.fgMuted, fontSize: z(12), marginBottom: z(8) },
     controlRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: z(8) },
+    dropdown: { alignSelf: 'flex-start', minWidth: z(180), gap: z(2) },
     btn: {
       minHeight: tap,
       minWidth: z(56),

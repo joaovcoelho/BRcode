@@ -103,6 +103,9 @@ export type DecorationDTO = {
   ranges: {range: RangeDTO; renderOptions?: Record<string, unknown>}[];
 };
 
+/** brcode.keyboard.openOn: the gesture that opens a hidden keyboard (R3). */
+export type OpenOn = 'doubleTap' | 'singleTap';
+
 type HostToWebMessage =
   // `uri` names the buffer for `bufferText`; `dirty` restores a hot-exit buffer as unsaved.
   // `focus: false` loads without taking editor focus (a group filled in the background).
@@ -129,7 +132,9 @@ type HostToWebMessage =
   | {type: 'featureResult'; requestId: number; result: unknown}
   | {type: 'breakpoints'; lines: number[]}
   // false: the soft keyboard was dismissed, keep the focus without it. true: allow it; the page answers `keyboardAllowed`.
-  | {type: 'keyboard'; allowed: boolean}
+  // passive: the keyboard is already up, so no refocus and no answer.
+  | {type: 'keyboard'; allowed: boolean; passive?: boolean}
+  | {type: 'openOn'; value: OpenOn}
   // The editor was resized (keyboard inset, panel clamp): scroll the caret back into view (KTD14).
   | {type: 'revealCaret'}
   // Extra-keys row (U7): a DOM KeyboardEvent.key name ('Tab', 'ArrowLeft', '{'). Unknown names are ignored.
@@ -168,6 +173,8 @@ type WebToHostMessage =
   | {type: 'requestFocus'}
   // The textarea accepts the soft keyboard again: the app can show it.
   | {type: 'keyboardAllowed'}
+  // A double tap with the keyboard hidden.
+  | {type: 'openKeyboard'}
   // Monaco's text input gained or lost focus; the extra-keys row shows only while focused (U7).
   | {type: 'focus'; focused: boolean}
   // Debounced full text of a dirty model; versionId increases on every change (KTD9).
@@ -282,6 +289,9 @@ function parseTyped(parsed: object): WebToHostMessage | {type: 'focusGroup'} | n
   }
   if (msg.type === 'keyboardAllowed') {
     return {type: 'keyboardAllowed'};
+  }
+  if (msg.type === 'openKeyboard') {
+    return {type: 'openKeyboard'};
   }
   if (msg.type === 'focus' && typeof msg.focused === 'boolean') {
     return {type: 'focus', focused: msg.focused};

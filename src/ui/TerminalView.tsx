@@ -14,9 +14,22 @@ import {
   type ScrollViewInstance,
 } from 'react-native';
 import BRTerminalView from '../../specs/BRTerminalViewNativeComponent';
+import {getConfiguration} from '../host/configuration';
 import {isLightTheme} from '../host/themes';
-import {clearFocus, setFocus} from './keyboard/controller';
+import {clearFocus, setFocus, show} from './keyboard/controller';
+import type {OpenOn} from './monaco/protocol';
 import {useChrome} from './shell/useChrome';
+import {useConfigVersion} from './shell/useConfigVersion';
+
+/** brcode.keyboard.openOn, re-read on every setting write. */
+export function useOpenOn(): OpenOn {
+  useConfigVersion();
+  try {
+    return getConfiguration('brcode.keyboard.openOn') === 'singleTap' ? 'singleTap' : 'doubleTap';
+  } catch {
+    return 'doubleTap'; // no services yet
+  }
+}
 
 /**
  * Line mode: rendered terminal text, selectable, follows output unless the user scrolled up (KTD6).
@@ -37,6 +50,7 @@ export function TerminalView({
 }) {
   const {themeId, tokens, z, terminalFontSize} = useChrome();
   const fontSize = z(terminalFontSize);
+  const openOn = useOpenOn();
   const textStyle = useMemo(() => ({color: tokens.terminalFg, fontSize}), [tokens, fontSize]);
   const scroll = useRef<ScrollViewInstance>(null);
   const following = useRef(true);
@@ -59,7 +73,9 @@ export function TerminalView({
         editable={editable !== false}
         ctrlArmed={!!ctrlArmed}
         light={isLightTheme(themeId)}
+        openOn={openOn}
         onCtrlUsed={onCtrlUsed}
+        onOpenKeyboard={show}
         onFocusChange={e => (e.nativeEvent.focused ? setFocus('terminal') : clearFocus('terminal'))}
         style={styles.native}
       />

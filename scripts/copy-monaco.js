@@ -51,6 +51,13 @@ function saveAcked(msg, uri, version) {
   return msg.ok === true && (msg.uri || null) === uri && msg.versionId === version;
 }
 
+// R3: in double-tap mode a hidden keyboard opens on the second tap on the text; one tap only places the caret.
+// 'raise' is the tap-opens behaviour, also kept while the keyboard is up.
+function tapAction(openOn, keyboardOff, tapCount, onText) {
+  if (openOn !== 'doubleTap' || !keyboardOff) { return 'raise'; }
+  return tapCount === 2 && onText ? 'open' : 'place';
+}
+
 // Focus the app did not get from a tap (load, restore, action, goto) must not raise the keyboard (R1).
 // A textarea that already has the focus keeps its state, so a visible keyboard stays.
 function focusQuietly(editor, input, active) {
@@ -544,7 +551,22 @@ require(['vs/editor/editor.main'], function () {
       var visible = editor.getVisibleRanges()[0];
       post({ type: 'selection', selection: toRange(editor.getSelection()), visibleRange: visible ? toRange(visible) : undefined }, g);
     });
-    el.addEventListener('-monaco-gesturetap', function () {
+    // The keyboard stays down until a gesture or the app allows it; a new group follows the first.
+    g.input.inputMode = groups[0] ? groups[0].input.inputMode : 'none';
+    el.addEventListener('-monaco-gesturetap', function (e) {
+      // Content widgets (suggest, hover) sit inside lines-content and keep their own taps.
+      var t = e.initialTarget;
+      var onText = !!(t && t.closest && t.closest('.lines-content') && !t.closest('[widgetid]'));
+      var action = tapAction(openOn, g.input.inputMode === 'none', e.tapCount, onText);
+      if (action !== 'raise') {
+        if (!document.hasFocus()) { post({ type: 'requestFocus' }, g); }
+        if (action === 'open') {
+          // Capture phase: Monaco's own tap handler never runs, so no word is selected.
+          e.stopPropagation();
+          post({ type: 'openKeyboard' }, g);
+        }
+        return;
+      }
       if (document.hasFocus()) {
         setTimeout(raiseKeyboard, 0);
         return;
@@ -738,6 +760,8 @@ require(['vs/editor/editor.main'], function () {
   ${applyKey}
   ${saveAcked}
   ${focusQuietly}
+  ${tapAction}
+  var openOn = window.brcodeOpenOn === 'singleTap' ? 'singleTap' : 'doubleTap';
   function loadInto(g, msg) {
     closeDiff();
     flushBuffer(g);
@@ -898,7 +922,10 @@ require(['vs/editor/editor.main'], function () {
       // The textarea keeps the focus; inputmode none stops a scroll or a focus call from raising the IME.
       groups.forEach(function (h) { if (h) { h.input.inputMode = msg.allowed ? '' : 'none'; } });
       // Refocus so the IME connection sees the new inputmode, then the app shows the keyboard.
-      if (msg.allowed) { g.input.blur(); g.input.focus(); post({ type: 'keyboardAllowed' }, g); }
+      // passive: the keyboard is already up, only the inputmode has to follow.
+      if (msg.allowed && !msg.passive) { g.input.blur(); g.input.focus(); post({ type: 'keyboardAllowed' }, g); }
+    } else if (msg.type === 'openOn') {
+      openOn = msg.value;
     } else if (msg.type === 'diff') {
       openDiff(msg);
     } else if (msg.type === 'diffClose') {
@@ -935,7 +962,7 @@ require(['vs/editor/editor.main'], function () {
 </html>
 `;
 
-module.exports = {html, applyKey, saveAcked, focusQuietly};
+module.exports = {html, applyKey, saveAcked, focusQuietly, tapAction};
 
 if (require.main === module) {
   if (!fs.existsSync(src)) {

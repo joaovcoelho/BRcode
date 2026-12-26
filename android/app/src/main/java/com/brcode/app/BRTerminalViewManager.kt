@@ -5,6 +5,8 @@
  */
 package com.brcode.app
 
+import android.annotation.SuppressLint
+import android.view.GestureDetector
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.inputmethod.InputMethodManager
@@ -39,11 +41,30 @@ class BRTerminalViewManager :
 
   override fun getName() = NAME
 
+  // The listener returns false: Termux still handles every touch, and keeps the click behaviour.
+  @SuppressLint("ClickableViewAccessibility")
   override fun createViewInstance(context: ThemedReactContext): TerminalView {
     val view = TerminalView(context, null)
     val client = Client(view)
     clients[view] = client
     view.setTerminalViewClient(client)
+    // Termux's client has no double-tap callback.
+    val doubleTap =
+      GestureDetector(
+        context,
+        object : GestureDetector.SimpleOnGestureListener() {
+          override fun onDoubleTap(e: MotionEvent): Boolean {
+            if (!client.singleTapOpens) {
+              client.requestKeyboard()
+            }
+            return false
+          }
+        },
+      )
+    view.setOnTouchListener { _, event ->
+      doubleTap.onTouchEvent(event)
+      false
+    }
     view.setTextSize(client.fontPx())
     view.isFocusable = true
     view.isFocusableInTouchMode = true
@@ -103,9 +124,14 @@ class BRTerminalViewManager :
     client(view).ctrlArmed = value
   }
 
+  override fun setOpenOn(view: TerminalView, value: String?) {
+    client(view).singleTapOpens = value == "singleTap"
+  }
+
   override fun getExportedCustomDirectEventTypeConstants(): Map<String, Any> =
     mapOf(
       CtrlUsedEvent.NAME to mapOf("registrationName" to "onCtrlUsed"),
+      OpenKeyboardEvent.NAME to mapOf("registrationName" to "onOpenKeyboard"),
       FocusChangeEvent.NAME to mapOf("registrationName" to "onFocusChange"),
     )
 
@@ -115,11 +141,12 @@ class BRTerminalViewManager :
     super.onDropViewInstance(view)
   }
 
-  /** TerminalViewClient: tap shows the soft keyboard, pinch changes the font size. */
+  /** TerminalViewClient: a tap can ask for the soft keyboard, pinch changes the font size. */
   private class Client(private val view: TerminalView) : TerminalViewClient {
     var bridge: TermBridge? = null
     var ctrlArmed = false
     var light = false
+    var singleTapOpens = false
     private var fontDp = DEFAULT_FONT_DP
 
     fun fontPx(): Int = (fontDp * view.resources.displayMetrics.scaledDensity).toInt()
@@ -134,10 +161,18 @@ class BRTerminalViewManager :
     }
 
     override fun onSingleTapUp(e: MotionEvent) {
+      if (singleTapOpens) {
+        requestKeyboard()
+      }
+    }
+
+    /** JS owns the keyboard: nothing here raises the IME. */
+    fun requestKeyboard() {
       if (!view.isFocusable) {
         return
       }
-      view.context.getSystemService(InputMethodManager::class.java)?.showSoftInput(view, 0)
+      UIManagerHelper.getEventDispatcherForReactTag(view.context as ThemedReactContext, view.id)
+        ?.dispatchEvent(OpenKeyboardEvent(UIManagerHelper.getSurfaceId(view), view.id))
     }
 
     override fun shouldBackButtonBeMappedToEscape() = false
@@ -208,6 +243,17 @@ class BRTerminalViewManager :
 
     companion object {
       const val NAME = "topCtrlUsed"
+    }
+  }
+
+  private class OpenKeyboardEvent(surfaceId: Int, viewId: Int) :
+    Event<OpenKeyboardEvent>(surfaceId, viewId) {
+    override fun getEventName() = NAME
+
+    override fun getEventData(): WritableMap = Arguments.createMap()
+
+    companion object {
+      const val NAME = "topOpenKeyboard"
     }
   }
 

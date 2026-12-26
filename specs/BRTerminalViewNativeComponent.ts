@@ -16,6 +16,10 @@ export interface NativeProps extends ViewProps {
   ctrlArmed?: boolean;
   /** VS Code Light Modern terminal colours instead of Dark Modern. */
   light?: boolean;
+  /** brcode.keyboard.openOn: the tap that asks for the keyboard. */
+  openOn?: CodegenTypes.WithDefault<'doubleTap' | 'singleTap', 'doubleTap'>;
+  /** The openOn gesture happened; the app's keyboard controller opens the keyboard. */
+  onOpenKeyboard?: CodegenTypes.DirectEventHandler<null>;
   /** The armed Ctrl was applied; JS disarms its key. */
   onCtrlUsed?: CodegenTypes.DirectEventHandler<null>;
   /** The view gained or lost Android focus. */

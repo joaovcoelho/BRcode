@@ -10,8 +10,9 @@ import {WebView} from 'react-native-webview';
 import type {WebViewMessageEvent} from 'react-native-webview';
 import {getDecorations, getProviders, onDecorationsChanged, onProvidersChanged, requestFeature} from '../host/languageFeatures';
 import {isLightTheme} from '../host/themes';
-import {clearFocus, raise, setFocus} from './keyboard/controller';
+import {clearFocus, raise, setFocus, show} from './keyboard/controller';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
+import {useOpenOn} from './TerminalView';
 import {acceptBufferVersion, encodeHostMessage, parseWebMessage} from './monaco/protocol';
 import type {
   CodeActionDTO,
@@ -95,6 +96,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
 ) {
   const {themeId} = useChrome();
   const styles = useStyles(makeStyles);
+  const openOn = useOpenOn();
   const monacoTheme = isLightTheme(themeId) ? 'vs' : 'vs-dark';
   const web = useRef<{injectJavaScript: (s: string) => void; requestFocus?: () => void} | null>(
     null,
@@ -208,9 +210,23 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     [monacoTheme],
   );
 
+  // The page reads the first value before it loads; only changes are sent.
+  const sentOpenOn = useRef(openOn);
   useEffect(() => {
-    const sub = Keyboard.addListener('keyboardDidHide', () => send({type: 'keyboard', allowed: false}));
-    return () => sub.remove();
+    if (sentOpenOn.current !== openOn) {
+      sentOpenOn.current = openOn;
+      send({type: 'openOn', value: openOn});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- send only reads refs
+  }, [openOn]);
+
+  useEffect(() => {
+    const subs = [
+      // A keyboard raised elsewhere (terminal, find box) counts as up for the editor's next tap.
+      Keyboard.addListener('keyboardDidShow', () => send({type: 'keyboard', allowed: true, passive: true})),
+      Keyboard.addListener('keyboardDidHide', () => send({type: 'keyboard', allowed: false})),
+    ];
+    return () => subs.forEach(sub => sub.remove());
     // eslint-disable-next-line react-hooks/exhaustive-deps -- send only reads refs
   }, []);
 
@@ -284,6 +300,9 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     if (msg.type === 'keyboardAllowed') {
       raise();
     }
+    if (msg.type === 'openKeyboard') {
+      show();
+    }
     if (msg.type === 'toggleBreakpoint') {
       onToggleBreakpoint?.(msg.line, msg.group);
     }
@@ -307,8 +326,8 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
       hideKeyboardAccessoryView
       keyboardDisplayRequiresUserAction={false}
       textZoom={100}
-      // The page reads it for its first frame; the theme message covers later changes.
-      injectedJavaScriptBeforeContentLoaded={`window.brcodeTheme=${JSON.stringify(monacoTheme)};true;`}
+      // The page reads them for its first frame; messages cover later changes.
+      injectedJavaScriptBeforeContentLoaded={`window.brcodeTheme=${JSON.stringify(monacoTheme)};${openOn === 'singleTap' ? 'window.brcodeOpenOn="singleTap";' : ''}true;`}
       source={{uri: 'file:///android_asset/monaco/index.html'}}
       onMessage={onMessage}
     />
