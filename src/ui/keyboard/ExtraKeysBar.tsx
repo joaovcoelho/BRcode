@@ -28,7 +28,7 @@ function keyName(id: string): string {
   return `Key ${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 }
 
-function useLayout() {
+export function useLayout() {
   useConfigVersion();
   try {
     return validateLayout(getConfiguration('brcode.extraKeys.layout')).layout;

@@ -91,6 +91,7 @@ import type { MonacoHandle } from './MonacoEditor';
 import { nameOf } from './ScmView';
 import { useBarVisible } from './keyboard/controller';
 import { ExtraKeysBar } from './keyboard/ExtraKeysBar';
+import { MoreSheet } from './keyboard/MoreSheet';
 import { groupUris, isSplit, useEditorTabs, useHotExit, type GroupId, type Tab } from './useEditorTabs';
 import { toggleTerminalPanel, type PanelTabId } from './panelHost';
 import { EditorArea } from './shell/EditorArea';
@@ -268,6 +269,15 @@ export function EditorShell() {
     }
   });
   const {fontSize, bumpFont} = settings;
+  const [moreOpen, setMoreOpen] = useState(false);
+  const openLayoutSetting = () => {
+    const uri = userSettingsUri();
+    if (uri) {
+      const lines = (editorTabs().dirty[uri]?.text ?? readUserSettings()).split('\n');
+      // An unset key has no line (0): the file opens at the top.
+      void loadFile({ uri, name: 'settings.json' }, lines.findIndex((l) => l.includes('"brcode.extraKeys.layout"')) + 1);
+    }
+  };
   const [deviceCheckOpen, setDeviceCheckOpen] = useState(false);
   const [launchCardsDone, setLaunchCardsDone] = useState(() => !deviceCheckWillAutoOpen());
   useEffect(() => {
@@ -1320,7 +1330,7 @@ export function EditorShell() {
   };
 
   const overlayOpen =
-    paletteOpen || quickOpen || menuOpen || statusItemsOpen || !!nameKind || settings.settingsOpen || settings.licensesOpen || commands.overlayOpen;
+    paletteOpen || quickOpen || menuOpen || statusItemsOpen || !!nameKind || settings.settingsOpen || settings.licensesOpen || moreOpen || commands.overlayOpen;
   // A Modal consumes its own Back without reaching this handler: the next exit needs a fresh toast.
   useEffect(() => {
     if (overlayOpen) {
@@ -1559,7 +1569,7 @@ export function EditorShell() {
     />
   );
 
-  const keysBar = <ExtraKeysBar key="keys" />;
+  const keysBar = <ExtraKeysBar key="keys" onMore={() => setMoreOpen(true)} />;
   const activityRow = landscape ? null : <Fragment key="activity">{activityPart}</Fragment>;
 
   const mainColumn = (
@@ -1812,6 +1822,7 @@ export function EditorShell() {
       <CodeActionsDialog {...commands.codeActionProps} />
 
       <HoverOverlay {...commands.hoverProps} />
+      {moreOpen ? <MoreSheet onClose={() => setMoreOpen(false)} onCustomize={openLayoutSetting} /> : null}
     </View>
   );
 }
