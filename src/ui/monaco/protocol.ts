@@ -295,6 +295,25 @@ function parseTyped(parsed: object): WebToHostMessage | {type: 'focusGroup'} | n
   return null;
 }
 
+/** Extension webviews: focus and blur of the page, posted by WEBVIEW_FOCUS_JS; never forwarded to the extension. */
+export type WebviewFocusMessage = {brcodeKeyboardFocus: boolean};
+
+// A focusout with a relatedTarget only moves the focus inside the page.
+export const WEBVIEW_FOCUS_JS =
+  "(function(){var post=function(f){window.ReactNativeWebView&&window.ReactNativeWebView.postMessage(JSON.stringify({brcodeKeyboardFocus:f}));};" +
+  "document.addEventListener('focusin',function(){post(true);},true);" +
+  "document.addEventListener('focusout',function(e){if(!e.relatedTarget){post(false);}},true);})();true;";
+
+/** The focus state in a webview message, or null when the message belongs to the extension. */
+export function parseWebviewFocus(raw: string): boolean | null {
+  try {
+    const focused = (JSON.parse(raw) as Partial<WebviewFocusMessage> | null)?.brcodeKeyboardFocus;
+    return typeof focused === 'boolean' ? focused : null;
+  } catch {
+    return null;
+  }
+}
+
 export function encodeHostMessage(msg: HostToWeb): string {
   return JSON.stringify(msg);
 }

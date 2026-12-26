@@ -19,6 +19,8 @@ import {
 import {isLightTheme} from '../host/themes';
 import type {WebviewDTO} from '../host/webview';
 import {postMessage} from '../host/webview';
+import {clearFocus, setFocus} from './keyboard/controller';
+import {WEBVIEW_FOCUS_JS, parseWebviewFocus} from './monaco/protocol';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
 
 const AnyWebView = WebView as unknown as React.ComponentType<Record<string, unknown>>;
@@ -117,7 +119,7 @@ const vscodeApi = (light: boolean) =>
   `document.addEventListener('DOMContentLoaded',function(){var b=document.body;b.classList.add(${JSON.stringify(themeKind(light))});b.dataset.vscodeThemeKind=${JSON.stringify(themeKind(light))};b.dataset.vscodeThemeName=${JSON.stringify(themeName(light))};` +
   `var st=document.createElement('style');st.id='_defaultStyles';st.textContent=${JSON.stringify(DEFAULT_CSS)};document.head.prepend(st);});` +
   '})();true;';
-const VSCODE_API = {dark: vscodeApi(false), light: vscodeApi(true)};
+const VSCODE_API = {dark: vscodeApi(false) + WEBVIEW_FOCUS_JS, light: vscodeApi(true) + WEBVIEW_FOCUS_JS};
 
 export const WEBVIEW_ORIGIN = 'http://localhost';
 
@@ -130,17 +132,57 @@ type Props = {
   dto: WebviewDTO;
 };
 
+type WebRef = {injectJavaScript: (js: string) => void; requestFocus?: () => void};
+
+/** Reports this view's page focus to the keyboard controller. */
+function useWebviewKeyboard(web: React.RefObject<WebRef | null>) {
+  const focused = useRef(false);
+  const report = (next: boolean) => {
+    if (next) {
+      setFocus('webview', () => web.current?.requestFocus?.());
+    } else if (focused.current) {
+      clearFocus('webview');
+    }
+    focused.current = next;
+  };
+  // Another webview's unmount must not clear a surface this one never had.
+  useEffect(
+    () => () => {
+      if (focused.current) {
+        clearFocus('webview');
+      }
+    },
+    [],
+  );
+  /** True when the message was a focus report. */
+  const onFocusMessage = (raw: string) => {
+    const next = parseWebviewFocus(raw);
+    if (next !== null) {
+      report(next);
+    }
+    return next !== null;
+  };
+  return {onFocusMessage, blur: () => report(false)};
+}
+
 export function ExtWebView({dto}: Props) {
   const styles = useStyles(makeStyles);
+  const web = useRef<WebRef | null>(null);
+  const keyboard = useWebviewKeyboard(web);
   return (
     <AnyWebView
+      ref={web}
       testID={`webview-${dto.id}`}
       style={styles.web}
       originWhitelist={['file://*', 'https://localhost*', 'http://localhost*', 'https://127.0.0.1*']}
       mixedContentMode="never"
       allowFileAccess
       source={{html: dto.html, baseUrl: 'file:///android_asset/'}}
+      injectedJavaScriptBeforeContentLoaded={WEBVIEW_FOCUS_JS}
       onMessage={(event: {nativeEvent: {data: string}}) => {
+        if (keyboard.onFocusMessage(event.nativeEvent.data)) {
+          return;
+        }
         try {
           postMessage(dto.id, JSON.parse(event.nativeEvent.data));
         } catch {
@@ -155,7 +197,8 @@ export function ExtHostWebView({handle}: {handle: string}) {
   const styles = useStyles(makeStyles);
   const light = isLightTheme(useChrome().themeId);
   const [dto, setDto] = useState(() => getExtWebview(handle));
-  const ref = useRef<{injectJavaScript: (js: string) => void} | null>(null);
+  const ref = useRef<WebRef | null>(null);
+  const keyboard = useWebviewKeyboard(ref);
 
   const loaded = useRef(false);
   const outbox = useRef<string[]>([]);
@@ -227,6 +270,7 @@ export function ExtHostWebView({handle}: {handle: string}) {
       source={{uri: url}}
       onLoadStart={() => {
         loaded.current = false;
+        keyboard.blur(); // a reloaded page sends no focusout
       }}
       onLoadEnd={() => {
         loaded.current = true;
@@ -241,6 +285,9 @@ export function ExtHostWebView({handle}: {handle: string}) {
       onMessage={(e: {nativeEvent: {data: string; url?: string | null}}) => {
         // A nested frame (any origin) can call ReactNativeWebView.postMessage; only the top page is the webview.
         if (!fromWebviewOrigin(e.nativeEvent.url, handle)) {
+          return;
+        }
+        if (keyboard.onFocusMessage(e.nativeEvent.data)) {
           return;
         }
         let m: unknown = e.nativeEvent.data;

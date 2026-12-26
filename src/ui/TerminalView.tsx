@@ -4,7 +4,7 @@
  * See LICENSE file for details.
  */
 
-import React, {useMemo, useRef} from 'react';
+import React, {useEffect, useMemo, useRef} from 'react';
 import {
   ScrollView,
   StyleSheet,
@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import BRTerminalView from '../../specs/BRTerminalViewNativeComponent';
 import {isLightTheme} from '../host/themes';
+import {clearFocus, setFocus} from './keyboard/controller';
 import {useChrome} from './shell/useChrome';
 
 /**
@@ -43,6 +44,13 @@ export function TerminalView({
     const {contentOffset, contentSize, layoutMeasurement} = e.nativeEvent;
     following.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - 24;
   };
+  // Unmounting and closing the panel send no blur (line mode) or an unheard one (native).
+  useEffect(() => () => clearFocus('terminal'), []);
+  useEffect(() => {
+    if (editable === false) {
+      clearFocus('terminal');
+    }
+  }, [editable]);
   if (nativeSessionId) {
     return (
       <BRTerminalView
@@ -52,6 +60,7 @@ export function TerminalView({
         ctrlArmed={!!ctrlArmed}
         light={isLightTheme(themeId)}
         onCtrlUsed={onCtrlUsed}
+        onFocusChange={e => (e.nativeEvent.focused ? setFocus('terminal') : clearFocus('terminal'))}
         style={styles.native}
       />
     );

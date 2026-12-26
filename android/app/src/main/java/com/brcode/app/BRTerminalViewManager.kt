@@ -49,6 +49,11 @@ class BRTerminalViewManager :
     view.isFocusableInTouchMode = true
     view.keepScreenOn = true
     view.setBackgroundColor(TermBridge.background(false))
+    // React Native wraps this listener, so it stays after its own focus events are attached.
+    view.setOnFocusChangeListener { _, focused ->
+      UIManagerHelper.getEventDispatcherForReactTag(context, view.id)
+        ?.dispatchEvent(FocusChangeEvent(UIManagerHelper.getSurfaceId(view), view.id, focused))
+    }
     return view
   }
 
@@ -99,7 +104,10 @@ class BRTerminalViewManager :
   }
 
   override fun getExportedCustomDirectEventTypeConstants(): Map<String, Any> =
-    mapOf(CtrlUsedEvent.NAME to mapOf("registrationName" to "onCtrlUsed"))
+    mapOf(
+      CtrlUsedEvent.NAME to mapOf("registrationName" to "onCtrlUsed"),
+      FocusChangeEvent.NAME to mapOf("registrationName" to "onFocusChange"),
+    )
 
   override fun onDropViewInstance(view: TerminalView) {
     hideKeyboard(view)
@@ -200,6 +208,17 @@ class BRTerminalViewManager :
 
     companion object {
       const val NAME = "topCtrlUsed"
+    }
+  }
+
+  private class FocusChangeEvent(surfaceId: Int, viewId: Int, private val focused: Boolean) :
+    Event<FocusChangeEvent>(surfaceId, viewId) {
+    override fun getEventName() = NAME
+
+    override fun getEventData(): WritableMap = Arguments.createMap().apply { putBoolean("focused", focused) }
+
+    companion object {
+      const val NAME = "topFocusChange"
     }
   }
 

@@ -10,6 +10,7 @@ import {WebView} from 'react-native-webview';
 import type {WebViewMessageEvent} from 'react-native-webview';
 import {getDecorations, getProviders, onDecorationsChanged, onProvidersChanged, requestFeature} from '../host/languageFeatures';
 import {isLightTheme} from '../host/themes';
+import {clearFocus, setFocus} from './keyboard/controller';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
 import {acceptBufferVersion, encodeHostMessage, parseWebMessage} from './monaco/protocol';
 import type {
@@ -187,6 +188,8 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     }
   }, [ready]);
 
+  useEffect(() => () => clearFocus('editor'), []);
+
   useEffect(
     () => onProvidersChanged(items => send({type: 'providers', items})),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- send only reads refs
@@ -218,6 +221,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     }
     if (msg.type === 'ready') {
       versions.current = {}; // a reloaded page restarts its versionIds
+      clearFocus('editor'); // and lost its focus without a blur
       const pending = queued.current ?? [];
       queued.current = null;
       pending.forEach(inject);
@@ -266,6 +270,11 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
       delete codeActionRequests.current[msg.requestId];
     }
     if (msg.type === 'focus') {
+      if (msg.focused) {
+        setFocus('editor', () => web.current?.requestFocus?.());
+      } else {
+        clearFocus('editor');
+      }
       onFocusChange?.(msg.focused, msg.group);
     }
     if (msg.type === 'toggleBreakpoint') {

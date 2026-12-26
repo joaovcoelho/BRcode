@@ -36,6 +36,7 @@ import { lastTaskError, listTasks, runTask, type TaskDTO } from '../../host/task
 import { getWorkspaceIdentity, toFileUri } from '../../host/workspace';
 import { OPEN_FILE_COMMAND_ID, SHOW_EXTENSION_VIEWS_COMMAND_ID, SHOW_PALETTE_COMMAND_ID } from '../../host/workbench';
 import { confirmCode } from '../ExtensionsView';
+import { contributeToggleCommand, useKeyboardVisibility } from '../keyboard/controller';
 import { finishCodeActions, presentCodeActions } from '../codeActions';
 import type { CodeActionDTO } from '../monaco/protocol';
 import type { ActivityId } from '../layout';
@@ -425,6 +426,7 @@ export function useWorkbenchCommands(ctx: Context) {
       ctx.openLicenses();
     }
   };
+  useKeyboardVisibility();
   dispatchRef.current = dispatchCommand;
   loadFileRef.current = loadFile;
 
@@ -453,6 +455,7 @@ export function useWorkbenchCommands(ctx: Context) {
       setPaletteQuery('');
       setPaletteOpen(true);
     });
+    contributeToggleCommand();
     return () => {
       setSaveBridge(null);
     };

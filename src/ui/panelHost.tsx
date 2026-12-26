@@ -8,6 +8,7 @@ import {ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
 import {Pressable} from './Pressable';
 import type {TestItemDTO} from '../host/testing';
 import {Icon} from './Icon';
+import {clearFocus, setFocus} from './keyboard/controller';
 import {TerminalView} from './TerminalView';
 import type {MarkerDTO} from './monaco/protocol';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
@@ -139,8 +140,14 @@ export function PanelHost(props: {
                   onChangeText={onTermCmd}
                   onSubmitEditing={onRun}
                   submitBehavior="submit"
-                  onFocus={() => props.onTermFocus?.(true)}
-                  onBlur={() => props.onTermFocus?.(false)}
+                  onFocus={() => {
+                    setFocus('terminal');
+                    props.onTermFocus?.(true);
+                  }}
+                  onBlur={() => {
+                    clearFocus('terminal');
+                    props.onTermFocus?.(false);
+                  }}
                   testID="term-input"
                   autoCapitalize="none"
                   autoCorrect={false}

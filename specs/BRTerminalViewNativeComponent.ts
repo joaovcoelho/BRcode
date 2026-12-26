@@ -18,6 +18,8 @@ export interface NativeProps extends ViewProps {
   light?: boolean;
   /** The armed Ctrl was applied; JS disarms its key. */
   onCtrlUsed?: CodegenTypes.DirectEventHandler<null>;
+  /** The view gained or lost Android focus. */
+  onFocusChange?: CodegenTypes.DirectEventHandler<Readonly<{focused: boolean}>>;
 }
 
 export default codegenNativeComponent<NativeProps>('BRTerminalView') as HostComponent<NativeProps>;

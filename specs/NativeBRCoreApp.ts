@@ -36,6 +36,9 @@ export interface Spec extends TurboModule {
   capabilities(): Capabilities;
   // Back with nothing left to close: background the task instead of finishing it.
   moveTaskToBack(): void;
+  /** Shows the soft keyboard for the activity's focused view; does nothing without one. */
+  showKeyboard(): void;
+  hideKeyboard(): void;
   /** Dark navigation bar icons on a light theme; RN's StatusBar sets only the status bar. */
   setLightNavigationBar(light: boolean): void;
   /** kind: longPress | confirm | reject. The system haptic; follows the phone's touch feedback setting. */
