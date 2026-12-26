@@ -9,6 +9,7 @@ import {memoryPosix, registerFiles} from '../../core/files';
 import {registerWorkspace} from '../../core/workspace';
 import {closeFolder, openFolder} from '../workspace';
 import {lastTaskError, listTasks, registerTasks, runTask} from '../tasks';
+import {kill, list} from '../terminals';
 
 jest.mock('../../../specs/NativeBRCoreFS', () => ({
   __esModule: true,
@@ -85,6 +86,8 @@ describe('G-TASK', () => {
   });
 
   afterEach(async () => {
+    // Stops the read pumps.
+    await Promise.all(list().map(entry => kill(entry.id)));
     await closeFolder();
     disposeServices();
   });
@@ -127,9 +130,10 @@ describe('G-TASK', () => {
         tasks: [{label: 'echo', type: 'shell', command: 'echo', args: ['hi']}],
       }),
     );
-    await expect(runTask('workspace:echo')).resolves.toEqual({
-      id: 'sess-task',
-      title: 'echo',
+    await expect(runTask('workspace:echo')).resolves.toMatchObject({
+      id: expect.any(Number),
+      ptyId: 'sess-task',
+      name: 'echo',
       cwd: `file://${POSIX}`,
       pid: 1,
     });

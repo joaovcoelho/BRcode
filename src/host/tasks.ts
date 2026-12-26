@@ -9,7 +9,7 @@ import {FileError, asFileUri, toAbs} from '../core/files';
 import {getPublishedIdentity} from '../core/workspace';
 import {getExtHostStatus, invokeMainThread} from './extHost';
 import {read} from './files';
-import type {TerminalSessionDTO} from './pty';
+import type {TerminalEntry} from './terminals';
 
 export type TaskDTO = {
   id: string;
@@ -40,7 +40,7 @@ export async function listTasks(): Promise<TaskDTO[]> {
   return stored.map(asDto);
 }
 
-export async function runTask(id: string): Promise<TerminalSessionDTO | undefined> {
+export async function runTask(id: string): Promise<TerminalEntry | undefined> {
   if (stored.length === 0) {
     await listTasks();
   }
@@ -57,10 +57,10 @@ export async function runTask(id: string): Promise<TerminalSessionDTO | undefine
     lastError = 'no workspace';
     return undefined;
   }
-  const pty = loadPty();
-  const session = await pty.spawn({cwd: identity.posixRoot});
-  await pty.write(session.id, `${task.cmdline}\n`);
-  return {...session, title: task.label};
+  const terminals = loadTerminals();
+  const terminal = await terminals.replace(task.label, {cwd: identity.posixRoot});
+  await terminals.write(terminal.id, `${task.cmdline}\n`);
+  return terminal;
 }
 
 export function registerTasks(): void {
@@ -184,9 +184,6 @@ function isObj(v: unknown): v is {[key: string]: unknown} {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
-function loadPty(): {
-  spawn(dto?: {cwd?: string}): Promise<TerminalSessionDTO>;
-  write(id: string, bytes: string): Promise<void>;
-} {
-  return require('./pty');
+function loadTerminals(): typeof import('./terminals') {
+  return require('./terminals');
 }

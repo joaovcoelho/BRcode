@@ -1226,7 +1226,7 @@ export function EditorShell() {
       setStatus(runFailureMessage());
       return;
     }
-    terminal.attach(session);
+    terminal.attach(session.id);
     setPanelOpen(true);
     setPanelTab('terminal');
     terminal.resize();

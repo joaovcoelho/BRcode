@@ -1,0 +1,356 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file in the project root for details.
+ */
+
+// Every terminal session, shown or hidden. Each live one is drained by its own read pump, so
+// mirror sync, open-URL requests and the exit code work without a view attached.
+
+import {kill as ptyKill, read, resize as ptyResize, spawn, write as ptyWrite, type PtyEvent, type PtySpawnDTO} from './pty';
+
+export type TerminalEntry = {
+  id: number;
+  /** Native session id, for view, write, read and resize. */
+  ptyId: string;
+  pid: number;
+  cwd: string;
+  name: string;
+  /** Set means an extension owns the terminal. */
+  extHostTerminalId?: string;
+  kind: 'pty' | 'virtual';
+  hidden: boolean;
+  active: boolean;
+  /** Set once the session ended; -1 when reading it failed. */
+  exitCode?: number;
+  /** Run and Tasks entries, which `replace` may kill. */
+  replaceable: boolean;
+  /** Line-mode renderer buffer, capped at SCROLLBACK lines. */
+  screen: TermScreen;
+};
+
+export type TerminalOptions = Partial<PtySpawnDTO> & {
+  name?: string;
+  extHostTerminalId?: string;
+  hidden?: boolean;
+  replaceable?: boolean;
+};
+
+/** `show` and `hide` ask the UI to open the panel on the entry, or to close it. */
+export type TerminalEvent =
+  | {type: 'open' | 'close' | 'active' | 'show' | 'hide' | 'output'; id: number}
+  | {type: 'exit'; id: number; code: number};
+
+const POLL_MS = 50;
+
+const entries = new Map<number, TerminalEntry>();
+const listeners = new Set<(event: TerminalEvent) => void>();
+let lastId = 0;
+let replacing: Promise<unknown> = Promise.resolve();
+
+export function subscribe(listener: (event: TerminalEvent) => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function emit(event: TerminalEvent): void {
+  listeners.forEach(listener => listener(event));
+}
+
+export function get(id: number): TerminalEntry | undefined {
+  return entries.get(id);
+}
+
+export function list(): TerminalEntry[] {
+  return [...entries.values()];
+}
+
+export async function create(options: TerminalOptions = {}): Promise<TerminalEntry> {
+  const {name, extHostTerminalId, hidden = false, replaceable = false, ...dto} = options;
+  const session = await spawn(dto);
+  const entry: TerminalEntry = {
+    id: ++lastId,
+    ptyId: session.id,
+    pid: session.pid,
+    cwd: session.cwd,
+    name: name ?? session.title,
+    extHostTerminalId,
+    kind: 'pty',
+    hidden,
+    active: false,
+    replaceable,
+    screen: createScreen(),
+  };
+  entries.set(entry.id, entry);
+  emit({type: 'open', id: entry.id});
+  pump(entry);
+  return entry;
+}
+
+/** Kills the Run or Task entry of that name and starts a fresh one. Queued, so two quick runs leave one. */
+export function replace(name: string, options: TerminalOptions = {}): Promise<TerminalEntry> {
+  const next = replacing.then(async () => {
+    for (const old of list()) {
+      if (old.replaceable && old.name === name) {
+        await kill(old.id);
+      }
+    }
+    return create({...options, name, replaceable: true});
+  });
+  replacing = next.catch(() => {});
+  return next;
+}
+
+export async function write(id: number, bytes: string): Promise<void> {
+  const entry = entries.get(id);
+  if (entry) {
+    await ptyWrite(entry.ptyId, bytes);
+  }
+}
+
+export async function resize(id: number, cols: number, rows: number): Promise<void> {
+  const entry = entries.get(id);
+  if (entry && entry.exitCode === undefined) {
+    await ptyResize(entry.ptyId, cols, rows);
+  }
+}
+
+export async function kill(id: number): Promise<void> {
+  const entry = entries.get(id);
+  if (!entry) {
+    return;
+  }
+  entries.delete(id);
+  emit({type: 'close', id});
+  try {
+    await ptyKill(entry.ptyId);
+  } catch {
+    // session already gone
+  }
+}
+
+export function setActive(id: number): void {
+  if (!entries.has(id) || entries.get(id)!.active) {
+    return;
+  }
+  entries.forEach(entry => {
+    entry.active = entry.id === id;
+  });
+  emit({type: 'active', id});
+}
+
+export function show(id: number): void {
+  const entry = entries.get(id);
+  if (!entry) {
+    return;
+  }
+  entry.hidden = false;
+  setActive(id);
+  emit({type: 'show', id});
+}
+
+export function hide(id: number): void {
+  if (entries.get(id)?.active) {
+    emit({type: 'hide', id});
+  }
+}
+
+async function pump(entry: TerminalEntry): Promise<void> {
+  while (entries.get(entry.id) === entry) {
+    let event: PtyEvent;
+    try {
+      event = await read(entry.ptyId);
+    } catch (err) {
+      event = {type: 'error', message: err instanceof Error ? err.message : String(err)};
+    }
+    // Killed while the read was in flight.
+    if (entries.get(entry.id) !== entry) {
+      return;
+    }
+    if (event.type === 'data') {
+      if (!event.bytes) {
+        await new Promise<void>(resolve => setTimeout(resolve, POLL_MS));
+        continue;
+      }
+      feedTerm(entry.screen, event.bytes);
+      emit({type: 'output', id: entry.id});
+      continue;
+    }
+    entry.exitCode = event.type === 'exit' ? event.code : -1;
+    feedTerm(entry.screen, formatPtyEvent(event));
+    if (event.type === 'exit') {
+      onCommandEnd();
+    }
+    emit({type: 'exit', id: entry.id, code: entry.exitCode});
+    return;
+  }
+}
+
+export function formatPtyEvent(event: PtyEvent): string {
+  if (event.type === 'data') {
+    return event.bytes;
+  }
+  if (event.type === 'exit') {
+    return `\n[exit ${event.code}]\n`;
+  }
+  return `\n[error ${event.message}]\n`;
+}
+
+// ---- Line-mode renderer (KTD6) --------------------------------------------
+
+export const SCROLLBACK = 5000;
+const COMMAND_END = '633;D';
+/** BRcode-private: `ESC ] 7777 ; open ; <url> BEL`, written by the xdg-open shim (brcode-node-preload.cjs). */
+const OPEN_URL = '7777;open;';
+
+/** Finished lines plus the line under the cursor; `pending` holds an escape split across reads. */
+export type TermScreen = {lines: string[]; cur: string; col: number; pending: string};
+
+export function createScreen(): TermScreen {
+  return {lines: [], cur: '', col: 0, pending: ''};
+}
+
+/**
+ * Appends PTY output. Strips CSI/OSC/other escapes, applies \r, \b, erase-line and clear-screen.
+ * ponytail: no cursor addressing; full-screen apps (vi, top) render as garbage until a real emulator.
+ */
+export function feedScreen(
+  s: TermScreen,
+  chunk: string,
+  onCommandEnd?: () => void,
+  onOpenUrl?: (url: string) => void,
+): void {
+  const text = s.pending + chunk;
+  s.pending = '';
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i];
+    if (ch === '\x1b') {
+      const end = escapeEnd(text, i);
+      if (end < 0) {
+        s.pending = text.slice(i);
+        return;
+      }
+      applyEscape(s, text.slice(i, end), onCommandEnd, onOpenUrl);
+      i = end;
+      continue;
+    }
+    if (ch === '\n') {
+      s.lines.push(s.cur);
+      if (s.lines.length >= SCROLLBACK) {
+        s.lines.splice(0, s.lines.length - SCROLLBACK + 1);
+      }
+      s.cur = '';
+      s.col = 0;
+    } else if (ch === '\r') {
+      s.col = 0;
+    } else if (ch === '\b') {
+      s.col = Math.max(0, s.col - 1);
+    } else if (ch === '\t') {
+      put(s, ' '.repeat(8 - (s.col % 8)));
+    } else if (ch >= ' ' && ch !== '\x7f') {
+      let j = i + 1;
+      while (j < text.length && text[j] >= ' ' && text[j] !== '\x7f') {
+        j++;
+      }
+      put(s, text.slice(i, j));
+      i = j;
+      continue;
+    }
+    i++;
+  }
+}
+
+export function screenText(s: TermScreen): string {
+  return s.lines.length ? `${s.lines.join('\n')}\n${s.cur}` : s.cur;
+}
+
+/** OSC 633;D handler: one syncPosix per burst of commands, 1 s after the last (KTD23). */
+export function commandEndSync(delayMs = 1000): () => void {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  return () => {
+    if (timer) {
+      clearTimeout(timer);
+    }
+    timer = setTimeout(() => {
+      timer = null;
+      // Lazy: './mirror' loads native specs that boot-time importers must not need.
+      const {syncPosix} = require('./mirror') as typeof import('./mirror');
+      syncPosix().catch(() => {});
+    }, delayMs);
+  };
+}
+
+function put(s: TermScreen, run: string): void {
+  s.cur = s.cur.slice(0, s.col).padEnd(s.col, ' ') + run + s.cur.slice(s.col + run.length);
+  s.col += run.length;
+}
+
+/** Index just past the escape starting at i, or -1 when it is cut off by the chunk end. */
+function escapeEnd(text: string, i: number): number {
+  const kind = text[i + 1];
+  if (kind === undefined) {
+    return -1;
+  }
+  if (kind === '[') {
+    for (let j = i + 2; j < text.length; j++) {
+      const c = text.charCodeAt(j);
+      if (c >= 0x40 && c <= 0x7e) {
+        return j + 1;
+      }
+    }
+    return -1;
+  }
+  if (kind === ']') {
+    for (let j = i + 2; j < text.length; j++) {
+      if (text[j] === '\x07') {
+        return j + 1;
+      }
+      if (text[j] === '\x1b' && text[j + 1] === '\\') {
+        return j + 2;
+      }
+    }
+    return -1;
+  }
+  // Charset designators (ESC ( B) take one more byte; everything else is two bytes.
+  if ('()*+'.includes(kind)) {
+    return i + 3 <= text.length ? i + 3 : -1;
+  }
+  return i + 2;
+}
+
+function applyEscape(s: TermScreen, seq: string, onCommandEnd?: () => void, onOpenUrl?: (url: string) => void): void {
+  if (seq[1] === ']') {
+    const body = seq.endsWith('\x07') ? seq.slice(2, -1) : seq.slice(2, -2);
+    if (body === COMMAND_END) {
+      onCommandEnd?.();
+    } else if (body.startsWith(OPEN_URL)) {
+      onOpenUrl?.(body.slice(OPEN_URL.length));
+    }
+    return;
+  }
+  if (seq[1] !== '[') {
+    return;
+  }
+  const final = seq[seq.length - 1];
+  const arg = seq.slice(2, -1);
+  if (final === 'J' && (arg === '2' || arg === '3')) {
+    s.lines = [];
+    s.cur = '';
+    s.col = 0;
+  } else if (final === 'K' && (arg === '' || arg === '0')) {
+    s.cur = s.cur.slice(0, s.col);
+  }
+}
+
+const onCommandEnd = commandEndSync();
+
+/** feedScreen with the marker handlers: command end syncs the mirror, open-URL asks the user. */
+export function feedTerm(screen: TermScreen, text: string): void {
+  feedScreen(screen, text, onCommandEnd, url => {
+    const {openInBrowser} = require('./browserLink') as typeof import('./browserLink');
+    openInBrowser(url).catch(() => {});
+  });
+}

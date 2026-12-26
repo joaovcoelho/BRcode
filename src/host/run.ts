@@ -7,7 +7,7 @@
 import {bindCommand} from '../core/commands';
 import {getPublishedIdentity} from '../core/workspace';
 import {listTasks, runTask} from './tasks';
-import {spawn, write, type TerminalSessionDTO} from './pty';
+import {replace, write, type TerminalEntry} from './terminals';
 
 export const RUN_UNSUPPORTED = 'Run supports .js, .mjs, .cjs, .ts, .mts, .cts, .py and .sh files';
 
@@ -51,7 +51,7 @@ export function runKeepsSidebarOpen(): boolean {
   return false;
 }
 
-export async function runActive(uri?: string): Promise<TerminalSessionDTO | undefined> {
+export async function runActive(uri?: string): Promise<TerminalEntry | undefined> {
   lastError = undefined;
   const identity = getPublishedIdentity();
   if (!identity) {
@@ -71,10 +71,9 @@ export async function runActive(uri?: string): Promise<TerminalSessionDTO | unde
       // Run what SAF holds: pulls an external edit of this one file into POSIX (cheap, one path).
       const {syncFile} = require('./mirror') as typeof import('./mirror');
       await syncFile(rel).catch(() => {});
-      // The panel's attachTerm kills the session this one replaces (a single terminal binding).
-      const session = await spawn({cwd: identity.posixRoot});
-      await write(session.id, `${line}\n`);
-      return {...session, title: 'Run'};
+      const terminal = await replace('Run', {cwd: identity.posixRoot});
+      await write(terminal.id, `${line}\n`);
+      return terminal;
     } catch (err) {
       lastError = err instanceof Error ? err.message : 'run failed';
       return undefined;

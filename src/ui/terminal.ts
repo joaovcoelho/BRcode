@@ -6,16 +6,8 @@
 
 import {getConfiguration} from '../host/configuration';
 import {FileError} from '../host/files';
-import {
-  kill,
-  read,
-  resize,
-  spawn,
-  write,
-  type PtyEvent,
-  type TerminalSessionDTO,
-} from '../host/pty';
-import {syncPosix} from '../host/mirror';
+import {resize, write, type TerminalSessionDTO} from '../host/pty';
+import {create, get, kill, setActive} from '../host/terminals';
 import {getWorkspaceIdentity} from '../host/workspace';
 
 export const PROBE_LABEL =
@@ -27,16 +19,28 @@ const ROW_PX = 16;
 export type TermMode = 'idle' | 'pty' | 'exited' | 'probe';
 
 export type TermBind = {
+  /** Registry id of the attached terminal. */
+  id: number | null;
+  /** Its native session: `session.id` is the entry's ptyId. */
   session: TerminalSessionDTO | null;
   mode: TermMode;
   cols: number;
   rows: number;
 };
 
+export {
+  SCROLLBACK,
+  commandEndSync,
+  createScreen,
+  feedScreen,
+  formatPtyEvent,
+  screenText,
+} from '../host/terminals';
+
 export type ProbeRun = (command: string) => Promise<{stdout: string; stderr?: string}>;
 
 export function createTermBind(): TermBind {
-  return {session: null, mode: 'idle', cols: 0, rows: 0};
+  return {id: null, session: null, mode: 'idle', cols: 0, rows: 0};
 }
 
 export function ptySize(windowWidth: number, panelHeight: number): {cols: number; rows: number} {
@@ -46,20 +50,11 @@ export function ptySize(windowWidth: number, panelHeight: number): {cols: number
   };
 }
 
-export function formatPtyEvent(event: PtyEvent): string {
-  if (event.type === 'data') {
-    return event.bytes;
-  }
-  if (event.type === 'exit') {
-    return `\n[exit ${event.code}]\n`;
-  }
-  return `\n[error ${event.message}]\n`;
-}
-
 export async function openTerm(
   bind: TermBind,
   size: {cols: number; rows: number},
 ): Promise<string> {
+  refreshTerm(bind);
   if (bind.mode === 'pty' && bind.session) {
     return '';
   }
@@ -70,12 +65,17 @@ export async function openTerm(
     return `${PROBE_LABEL}\n`;
   }
   try {
-    bind.session = await spawn({
+    // The ended shell this one replaces.
+    if (bind.id !== null) {
+      await kill(bind.id);
+      refreshTerm(bind);
+    }
+    const entry = await create({
       cwd: identity.posixRoot,
       cols: size.cols,
       rows: size.rows,
     });
-    bind.mode = 'pty';
+    attachTerm(bind, entry.id);
     bind.cols = size.cols;
     bind.rows = size.rows;
     return '';
@@ -92,6 +92,7 @@ export async function submitTerm(
   opts: {size: {cols: number; rows: number}; probe?: ProbeRun},
 ): Promise<string> {
   const text = line.endsWith('\n') ? line : `${line}\n`;
+  refreshTerm(bind);
   if (bind.mode === 'exited' || bind.mode === 'idle') {
     const note = await openTerm(bind, opts.size);
     // openTerm mutates bind.mode; widen past the narrowing above.
@@ -104,59 +105,6 @@ export async function submitTerm(
     return '';
   }
   return runProbe(bind, line, opts.probe);
-}
-
-export async function pumpTerm(bind: TermBind): Promise<PtyEvent | null> {
-  if (bind.mode !== 'pty' || !bind.session) {
-    return null;
-  }
-  const id = bind.session.id;
-  let event: PtyEvent;
-  try {
-    event = await read(id);
-  } catch (err) {
-    event = {type: 'error', message: formatBindError(err)};
-  }
-  // attachTerm swapped in a new session (and killed this one) while the read was in flight.
-  if (bind.session?.id !== id) {
-    return null;
-  }
-  if (event.type === 'exit' || event.type === 'error') {
-    bind.mode = 'exited';
-  }
-  return event;
-}
-
-/** ponytail: poll host read(); native has no event bus yet. */
-export function startPump(bind: TermBind, onEvent: (event: PtyEvent) => void): () => void {
-  let cancelled = false;
-  const loop = async () => {
-    while (!cancelled && bind.mode === 'pty' && bind.session) {
-      const event = await pumpTerm(bind);
-      if (!event) {
-        return;
-      }
-      if (cancelled) {
-        // read() already consumed these bytes (and an exit for good): deliver them, then stop.
-        if (event.type !== 'data' || event.bytes) {
-          onEvent(event);
-        }
-        return;
-      }
-      if (event.type === 'data' && !event.bytes) {
-        await new Promise<void>(resolve => setTimeout(resolve, 50));
-        continue;
-      }
-      onEvent(event);
-      if (event.type === 'exit' || event.type === 'error') {
-        return;
-      }
-    }
-  };
-  void loop();
-  return () => {
-    cancelled = true;
-  };
 }
 
 export async function resizeTerm(
@@ -202,29 +150,40 @@ export async function restartTerm(
   bind: TermBind,
   size: {cols: number; rows: number},
 ): Promise<string> {
-  if (bind.session) {
-    try {
-      await kill(bind.session.id);
-    } catch {
-      // session already gone
-    }
+  if (bind.id !== null) {
+    await kill(bind.id);
   }
-  bind.session = null;
+  refreshTerm(bind);
   bind.mode = 'idle';
-  bind.cols = 0;
-  bind.rows = 0;
   return openTerm(bind, size);
 }
 
-export function attachTerm(bind: TermBind, session: TerminalSessionDTO): void {
-  if (bind.session && bind.session.id !== session.id) {
-    void kill(bind.session.id).catch(() => {});
+/** Points the view at a registry terminal; the one it showed keeps running. */
+export function attachTerm(bind: TermBind, id: number): void {
+  const entry = get(id);
+  if (!entry) {
+    return;
   }
-  bind.session = session;
-  bind.mode = 'pty';
-  // Forces the next onPanelMetrics to size the new session to the panel.
+  bind.id = id;
+  bind.session = {id: entry.ptyId, title: entry.name, cwd: entry.cwd};
+  bind.mode = entry.exitCode === undefined ? 'pty' : 'exited';
+  // Forces the next onPanelMetrics to size the session to the panel.
   bind.cols = 0;
   bind.rows = 0;
+  setActive(id);
+}
+
+/** Brings the bind up to date after its terminal ended or was closed. */
+export function refreshTerm(bind: TermBind): void {
+  if (bind.id === null) {
+    return;
+  }
+  const entry = get(bind.id);
+  if (!entry) {
+    Object.assign(bind, createTermBind());
+  } else if (entry.exitCode !== undefined) {
+    bind.mode = 'exited';
+  }
 }
 
 function formatBindError(err: unknown): string {
@@ -245,150 +204,5 @@ async function runProbe(bind: TermBind, line: string, probe?: ProbeRun): Promise
     return `$ ${line.replace(/\n$/, '')}\n${result.stdout}${extra}\n${PROBE_LABEL}\n`;
   } catch (err) {
     return `$ ${line.replace(/\n$/, '')}\n${formatBindError(err)}\n${PROBE_LABEL}\n`;
-  }
-}
-
-// ---- Line-mode renderer (KTD6) --------------------------------------------
-
-export const SCROLLBACK = 5000;
-const COMMAND_END = '633;D';
-/** BRcode-private: `ESC ] 7777 ; open ; <url> BEL`, written by the xdg-open shim (brcode-node-preload.cjs). */
-const OPEN_URL = '7777;open;';
-
-/** Finished lines plus the line under the cursor; `pending` holds an escape split across reads. */
-export type TermScreen = {lines: string[]; cur: string; col: number; pending: string};
-
-export function createScreen(): TermScreen {
-  return {lines: [], cur: '', col: 0, pending: ''};
-}
-
-/**
- * Appends PTY output. Strips CSI/OSC/other escapes, applies \r, \b, erase-line and clear-screen.
- * ponytail: no cursor addressing; full-screen apps (vi, top) render as garbage until a real emulator.
- */
-export function feedScreen(
-  s: TermScreen,
-  chunk: string,
-  onCommandEnd?: () => void,
-  onOpenUrl?: (url: string) => void,
-): void {
-  const text = s.pending + chunk;
-  s.pending = '';
-  let i = 0;
-  while (i < text.length) {
-    const ch = text[i];
-    if (ch === '\x1b') {
-      const end = escapeEnd(text, i);
-      if (end < 0) {
-        s.pending = text.slice(i);
-        return;
-      }
-      applyEscape(s, text.slice(i, end), onCommandEnd, onOpenUrl);
-      i = end;
-      continue;
-    }
-    if (ch === '\n') {
-      s.lines.push(s.cur);
-      if (s.lines.length >= SCROLLBACK) {
-        s.lines.splice(0, s.lines.length - SCROLLBACK + 1);
-      }
-      s.cur = '';
-      s.col = 0;
-    } else if (ch === '\r') {
-      s.col = 0;
-    } else if (ch === '\b') {
-      s.col = Math.max(0, s.col - 1);
-    } else if (ch === '\t') {
-      put(s, ' '.repeat(8 - (s.col % 8)));
-    } else if (ch >= ' ' && ch !== '\x7f') {
-      let j = i + 1;
-      while (j < text.length && text[j] >= ' ' && text[j] !== '\x7f') {
-        j++;
-      }
-      put(s, text.slice(i, j));
-      i = j;
-      continue;
-    }
-    i++;
-  }
-}
-
-export function screenText(s: TermScreen): string {
-  return s.lines.length ? `${s.lines.join('\n')}\n${s.cur}` : s.cur;
-}
-
-/** OSC 633;D handler: one syncPosix per burst of commands, 1 s after the last (KTD23). */
-export function commandEndSync(delayMs = 1000): () => void {
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  return () => {
-    if (timer) {
-      clearTimeout(timer);
-    }
-    timer = setTimeout(() => {
-      timer = null;
-      syncPosix().catch(() => {});
-    }, delayMs);
-  };
-}
-
-function put(s: TermScreen, run: string): void {
-  s.cur = s.cur.slice(0, s.col).padEnd(s.col, ' ') + run + s.cur.slice(s.col + run.length);
-  s.col += run.length;
-}
-
-/** Index just past the escape starting at i, or -1 when it is cut off by the chunk end. */
-function escapeEnd(text: string, i: number): number {
-  const kind = text[i + 1];
-  if (kind === undefined) {
-    return -1;
-  }
-  if (kind === '[') {
-    for (let j = i + 2; j < text.length; j++) {
-      const c = text.charCodeAt(j);
-      if (c >= 0x40 && c <= 0x7e) {
-        return j + 1;
-      }
-    }
-    return -1;
-  }
-  if (kind === ']') {
-    for (let j = i + 2; j < text.length; j++) {
-      if (text[j] === '\x07') {
-        return j + 1;
-      }
-      if (text[j] === '\x1b' && text[j + 1] === '\\') {
-        return j + 2;
-      }
-    }
-    return -1;
-  }
-  // Charset designators (ESC ( B) take one more byte; everything else is two bytes.
-  if ('()*+'.includes(kind)) {
-    return i + 3 <= text.length ? i + 3 : -1;
-  }
-  return i + 2;
-}
-
-function applyEscape(s: TermScreen, seq: string, onCommandEnd?: () => void, onOpenUrl?: (url: string) => void): void {
-  if (seq[1] === ']') {
-    const body = seq.endsWith('\x07') ? seq.slice(2, -1) : seq.slice(2, -2);
-    if (body === COMMAND_END) {
-      onCommandEnd?.();
-    } else if (body.startsWith(OPEN_URL)) {
-      onOpenUrl?.(body.slice(OPEN_URL.length));
-    }
-    return;
-  }
-  if (seq[1] !== '[') {
-    return;
-  }
-  const final = seq[seq.length - 1];
-  const arg = seq.slice(2, -1);
-  if (final === 'J' && (arg === '2' || arg === '3')) {
-    s.lines = [];
-    s.cur = '';
-    s.col = 0;
-  } else if (final === 'K' && (arg === '' || arg === '0')) {
-    s.cur = s.cur.slice(0, s.col);
   }
 }
