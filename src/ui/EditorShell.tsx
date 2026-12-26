@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   BackHandler,
@@ -21,7 +21,7 @@ import type { FileEntry } from '../services/vscode-types';
 import { EDITOR_MENU_COMMANDS, executeCommand, listCommands } from '../host/commands';
 import { SHOW_PALETTE_COMMAND_ID } from '../host/workbench';
 import { list, mkdir, read, resolveOpenUri, type FileEntryDTO } from '../host/files';
-import { getMirrorStatus, subscribeMirror, syncWorkspace } from '../host/mirror';
+import { syncWorkspace } from '../host/mirror';
 import {
   closeFolder as unpublishFolder,
   getWorkspaceIdentity,
@@ -59,7 +59,6 @@ import {
   editorTab,
   explorerRootUri,
   formatFileError,
-  listExplorerRoot,
 } from './explorer';
 import { isInside, movedUri } from './shell/treeDrag';
 import { transfer as transferEntry } from './shell/transfer';
@@ -124,6 +123,7 @@ import { useWorkbenchFeeds } from './shell/useWorkbenchFeeds';
 import { useTerminal } from './shell/useTerminal';
 import { useWorkbenchCommands } from './shell/useWorkbenchCommands';
 import { useWorkspaceSearch } from './shell/useWorkspaceSearch';
+import { useExplorer } from './shell/useExplorer';
 
 export function EditorShell() {
   const monaco = useRef<MonacoHandle>(null);
@@ -144,8 +144,6 @@ export function EditorShell() {
   const setExpanded = useWorkspaceStore((s) => s.setExpanded);
   const collapseExpanded = useWorkspaceStore((s) => s.collapseExpanded);
   const reset = useWorkspaceStore((s) => s.reset);
-  const [entries, setEntries] = useState<Array<FileEntryDTO>>([]);
-  const [childrenByUri, setChildrenByUri] = useState<Record<string, Array<FileEntryDTO>>>({});
   const [error, setError] = useState<string | null>(null);
   const [saveArmed, setSaveArmed] = useState(false);
   const { toasts, setStatus, dismiss: dismissToast } = useToasts();
@@ -227,7 +225,6 @@ export function EditorShell() {
   const group0Tabs = tabs.filter((t) => !moved[t.uri]);
   const group1Tabs = second.flatMap((uri) => tabs.filter((t) => t.uri === uri));
   const [statusItemsOpen, setStatusItemsOpen] = useState(false);
-  const [revealUri, setRevealUri] = useState<string | null>(null);
   const editorTabs = useEditorTabs.getState;
   useHotExit();
   const restoreRef = useRef(async () => {});
@@ -252,7 +249,6 @@ export function EditorShell() {
   const onHardwareKey = useKeybindings(workspaceUri);
   const wrapSetting = wordWrapSetting();
   const [wrapOn, setWrapOn] = useState(() => wrapStateFor(wrapSetting));
-  const [selectedDirUri, setSelectedDirUri] = useState<string | null>(null);
   // Explorer Cut/Copy: the file Paste copies (and, for Cut, removes from its folder).
   const [explorerClip, setExplorerClip] = useState<{ entry: FileEntryDTO; cut: boolean } | null>(null);
   // A rename started from an Explorer row; null renames the open file.
@@ -343,43 +339,23 @@ export function EditorShell() {
     },
   });
   const exitArmedAt = useRef<number | null>(null);
+  const {
+    entries,
+    childrenByUri,
+    setChildrenByUri,
+    revealUri,
+    setRevealUri,
+    selectedDirUri,
+    setSelectedDirUri,
+    refresh,
+    reloadTree,
+    onOpenDir,
+    explorerRoot,
+    resetExplorer,
+  } = useExplorer(workspaceUri, setError);
   const selectedName =
     entries.concat(Object.values(childrenByUri).flat()).find((e) => e.uri === selectedUri)?.name ??
     tabs.find((t) => t.uri === selectedUri)?.name;
-
-  const refresh = useCallback(async (_tree?: string) => {
-    setEntries(await listExplorerRoot(getWorkspaceIdentity()));
-  }, []);
-
-  // Any finished sync (open, resume, "Sync Workspace", terminal) can add or drop files: reload
-  // the root and every expanded folder so the explorer matches without a relaunch.
-  const reloadTree = useCallback(async () => {
-    await refresh().catch(() => {});
-    const expandedNow = useWorkspaceStore.getState().expanded;
-    const open = Object.keys(expandedNow).filter((uri) => expandedNow[uri]);
-    const lists = await Promise.all(
-      open.map((uri) => list(uri).then((kids) => [uri, kids] as const, () => null)),
-    );
-    setChildrenByUri((prev) => {
-      const next = { ...prev };
-      for (const pair of lists) {
-        if (pair) {
-          next[pair[0]] = pair[1];
-        }
-      }
-      return next;
-    });
-  }, [refresh]);
-  useEffect(() => {
-    let wasSyncing = false;
-    return subscribeMirror(() => {
-      const syncing = !!getWorkspaceIdentity() && getMirrorStatus().syncing === true;
-      if (wasSyncing && !syncing) {
-        void reloadTree();
-      }
-      wasSyncing = syncing;
-    });
-  }, [reloadTree]);
 
   useEffect(() => {
     void (async () => {
@@ -731,22 +707,6 @@ export function EditorShell() {
     }
   };
 
-  const onOpenDir = async (entry: FileEntryDTO) => {
-    setSelectedDirUri(entry.uri);
-    if (expanded[entry.uri]) {
-      setExpanded(entry.uri, false);
-      return;
-    }
-    try {
-      const kids = await list(entry.uri);
-      setChildrenByUri((prev) => ({ ...prev, [entry.uri]: kids }));
-      setExpanded(entry.uri, true);
-      setError(null);
-    } catch (err) {
-      setError(formatFileError(err));
-    }
-  };
-
   /** True when a save was started (its result comes to onText). */
   const saveGroup = (group: GroupId) => {
     const focusedNow = group === focusedGroupRef.current;
@@ -895,9 +855,7 @@ export function EditorShell() {
       void stopExtHost().catch(() => {});
       void unpublishFolder();
       reset();
-      setEntries([]);
-      setChildrenByUri({});
-      setSelectedDirUri(null);
+      resetExplorer();
       setLang('plaintext');
     }, dirty || Object.keys(dirtyBuffers).length > 0);
   };
@@ -996,11 +954,6 @@ export function EditorShell() {
       }
     }
   };
-
-  const explorerRoot = (() => {
-    const identity = getWorkspaceIdentity();
-    return identity ? explorerRootUri(identity) : (workspaceUri ?? '');
-  })();
 
   /** VS Code's Explorer context menu groups, limited to what the file service can do. */
   const explorerMenu = (entry: FileEntryDTO, parentUri: string): MenuItem[][] => {
