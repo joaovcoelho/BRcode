@@ -7,6 +7,7 @@
 import {useEffect, useSyncExternalStore} from 'react';
 import {contributeCommand} from '../../core/commands';
 import {useKeyboardInset} from '../layout';
+import {dismissHint, showHint} from '../overlays/hint';
 import {MODIFIERS, type Modifier} from './keys';
 
 export type Surface = 'none' | 'editor' | 'terminal' | 'webview' | 'input';
@@ -31,9 +32,7 @@ const listeners = new Set<() => void>();
 /** Bumps on every focus change, so the tap hint shows once per focus session. */
 let focusEpoch = 0;
 let hintEpoch = -1;
-/** Window y (dp) of the tap the hint points at; null when no hint is up. */
-let hint: {y: number; id: number} | null = null;
-const hintListeners = new Set<() => void>();
+let hintId: number | undefined;
 
 const native = (): {showKeyboard(): void; hideKeyboard(): void} => require('../../../specs/NativeBRCoreApp').default;
 
@@ -60,6 +59,7 @@ export function setFocus(surface: Surface, open?: Opener, send?: Target): void {
   target = send;
   if (surface !== state.surface) {
     focusEpoch++;
+    dismissHint(hintId);
   }
   update({surface});
 }
@@ -70,6 +70,7 @@ export function clearFocus(surface: Surface): void {
     opener = undefined;
     target = undefined;
     focusEpoch++;
+    dismissHint(hintId);
     update({surface: 'none'});
   }
 }
@@ -136,38 +137,26 @@ export function toggle(): void {
   }
 }
 
-/** A single tap on `surface` that did not open the keyboard (openOn doubleTap). */
+export const TAP_HINT = {
+  message: 'Tap twice to open the keyboard',
+  more: `You can change this in [Settings](command:workbench.action.openSettings?${encodeURIComponent('["brcode.keyboard.openOn"]')}).`,
+};
+
+/** A single tap on `surface` at window y (dp) that did not open the keyboard (openOn doubleTap). */
 export function showTapHint(surface: Surface, y: number): void {
   if (state.visible || state.surface !== surface || hintEpoch === focusEpoch) {
     return;
   }
   hintEpoch = focusEpoch;
-  hint = {y, id: (hint?.id ?? 0) + 1};
-  hintListeners.forEach(listener => listener());
+  hintId = showHint({...TAP_HINT, y});
 }
-
-export function dismissTapHint(): void {
-  if (hint) {
-    hint = null;
-    hintListeners.forEach(listener => listener());
-  }
-}
-
-function subscribeHint(listener: () => void): () => void {
-  hintListeners.add(listener);
-  return () => {
-    hintListeners.delete(listener);
-  };
-}
-
-export const useTapHint = (): {y: number; id: number} | null => useSyncExternalStore(subscribeHint, () => hint);
 
 export function useKeyboardVisibility(): void {
   const inset = useKeyboardInset();
   useEffect(() => {
     update({visible: inset > 0});
     if (inset > 0) {
-      dismissTapHint();
+      dismissHint(hintId);
     }
   }, [inset]);
 }

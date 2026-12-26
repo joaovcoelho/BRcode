@@ -796,7 +796,8 @@ require(['vs/editor/editor.main'], function () {
   ${tapAction}
   var openOn = window.brcodeOpenOn === 'singleTap' ? 'singleTap' : 'doubleTap';
   var tapHintTimer;
-  var TAP_HINT_DELAY_MS = 350;
+  // Past Monaco's 400 ms double-tap window (vs/base/browser/touch.ts CLEAR_TAP_COUNT_TIME).
+  var TAP_HINT_DELAY_MS = 450;
   function loadInto(g, msg) {
     closeDiff();
     flushBuffer(g);

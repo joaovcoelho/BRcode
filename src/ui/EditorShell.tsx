@@ -92,7 +92,7 @@ import { nameOf } from './ScmView';
 import { useBarVisible } from './keyboard/controller';
 import { ExtraKeysBar } from './keyboard/ExtraKeysBar';
 import { MoreSheet } from './keyboard/MoreSheet';
-import { TapHint } from './keyboard/TapHint';
+import { HintLayer } from './overlays/HintLayer';
 import { groupUris, isSplit, useEditorTabs, useHotExit, type GroupId, type Tab } from './useEditorTabs';
 import { toggleTerminalPanel, type PanelTabId } from './panelHost';
 import { EditorArea } from './shell/EditorArea';
@@ -1823,7 +1823,7 @@ export function EditorShell() {
       <CodeActionsDialog {...commands.codeActionProps} />
 
       <HoverOverlay {...commands.hoverProps} />
-      <TapHint onOpenSettings={() => settings.openSettings('brcode.keyboard.openOn')} />
+      <HintLayer onCommand={(id, args) => void executeCommand(id, args)} />
       {moreOpen ? <MoreSheet onClose={() => setMoreOpen(false)} onCustomize={openLayoutSetting} /> : null}
     </View>
   );

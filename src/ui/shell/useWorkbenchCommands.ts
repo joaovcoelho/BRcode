@@ -109,7 +109,7 @@ type Context = {
   loadFile: (entry: { uri: string; name: string }, line?: number) => Promise<void>;
   onRunActive: () => Promise<void>;
   bumpFont: (delta: number) => void;
-  openSettings: () => void;
+  openSettings: (query?: string) => void;
   openLicenses: () => void;
   openStatusItems: () => void;
   fileAction: (kind: 'rename' | 'copy' | 'delete') => void;
@@ -145,7 +145,7 @@ export function useWorkbenchCommands(ctx: Context) {
   const [symbolQuery, setSymbolQuery] = useState('');
   const [symbolHits, setSymbolHits] = useState<WorkspaceSymbolHit[]>([]);
   const symbolQueryRef = useRef('');
-  const dispatchRef = useRef<(id: string) => unknown>(() => {});
+  const dispatchRef = useRef<(id: string, args?: unknown[]) => unknown>(() => {});
   const loadFileRef = useRef<Context['loadFile']>(async () => {});
 
   const startWorkspaceTask = async (id: string) => {
@@ -280,7 +280,7 @@ export function useWorkbenchCommands(ctx: Context) {
     monaco.current?.breakpoints(lines);
   };
 
-  const dispatchCommand = (id: string) => {
+  const dispatchCommand = (id: string, args: unknown[] = []) => {
     if (id === SAVE_FILE_COMMAND_ID) {
       ctx.onSave();
     } else if (id === 'workbench.action.files.newFile') {
@@ -402,7 +402,8 @@ export function useWorkbenchCommands(ctx: Context) {
     } else if (id === RESET_BUILDS_COMMAND_ID) {
       return resetBuildOverrides();
     } else if (id === 'workbench.action.openSettings' || id === 'workbench.action.selectTheme') {
-      ctx.openSettings();
+      // VS Code's openSettings takes the search query as its first argument.
+      ctx.openSettings(id === 'workbench.action.openSettings' && typeof args[0] === 'string' ? args[0] : '');
     } else if (VIEW_ACTIVITIES[id]) {
       setActiveActivity(VIEW_ACTIVITIES[id]);
       setSidebarOpen(true);
@@ -438,8 +439,8 @@ export function useWorkbenchCommands(ctx: Context) {
       if (cmd.id === SAVE_FILE_COMMAND_ID) {
         continue;
       }
-      bindCommand(cmd.id, async () => {
-        return dispatchRef.current(cmd.id);
+      bindCommand(cmd.id, async (args) => {
+        return dispatchRef.current(cmd.id, args);
       });
     }
     // Not in the palette: only the extension host calls these (src/host/workbench.ts).
