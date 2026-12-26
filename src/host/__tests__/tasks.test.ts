@@ -79,7 +79,7 @@ describe('G-TASK', () => {
     posix = memoryPosix(POSIX);
     registerFiles({saf: fakeSaf(), posix});
     registerTasks();
-    pty.spawn.mockReset().mockResolvedValue('sess-task');
+    pty.spawn.mockReset().mockResolvedValue({id: 'sess-task', pid: 1});
     pty.write.mockReset().mockResolvedValue(undefined);
     await openFolder(GRANT);
   });
@@ -131,6 +131,7 @@ describe('G-TASK', () => {
       id: 'sess-task',
       title: 'echo',
       cwd: `file://${POSIX}`,
+      pid: 1,
     });
     expect(pty.spawn).toHaveBeenCalledWith(
       `file://${POSIX}`,
@@ -138,6 +139,9 @@ describe('G-TASK', () => {
       24,
       expect.objectContaining({PATH: '/files/bin:/files/home/.local/bin:/files/alpine/usr/bin:/files/alpine/usr/sbin:/files/alpine/bin:/files/alpine/sbin:/system/bin'}),
       '/files/bin/bash',
+      [],
+      [],
+      false,
     );
     expect(pty.write).toHaveBeenCalledWith('sess-task', 'echo hi\n');
   });

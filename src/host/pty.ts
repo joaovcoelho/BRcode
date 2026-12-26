@@ -17,6 +17,10 @@ export type PtySpawnDTO = {
   rows: number;
   env: {[k: string]: string};
   shell: string;
+  args: string[];
+  unsetEnv: string[];
+  /** Fail the spawn on a missing shell instead of falling back to the system sh. */
+  strictShell: boolean;
 };
 
 export type PtyEvent =
@@ -90,7 +94,9 @@ async function extensionEnv(base: {[k: string]: string}): Promise<{[k: string]: 
   return base;
 }
 
-export async function spawn(dto: Partial<PtySpawnDTO> = {}): Promise<TerminalSessionDTO> {
+export async function spawn(
+  dto: Partial<PtySpawnDTO> = {},
+): Promise<TerminalSessionDTO & {pid: number}> {
   const identity = getPublishedIdentity();
   if (!identity) {
     throw new FileError('PERM', 'no workspace');
@@ -103,12 +109,22 @@ export async function spawn(dto: Partial<PtySpawnDTO> = {}): Promise<TerminalSes
   const rows = dto.rows ?? 24;
   const env = await extensionEnv({...shellEnv(), ...promptEnv(identity), ...dto.env});
   const shell = dto.shell ?? `${NativeBRCoreApp.appDirs().appRoot}/bin/bash`;
-  const id = await NativeBRCorePty.spawn(cwd, cols, rows, env, shell);
+  // TurboModules check the argument count, so the optional fields are always sent.
+  const {id, pid} = await NativeBRCorePty.spawn(
+    cwd,
+    cols,
+    rows,
+    env,
+    shell,
+    dto.args ?? [],
+    dto.unsetEnv ?? [],
+    dto.strictShell ?? false,
+  );
   NativeBRCorePty.waitFor(id).then(
     code => exits.set(id, code),
     () => {},
   );
-  return {id, title: shellName(shell), cwd};
+  return {id, title: shellName(shell), cwd, pid};
 }
 
 export async function write(sessionId: string, bytes: string): Promise<void> {
