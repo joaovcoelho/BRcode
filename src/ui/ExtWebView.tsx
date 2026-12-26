@@ -19,7 +19,7 @@ import {
 import {isLightTheme} from '../host/themes';
 import type {WebviewDTO} from '../host/webview';
 import {postMessage} from '../host/webview';
-import {clearFocus, setFocus} from './keyboard/controller';
+import {clearFocus, setFocus, show} from './keyboard/controller';
 import {WEBVIEW_FOCUS_JS, parseWebviewFocus} from './monaco/protocol';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
 
@@ -154,10 +154,13 @@ function useWebviewKeyboard(web: React.RefObject<WebRef | null>) {
     },
     [],
   );
-  /** True when the message was a focus report. */
+  /** True when the message was a focus report or a keyboard tap. */
   const onFocusMessage = (raw: string) => {
     const next = parseWebviewFocus(raw);
-    if (next !== null) {
+    if (next === 'tap') {
+      report(true); // the tap comes before the focus report
+      show();
+    } else if (next !== null) {
       report(next);
     }
     return next !== null;

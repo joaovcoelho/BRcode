@@ -166,6 +166,22 @@ function useTyped(prompt: Quick) {
   return [text, type] as const;
 }
 
+/**
+ * A prompt the extension opened shows no keyboard until its field is tapped (R1). The native showKeyboard only
+ * sees the activity window, not this Modal, so the tap turns the field's own keyboard on and focuses it again.
+ */
+function useTapKeyboard() {
+  const ref = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const [tapped, setTapped] = useState(false);
+  useEffect(() => {
+    if (tapped) {
+      ref.current?.blur();
+      ref.current?.focus();
+    }
+  }, [tapped]);
+  return {ref, showSoftInputOnFocus: tapped, onPressIn: () => setTapped(true)};
+}
+
 function PickCard({prompt}: {prompt: Pick}) {
   const {tokens} = useChrome();
   const styles = useStyles(makeStyles);
@@ -173,6 +189,7 @@ function PickCard({prompt}: {prompt: Pick}) {
   const [chosen, setChosen] = useState(prompt.selected);
   useEffect(() => setChosen(prompt.selected), [prompt.selected]);
   const dismiss = () => dismissCard(prompt);
+  const keyboard = useTapKeyboard();
   const press = (item: PickItem) => {
     if (prompt.canPickMany) {
       const next = chosen.includes(item.handle) ? chosen.filter(h => h !== item.handle) : [...chosen, item.handle];
@@ -186,6 +203,7 @@ function PickCard({prompt}: {prompt: Pick}) {
   return (
     <Card extensionName={prompt.extensionName} reason={prompt.reason} onDismiss={dismiss} header={<Header prompt={prompt} />}>
       <TextInput
+        {...keyboard}
         value={filter}
         onChangeText={type}
         onKeyPress={escapeKey(dismiss)}
@@ -226,9 +244,11 @@ function InputCard({prompt}: {prompt: Input}) {
   const [text, type] = useTyped(prompt);
   const dismiss = () => dismissCard(prompt);
   const submit = () => prompt.send({event: 'accept'});
+  const keyboard = useTapKeyboard();
   return (
     <Card extensionName={prompt.extensionName} reason={prompt.reason} onDismiss={dismiss} header={<Header prompt={prompt} />}>
       <TextInput
+        {...keyboard}
         value={text}
         onChangeText={type}
         onSubmitEditing={submit}

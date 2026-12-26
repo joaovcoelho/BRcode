@@ -138,6 +138,31 @@ test('typing in the filter sends the value, and the filter hides rows', async ()
   expect(tree.root.findAllByProps({accessibilityLabel: 'A'})).toHaveLength(0);
 });
 
+test.each([
+  ['Filter', () => quickPick({items: ITEMS})],
+  ['Input', () => inputBox({})],
+])('the %s field opens without the keyboard; a tap turns it on and focuses again', async (label, start) => {
+  const tree = await open(start);
+  const field = () => tree.root.findByType(TextInput);
+  expect(field().props.accessibilityLabel).toBe(label);
+  expect(field().props.showSoftInputOnFocus).toBe(false);
+  const input = field().instance as {focus: jest.Mock; blur: jest.Mock};
+  const calls: string[] = [];
+  jest.spyOn(input, 'blur').mockImplementation(() => calls.push('blur'));
+  jest.spyOn(input, 'focus').mockImplementation(() => calls.push('focus'));
+  ReactTestRenderer.act(() => field().props.onPressIn());
+  expect(field().props.showSoftInputOnFocus).toBe(true);
+  expect(calls).toEqual(['blur', 'focus']);
+});
+
+test('the fields of overlays the user opens keep the keyboard (R4)', () => {
+  for (const file of ['../overlays/Palette.tsx', '../shell/Dialogs.tsx']) {
+    const source = require('fs').readFileSync(require('path').join(__dirname, file), 'utf8');
+    expect(source).toContain('autoFocus');
+    expect(source).not.toContain('showSoftInputOnFocus');
+  }
+});
+
 test('a password input hides the text and OK accepts', async () => {
   const tree = await open(() => inputBox({password: true}));
   expect(tree.root.findByType(TextInput).props.secureTextEntry).toBe(true);

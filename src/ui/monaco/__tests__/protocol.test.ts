@@ -195,6 +195,35 @@ describe('monaco protocol', () => {
     expect(load).toEqual({type: 'load', text: 't', language: 'ts', uri: 'content://a', dirty: true});
   });
 
+  test('a restored session, an action and goto focus the editor with the keyboard off (R1)', () => {
+    const {focusQuietly, html} = require('../../../../scripts/copy-monaco') as {
+      focusQuietly: (editor: {focus: () => void}, input: {inputMode?: string}, active: unknown) => void;
+      html: string;
+    };
+    const editor = {focus: jest.fn()};
+    const input: {inputMode?: string} = {};
+    focusQuietly(editor, input, null);
+    expect(input.inputMode).toBe('none');
+    expect(editor.focus).toHaveBeenCalledTimes(1);
+    // Already focused: a visible keyboard is left alone.
+    const typing = {inputMode: ''};
+    focusQuietly(editor, typing, typing);
+    expect(typing.inputMode).toBe('');
+    // load, action and goto; no other path focuses an editor.
+    expect(html.match(/focusQuietly\((g\.)?editor, g\.input, document\.activeElement\);/g)).toHaveLength(3);
+    expect(html.match(/editor\.focus\(\)/g)).toHaveLength(1);
+  });
+
+  test('keyboard message: the page keeps the focus and switches inputmode; a tap switches it back on', () => {
+    expect(JSON.parse(encodeHostMessage({type: 'keyboard', allowed: false}))).toEqual({type: 'keyboard', allowed: false});
+    const {html} = require('../../../../scripts/copy-monaco') as {html: string};
+    expect(html).toContain("h.input.inputMode = msg.allowed ? '' : 'none';");
+    expect(html).toContain("ta.inputMode = ''; ta.blur(); ta.focus();");
+    expect(html).toContain("if (msg.allowed) { g.input.blur(); g.input.focus(); post({ type: 'keyboardAllowed' }, g); }");
+    expect(parseWebMessage(JSON.stringify({type: 'keyboardAllowed'}))).toEqual({type: 'keyboardAllowed'});
+    expect(html).not.toContain('document.activeElement.blur()');
+  });
+
   test('requestFocus (tap without Android focus) parses; extra fields are dropped', () => {
     expect(parseWebMessage(JSON.stringify({type: 'requestFocus', x: 1}))).toEqual({type: 'requestFocus'});
   });

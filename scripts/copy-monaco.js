@@ -51,6 +51,13 @@ function saveAcked(msg, uri, version) {
   return msg.ok === true && (msg.uri || null) === uri && msg.versionId === version;
 }
 
+// Focus the app did not get from a tap (load, restore, action, goto) must not raise the keyboard (R1).
+// A textarea that already has the focus keeps its state, so a visible keyboard stays.
+function focusQuietly(editor, input, active) {
+  if (input !== active) { input.inputMode = 'none'; }
+  editor.focus();
+}
+
 const html = `<!doctype html>
 <html>
 <head>
@@ -506,7 +513,7 @@ require(['vs/editor/editor.main'], function () {
   // ponytail: blur+focus per tap; Gboard verified on API 34. Other IMEs: re-run the KTD12 spike.
   function raiseKeyboard() {
     var ta = document.activeElement;
-    if (ta && ta.classList.contains('inputarea')) { ta.blur(); ta.focus(); }
+    if (ta && ta.classList.contains('inputarea')) { ta.inputMode = ''; ta.blur(); ta.focus(); }
   }
   function takeFocus(g) {
     if (focused !== g.index) {
@@ -730,6 +737,7 @@ require(['vs/editor/editor.main'], function () {
   }
   ${applyKey}
   ${saveAcked}
+  ${focusQuietly}
   function loadInto(g, msg) {
     closeDiff();
     flushBuffer(g);
@@ -760,7 +768,7 @@ require(['vs/editor/editor.main'], function () {
     }
     if (msg.focus !== false) {
       takeFocus(g);
-      g.editor.focus();
+      focusQuietly(g.editor, g.input, document.activeElement);
     }
     postDirty(g);
   }
@@ -836,7 +844,7 @@ require(['vs/editor/editor.main'], function () {
       if (action) { action.run(); }
     } else if (msg.type === 'action' && typeof msg.id === 'string') {
       var editorAction = editor.getAction(msg.id);
-      editor.focus();
+      focusQuietly(editor, g.input, document.activeElement);
       // undo, redo and select all are editor commands, not actions: trigger runs them by id.
       if (editorAction) { editorAction.run(); } else { editor.trigger('menu', msg.id, null); }
     } else if (msg.type === 'codeActions' && typeof msg.requestId === 'number') {
@@ -847,7 +855,7 @@ require(['vs/editor/editor.main'], function () {
     } else if (msg.type === 'goto' && msg.line > 0) {
       editor.setPosition({ lineNumber: msg.line, column: 1 });
       editor.revealLineInCenter(msg.line);
-      editor.focus();
+      focusQuietly(editor, g.input, document.activeElement);
     } else if (msg.type === 'wrap') {
       editor.updateOptions({ wordWrap: msg.enabled ? 'on' : 'off' });
     } else if (msg.type === 'options' && msg.options && typeof msg.options === 'object') {
@@ -886,8 +894,11 @@ require(['vs/editor/editor.main'], function () {
       // Monaco drawing the stale composed word; blur+focus in one task commits it and keeps the IME up.
       if (document.activeElement === g.input) { g.input.blur(); g.input.focus(); }
       applyKey(editor, msg.key);
-    } else if (msg.type === 'blur') {
-      if (document.activeElement) { document.activeElement.blur(); }
+    } else if (msg.type === 'keyboard') {
+      // The textarea keeps the focus; inputmode none stops a scroll or a focus call from raising the IME.
+      groups.forEach(function (h) { if (h) { h.input.inputMode = msg.allowed ? '' : 'none'; } });
+      // Refocus so the IME connection sees the new inputmode, then the app shows the keyboard.
+      if (msg.allowed) { g.input.blur(); g.input.focus(); post({ type: 'keyboardAllowed' }, g); }
     } else if (msg.type === 'diff') {
       openDiff(msg);
     } else if (msg.type === 'diffClose') {
@@ -924,7 +935,7 @@ require(['vs/editor/editor.main'], function () {
 </html>
 `;
 
-module.exports = {html, applyKey, saveAcked};
+module.exports = {html, applyKey, saveAcked, focusQuietly};
 
 if (require.main === module) {
   if (!fs.existsSync(src)) {

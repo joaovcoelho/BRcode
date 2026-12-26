@@ -128,8 +128,8 @@ type HostToWebMessage =
   | {type: 'providers'; items: ProviderDTO[]}
   | {type: 'featureResult'; requestId: number; result: unknown}
   | {type: 'breakpoints'; lines: number[]}
-  // The soft keyboard was dismissed: drop editor focus so a scroll does not bring it back.
-  | {type: 'blur'}
+  // false: the soft keyboard was dismissed, keep the focus without it. true: allow it; the page answers `keyboardAllowed`.
+  | {type: 'keyboard'; allowed: boolean}
   // The editor was resized (keyboard inset, panel clamp): scroll the caret back into view (KTD14).
   | {type: 'revealCaret'}
   // Extra-keys row (U7): a DOM KeyboardEvent.key name ('Tab', 'ArrowLeft', '{'). Unknown names are ignored.
@@ -166,6 +166,8 @@ type WebToHostMessage =
   | {type: 'codeActions'; requestId: number; items: CodeActionDTO[]}
   // A tap in the editor while the WebView lacks Android focus (it cannot raise the keyboard).
   | {type: 'requestFocus'}
+  // The textarea accepts the soft keyboard again: the app can show it.
+  | {type: 'keyboardAllowed'}
   // Monaco's text input gained or lost focus; the extra-keys row shows only while focused (U7).
   | {type: 'focus'; focused: boolean}
   // Debounced full text of a dirty model; versionId increases on every change (KTD9).
@@ -278,6 +280,9 @@ function parseTyped(parsed: object): WebToHostMessage | {type: 'focusGroup'} | n
   if (msg.type === 'requestFocus') {
     return {type: 'requestFocus'};
   }
+  if (msg.type === 'keyboardAllowed') {
+    return {type: 'keyboardAllowed'};
+  }
   if (msg.type === 'focus' && typeof msg.focused === 'boolean') {
     return {type: 'focus', focused: msg.focused};
   }
@@ -295,20 +300,31 @@ function parseTyped(parsed: object): WebToHostMessage | {type: 'focusGroup'} | n
   return null;
 }
 
-/** Extension webviews: focus and blur of the page, posted by WEBVIEW_FOCUS_JS; never forwarded to the extension. */
-export type WebviewFocusMessage = {brcodeKeyboardFocus: boolean};
+/** Extension webviews: focus, blur and keyboard taps, posted by WEBVIEW_FOCUS_JS; never forwarded to the extension. */
+export type WebviewFocusMessage = {brcodeKeyboardFocus: boolean} | {brcodeKeyboardTap: true};
 
 // A focusout with a relatedTarget only moves the focus inside the page.
+// A field focused with no recent pointerdown on it (autofocus, script) gets inputmode none; a click restores it.
+// click, not pointerdown, restores: a scroll that starts on a field must not open the keyboard.
 export const WEBVIEW_FOCUS_JS =
-  "(function(){var post=function(f){window.ReactNativeWebView&&window.ReactNativeWebView.postMessage(JSON.stringify({brcodeKeyboardFocus:f}));};" +
-  "document.addEventListener('focusin',function(){post(true);},true);" +
-  "document.addEventListener('focusout',function(e){if(!e.relatedTarget){post(false);}},true);})();true;";
+  "(function(){var post=function(m){window.ReactNativeWebView&&window.ReactNativeWebView.postMessage(JSON.stringify(m));};" +
+  "var field=function(e){var t=e.composedPath?e.composedPath()[0]:e.target;" +
+  "while(t&&!(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.isContentEditable)){t=t.parentElement;}return t;};" +
+  "document.addEventListener('pointerdown',function(e){var t=field(e);if(t){t.brcodeDown=Date.now();}},true);" +
+  "document.addEventListener('click',function(e){var t=field(e);" +
+  "if(t&&t.brcodeInputMode!==undefined){t.inputMode=t.brcodeInputMode;delete t.brcodeInputMode;post({brcodeKeyboardTap:true});}},true);" +
+  "document.addEventListener('focusin',function(e){var t=field(e);" +
+  "if(t&&t.inputMode!=='none'&&!(Date.now()-t.brcodeDown<=1000)){t.brcodeInputMode=t.inputMode||'';t.inputMode='none';}post({brcodeKeyboardFocus:true});},true);" +
+  "document.addEventListener('focusout',function(e){if(!e.relatedTarget){post({brcodeKeyboardFocus:false});}},true);})();true;";
 
-/** The focus state in a webview message, or null when the message belongs to the extension. */
-export function parseWebviewFocus(raw: string): boolean | null {
+/** The focus state or a keyboard tap in a webview message, or null when the message belongs to the extension. */
+export function parseWebviewFocus(raw: string): boolean | 'tap' | null {
   try {
-    const focused = (JSON.parse(raw) as Partial<WebviewFocusMessage> | null)?.brcodeKeyboardFocus;
-    return typeof focused === 'boolean' ? focused : null;
+    const message = JSON.parse(raw) as {brcodeKeyboardFocus?: unknown; brcodeKeyboardTap?: unknown} | null;
+    if (message?.brcodeKeyboardTap === true) {
+      return 'tap';
+    }
+    return typeof message?.brcodeKeyboardFocus === 'boolean' ? message.brcodeKeyboardFocus : null;
   } catch {
     return null;
   }

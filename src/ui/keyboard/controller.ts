@@ -9,8 +9,8 @@ import {contributeCommand} from '../../core/commands';
 import {useKeyboardInset} from '../layout';
 
 export type Surface = 'none' | 'editor' | 'terminal' | 'webview' | 'input';
-/** Readies the focused surface for the IME, before the native show. */
-export type Opener = () => void;
+/** Readies the focused surface for the IME. 'deferred': the surface calls raise() itself once it is ready. */
+export type Opener = () => void | 'deferred';
 export type KeyboardState = {surface: Surface; visible: boolean};
 
 export const TOGGLE_KEYBOARD_COMMAND_ID = 'brcode.keyboard.toggle';
@@ -52,9 +52,12 @@ export function clearFocus(surface: Surface): void {
   }
 }
 
+export const raise = (): void => native().showKeyboard();
+
 export function show(): void {
-  opener?.();
-  native().showKeyboard();
+  if (opener?.() !== 'deferred') {
+    raise();
+  }
 }
 
 export function hide(): void {

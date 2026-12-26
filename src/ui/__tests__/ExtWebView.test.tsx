@@ -20,7 +20,7 @@ jest.mock('react-native-webview', () => {
 });
 jest.mock('../../../specs/NativeBRCoreApp', () => ({
   __esModule: true,
-  default: {registerWebview: jest.fn(), unregisterWebview: jest.fn()},
+  default: {registerWebview: jest.fn(), unregisterWebview: jest.fn(), showKeyboard: jest.fn()},
 }));
 jest.mock('../../host/app', () => ({openExternal: jest.fn(async () => undefined)}));
 jest.mock('../../host/extHost', () => ({invokeMainThread: jest.fn(async () => null)}));
@@ -42,6 +42,8 @@ import path from 'path';
 import NativeBRCoreApp from '../../../specs/NativeBRCoreApp';
 import {openExternal} from '../../host/app';
 import {handleWebviewEvent, resetExtWebviews} from '../../host/extWebviews';
+import {getKeyboardState} from '../keyboard/controller';
+import {WEBVIEW_FOCUS_JS, parseWebviewFocus} from '../monaco/protocol';
 import {ExtHostWebView, WEBVIEW_ORIGIN, fromWebviewOrigin} from '../ExtWebView';
 import {refreshChrome} from '../shell/useChrome';
 
@@ -157,6 +159,49 @@ test('a host message reaches the page through a real postMessage to its own orig
   await ReactTestRenderer.act(() => {
     root.unmount();
   });
+});
+
+test('only a focus with no pointerdown on the field is suppressed; a click restores it and asks for the keyboard', () => {
+  const posted: string[] = [];
+  const on: Record<string, (e: object) => void> = {};
+  require('vm').runInNewContext(WEBVIEW_FOCUS_JS, {
+    window: {ReactNativeWebView: {postMessage: (m: string) => posted.push(m)}},
+    document: {addEventListener: (type: string, fn: (e: object) => void) => (on[type] = fn)},
+  });
+  // A direct tap keeps the browser's keyboard, and posts no tap message.
+  const tapped = {tagName: 'TEXTAREA', inputMode: ''};
+  on.pointerdown({target: tapped});
+  on.focusin({target: tapped});
+  on.click({target: tapped});
+  expect(tapped.inputMode).toBe('');
+  expect(posted.map(parseWebviewFocus)).toEqual([true]);
+  // A pointerdown on another field does not count.
+  posted.length = 0;
+  const field = {tagName: 'INPUT', inputMode: 'email'};
+  on.focusin({target: field});
+  expect(field.inputMode).toBe('none');
+  // A scroll that starts on the field posts nothing.
+  on.pointerdown({target: field});
+  expect(field.inputMode).toBe('none');
+  expect(posted.map(parseWebviewFocus)).toEqual([true]);
+  on.click({target: field});
+  expect(field.inputMode).toBe('email');
+  expect(posted.map(parseWebviewFocus)).toEqual([true, 'tap']);
+});
+
+test('the script is injected, and its tap message shows the keyboard without reaching the extension', async () => {
+  let root!: ReactTestRenderer.ReactTestRenderer;
+  await ReactTestRenderer.act(() => {
+    root = ReactTestRenderer.create(<ExtHostWebView handle="h1" />);
+  });
+  const web = root.root.findAll(n => n.props.testID === 'ext-webview-h1')[0];
+  expect(web.props.injectedJavaScriptBeforeContentLoaded).toContain(WEBVIEW_FOCUS_JS);
+  expect(WEBVIEW_FOCUS_JS).toContain("'focusin'");
+  expect(WEBVIEW_FOCUS_JS).toContain("'click'");
+  web.props.onMessage({nativeEvent: {data: '{"brcodeKeyboardTap":true}', url: URL}});
+  expect(getKeyboardState().surface).toBe('webview');
+  expect((NativeBRCoreApp as unknown as {showKeyboard: jest.Mock}).showKeyboard).toHaveBeenCalledTimes(1);
+  await ReactTestRenderer.act(() => root.unmount());
 });
 
 test('accepts a message from the view origin (bare origin or handle path) and drops others', () => {

@@ -10,7 +10,7 @@ import {WebView} from 'react-native-webview';
 import type {WebViewMessageEvent} from 'react-native-webview';
 import {getDecorations, getProviders, onDecorationsChanged, onProvidersChanged, requestFeature} from '../host/languageFeatures';
 import {isLightTheme} from '../host/themes';
-import {clearFocus, setFocus} from './keyboard/controller';
+import {clearFocus, raise, setFocus} from './keyboard/controller';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
 import {acceptBufferVersion, encodeHostMessage, parseWebMessage} from './monaco/protocol';
 import type {
@@ -209,7 +209,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
   );
 
   useEffect(() => {
-    const sub = Keyboard.addListener('keyboardDidHide', () => send({type: 'blur'}));
+    const sub = Keyboard.addListener('keyboardDidHide', () => send({type: 'keyboard', allowed: false}));
     return () => sub.remove();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- send only reads refs
   }, []);
@@ -271,11 +271,18 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     }
     if (msg.type === 'focus') {
       if (msg.focused) {
-        setFocus('editor', () => web.current?.requestFocus?.());
+        setFocus('editor', () => {
+          web.current?.requestFocus?.();
+          sendTo({type: 'keyboard', allowed: true});
+          return 'deferred'; // raised on keyboardAllowed: the message is asynchronous
+        });
       } else {
         clearFocus('editor');
       }
       onFocusChange?.(msg.focused, msg.group);
+    }
+    if (msg.type === 'keyboardAllowed') {
+      raise();
     }
     if (msg.type === 'toggleBreakpoint') {
       onToggleBreakpoint?.(msg.line, msg.group);
