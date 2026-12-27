@@ -65,7 +65,7 @@ afterEach(() => {
 
 test('shows every group with its labels', () => {
   open();
-  for (const label of ['More key F1', 'More key Page Up', 'More key Ctrl+C', 'Run Save', 'Run Go to Line', 'Customize']) {
+  for (const label of ['More key F1', 'More key Page Up', 'More key Ctrl+C', 'Run Save', 'Run Go to Line', 'Customize extra keys']) {
     expect(byLabel(label).length).toBeGreaterThan(0);
   }
 });
@@ -117,7 +117,7 @@ test('a user snippet sends its text', () => {
   expect(send).toHaveBeenCalledWith({key: 'console.log(', mods: [], text: true});
 });
 
-test.each(['No snippets yet', 'Customize'])('"%s" opens the layout setting', label => {
+test.each(['No snippets yet', 'Customize extra keys'])('"%s" opens the layout setting', label => {
   open();
   press(label);
   expect(onCustomize).toHaveBeenCalled();
@@ -157,4 +157,21 @@ test('a held modifier and a chord key merge their modifiers', () => {
   act(() => controller.tapModifier('shift'));
   press('More key Ctrl+C');
   expect(send).toHaveBeenCalledWith({key: 'c', mods: ['shift', 'ctrl']});
+});
+
+test('renders the More groups of the layout', () => {
+  mockLayout = {...DEFAULT_LAYOUT, more: [{title: 'Mine', keys: [{id: 'c', label: 'Stop', kind: 'key', value: 'Ctrl+c'}]}]};
+  open();
+  expect(byLabel('More key F1')).toHaveLength(0);
+  press('More key Stop');
+  expect(send).toHaveBeenCalledWith({key: 'c', mods: ['ctrl']});
+});
+
+test('an invalid layout shows one line that opens Customize, without restoring the keyboard', () => {
+  mockLayout = 'broken';
+  open(true);
+  press('Layout invalid, using default. Customize');
+  act(() => jest.runAllTimers());
+  expect(onCustomize).toHaveBeenCalled();
+  expect(mockNative.showKeyboard).not.toHaveBeenCalled();
 });

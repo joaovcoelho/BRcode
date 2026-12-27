@@ -383,3 +383,15 @@ test('a page tap hint is placed at the page y plus the WebView window top', asyn
   expect(hint).toHaveBeenCalledWith('editor', 120);
   hint.mockRestore();
 });
+
+test('a page closeKeyboard message hides the keyboard', async () => {
+  const hidden = jest.spyOn(controller, 'hide').mockImplementation(() => {});
+  await ReactTestRenderer.act(() => {
+    ReactTestRenderer.create(<MonacoEditor saveArmed={false} />);
+  });
+  await ReactTestRenderer.act(() => {
+    webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'closeKeyboard'})}});
+  });
+  expect(hidden).toHaveBeenCalledTimes(1);
+  hidden.mockRestore();
+});
