@@ -304,9 +304,9 @@ export function CustomizeKeys({onClose, onOpenSettings}: {onClose: () => void; o
 
             {header('Swipe pages', 1)}
             {draft.pages.map((_, i) => (
-              <View key={i} style={styles.content}>
+              <View key={i} style={[styles.sub, {borderLeftColor: chartColor(themeId, 1)}]}>
                 <View style={styles.line}>
-                  <Text style={[styles.text, styles.itemText]}>Page {i + 1}</Text>
+                  <Text accessibilityRole="header" style={[styles.subheader, styles.itemText]}>Page {i + 1}</Text>
                   <Button
                     styles={styles}
                     label="Remove page"
@@ -323,7 +323,7 @@ export function CustomizeKeys({onClose, onOpenSettings}: {onClose: () => void; o
 
             {header('More menu', 2)}
             {draft.more.map((group, i) => (
-              <View key={i} style={styles.content}>
+              <View key={i} style={[styles.sub, {borderLeftColor: chartColor(themeId, 2)}]}>
                 <View style={styles.line}>
                   <View style={styles.itemText}>
                     <Field
@@ -377,9 +377,25 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     screen: {flex: 1, backgroundColor: tokens.card, padding: z(12), gap: z(8)},
     content: {gap: z(8)},
     line: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: z(8)},
-    item: {flexDirection: 'row', alignItems: 'center', gap: z(4)},
+    item: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: z(4),
+      paddingVertical: z(4),
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: tokens.outline,
+    },
+    sub: {gap: z(8), borderLeftWidth: 3, paddingLeft: z(10), marginTop: z(8)},
+    subheader: {color: tokens.fg, fontWeight: '600', fontSize: z(14)},
     itemText: {flex: 1},
-    header: {color: tokens.fg, fontWeight: '600', fontSize: z(14), marginTop: z(8)},
+    header: {
+      fontWeight: '700',
+      fontSize: z(16),
+      marginTop: z(20),
+      paddingTop: z(14),
+      borderTopWidth: 1,
+      borderTopColor: tokens.outline,
+    },
     text: {color: tokens.fgSoft, fontSize: z(14)},
     hint: {color: tokens.placeholder, fontSize: z(12)},
     error: {color: tokens.fg, fontSize: z(14), fontWeight: '600'},
@@ -392,8 +408,8 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
       justifyContent: 'center',
       paddingHorizontal: z(8),
       borderRadius: 4,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: tokens.outline,
+      borderWidth: 1,
+      borderColor: tokens.fgMuted,
     },
     selected: {borderWidth: 2, borderColor: tokens.fg},
     disabled: {opacity: 0.4},
@@ -402,8 +418,8 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
       minHeight: tap,
       paddingHorizontal: z(8),
       borderRadius: 4,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: tokens.outline,
+      borderWidth: 1,
+      borderColor: tokens.fgMuted,
     },
     strip: {flexDirection: 'row', gap: z(4), marginRight: z(12)},
     preview: {color: tokens.fgSoft, fontFamily: 'monospace', fontSize: z(12), minWidth: z(32), textAlign: 'center'},
