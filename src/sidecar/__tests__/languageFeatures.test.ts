@@ -17,7 +17,7 @@ import * as path from 'path';
 import {pathToFileURL} from 'url';
 
 const ROOT = path.resolve(__dirname, '../../..');
-const HAVE_VENDOR = fs.existsSync(path.join(ROOT, 'vendor/vscode/out-brcode-eh'));
+const HAVE_VENDOR = fs.existsSync(path.join(ROOT, 'vendor/vscode/package.json'));
 const FIXTURE = path.join(ROOT, 'src/host/__tests__/fixtures/brcode-lang-fixture');
 
 type Msg = {type: string; [key: string]: unknown};
@@ -51,7 +51,7 @@ type Msg = {type: string; [key: string]: unknown};
   beforeAll(async () => {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'brl-'));
     const dist = path.join(tmp, 'dist');
-    execFileSync(process.execPath, [path.join(ROOT, 'scripts/build-eh.js'), '--out', dist, '--skip-install'], {stdio: 'ignore'});
+    execFileSync(process.execPath, [path.join(ROOT, 'scripts/build-eh.js'), '--out', dist], {stdio: 'ignore'});
     posixRoot = path.join(tmp, 'workspaces', 'abc123');
     const extensionsDir = path.join(tmp, 'extensions');
     fs.mkdirSync(posixRoot, {recursive: true});

@@ -7,10 +7,11 @@
 // Bundles VS Code's own markdownRenderer (marked + DOMPurify) for the markdown WebView.
 // Also writes renderer.css next to it: VS Code's webview default styles + markdown.css + highlight.css.
 // usage: node scripts/build-markdown.js [--out <file>]
-// esbuild comes from vendor build/ (installed by vendor npm ci), as in build-eh.js.
+// esbuild comes from scripts/eh-deps, as in build-eh.js.
 
 const fs = require('fs');
 const path = require('path');
+const {loadEsbuild} = require('./eh-deps');
 
 const ROOT = path.resolve(__dirname, '..');
 const DEFAULT_OUT = path.join(ROOT, 'android/app/src/main/assets/markdown/renderer.js');
@@ -26,7 +27,7 @@ function webviewDefaultStyles() {
 }
 
 function build(outfile = DEFAULT_OUT) {
-  const esbuild = require(path.join(ROOT, 'vendor', 'vscode', 'build', 'node_modules', 'esbuild'));
+  const esbuild = loadEsbuild();
   esbuild.buildSync({
     entryPoints: [path.join(ROOT, 'src/markdown/entry.ts')],
     outfile,

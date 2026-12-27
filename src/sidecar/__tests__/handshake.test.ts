@@ -17,15 +17,14 @@ import * as os from 'os';
 import * as path from 'path';
 
 const ROOT = path.resolve(__dirname, '../../..');
-const VENDOR_EH = path.join(ROOT, 'vendor/vscode/out-brcode-eh');
 const FIXTURE = path.join(ROOT, 'src/host/__tests__/fixtures/brcode-noop');
-const HAVE_VENDOR = fs.existsSync(VENDOR_EH);
+const HAVE_VENDOR = fs.existsSync(path.join(ROOT, 'vendor/vscode/package.json'));
 
 if (!HAVE_VENDOR && process.env.BRCODE_REQUIRE_EH === '1') {
-  throw new Error(`BRCODE_REQUIRE_EH=1 but ${VENDOR_EH} is absent (run node scripts/build-eh.js)`);
+  throw new Error('BRCODE_REQUIRE_EH=1 but vendor/vscode is absent (run git submodule update --init)');
 }
 if (!HAVE_VENDOR) {
-  console.log(`sidecar integration tests skipped: ${VENDOR_EH} is absent (run node scripts/build-eh.js)`);
+  console.log('sidecar integration tests skipped: vendor/vscode is absent (run git submodule update --init)');
 }
 
 type Msg = {type: string; [key: string]: unknown};
@@ -87,7 +86,7 @@ const children: ChildProcess[] = [];
   beforeAll(() => {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'brs-'));
     dist = path.join(tmp, 'dist');
-    execFileSync(process.execPath, [path.join(ROOT, 'scripts/build-eh.js'), '--out', dist, '--skip-install'], {
+    execFileSync(process.execPath, [path.join(ROOT, 'scripts/build-eh.js'), '--out', dist], {
       stdio: 'ignore',
     });
   }, 180000);

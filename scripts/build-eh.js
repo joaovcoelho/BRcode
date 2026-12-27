@@ -11,7 +11,7 @@
 //   <out>/eh-preload.cjs (KTD18 platform preload)
 //   <out>/eh-caller.cjs (tags quick input titles with the calling extension id)
 //
-// usage: node scripts/build-eh.js [--out <dir>] [--skip-install] [--minify] [--android]
+// usage: node scripts/build-eh.js [--out <dir>] [--minify] [--android]
 //   default --out is build/eh
 //   --android also writes android/app/src/main/assets/eh/{dist.zip,stamp}; the app unzips it
 //   to filesDir/eh/dist when the stamp changes (KTD25). Node cannot read APK assets.
@@ -20,73 +20,74 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const {execFileSync} = require('child_process');
+const {isBuiltin} = require('module');
+const {EH_DEPS, loadEsbuild, runtimePackages} = require('./eh-deps');
 const {vendorPatchPlugin} = require('./vendor-patches');
 
 const ROOT = path.resolve(__dirname, '..');
 const VENDOR = path.join(ROOT, 'vendor', 'vscode');
-const REMOTE_NM = path.join(VENDOR, 'remote', 'node_modules');
 const SHIMS = path.join(__dirname, 'eh-shims');
-const BUNDLE_DIR = path.join(VENDOR, 'out-brcode-eh'); // gitignored by vendor's /out*/
 const ANDROID_ASSETS = path.join(ROOT, 'android/app/src/main/assets/eh');
 
 const ENTRY_FILES = [
-  'bootstrap-fork.js',
-  'vs/workbench/api/node/extensionHostProcess.js',
+  'bootstrap-fork',
+  'vs/workbench/api/node/extensionHostProcess',
 ];
 
-// Bare imports of bootstrap-fork.js + extensionHostProcess.js that must work on Android.
-// Left out on purpose:
-//   @vscode/native-watchdog   only loaded when initData.parentPid != 0 (we send 0)
-//   @vscode/windows-*         win32 only
-//   kerberos                  native; only for Negotiate proxy auth
-//   @vscode/ripgrep-universal 55 MB of desktop rg binaries; search needs a bionic rg
-//   @github/copilot*          referenced by version string only
-const RUNTIME_DEPS = [
-  'minimist', // static import
-  'vscode-regexpp', // static import
-  '@vscode/proxy-agent', // static import
-  'http-proxy-agent',
-  'https-proxy-agent',
-  '@vscode/iconv-lite-umd',
-  'jschardet',
-  // @vscode/spdlog comes from scripts/eh-shims via injectShims()
+// Packages the bundle names and the app does not ship.
+const OMITTED = [
+  /^@vscode\/native-watchdog$/, // only loaded when initData.parentPid != 0 (we send 0)
+  /^@vscode\/windows-/, // win32 only
+  /^electron$/, // desktop only
+  /^kerberos$/, // native; only for Negotiate proxy auth
+  /^@vscode\/ripgrep-universal$/, // 55 MB of desktop rg binaries; search needs a bionic rg
+  /^@github\/copilot/, // referenced by version string only
 ];
+
+const ESBUILD_OPTIONS = {
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  target: 'node22',
+  logLevel: 'warning',
+  tsconfigRaw: {compilerOptions: {experimentalDecorators: true, useDefineForClassFields: false}},
+};
 
 function arg(name) {
   const i = process.argv.indexOf(name);
   return i === -1 ? undefined : process.argv[i + 1];
 }
 
-function run(cmd, args, cwd) {
-  console.log(`[build-eh] ${cmd} ${args.join(' ')}  (in ${path.relative(ROOT, cwd) || '.'})`);
-  execFileSync(cmd, args, {
-    cwd,
-    stdio: 'inherit',
-    env: {
-      ...process.env,
-      ELECTRON_SKIP_BINARY_DOWNLOAD: '1',
-      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1',
-      VSCODE_SKIP_NODE_VERSION_CHECK: '1',
-    },
+async function bundleHost(out, minify) {
+  const {metafile} = await loadEsbuild().build({
+    ...ESBUILD_OPTIONS,
+    minify,
+    packages: 'external',
+    entryPoints: Object.fromEntries(ENTRY_FILES.map(f => [f, path.join(VENDOR, 'src', `${f}.ts`)])),
+    outdir: path.join(out, 'out'),
+    absWorkingDir: ROOT,
+    metafile: true,
   });
+  const lazy = Object.keys(metafile.inputs).flatMap(f => lazyPackages(fs.readFileSync(path.resolve(ROOT, f), 'utf8')));
+  const imported = Object.values(metafile.outputs).flatMap(o => o.imports.filter(i => i.external).map(i => i.path));
+  assertPackagesShipped([...imported, ...lazy]);
 }
 
-function installVendor() {
-  run('npm', ['ci'], VENDOR);
+/** Packages loaded by string, which esbuild does not record as imports. */
+function lazyPackages(source) {
+  const code = source.replace(/^\s*(?:\/\/|\*|\/\*).*$/gm, '');
+  return [...code.matchAll(/\b(?:importAMDNodeModule(?:<.*?>(?=\())?|require)\(\s*'([^'./][^']*)'/g)].map(m => m[1]);
 }
 
-function bundleVendor(minify) {
-  const args = ['build/next/index.ts', 'bundle', '--target', 'server', '--out', path.basename(BUNDLE_DIR)];
-  if (minify) {
-    args.push('--minify');
+function assertPackagesShipped(imports) {
+  const shipped = new Set(runtimePackages().map(key => key.split('node_modules/').pop()));
+  for (const scope of fs.readdirSync(SHIMS)) {
+    fs.readdirSync(path.join(SHIMS, scope)).forEach(name => shipped.add(`${scope}/${name}`));
   }
-  run(process.execPath, args, VENDOR);
-}
-
-function copyEntries(out) {
-  for (const f of ENTRY_FILES) {
-    fs.mkdirSync(path.dirname(path.join(out, 'out', f)), {recursive: true});
-    fs.copyFileSync(path.join(BUNDLE_DIR, f), path.join(out, 'out', f));
+  const names = imports.filter(i => !isBuiltin(i)).map(i => i.split('/').slice(0, i.startsWith('@') ? 2 : 1).join('/'));
+  const missing = [...new Set(names)].filter(name => !shipped.has(name) && !OMITTED.some(o => o.test(name)));
+  if (missing.length) {
+    throw new Error(`build-eh: the extension host loads packages the app does not ship: ${missing.join(', ')}. Add them to scripts/eh-deps/package.json or to OMITTED.`);
   }
 }
 
@@ -98,51 +99,17 @@ function writeManifests(out) {
   fs.copyFileSync(path.join(VENDOR, 'product.json'), path.join(out, 'product.json'));
 }
 
-// Node resolution: walk up from `fromDir` through node_modules folders inside remote/.
-function resolvePackage(name, fromDir) {
-  for (let dir = fromDir; dir.startsWith(REMOTE_NM); dir = path.dirname(dir)) {
-    const candidate = path.join(dir, path.basename(dir) === 'node_modules' ? '' : 'node_modules', name);
-    if (fs.existsSync(path.join(candidate, 'package.json'))) {
-      return candidate;
-    }
-  }
-  return undefined;
-}
-
-// Copies RUNTIME_DEPS and their dependency closure, keeping remote/'s nesting.
 function copyNodeModules(out) {
-  const seen = new Set();
-  const queue = RUNTIME_DEPS.map(name => ({name, from: REMOTE_NM, optional: false}));
-  while (queue.length) {
-    const {name, from, optional} = queue.shift();
-    const dir = resolvePackage(name, from);
-    if (!dir) {
-      if (optional) {
-        continue;
-      }
-      throw new Error(`build-eh: ${name} not found from ${from}; did vendor npm ci run?`);
-    }
-    if (seen.has(dir)) {
-      continue;
-    }
-    seen.add(dir);
-    const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
-    for (const dep of Object.keys(pkg.dependencies || {})) {
-      queue.push({name: dep, from: dir, optional: false});
-    }
-    for (const dep of Object.keys(pkg.optionalDependencies || {})) {
-      queue.push({name: dep, from: dir, optional: true});
-    }
-  }
-  for (const dir of seen) {
-    const dest = path.join(out, 'node_modules', path.relative(REMOTE_NM, dir));
-    fs.cpSync(dir, dest, {
+  const packages = runtimePackages();
+  for (const key of packages) {
+    const dir = path.join(EH_DEPS, key);
+    fs.cpSync(dir, path.join(out, key), {
       recursive: true,
-      // nested node_modules are copied as their own closure entries
-      filter: src => src === dir || !path.relative(dir, src).split(path.sep).includes('node_modules'),
+      // nested node_modules are packages of their own in the lockfile
+      filter: src => !path.relative(dir, src).split(path.sep).includes('node_modules'),
     });
   }
-  return seen.size;
+  return packages.length;
 }
 
 // KTD8: replace native addons with the JS packages under scripts/eh-shims/.
@@ -158,20 +125,14 @@ function injectShims(out) {
 }
 
 // KTD19: one esbuild pass over src/sidecar against vendor src, so the RPC proxy ids match the
-// host bundled from the same pin. esbuild comes from vendor build/ (installed by vendor npm ci).
+// host bundled from the same pin.
 async function bundleSidecar(out, minify) {
-  const esbuild = require(path.join(VENDOR, 'build', 'node_modules', 'esbuild'));
-  await esbuild.build({
+  await loadEsbuild().build({
+    ...ESBUILD_OPTIONS,
+    minify,
     plugins: [vendorPatchPlugin(VENDOR)],
     entryPoints: [path.join(ROOT, 'src/sidecar/main.ts')],
     outfile: path.join(out, 'sidecar.js'),
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
-    target: 'node22',
-    minify,
-    logLevel: 'warning',
-    tsconfigRaw: {compilerOptions: {experimentalDecorators: true, useDefineForClassFields: false}},
   });
   fs.copyFileSync(path.join(__dirname, 'eh-preload.cjs'), path.join(out, 'eh-preload.cjs'));
   fs.copyFileSync(path.join(__dirname, 'eh-caller.cjs'), path.join(out, 'eh-caller.cjs'));
@@ -226,14 +187,9 @@ async function main() {
   );
   const out = path.resolve(arg('--out') ?? path.join(ROOT, 'build/eh'));
   const minify = process.argv.includes('--minify');
-  if (!process.argv.includes('--skip-install')) {
-    installVendor();
-  }
-  bundleVendor(minify);
-
   fs.rmSync(out, {recursive: true, force: true});
   fs.mkdirSync(out, {recursive: true});
-  copyEntries(out);
+  await bundleHost(out, minify);
   writeManifests(out);
   const count = copyNodeModules(out);
   injectShims(out);
@@ -253,4 +209,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = {assertNoNativeAddons, assertVendorPin};
+module.exports = {assertNoNativeAddons, assertPackagesShipped, assertVendorPin, lazyPackages};
