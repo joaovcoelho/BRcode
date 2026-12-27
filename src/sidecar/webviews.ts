@@ -27,6 +27,7 @@ import {ExtHostContext} from '../../vendor/vscode/src/vs/workbench/api/common/ex
 import {SerializableObjectWithBuffers} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/proxyIdentifier.js';
 import type {RPCProtocol} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/rpcProtocol.js';
 import type {MainThreadHandlers} from './protocol';
+import {extractBytes, inlineBytes} from './webviewBytes';
 
 type Json = Record<string, unknown>;
 
@@ -41,9 +42,8 @@ export function webviewHandlers(emit: (msg: Json) => void): MainThreadHandlers {
   return {
     'MainThreadWebviews.$setHtml': (handle: string, html: string) => emit({type: 'webviewHtml', handle, html}),
     'MainThreadWebviews.$setOptions': (handle: string, options: unknown) => emit({type: 'webviewOptions', handle, options}),
-    // ponytail: binary buffers of a posted message are dropped; only the JSON text reaches the UI.
-    'MainThreadWebviews.$postMessage': (handle: string, message: string) => {
-      emit({type: 'webviewMessage', handle, message});
+    'MainThreadWebviews.$postMessage': (handle, message, ...buffers) => {
+      emit({type: 'webviewMessage', handle, message: inlineBytes(message, buffers)});
       return true;
     },
     'MainThreadWebviewViews.$registerWebviewViewProvider': (
@@ -101,10 +101,8 @@ export async function webviewRequest(rpc: RPCProtocol, name: string, args: Reque
     return null;
   }
   if (name === 'postMessageToWebview') {
-    // ponytail: the UI cannot send ArrayBuffers; $onMessage gets no buffers.
-    await rpc
-      .getProxy(ExtHostContext.ExtHostWebviews)
-      .$onMessage(args.handle, JSON.stringify(args.message ?? null), new SerializableObjectWithBuffers([]));
+    const {message, buffers} = extractBytes(args.message);
+    await rpc.getProxy(ExtHostContext.ExtHostWebviews).$onMessage(args.handle, message, new SerializableObjectWithBuffers(buffers));
     return null;
   }
   if (typeof args.viewType !== 'string') {

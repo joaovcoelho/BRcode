@@ -24,6 +24,7 @@ import {webviewKeyJs} from './keyboard/deliver';
 import {WEBVIEW_FOCUS_JS, parseWebviewFocus} from './monaco/protocol';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
 import {WEBVIEW_SELECTION_JS} from './webviewSelection';
+import {PARSE_WITH_BYTES, STRINGIFY_WITH_BYTES} from './webviewBytes';
 
 const AnyWebView = WebView as unknown as React.ComponentType<Record<string, unknown>>;
 
@@ -115,7 +116,8 @@ const applyThemeJs = (light: boolean) =>
 // The VS Code webview API; ponytail: getState/setState live only while the page lives.
 const vscodeApi = (light: boolean) =>
   'try{delete window.RTCPeerConnection;delete window.webkitRTCPeerConnection;window.RTCPeerConnection=undefined;window.webkitRTCPeerConnection=undefined;}catch(e){}' +
-  '(function(){var s;window.acquireVsCodeApi=function(){return{postMessage:function(m){window.ReactNativeWebView.postMessage(JSON.stringify(m));},getState:function(){return s;},setState:function(v){s=v;return v;}};};' +
+  `(function(){var s;var stringify=${STRINGIFY_WITH_BYTES};` +
+  'window.acquireVsCodeApi=function(){return{postMessage:function(m){window.ReactNativeWebView.postMessage(stringify(m));},getState:function(){return s;},setState:function(v){s=v;return v;}};};' +
   // At document start documentElement can still be null; then the vars go on at DOMContentLoaded.
   `var css=${JSON.stringify(themeCss(light))};if(document.documentElement){document.documentElement.style.cssText=css;}else{document.addEventListener('DOMContentLoaded',function(){document.documentElement.style.cssText=css;});}` +
   `document.addEventListener('DOMContentLoaded',function(){var b=document.body;b.classList.add(${JSON.stringify(themeKind(light))});b.dataset.vscodeThemeKind=${JSON.stringify(themeKind(light))};b.dataset.vscodeThemeName=${JSON.stringify(themeName(light))};` +
@@ -228,7 +230,7 @@ export function ExtHostWebView({handle}: {handle: string}) {
   // origin. Webviews drop anything else (Codex checks the origin; Kilo Code also requires isTrusted,
   // which a synthetic MessageEvent never has). The page is the top frame, so source === window.parent.
   const inject = (json: string) =>
-    ref.current?.injectJavaScript(`window.postMessage(JSON.parse(${JSON.stringify(json)}), location.origin);true;`);
+    ref.current?.injectJavaScript(`window.postMessage(${PARSE_WITH_BYTES}(${JSON.stringify(json)}), location.origin);true;`);
 
   const [registered, setRegistered] = useState(false);
   // Bumped when the html changes after the first load: remounts the WebView so it fetches the new html.

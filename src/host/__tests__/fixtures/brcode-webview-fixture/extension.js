@@ -6,7 +6,7 @@
  * Fixture extension for the vendor extension host (src/sidecar/__tests__/webviews.test.ts).
  *
  * View provider "fixture.view": html "<h1>fixture view</h1>", posts {hello: 'view'} once resolved,
- * and answers a received message m with {echo: m}.
+ * and answers a received message m with {echo: m}, or with its reversed bytes when it has {bytes}.
  */
 
 function activate(context) {
@@ -16,7 +16,7 @@ function activate(context) {
       resolveWebviewView(view) {
         view.webview.options = {enableScripts: true};
         view.webview.html = '<h1>fixture view</h1>';
-        view.webview.onDidReceiveMessage(m => view.webview.postMessage({echo: m}));
+        view.webview.onDidReceiveMessage(m => view.webview.postMessage(m.bytes ? {reversed: Uint8Array.from(m.bytes).reverse(), type: m.bytes.constructor.name} : {echo: m}));
         view.webview.postMessage({hello: 'view'});
       },
     }),
