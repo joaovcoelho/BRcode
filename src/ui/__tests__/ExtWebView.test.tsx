@@ -44,6 +44,7 @@ import {openExternal} from '../../host/app';
 import {handleWebviewEvent, resetExtWebviews} from '../../host/extWebviews';
 import {getKeyboardState, getTarget, show} from '../keyboard/controller';
 import {WEBVIEW_FOCUS_JS, parseWebviewFocus} from '../monaco/protocol';
+import {WEBVIEW_SELECTION_JS} from '../webviewSelection';
 import {ExtHostWebView, WEBVIEW_ORIGIN, WEBVIEW_SHOW_KEYBOARD_JS, fromWebviewOrigin} from '../ExtWebView';
 import {refreshChrome} from '../shell/useChrome';
 
@@ -196,6 +197,8 @@ test('the script is injected, and its tap message shows the keyboard without rea
   });
   const web = root.root.findAll(n => n.props.testID === 'ext-webview-h1')[0];
   expect(web.props.injectedJavaScriptBeforeContentLoaded).toContain(WEBVIEW_FOCUS_JS);
+  expect(web.props.injectedJavaScriptBeforeContentLoaded).toContain(WEBVIEW_SELECTION_JS);
+  expect(web.props.injectedJavaScriptBeforeContentLoadedForMainFrameOnly).toBe(false);
   expect(WEBVIEW_FOCUS_JS).toContain("'focusin'");
   expect(WEBVIEW_FOCUS_JS).toContain("'click'");
   web.props.onMessage({nativeEvent: {data: '{"brcodeKeyboardTap":true}', url: URL}});
