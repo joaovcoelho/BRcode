@@ -427,8 +427,9 @@ export function createServices({stateDir, posixRoot, ask, log, activateByEvent =
     [IRemoteAgentService, {getEnvironment: () => Promise.resolve(null)}],
     [ILifecycleService, {}],
   );
-  const instantiation = new InstantiationService(services);
-  const textFiles = new SettingsTextFiles(files, createSettingsModel((ctor, ...args) => instantiation.createInstance(ctor as never, ...(args as never[])) as never));
+  // Strict makes a service the vendor injects and we do not register an error; otherwise it arrives as undefined.
+  const instantiation = new InstantiationService(services, process.env.BRCODE_STRICT_SERVICES === '1');
+  const textFiles = new SettingsTextFiles(files, createSettingsModel((ctor, ...args) => Reflect.apply(instantiation.createInstance, instantiation, [ctor, ...args]) as never));
   services.set(ITextModelService, textFiles as never);
   services.set(ITextFileService, textFiles as never);
   configuration.setEditing(instantiation.createInstance(ConfigurationEditing, null));

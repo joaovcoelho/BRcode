@@ -8,6 +8,7 @@
 // The outbound scheme allowlist is in the app (src/host/app.ts openExternal), the one place every
 // caller passes through. Inbound brcode://<extension id>/... links come from the app (src/host/appLinks.ts).
 
+import type {MainThreadHandlers} from './protocol';
 import {randomBytes} from 'crypto';
 
 type UriComponents = {scheme: string; authority?: string; path?: string; query?: string};
@@ -39,7 +40,7 @@ export const remember = (uri: UriComponents): string | undefined => {
   return uri.query ? `${uri.query}&${NONCE}=${nonce}` : `${NONCE}=${nonce}`;
 };
 
-export function urlHandlers() {
+export function urlHandlers(): MainThreadHandlers {
   return {
     'MainThreadUrls.$registerUriHandler': async (handle: number, extensionId: {value?: string} | string, name: string) => {
       const id = typeof extensionId === 'string' ? extensionId : String(extensionId?.value);

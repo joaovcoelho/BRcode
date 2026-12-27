@@ -11,6 +11,7 @@ import type {IEnvironmentVariableCollection, ISerializableEnvironmentDescription
 import {MergedEnvironmentVariableCollection} from '../../vendor/vscode/src/vs/platform/terminal/common/environmentVariableCollection.js';
 import type {EnvironmentVariableScope} from '../../vendor/vscode/src/vs/platform/terminal/common/environmentVariable.js';
 import {deserializeEnvironmentDescriptionMap, deserializeEnvironmentVariableCollection} from '../../vendor/vscode/src/vs/platform/terminal/common/environmentVariableShared.js';
+import type {MainThreadHandlers} from './protocol';
 
 export const terminalEnvCollections = new Map<string, IEnvironmentVariableCollection>();
 
@@ -25,7 +26,7 @@ export function clearTerminalEnv(extensionId: string): void {
   terminalEnvCollections.delete(extensionId);
 }
 
-export function terminalEnvHandlers(): Record<string, (...args: any[]) => void> {
+export function terminalEnvHandlers(): MainThreadHandlers {
   return {
     'MainThreadTerminalService.$setEnvironmentVariableCollection': (
       extensionId: string,

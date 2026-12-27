@@ -25,7 +25,7 @@ jobs:
     timeout-minutes: 75
 
     steps:
-      # The vendor npm ci needs more disk than the runner has free; drop toolchains we never use.
+      # The runner has little free disk; drop toolchains we never use.
       - name: Free runner disk
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/local/lib/node_modules/@angular
@@ -85,15 +85,10 @@ jobs:
           node scripts/copy-eh-bootstrap.js
           node scripts/copy-licenses.js
 
-      # Vendor npm ci builds native modules (kerberos, native-keymap, ...) the bundle never ships; they need these headers.
-      - name: Install vendor build headers
-        run: sudo apt-get update && sudo apt-get install -y libkrb5-dev libxkbfile-dev libsecret-1-dev libx11-dev
-
-      # Without --skip-install this installs the vendor deps; --android writes assets/eh/{dist.zip,stamp}.
+      # --android writes assets/eh/{dist.zip,stamp}.
       - name: Bundle extension host
         run: node scripts/build-eh.js --android
 
-      # Needs vendor esbuild, installed by the step above.
       - name: Bundle markdown renderer
         run: node scripts/build-markdown.js
 

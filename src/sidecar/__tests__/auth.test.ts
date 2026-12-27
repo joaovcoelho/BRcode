@@ -42,7 +42,24 @@ test('createIfNone asks the user, creates the session and returns it', async () 
   await register();
   await expect(h[GET]('p', ['read'], 'e', 'E', {createIfNone: true})).resolves.toBe(SESSION);
   expect(ask).toHaveBeenCalledWith('authConsent', {extensionName: 'E', extensionId: 'e', provider: 'P'}, 600000);
-  expect(ext.$createSession).toHaveBeenCalledWith('p', ['read'], {activateImmediate: true, account: undefined});
+  expect(ext.$createSession).toHaveBeenCalledWith('p', ['read'], {activateImmediate: true, account: undefined, authorizationServer: undefined});
+});
+
+test('the authorization server reaches the provider on get and create', async () => {
+  const {h, ext, register} = setup();
+  await register();
+  const authorizationServer = {scheme: 'https', authority: 'login.example', path: '/'};
+  await h[GET]('p', ['read'], 'e', 'E', {createIfNone: true, authorizationServer});
+  expect(ext.$getSessions).toHaveBeenCalledWith('p', ['read'], {account: undefined, authorizationServer});
+  expect(ext.$createSession).toHaveBeenCalledWith('p', ['read'], {activateImmediate: true, account: undefined, authorizationServer});
+});
+
+test('a challenge request asks for its fallback scopes, or for none', async () => {
+  const {h, ext, register} = setup();
+  await register();
+  await h[GET]('p', {wwwAuthenticate: 'Bearer', fallbackScopes: ['read']}, 'e', 'E', {silent: true});
+  await h[GET]('p', {wwwAuthenticate: 'Bearer'}, 'e', 'E', {silent: true});
+  expect(ext.$getSessions.mock.calls.map((c: unknown[]) => c[1])).toEqual([['read'], []]);
 });
 
 test('a silent get after consent returns the session without asking', async () => {

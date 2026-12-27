@@ -62,9 +62,17 @@ test('each MainContext method maps to the empty value of its declared return typ
   });
 });
 
-test('the committed table covers the 87 MainThread contexts of the vendor pin', () => {
+test('every handler answers a method the vendor protocol still has, under its wire name', () => {
   const committed = JSON.parse(fs.readFileSync(path.join(__dirname, '../surface.json'), 'utf8'));
-  expect(Object.keys(committed)).toHaveLength(87);
+  const dir = path.join(__dirname, '..');
+  const source = fs.readdirSync(dir).filter(f => f.endsWith('.ts')).map(f => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');
+  const handlers = [...source.matchAll(/^ +'(MainThread\w+)\.(\$\w+)':/gm)];
+  expect(handlers.length).toBeGreaterThan(50);
+  expect(handlers.filter(([, sid, method]) => !committed[sid]?.[method]).map(h => h[0].trim())).toEqual([]);
+});
+
+test('the committed table is the surface of the vendor pin', () => {
+  const committed = JSON.parse(fs.readFileSync(path.join(__dirname, '../surface.json'), 'utf8'));
   expect(Object.keys(committed).every(sid => sid.startsWith('MainThread'))).toBe(true);
   // Regenerate with node scripts/vscode-surface.js after a vendor bump.
   if (fs.existsSync(PROTOCOL)) {
@@ -81,30 +89,19 @@ test('the committed table covers the 87 MainThread contexts of the vendor pin', 
   expect(committed.MainThreadAuthentication.$waitForUriHandler).toBe('Promise<undefined>');
 });
 
-test('an interface or base it cannot resolve is warned about', () => {
-  const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
-  const files: Record<string, string> = {
-    '/q/protocol.ts': `
-import { IGone } from './gone.js';
-export interface MainThreadQShape extends IGone, IMissing { $a(): void; }
-export const MainContext = {
-  MainThreadQ: createProxyIdentifier<MainThreadQShape>('MainThreadQ'),
-  MainThreadR: createProxyIdentifier<MainThreadRShape>('MainThreadR'),
-};
-`,
-  };
-  expect(surfaceOf('/q/protocol.ts', file => {
-    if (!(file in files)) {
+test.each([
+  ['a base in a missing file', 'IGone', "import { IGone } from './gone.js';\nexport interface MainThreadQShape extends IGone { $a(): void; }"],
+  ['an undeclared base', 'IMissing', 'export interface MainThreadQShape extends IMissing { $a(): void; }'],
+  ['an undeclared interface', 'MainThreadQShape', ''],
+])('the generator stops on %s', (_case, name, declarations) => {
+  const protocol = `${declarations}\nexport const MainContext = {\n  MainThreadQ: createProxyIdentifier<MainThreadQShape>('MainThreadQ'),\n};\n`;
+  const read = (file: string) => {
+    if (file !== '/q/protocol.ts') {
       throw new Error('ENOENT');
     }
-    return files[file];
-  })).toEqual({MainThreadQ: {$a: 'undefined'}, MainThreadR: {}});
-  expect(warn.mock.calls.map(c => c[0])).toEqual([
-    'vscode-surface: cannot resolve IGone from /q/protocol.ts',
-    'vscode-surface: cannot resolve IMissing from /q/protocol.ts',
-    'vscode-surface: cannot resolve MainThreadRShape from /q/protocol.ts',
-  ]);
-  warn.mockRestore();
+    return protocol;
+  };
+  expect(() => surfaceOf('/q/protocol.ts', read)).toThrow(`cannot resolve ${name} from /q/protocol.ts`);
 });
 
 test('every context BRcode does not provide is in the committed table', () => {

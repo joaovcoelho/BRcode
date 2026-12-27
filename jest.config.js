@@ -1,5 +1,6 @@
 module.exports = {
   preset: '@react-native/jest-preset',
+  globalSetup: '<rootDir>/scripts/jest-global-setup.js',
   // Each worker holds ~0.5 GB; half the cores keeps memory use moderate.
   maxWorkers: '50%',
   testPathIgnorePatterns: [

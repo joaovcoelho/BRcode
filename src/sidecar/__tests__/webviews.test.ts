@@ -20,7 +20,7 @@ jest.mock('../../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol',
 jest.mock('../../../vendor/vscode/src/vs/workbench/services/extensions/common/proxyIdentifier', () => ({SerializableObjectWithBuffers: class {}}));
 
 const ROOT = path.resolve(__dirname, '../../..');
-const HAVE_VENDOR = fs.existsSync(path.join(ROOT, 'vendor/vscode/out-brcode-eh'));
+const HAVE_VENDOR = fs.existsSync(path.join(ROOT, 'vendor/vscode/package.json'));
 const FIXTURE = path.join(ROOT, 'src/host/__tests__/fixtures/brcode-webview-fixture');
 
 type Msg = {type: string; [key: string]: unknown};
@@ -52,7 +52,7 @@ type Msg = {type: string; [key: string]: unknown};
   beforeAll(async () => {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'brw-'));
     const dist = path.join(tmp, 'dist');
-    execFileSync(process.execPath, [path.join(ROOT, 'scripts/build-eh.js'), '--out', dist, '--skip-install'], {stdio: 'ignore'});
+    execFileSync(process.execPath, [path.join(ROOT, 'scripts/build-eh.js'), '--out', dist], {stdio: 'ignore'});
     const posixRoot = path.join(tmp, 'workspaces', 'abc123');
     const extensionsDir = path.join(tmp, 'extensions');
     fs.mkdirSync(posixRoot, {recursive: true});

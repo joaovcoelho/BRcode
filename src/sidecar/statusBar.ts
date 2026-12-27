@@ -3,6 +3,7 @@
  * Licensed under the Business Source License 1.1 (BSL 1.1).
  * See LICENSE file for details.
  */
+import type {MainThreadHandlers} from './protocol';
 
 // MainThreadStatusBar between the vendor extension host and Hermes. The sidecar holds no state: it relays.
 //   {type:'statusEntry', entry:{id, extensionId?, name, text, tooltip?, command?:{id, arguments?}, color?, backgroundColor?,
@@ -20,7 +21,7 @@ const serializable = (value: unknown): boolean => {
   }
 };
 
-export function statusBarHandlers(emit: (msg: Json) => void): Record<string, (...args: any[]) => unknown> {
+export function statusBarHandlers(emit: (msg: Json) => void): MainThreadHandlers {
   return {
     'MainThreadStatusBar.$setEntry': (
       id: string,

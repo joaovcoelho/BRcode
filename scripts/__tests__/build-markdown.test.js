@@ -10,13 +10,13 @@ const os = require('os');
 const path = require('path');
 const {build} = require('../build-markdown');
 
-const ESBUILD = path.resolve(__dirname, '../../vendor/vscode/build/node_modules/esbuild');
-const HAVE_ESBUILD = fs.existsSync(ESBUILD);
-if (!HAVE_ESBUILD && process.env.BRCODE_REQUIRE_EH === '1') {
-  throw new Error(`BRCODE_REQUIRE_EH=1 but ${ESBUILD} is absent (run vendor npm ci)`);
+const {loadEsbuild} = require('../eh-deps');
+const HAVE_VENDOR = fs.existsSync(path.resolve(__dirname, '../../vendor/vscode/package.json'));
+if (!HAVE_VENDOR && process.env.BRCODE_REQUIRE_EH === '1') {
+  throw new Error('BRCODE_REQUIRE_EH=1 but vendor/vscode is absent (run git submodule update --init)');
 }
 
-(HAVE_ESBUILD ? test : test.skip)('the renderer bundle is built and exposes brcodeRender', () => {
+(HAVE_VENDOR ? test : test.skip)('the renderer bundle is built and exposes brcodeRender', () => {
   const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'brmd-')), 'renderer.js');
   build(out);
   expect(fs.readFileSync(out, 'utf8')).toContain('brcodeRender');
