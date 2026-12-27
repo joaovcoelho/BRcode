@@ -88,7 +88,10 @@ export async function treeViewRequest(rpc: RPCProtocol, name: string, args: Requ
   const reply = await trees.$getChildren(viewId, typeof handle === 'string' ? [handle] : undefined);
   // A group is [index, ...children], or {index, message} when the provider threw.
   const group = reply?.[0];
-  const items = (group && !('index' in group) ? group.slice(1) : []).filter(item => typeof item === 'object');
+  if (group && 'index' in group) {
+    throw new Error(group.message);
+  }
+  const items = (group?.slice(1) ?? []).filter(item => typeof item === 'object');
   const byHandle = commands.get(viewId) ?? new Map<string, Command>();
   commands.set(viewId, byHandle);
   return items.map(item => {
