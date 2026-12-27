@@ -267,7 +267,6 @@ export function EditorShell() {
   const settings = useSettings(monaco, openSettingsJsonAt);
   const {fontSize, bumpFont} = settings;
   const [moreOpen, setMoreOpen] = useState(false);
-  const [customizeOpen, setCustomizeOpen] = useState(false);
   const openLayoutSetting = () => openSettingsJsonAt('brcode.extraKeys.layout');
   const [deviceCheckOpen, setDeviceCheckOpen] = useState(false);
   const [launchCardsDone, setLaunchCardsDone] = useState(() => !deviceCheckWillAutoOpen());
