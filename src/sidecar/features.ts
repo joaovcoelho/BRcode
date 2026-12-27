@@ -22,10 +22,11 @@ import {CancellationToken} from '../../vendor/vscode/src/vs/base/common/cancella
 import type {IPosition} from '../../vendor/vscode/src/vs/editor/common/core/position.js';
 import {URI, type UriComponents} from '../../vendor/vscode/src/vs/base/common/uri.js';
 import {score} from '../../vendor/vscode/src/vs/editor/common/languageSelector.js';
-import {ExtHostContext, type ICodeActionDto, type ICodeLensDto, type IdentifiableInlineCompletion} from '../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol.js';
+import {ExtHostContext, type ICodeActionDto, type ICodeLensDto, type ISignatureHelpProviderMetadataDto, type IdentifiableInlineCompletion} from '../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol.js';
 import {decodeSemanticTokensDto} from '../../vendor/vscode/src/vs/editor/common/services/semanticTokensDto.js';
 import type {SemanticTokensLegend} from '../../vendor/vscode/src/vs/editor/common/languages.js';
 import type {RPCProtocol} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/rpcProtocol.js';
+import type {MainThreadHandlers} from './protocol';
 
 type Json = Record<string, unknown>;
 type PageKind = 'formatDocument' | 'formatRange' | 'formatOnType' | 'rename' | 'signatureHelp' | 'codeAction' | 'references' | 'documentHighlight' | 'documentSymbol' | 'foldingRange' | 'documentLink' | 'inlayHint' | 'codeLens' | 'selectionRange' | 'inlineCompletion' | 'semanticTokens';
@@ -83,7 +84,7 @@ function languagesOf(selector: any): string[] {
   return [...new Set(filters.map(f => (typeof f === 'string' ? f : f?.language) ?? '*'))] as string[];
 }
 
-export function featureHandlers(emit: (msg: Json) => void): Record<string, (...args: any[]) => unknown> {
+export function featureHandlers(emit: (msg: Json) => void): MainThreadHandlers {
   // The page mirrors these kinds as Monaco providers, so it gets the full list after each change.
   const announce = () =>
     emit({
@@ -100,8 +101,8 @@ export function featureHandlers(emit: (msg: Json) => void): Record<string, (...a
           ...(p.legend ? {legend: p.legend} : {}),
         })),
     });
-  const register = (kind: Kind, extra: (...rest: any[]) => Partial<Provider> = () => ({})) =>
-    (handle: number, selector: unknown, ...rest: any[]) => {
+  const register = <Rest extends unknown[]>(kind: Kind, extra: (...rest: Rest) => Partial<Provider> = () => ({})) =>
+    (handle: number, selector: unknown, ...rest: Rest) => {
       providers.set(handle, {kind, selector, ...extra(...rest)});
       if (PAGE_KINDS.has(kind)) {
         announce();
@@ -166,7 +167,7 @@ export function featureHandlers(emit: (msg: Json) => void): Record<string, (...a
     'MainThreadLanguageFeatures.$registerRenameSupport': register('rename', (resolves: boolean) => ({resolves})),
     'MainThreadLanguageFeatures.$registerSignatureHelpProvider': register(
       'signatureHelp',
-      (metadata: {triggerCharacters: string[]; retriggerCharacters: string[]}) => ({
+      (metadata: ISignatureHelpProviderMetadataDto) => ({
         triggers: [...metadata.triggerCharacters],
         retriggers: [...metadata.retriggerCharacters],
       }),
@@ -191,7 +192,7 @@ export function featureHandlers(emit: (msg: Json) => void): Record<string, (...a
       }
     },
     // ponytail: owners are not tracked; the last owner to report a uri wins its markers.
-    'MainThreadDiagnostics.$changeMany': (_owner: string, entries: [UriComponents, any[] | undefined][]) => {
+    'MainThreadDiagnostics.$changeMany': (_owner, entries) => {
       for (const [uri, markers] of entries) {
         emit({
           type: 'diagnostics',

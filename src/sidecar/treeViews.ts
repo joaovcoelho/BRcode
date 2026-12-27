@@ -18,19 +18,11 @@
 
 import {ExtHostContext} from '../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol.js';
 import type {RPCProtocol} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/rpcProtocol.js';
+import type {MainThreadHandlers} from './protocol';
 
 type Json = Record<string, unknown>;
 type Command = {id: string; arguments?: unknown[]};
 type Text = string | {value?: unknown} | undefined;
-type TreeItem = {
-  handle: string;
-  label?: {label?: Text};
-  description?: unknown;
-  collapsibleState?: number;
-  themeIcon?: {id?: string};
-  resourceUri?: {path?: string};
-  command?: Command;
-};
 
 export type TreeItemDTO = {handle: string; label: string; description?: string; collapsible: boolean; themeIcon?: string; hasCommand: boolean};
 
@@ -39,7 +31,7 @@ const textOf = (t: Text): string | undefined => (typeof t === 'object' ? (typeof
 // viewId -> handle -> command; replaced on refresh because the app reloads the whole tree.
 const commands = new Map<string, Map<string, Command>>();
 
-export function treeViewHandlers(emit: (msg: Json) => void): Record<string, (...args: any[]) => unknown> {
+export function treeViewHandlers(emit: (msg: Json) => void): MainThreadHandlers {
   return {
     'MainThreadTreeViews.$registerTreeViewDataProvider': async (viewId: string) => {
       commands.set(viewId, new Map());
@@ -94,7 +86,7 @@ export async function treeViewRequest(rpc: RPCProtocol, name: string, args: Requ
     await rpc.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(`onView:${viewId}`, 0 /* ActivationKind.Normal */);
   }
   const reply = await trees.$getChildren(viewId, typeof handle === 'string' ? [handle] : undefined);
-  const items = ((reply?.[0]?.slice(1) ?? []) as TreeItem[]);
+  const items = (reply?.[0]?.slice(1) ?? []).filter(item => typeof item === 'object');
   const byHandle = commands.get(viewId) ?? new Map<string, Command>();
   commands.set(viewId, byHandle);
   return items.map(item => {

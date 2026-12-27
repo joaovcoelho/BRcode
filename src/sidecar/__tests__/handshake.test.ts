@@ -41,6 +41,7 @@ function startSidecar(trusted: boolean, preArgs: string[] = []) {
   const child: ChildProcess = spawn(process.execPath, [...preArgs, path.join(dist, 'sidecar.js')], {
     cwd: posixRoot,
     stdio: ['pipe', 'pipe', 'inherit'],
+    env: {...process.env, BRCODE_STRICT_SERVICES: '1'},
   });
   const msgs: Msg[] = [];
   let carry = '';

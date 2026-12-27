@@ -62,9 +62,17 @@ test('each MainContext method maps to the empty value of its declared return typ
   });
 });
 
-test('the committed table covers the 87 MainThread contexts of the vendor pin', () => {
+test('every handler answers a method the vendor protocol still has, under its wire name', () => {
   const committed = JSON.parse(fs.readFileSync(path.join(__dirname, '../surface.json'), 'utf8'));
-  expect(Object.keys(committed)).toHaveLength(87);
+  const dir = path.join(__dirname, '..');
+  const source = fs.readdirSync(dir).filter(f => f.endsWith('.ts')).map(f => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');
+  const handlers = [...source.matchAll(/^ +'(MainThread\w+)\.(\$\w+)':/gm)];
+  expect(handlers.length).toBeGreaterThan(50);
+  expect(handlers.filter(([, sid, method]) => !committed[sid]?.[method]).map(h => h[0].trim())).toEqual([]);
+});
+
+test('the committed table is the surface of the vendor pin', () => {
+  const committed = JSON.parse(fs.readFileSync(path.join(__dirname, '../surface.json'), 'utf8'));
   expect(Object.keys(committed).every(sid => sid.startsWith('MainThread'))).toBe(true);
   // Regenerate with node scripts/vscode-surface.js after a vendor bump.
   if (fs.existsSync(PROTOCOL)) {

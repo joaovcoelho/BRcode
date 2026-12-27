@@ -11,6 +11,7 @@
 // comments real. Notebooks, debug, Live Share and layout are not built.
 
 import surface from './surface.json';
+import type {MainThreadHandlers} from './protocol';
 
 type Handler = (...args: any[]) => unknown;
 
@@ -23,7 +24,7 @@ export type ActorContext = {
   /** Filled with every fallback answer, keyed `Sid.$method|extensionId`. */
   inventory: Map<string, FallbackHit>;
   /** Extra real handlers keyed `Sid.$method` (features.ts). */
-  extra?: Record<string, Handler>;
+  extra?: MainThreadHandlers;
 };
 
 
@@ -101,7 +102,7 @@ function emptyValue(kind: string, args: unknown[]): unknown {
   return kind === 'array' ? [] : kind === 'false' ? false : kind === 'uriArg0' ? args[0] : undefined;
 }
 
-function realHandlers(ctx: ActorContext): Record<string, Handler> {
+function realHandlers(ctx: ActorContext): MainThreadHandlers {
   return {
     'MainThreadChatSkills.$getTools': () => [],
     'MainThreadConsole.$logExtensionHostMessage': (m: {severity: string; arguments: string}) =>
@@ -117,7 +118,7 @@ function realHandlers(ctx: ActorContext): Record<string, Handler> {
 
 /** Returns an actor factory: one Proxy per MainContext sid. */
 export function createActors(ctx: ActorContext): (sid: string) => object {
-  const real = {...realHandlers(ctx), ...ctx.extra};
+  const real: Record<string, Handler | undefined> = {...realHandlers(ctx), ...ctx.extra};
   const warned = new Set<string>();
   return sid =>
     new Proxy(

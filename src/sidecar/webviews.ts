@@ -26,6 +26,7 @@ import {CancellationToken} from '../../vendor/vscode/src/vs/base/common/cancella
 import {ExtHostContext} from '../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol.js';
 import {SerializableObjectWithBuffers} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/proxyIdentifier.js';
 import type {RPCProtocol} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/rpcProtocol.js';
+import type {MainThreadHandlers} from './protocol';
 
 type Json = Record<string, unknown>;
 
@@ -36,7 +37,7 @@ const idOf = (ext: {id?: unknown} | undefined): string => {
 
 // shortcut: panels are not restored after a restart; call ExtHostWebviewPanels.$deserializeWebviewPanel on start when restore lands.
 
-export function webviewHandlers(emit: (msg: Json) => void): Record<string, (...args: any[]) => unknown> {
+export function webviewHandlers(emit: (msg: Json) => void): MainThreadHandlers {
   return {
     'MainThreadWebviews.$setHtml': (handle: string, html: string) => emit({type: 'webviewHtml', handle, html}),
     'MainThreadWebviews.$setOptions': (handle: string, options: unknown) => emit({type: 'webviewOptions', handle, options}),
