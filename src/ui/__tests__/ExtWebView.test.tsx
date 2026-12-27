@@ -235,6 +235,7 @@ test('the focused webview receives bar keys and the keyboard request, and unmoun
   show();
   expect(injected).toEqual([WEBVIEW_SHOW_KEYBOARD_JS]);
   await ReactTestRenderer.act(() => root.unmount());
+  await new Promise(resolve => setTimeout(resolve, 210));
   expect(getKeyboardState().surface).toBe('none');
   expect(getTarget()).toBeUndefined();
 });

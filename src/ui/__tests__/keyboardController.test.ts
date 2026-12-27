@@ -47,9 +47,26 @@ test('a terminal focus sets the surface, and an editor focus replaces it', () =>
 });
 
 test('a blur of the focused surface sets none', () => {
+  jest.useFakeTimers();
   setFocus('webview');
   clearFocus('webview');
+  jest.advanceTimersByTime(200);
   expect(getKeyboardState().surface).toBe('none');
+  jest.useRealTimers();
+});
+
+test('moving the focus between surfaces never passes through none, so the bar does not blink', () => {
+  jest.useFakeTimers();
+  setFocus('terminal');
+  const seen: string[] = [];
+  const unsubscribe = subscribe(() => seen.push(getKeyboardState().surface));
+  clearFocus('terminal');
+  jest.advanceTimersByTime(50);
+  setFocus('editor');
+  jest.advanceTimersByTime(500);
+  unsubscribe();
+  expect(seen).toEqual(['editor']);
+  jest.useRealTimers();
 });
 
 test('toggle with the keyboard hidden calls the surface opener and showKeyboard once', () => {
@@ -123,7 +140,10 @@ test('mounting the native terminal sends no show request; its focus event moves 
     const host = root.root.findByProps({testID: 'term-native'});
     host.props.onFocusChange({nativeEvent: {focused: true}});
     expect(controller.getKeyboardState().surface).toBe('terminal');
+    jest.useFakeTimers();
     ReactTestRenderer.act(() => root.unmount());
+    jest.advanceTimersByTime(200);
     expect(controller.getKeyboardState().surface).toBe('none');
+    jest.useRealTimers();
   });
 });
