@@ -211,7 +211,19 @@ function sizeMB(dir) {
   return (bytes / 1048576).toFixed(1) + ' MB';
 }
 
+/** The sidecar speaks the protocol of one vendor pin, and esbuild does not type-check it. */
+function assertVendorPin(vendorVersion, versionSource) {
+  const pin = /VSCODE_VERSION = '([^']+)'/.exec(versionSource)?.[1];
+  if (vendorVersion !== pin) {
+    throw new Error(`build-eh: vendor/vscode is ${vendorVersion} but src/host/version.ts expects ${pin}; merge main or check out the pinned vendor.`);
+  }
+}
+
 async function main() {
+  assertVendorPin(
+    JSON.parse(fs.readFileSync(path.join(VENDOR, 'package.json'), 'utf8')).version,
+    fs.readFileSync(path.join(ROOT, 'src/host/version.ts'), 'utf8'),
+  );
   const out = path.resolve(arg('--out') ?? path.join(ROOT, 'build/eh'));
   const minify = process.argv.includes('--minify');
   if (!process.argv.includes('--skip-install')) {
@@ -241,4 +253,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = {assertNoNativeAddons};
+module.exports = {assertNoNativeAddons, assertVendorPin};

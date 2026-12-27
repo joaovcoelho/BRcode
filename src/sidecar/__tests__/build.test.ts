@@ -14,12 +14,19 @@ import * as path from 'path';
 const ROOT = path.resolve(__dirname, '../../..');
 const PRELOAD = path.join(ROOT, 'scripts/eh-preload.cjs');
 const NODE_PRELOAD = path.join(ROOT, 'src/host/brcode-node-preload.cjs');
-const {assertNoNativeAddons} = require('../../../scripts/build-eh.js');
+const {assertNoNativeAddons, assertVendorPin} = require('../../../scripts/build-eh.js');
 
 function probe(preArgs: string[], code: string, esm = false): unknown {
   const args = [...preArgs, ...(esm ? ['--input-type=module'] : []), '-e', code];
   return JSON.parse(execFileSync(process.execPath, args, {encoding: 'utf8'}));
 }
+
+test('the build stops when the vendor checkout is not the pinned version', () => {
+  const source = "export const VSCODE_VERSION = '1.2.3';";
+  expect(() => assertVendorPin('1.2.3', source)).not.toThrow();
+  expect(() => assertVendorPin('1.3.0', source)).toThrow('vendor/vscode is 1.3.0 but src/host/version.ts expects 1.2.3');
+  expect(() => assertVendorPin('1.2.3', '')).toThrow('expects undefined');
+});
 
 describe('KTD18 platform preload', () => {
   let fake = '';
