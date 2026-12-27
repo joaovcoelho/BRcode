@@ -40,6 +40,7 @@ jest.mock('../../../specs/NativeBRCorePty', () => ({
 
 import NativeBRCore from '../../../specs/NativeBRCore';
 import {bootHost, disposeHost} from '..';
+import {VSCODE_VERSION} from '../version';
 
 const getArchitecture = NativeBRCore.getArchitecture as jest.Mock;
 
@@ -52,7 +53,7 @@ describe('G-HOST-BOOT', () => {
 
   test('bootHost publishes ready handle and log/command services', async () => {
     const handle = await bootHost();
-    expect(handle).toEqual({ready: true, vscodeVersion: '1.133.0', version: 'v0.93.4'});
+    expect(handle).toEqual({ready: true, vscodeVersion: VSCODE_VERSION, version: 'v0.93.4'});
     expect(getArchitecture).toHaveBeenCalled();
     expect(getServices().get(ILogService)).toBeDefined();
     expect(getServices().get(ICommandService)).toBeDefined();

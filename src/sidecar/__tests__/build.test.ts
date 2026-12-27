@@ -46,6 +46,11 @@ test('packages loaded by string are found, comments and relative paths are not',
   expect(lazyPackages(source)).toEqual(['@vscode/iconv-lite-umd', 'undici']);
 });
 
+test('NOTICE.txt names the pinned VS Code', () => {
+  const pin = /VSCODE_VERSION = '([^']+)'/.exec(fs.readFileSync(path.join(ROOT, 'src/host/version.ts'), 'utf8'))?.[1];
+  expect(fs.readFileSync(path.join(ROOT, 'NOTICE.txt'), 'utf8')).toContain(`Visual Studio Code ${pin} extension host`);
+});
+
 (HAVE_VENDOR ? test : test.skip)('every shipped package has the version the pinned VS Code locks', () => {
   const remote = path.join(ROOT, 'vendor/vscode/remote');
   const npmLock = path.join(remote, 'package-lock.json');

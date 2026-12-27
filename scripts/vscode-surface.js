@@ -54,7 +54,7 @@ function returnKind(node, echo) {
 const warn = (name, f) => console.warn(`vscode-surface: cannot resolve ${name} from ${f}`);
 
 /** Parses `file` and the files it imports interfaces from; `read` is injectable for tests. */
-function surfaceOf(file, read = f => fs.readFileSync(f, 'utf8')) {
+function surfaceOf(file, read = f => fs.readFileSync(f, 'utf8'), context = 'MainContext') {
   const parsed = new Map();
   const parse = f => {
     if (!parsed.has(f)) {
@@ -107,7 +107,7 @@ function surfaceOf(file, read = f => fs.readFileSync(f, 'utf8')) {
   const mainContext = source.statements
     .filter(ts.isVariableStatement)
     .flatMap(s => s.declarationList.declarations)
-    .find(d => d.name.getText() === 'MainContext');
+    .find(d => d.name.getText() === context);
   const surface = {};
   for (const prop of mainContext.initializer.properties) {
     const call = prop.initializer;
@@ -126,4 +126,4 @@ if (require.main === module) {
   console.log(`${path.relative(ROOT, OUT)}: ${Object.keys(surface).length} contexts`);
 }
 
-module.exports = {PROTOCOL, surfaceOf};
+module.exports = {OUT, PROTOCOL, surfaceOf};
