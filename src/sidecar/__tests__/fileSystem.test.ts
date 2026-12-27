@@ -7,7 +7,7 @@
 /// <reference types="node" />
 
 // Vendor MainThreadFileSystem on the shared FileService, bundled with the vendor esbuild and run in
-// plain Node (see services.test.ts). Skips when the vendor build deps are absent.
+// plain Node (see services.test.ts). Skips when the vendor submodule is absent.
 
 import {execFileSync} from 'child_process';
 import * as fs from 'fs';
@@ -16,14 +16,14 @@ import * as path from 'path';
 import {pathToFileURL} from 'url';
 
 const ROOT = path.resolve(__dirname, '../../..');
-const ESBUILD = path.join(ROOT, 'vendor/vscode/build/node_modules/esbuild');
-const HAVE_ESBUILD = fs.existsSync(ESBUILD);
+const {loadEsbuild} = require('../../../scripts/eh-deps.js');
+const HAVE_VENDOR = fs.existsSync(path.join(ROOT, 'vendor/vscode/package.json'));
 
-if (!HAVE_ESBUILD && process.env.BRCODE_REQUIRE_EH === '1') {
-  throw new Error(`BRCODE_REQUIRE_EH=1 but ${ESBUILD} is absent (run vendor npm ci)`);
+if (!HAVE_VENDOR && process.env.BRCODE_REQUIRE_EH === '1') {
+  throw new Error('BRCODE_REQUIRE_EH=1 but vendor/vscode is absent (run git submodule update --init)');
 }
-if (!HAVE_ESBUILD) {
-  console.log(`fileSystem tests skipped: ${ESBUILD} is absent (run vendor npm ci)`);
+if (!HAVE_VENDOR) {
+  console.log('fileSystem tests skipped: vendor/vscode is absent (run git submodule update --init)');
 }
 
 let tmp = '';
@@ -41,7 +41,7 @@ ${body}`;
   return JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', code], {encoding: 'utf8', timeout: 20000}));
 }
 
-(HAVE_ESBUILD ? describe : describe.skip)('vendor MainThreadFileSystem', () => {
+(HAVE_VENDOR ? describe : describe.skip)('vendor MainThreadFileSystem', () => {
   beforeAll(() => {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'brfs-'));
     bundle = path.join(tmp, 'fs.mjs');
@@ -54,7 +54,7 @@ export {IFileService} from ${v('platform/files/common/files.js')};
 export {URI} from ${v('base/common/uri.js')};
 export {VSBuffer} from ${v('base/common/buffer.js')};
 `);
-    require(ESBUILD).buildSync({
+    loadEsbuild().buildSync({
       entryPoints: [entry],
       outfile: bundle,
       bundle: true,

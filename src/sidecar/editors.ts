@@ -19,6 +19,7 @@ import type {RPCProtocol} from '../../vendor/vscode/src/vs/workbench/services/ex
 import {applyTextEdits} from './bulkEdits.js';
 import {clearDecorations} from './decorations.js';
 import {forgetDocument, isMirrored, mirroredText, openDocument, syncDocument} from './features.js';
+import type {MainThreadHandlers} from './protocol';
 
 type Ask = (name: string, args: unknown, timeoutMs: number) => Promise<unknown>;
 type Handler = (...args: any[]) => unknown;
@@ -237,7 +238,7 @@ function waitForEditor(uri: string): Promise<boolean> {
 // expansion (vendor SnippetParser) comes with the snippet controller.
 const stripPlaceholders = (template: string) => template.replace(/\$\{\d+:([^}]*)\}|\$\{\d+\}|\$\d+/g, '$1');
 
-export function editorHandlers(ask: Ask, getRpc: () => RPCProtocol | undefined, log: (text: string) => void): Record<string, Handler> {
+export function editorHandlers(ask: Ask, getRpc: () => RPCProtocol | undefined, log: (text: string) => void): MainThreadHandlers {
   const failure = (what: string, err: unknown) => log(`${what} failed: ${err instanceof Error ? err.message : String(err)}`);
   const applyEdits = async (id: string, edits: {range: IRange; text: string | null}[]) => {
     if (id !== EDITOR_ID || !editor) {

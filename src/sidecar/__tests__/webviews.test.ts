@@ -20,7 +20,7 @@ jest.mock('../../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol',
 jest.mock('../../../vendor/vscode/src/vs/workbench/services/extensions/common/proxyIdentifier', () => ({SerializableObjectWithBuffers: class {}}));
 
 const ROOT = path.resolve(__dirname, '../../..');
-const HAVE_VENDOR = fs.existsSync(path.join(ROOT, 'vendor/vscode/out-brcode-eh'));
+const HAVE_VENDOR = fs.existsSync(path.join(ROOT, 'vendor/vscode/package.json'));
 const FIXTURE = path.join(ROOT, 'src/host/__tests__/fixtures/brcode-webview-fixture');
 
 type Msg = {type: string; [key: string]: unknown};
@@ -52,7 +52,7 @@ type Msg = {type: string; [key: string]: unknown};
   beforeAll(async () => {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'brw-'));
     const dist = path.join(tmp, 'dist');
-    execFileSync(process.execPath, [path.join(ROOT, 'scripts/build-eh.js'), '--out', dist, '--skip-install'], {stdio: 'ignore'});
+    execFileSync(process.execPath, [path.join(ROOT, 'scripts/build-eh.js'), '--out', dist], {stdio: 'ignore'});
     const posixRoot = path.join(tmp, 'workspaces', 'abc123');
     const extensionsDir = path.join(tmp, 'extensions');
     fs.mkdirSync(posixRoot, {recursive: true});
@@ -93,6 +93,20 @@ type Msg = {type: string; [key: string]: unknown};
     expect(await rpc('postMessageToWebview', {handle: 'v1', message: {n: 1}})).toMatchObject({type: 'rpcResult', result: null});
     const reply = await waitFor(m => m.type === 'webviewMessage' && m.handle === 'v1' && String(m.message).includes('echo'));
     expect(JSON.parse(String(reply.message))).toEqual({echo: {n: 1}});
+  }, 30000);
+
+  test('bytes reach the extension as a typed array and come back to the page as one', async () => {
+    const vm = require('vm');
+    const {PARSE_WITH_BYTES, STRINGIFY_WITH_BYTES} = require('../../ui/webviewBytes') as Record<string, string>;
+    const page = vm.createContext({atob, btoa});
+    vm.runInContext('window = globalThis', page);
+    const sent = vm.runInContext(`${STRINGIFY_WITH_BYTES}({bytes: new Uint8Array([0, 1, 254, 255])})`, page);
+    expect(await rpc('postMessageToWebview', {handle: 'v1', message: JSON.parse(sent)})).toMatchObject({type: 'rpcResult'});
+    const reply = await waitFor(m => m.type === 'webviewMessage' && String(m.message).includes('reversed'));
+    page.json = reply.message;
+    expect(vm.runInContext(`var r = ${PARSE_WITH_BYTES}(json); [r.type, r.reversed.constructor.name, Array.from(r.reversed).join()].join(' ')`, page)).toBe(
+      'Uint8Array Uint8Array 255,254,1,0',
+    );
   }, 30000);
 
   test('resolving an unknown view type answers an rpcError', async () => {

@@ -24,8 +24,7 @@
 // Vendor side: PersistentProtocol + RPCProtocol over a unix socket under stateDir/run, to a
 // forked extensionHostProcess that inherits our execArgv (the KTD18 platform preload).
 //
-// ponytail: src/sidecar is outside `npm run typecheck` (vendor sources clash with the RN tsconfig);
-// esbuild only strips types, so src/sidecar/__tests__/handshake.test.ts is the check.
+// Type-checked against the vendor by scripts/typecheck-sidecar.js: esbuild only strips types.
 
 import * as cp from 'child_process';
 import * as fs from 'fs';
@@ -33,6 +32,9 @@ import * as net from 'net';
 import * as path from 'path';
 import {fileURLToPath} from 'url';
 import {DisposableStore} from '../../vendor/vscode/src/vs/base/common/lifecycle.js';
+import {WorkbenchMode} from '../../vendor/vscode/src/vs/platform/workspace/common/workspace.js';
+import type {UriDto} from '../../vendor/vscode/src/vs/base/common/uri.js';
+import type {IExtensionHostInitData} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/extensionHostProtocol.js';
 import {VSBuffer} from '../../vendor/vscode/src/vs/base/common/buffer.js';
 import {MarshalledId} from '../../vendor/vscode/src/vs/base/common/marshallingIds.js';
 import {cloneAndChange} from '../../vendor/vscode/src/vs/base/common/objects.js';
@@ -138,8 +140,9 @@ function logInventory(): void {
   }
 }
 
-function initData(dto: StartDTO, runnable: Json[], workspaceId: string, name: string): Json {
-  const file = (p: string) => URI.file(p).toJSON();
+function initData(dto: StartDTO, runnable: Json[], workspaceId: string, name: string): UriDto<IExtensionHostInitData> {
+  const file = (p: string) => URI.file(p).toJSON() as UriDto<URI>;
+  const extensions = runnable as unknown as UriDto<IExtensionHostInitData>['extensions']['allExtensions'];
   const version = JSON.parse(fs.readFileSync(path.join(DIST, 'package.json'), 'utf8')).version;
   return {
     version,
@@ -160,8 +163,8 @@ function initData(dto: StartDTO, runnable: Json[], workspaceId: string, name: st
     workspace: {id: workspaceId, name},
     extensions: {
       versionId: 1,
-      allExtensions: runnable,
-      myExtensions: runnable.map(e => e.identifier),
+      allExtensions: extensions,
+      myExtensions: extensions.map(e => e.identifier),
       activationEvents: activationEventsOf(runnable),
     },
     telemetryInfo: {sessionId: 'brcode', machineId: 'brcode', sqmId: '', devDeviceId: 'brcode', firstSessionDate: new Date(0).toUTCString()},
@@ -186,11 +189,11 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
     ...statusBarHandlers(emit),
     ...terminalEnvHandlers(),
     ...urlHandlers(),
-    ...searchHandlers(dto.posixRoot, () => r.getProxy(ExtHostContext.ExtHostWorkspace) as never, log, () => state.instantiation.invokeFunction(a => {
+    ...searchHandlers(dto.posixRoot, () => r.getProxy(ExtHostContext.ExtHostWorkspace), log, () => state.instantiation.invokeFunction(a => {
       const config = a.get(IConfigurationService);
       return {files: config.getValue<Record<string, unknown>>('files.exclude'), search: config.getValue<Record<string, unknown>>('search.exclude')};
     })),
-    ...authHandlers(hostRequest, () => r.getProxy(ExtHostContext.ExtHostAuthentication) as never, event => r.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(event, 1 /* ActivationKind.Immediate */), path.join(dto.stateDir, 'auth-allowed.json'), log),
+    ...authHandlers(hostRequest, () => r.getProxy(ExtHostContext.ExtHostAuthentication), event => r.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(event, 1 /* ActivationKind.Immediate */), path.join(dto.stateDir, 'auth-allowed.json'), log),
   }});
   for (const id of Object.values(MainContext)) {
     r.set(id, actor(id.sid) as never);
@@ -216,6 +219,7 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
   // other workspaces under filesDir; real isolation needs an Android isolatedProcess (deferred).
   r.getProxy(ExtHostContext.ExtHostWorkspace).$initializeWorkspace(
     {id: workspaceId, name, folders: [{uri: URI.file(dto.posixRoot).toJSON(), name, index: 0}]},
+    WorkbenchMode.Editor,
     dto.trusted,
   );
   startTabs(r);

@@ -17,15 +17,14 @@ import * as os from 'os';
 import * as path from 'path';
 
 const ROOT = path.resolve(__dirname, '../../..');
-const VENDOR_EH = path.join(ROOT, 'vendor/vscode/out-brcode-eh');
 const FIXTURE = path.join(ROOT, 'src/host/__tests__/fixtures/brcode-noop');
-const HAVE_VENDOR = fs.existsSync(VENDOR_EH);
+const HAVE_VENDOR = fs.existsSync(path.join(ROOT, 'vendor/vscode/package.json'));
 
 if (!HAVE_VENDOR && process.env.BRCODE_REQUIRE_EH === '1') {
-  throw new Error(`BRCODE_REQUIRE_EH=1 but ${VENDOR_EH} is absent (run node scripts/build-eh.js)`);
+  throw new Error('BRCODE_REQUIRE_EH=1 but vendor/vscode is absent (run git submodule update --init)');
 }
 if (!HAVE_VENDOR) {
-  console.log(`sidecar integration tests skipped: ${VENDOR_EH} is absent (run node scripts/build-eh.js)`);
+  console.log('sidecar integration tests skipped: vendor/vscode is absent (run git submodule update --init)');
 }
 
 type Msg = {type: string; [key: string]: unknown};
@@ -42,6 +41,7 @@ function startSidecar(trusted: boolean, preArgs: string[] = []) {
   const child: ChildProcess = spawn(process.execPath, [...preArgs, path.join(dist, 'sidecar.js')], {
     cwd: posixRoot,
     stdio: ['pipe', 'pipe', 'inherit'],
+    env: {...process.env, BRCODE_STRICT_SERVICES: '1'},
   });
   const msgs: Msg[] = [];
   let carry = '';
@@ -87,7 +87,7 @@ const children: ChildProcess[] = [];
   beforeAll(() => {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'brs-'));
     dist = path.join(tmp, 'dist');
-    execFileSync(process.execPath, [path.join(ROOT, 'scripts/build-eh.js'), '--out', dist, '--skip-install'], {
+    execFileSync(process.execPath, [path.join(ROOT, 'scripts/build-eh.js'), '--out', dist], {
       stdio: 'ignore',
     });
   }, 180000);
@@ -160,6 +160,33 @@ const children: ChildProcess[] = [];
     s.send({type: 'delta', disabledExtensionIds: ['brcode.brcode-nls']});
     const gone = await s.waitFor(m => m.type === 'commands' && Array.isArray(m.removed) && m.removed.length > 0);
     expect(gone.removed).toEqual(['brcodeNls.hi']);
+  }, 30000);
+
+  test('extensions in a trusted workspace see it as trusted', async () => {
+    const s = startSidecar(true);
+    children.push(s.child);
+    await s.waitFor(m => m.type === 'initialized');
+    const dir = path.join(s.extensionsDir, 'brcode.brcode-trust-0.0.1');
+    fs.mkdirSync(dir);
+    fs.writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({
+        name: 'brcode-trust',
+        publisher: 'brcode',
+        version: '0.0.1',
+        main: './extension.js',
+        activationEvents: ['onStartupFinished'],
+        contributes: {commands: [{command: 'brcodeTrust.get', title: 'Trust'}]},
+      }),
+    );
+    fs.writeFileSync(
+      path.join(dir, 'extension.js'),
+      "exports.activate = () => { const v = require('vscode'); v.commands.registerCommand('brcodeTrust.get', () => v.workspace.isTrusted); };\n",
+    );
+    s.send({type: 'delta', disabledExtensionIds: []});
+    await s.waitFor(m => m.type === 'activated' && m.id === 'brcode.brcode-trust');
+    s.send({type: 'rpc', id: 9, name: 'executeContributedCommand', args: 'brcodeTrust.get'});
+    expect((await s.waitFor(m => m.type === 'rpcResult' && m.id === 9)).result).toBe(true);
   }, 30000);
 
   test('an untrusted workspace runs in restricted mode', async () => {

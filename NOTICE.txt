@@ -15,7 +15,7 @@ Monaco Editor (android/app/src/main/assets/monaco/)
   Copyright (c) Microsoft Corporation. MIT License.
   https://github.com/microsoft/monaco-editor
 
-Visual Studio Code 1.133.0 extension host (android/app/src/main/assets/eh/dist.zip)
+Visual Studio Code 1.151.1 extension host (android/app/src/main/assets/eh/dist.zip)
   bootstrap-fork.js and extensionHostProcess.js bundled from the unmodified vendor/vscode
   submodule by scripts/build-eh.js; the BRcode sidecar (sidecar.js) also bundles vendor
   protocol modules from the same source.

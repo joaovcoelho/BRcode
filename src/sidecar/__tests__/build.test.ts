@@ -14,12 +14,59 @@ import * as path from 'path';
 const ROOT = path.resolve(__dirname, '../../..');
 const PRELOAD = path.join(ROOT, 'scripts/eh-preload.cjs');
 const NODE_PRELOAD = path.join(ROOT, 'src/host/brcode-node-preload.cjs');
-const {assertNoNativeAddons} = require('../../../scripts/build-eh.js');
+const {assertNoNativeAddons, assertPackagesShipped, assertVendorPin, lazyPackages} = require('../../../scripts/build-eh.js');
+const {EH_DEPS, runtimePackages} = require('../../../scripts/eh-deps.js');
+const HAVE_VENDOR = fs.existsSync(path.join(ROOT, 'vendor/vscode/package.json'));
 
 function probe(preArgs: string[], code: string, esm = false): unknown {
   const args = [...preArgs, ...(esm ? ['--input-type=module'] : []), '-e', code];
   return JSON.parse(execFileSync(process.execPath, args, {encoding: 'utf8'}));
 }
+
+test('the build stops when the vendor checkout is not the pinned version', () => {
+  const source = "export const VSCODE_VERSION = '1.2.3';";
+  expect(() => assertVendorPin('1.2.3', source)).not.toThrow();
+  expect(() => assertVendorPin('1.3.0', source)).toThrow('vendor/vscode is 1.3.0 but src/host/version.ts expects 1.2.3');
+  expect(() => assertVendorPin('1.2.3', '')).toThrow('expects undefined');
+});
+
+test('the build names a package the host loads and the app does not ship', () => {
+  expect(() => assertPackagesShipped(['node:fs', 'path', 'minimist', '@vscode/spdlog', 'kerberos', '@vscode/proxy-agent/out/x'])).not.toThrow();
+  expect(() => assertPackagesShipped(['minimist', '@new/pkg/lib/a.js', 'left-pad'])).toThrow('does not ship: @new/pkg, left-pad.');
+});
+
+test('packages loaded by string are found, comments and relative paths are not', () => {
+  const source = [
+    "const a = await importAMDNodeModule<typeof import('x')>('@vscode/iconv-lite-umd', 'lib/i.js');",
+    'const b = require("undici");',
+    "const c = require('./local');",
+    "// const d = require('commented');",
+    " * `require('documented')`",
+  ].join('\n');
+  expect(lazyPackages(source)).toEqual(['@vscode/iconv-lite-umd', 'undici']);
+});
+
+test('NOTICE.txt names the pinned VS Code', () => {
+  const pin = /VSCODE_VERSION = '([^']+)'/.exec(fs.readFileSync(path.join(ROOT, 'src/host/version.ts'), 'utf8'))?.[1];
+  expect(fs.readFileSync(path.join(ROOT, 'NOTICE.txt'), 'utf8')).toContain(`Visual Studio Code ${pin} extension host`);
+});
+
+(HAVE_VENDOR ? test : test.skip)('every shipped package has the version the pinned VS Code locks', () => {
+  const remote = path.join(ROOT, 'vendor/vscode/remote');
+  const npmLock = path.join(remote, 'package-lock.json');
+  const locked = new Set<string>(
+    fs.existsSync(npmLock)
+      ? Object.entries(JSON.parse(fs.readFileSync(npmLock, 'utf8')).packages as Record<string, {version?: string}>)
+          .map(([key, p]) => `${key.split('node_modules/').pop()}@${p.version}`)
+      : [...fs.readFileSync(path.join(remote, 'pnpm-lock.yaml'), 'utf8').matchAll(/^ {2}'?((?:@[^/\s]+\/)?[^@\s'(]+@[^:'(\s]+)/gm)].map(m => m[1]),
+  );
+  const {packages} = JSON.parse(fs.readFileSync(path.join(EH_DEPS, 'package-lock.json'), 'utf8'));
+  const shipped = (runtimePackages() as string[]).map(key => `${key.split('node_modules/').pop()}@${packages[key].version}`);
+  expect(shipped.length).toBeGreaterThan(7);
+  expect(shipped.filter(p => !locked.has(p))).toEqual([]);
+  const build = JSON.parse(fs.readFileSync(path.join(ROOT, 'vendor/vscode/build/package.json'), 'utf8'));
+  expect(packages['node_modules/esbuild'].version).toBe({...build.dependencies, ...build.devDependencies}.esbuild);
+});
 
 describe('KTD18 platform preload', () => {
   let fake = '';

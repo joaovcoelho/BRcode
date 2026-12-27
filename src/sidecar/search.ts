@@ -9,10 +9,12 @@
 // ExecSupport.kt) is spawned directly. Shapes: vendor mainThreadWorkspace.ts, searchExtConversionTypes
 // via extHostWorkspace.ts. Text ranges are 0-based; preview lines count from the first matched line.
 
+import type {UriComponents} from '../../vendor/vscode/src/vs/base/common/uri.js';
+import type {ExtHostWorkspaceShape} from '../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol.js';
+import type {MainThreadHandlers} from './protocol';
 import {spawn} from 'child_process';
 import * as path from 'path';
 
-type UriComponents = {scheme: string; path: string};
 type Glob = string | string[] | undefined;
 type Token = {isCancellationRequested?: boolean; onCancellationRequested?: (listener: () => void) => {dispose(): void}};
 
@@ -30,10 +32,9 @@ type QueryOptions = {
   ignoreGlobCase?: boolean;
 };
 
-type PatternInfo = {pattern: string; isRegExp?: boolean; isWordMatch?: boolean; isMultiline?: boolean; isCaseSensitive?: boolean};
 type RgText = {text?: string; bytes?: string};
 type RgMatch = {path: RgText; lines: RgText; line_number: number; submatches: {start: number; end: number}[]};
-type SearchProxy = {$handleTextSearchResult(result: unknown, requestId: number): void};
+type SearchProxy = Pick<ExtHostWorkspaceShape, '$handleTextSearchResult'>;
 export type ExcludeSettings = () => {files?: Record<string, unknown>; search?: Record<string, unknown>};
 
 // Used when a setting is missing: the vendor defaults.
@@ -145,15 +146,15 @@ function matchOf(data: RgMatch, remaining: number) {
   };
 }
 
-export function searchHandlers(root: string, getProxy: () => SearchProxy, log: (text: string) => void, excludeSettings: ExcludeSettings = () => ({})) {
+export function searchHandlers(root: string, getProxy: () => SearchProxy, log: (text: string) => void, excludeSettings: ExcludeSettings = () => ({})): MainThreadHandlers {
   return {
-    'MainThreadWorkspace.$startFileSearch': async (folder: UriComponents | null, options: QueryOptions, token?: Token) => {
+    'MainThreadWorkspace.$startFileSearch': async (folder, options, token) => {
       const cwd = folderPath(root, folder);
       if (!cwd || token?.isCancellationRequested) {
         return null;
       }
       const max = options.maxResults ?? Infinity;
-      const found: unknown[] = [];
+      const found: UriComponents[] = [];
       await runRg(['--files', ...commonArgs(options, excludeSettings()), cwd], cwd, token, line => {
         found.push(fileUri(line));
         return found.length >= max;
@@ -162,7 +163,7 @@ export function searchHandlers(root: string, getProxy: () => SearchProxy, log: (
     },
     // shortcut: previewOptions and surroundingContext are ignored (full lines, no context lines), and
     // an invalid regex answers empty instead of an error; upgrade when an extension needs them.
-    'MainThreadWorkspace.$startTextSearch': async (pattern: PatternInfo, folder: UriComponents | null, options: QueryOptions, requestId: number, token?: Token) => {
+    'MainThreadWorkspace.$startTextSearch': async (pattern, folder, options, requestId, token) => {
       const cwd = folderPath(root, folder);
       if (!cwd || token?.isCancellationRequested) {
         return null;

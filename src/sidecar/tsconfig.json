@@ -1,0 +1,16 @@
+{
+  "extends": "../../vendor/vscode/src/tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "noUnusedLocals": false,
+    "types": ["node"],
+    "typeRoots": ["../../node_modules/@types"]
+  },
+  "files": ["main.ts"],
+  "include": ["*.ts", "../../vendor/vscode/src/typings/*.d.ts", "../../vendor/vscode/src/vscode-dts/*.d.ts"]
+}

@@ -3,6 +3,7 @@
  * Licensed under the Business Source License 1.1 (BSL 1.1).
  * See LICENSE file for details.
  */
+import type {MainThreadHandlers} from './protocol';
 
 // Text editor decorations of the one shown editor (MainThreadTextEditors decoration methods).
 //
@@ -30,7 +31,7 @@ export function clearDecorations(): void {
   }
 }
 
-export function decorationHandlers(emit: (msg: Record<string, unknown>) => void, isShown: (id: string) => boolean): Record<string, Handler> {
+export function decorationHandlers(emit: (msg: Record<string, unknown>) => void, isShown: (id: string) => boolean): MainThreadHandlers {
   emitSet = () => emit({type: 'decorations', items: [...sets].map(([key, ranges]) => ({key, options: types.get(key), ranges}))});
   // shortcut: the editor id is fixed, so a set sent for the previous document just before a switch can land on the new one; upgrade with one id per shown document.
   const setRanges = (id: string, key: string, ranges: Ranges) => {

@@ -1,4 +1,4 @@
-# BRcode patch for vendor/vscode v1.133.0: the Node.js watcher also serves recursive requests.
+# BRcode patch for vendor/vscode: the Node.js watcher also serves recursive requests.
 # Android has no @parcel/watcher, so recursive watches never start. Node 20+ fs.watch supports
 # { recursive: true } on Linux; coalescing, excludes and errors stay in the vendor library.
 diff --git a/src/vs/platform/files/node/watcher/nodejs/nodejsWatcherLib.ts b/src/vs/platform/files/node/watcher/nodejs/nodejsWatcherLib.ts

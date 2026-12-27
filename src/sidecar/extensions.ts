@@ -9,7 +9,8 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import {URI} from '../../vendor/vscode/src/vs/base/common/uri.js';
+import type {IExtensionDescription, IExtensionManifest, TargetPlatform} from '../../vendor/vscode/src/vs/platform/extensions/common/extensions.js';
+import {URI, type UriDto} from '../../vendor/vscode/src/vs/base/common/uri.js';
 import {localizeManifest} from '../../vendor/vscode/src/vs/platform/extensionManagement/common/extensionNls.js';
 import {ImplicitActivationEvents} from '../../vendor/vscode/src/vs/platform/extensionManagement/common/implicitActivationEvents.js';
 
@@ -78,8 +79,8 @@ export function scanExtensions(dto: ScanDTO): {runnable: Json[]; restricted: str
     } catch {
       // no package.nls.json
     }
-    const desc: Json = {
-      ...pkg,
+    const desc: UriDto<IExtensionDescription> = {
+      ...(pkg as IExtensionManifest),
       publisher,
       version,
       engines: pkg.engines ?? {vscode: '*'},
@@ -88,11 +89,10 @@ export function scanExtensions(dto: ScanDTO): {runnable: Json[]; restricted: str
       isBuiltin: false,
       isUserBuiltin: false,
       isUnderDevelopment: false,
-      targetPlatform: 'undefined',
+      targetPlatform: 'undefined' as TargetPlatform,
       preRelease: false,
     };
-    desc.activationEvents = ImplicitActivationEvents.readActivationEvents(desc as never);
-    runnable.push(desc);
+    runnable.push({...desc, activationEvents: ImplicitActivationEvents.readActivationEvents(desc as never)});
   }
   return {runnable, restricted};
 }
