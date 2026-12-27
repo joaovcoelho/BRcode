@@ -46,7 +46,7 @@ const SNIPPETS_KEY = 'extensions.snippets';
 const CONTRIBUTES_KEY = 'extensions.contributes';
 const listeners = new Set<() => void>();
 const extraLang = new Map<string, string>();
-type ContributedView = {id: string; name: string; type: 'webview' | 'tree'; extensionId: string};
+type ContributedView = {id: string; name: string; type: 'webview' | 'tree'; extensionId: string; location?: string};
 const views: ContributedView[] = [];
 const customPatterns: string[] = [];
 let installed: ExtensionDTO[] = [];
@@ -92,6 +92,35 @@ export function contributedLanguage(name: string): string | undefined {
     return undefined;
   }
   return extraLang.get(name.slice(i).toLowerCase()) ?? extraLang.get(name.slice(i + 1).toLowerCase());
+}
+
+// VS Code's built-in view containers (vs/workbench/common/views.ts ids) and where viewsContainers places the rest.
+const BUILT_IN_CONTAINERS: {[id: string]: string} = {
+  explorer: 'Side bar · Explorer',
+  scm: 'Side bar · Source Control',
+  debug: 'Side bar · Run and Debug',
+  test: 'Side bar · Testing',
+  remote: 'Side bar · Remote',
+};
+const CONTAINER_AREAS: {[key: string]: string} = {activitybar: 'Side bar', panel: 'Panel', secondarySidebar: 'Secondary side bar'};
+
+/** "Side bar · Codex": the area and title of the container a manifest puts a view in. */
+function viewLocation(container: string, containers: unknown): string | undefined {
+  if (BUILT_IN_CONTAINERS[container]) {
+    return BUILT_IN_CONTAINERS[container];
+  }
+  if (!isObj(containers)) {
+    return undefined;
+  }
+  for (const [area, list] of Object.entries(containers)) {
+    const found = Array.isArray(list) ? list.find(c => isObj(c) && c.id === container) : undefined;
+    if (isObj(found)) {
+      const label = CONTAINER_AREAS[area] ?? area;
+      // An unlocalized %key% title says nothing to the user.
+      return typeof found.title === 'string' && !found.title.startsWith('%') ? `${label} · ${found.title}` : label;
+    }
+  }
+  return undefined;
 }
 
 export function contributedViews(): ContributedView[] {
@@ -481,13 +510,14 @@ export function applyContributes(pkg: Record<string, unknown>): void {
   const extensionId =
     typeof pkg.publisher === 'string' && typeof pkg.name === 'string' ? `${pkg.publisher}.${pkg.name}` : '';
   if (isObj(viewBags)) {
-    for (const list of Object.values(viewBags)) {
+    for (const [container, list] of Object.entries(viewBags)) {
       if (!Array.isArray(list)) {
         continue;
       }
+      const location = viewLocation(container, contributes.viewsContainers);
       for (const raw of list) {
         if (isObj(raw) && typeof raw.id === 'string' && typeof raw.name === 'string') {
-          views.push({id: raw.id, name: raw.name, type: raw.type === 'webview' ? 'webview' : 'tree', extensionId});
+          views.push({id: raw.id, name: raw.name, type: raw.type === 'webview' ? 'webview' : 'tree', extensionId, location});
         }
       }
     }

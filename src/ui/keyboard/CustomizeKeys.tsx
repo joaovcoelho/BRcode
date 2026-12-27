@@ -34,6 +34,7 @@ import {Icon} from '../Icon';
 import type {IconName} from '../icons';
 import type {Key} from './keys';
 import {PAGE_KEY_LIMIT, type KeyLayout} from './layout';
+import {box} from '../shell/box';
 
 type NewKey = Omit<Key, 'id'> & {id?: string};
 type NewKind = 'key' | 'text' | 'snippet' | 'command';
@@ -408,8 +409,7 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
       justifyContent: 'center',
       paddingHorizontal: z(8),
       borderRadius: 4,
-      borderWidth: 1,
-      borderColor: tokens.fgMuted,
+      ...box(tokens),
     },
     selected: {borderWidth: 2, borderColor: tokens.fg},
     disabled: {opacity: 0.4},
@@ -418,8 +418,7 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
       minHeight: tap,
       paddingHorizontal: z(8),
       borderRadius: 4,
-      borderWidth: 1,
-      borderColor: tokens.fgMuted,
+      ...box(tokens),
     },
     strip: {flexDirection: 'row', gap: z(4), marginRight: z(12)},
     preview: {color: tokens.fgSoft, fontFamily: 'monospace', fontSize: z(12), minWidth: z(32), textAlign: 'center'},

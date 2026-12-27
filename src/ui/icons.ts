@@ -16,6 +16,7 @@ export const CODICON = {
   'debug-alt': 0xeb91,
   extensions: 0xeae6,
   window: 0xeb7f,
+  'list-tree': 0xeb86,
   'comment-discussion': 0xeac7,
   'layout-panel': 0xebf2,
   'layout-panel-off': 0xec01,

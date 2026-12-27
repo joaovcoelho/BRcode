@@ -17,6 +17,7 @@ import {storedLayout} from './customize';
 import {deliver, toStroke} from './deliver';
 import {useLayout} from './ExtraKeysBar';
 import type {Key} from './keys';
+import {box} from '../shell/box';
 
 // The surface has the focus again only after the dialog window is gone.
 const RESTORE_DELAY = 250;
@@ -181,8 +182,7 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
       justifyContent: 'center',
       paddingHorizontal: z(12),
       borderRadius: 4,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: tokens.outline,
+      ...box(tokens),
     },
     label: {color: tokens.fgSoft, fontSize: z(14)},
   });

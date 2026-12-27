@@ -7,6 +7,7 @@
 import {StyleSheet, Text, View} from 'react-native';
 import {Pressable} from './Pressable';
 import {useStyles, type Chrome} from './shell/useChrome';
+import {box} from './shell/box';
 
 type Props = {
   onCreateFolder: () => void;
@@ -72,8 +73,7 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
       alignItems: 'center',
       justifyContent: 'center',
       alignSelf: 'stretch',
-      borderWidth: 1,
-      borderColor: tokens.outline,
+      ...box(tokens),
     },
     secondaryLabel: {color: tokens.fgDim, fontWeight: '600', fontSize: z(16)},
   });
