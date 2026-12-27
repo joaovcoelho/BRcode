@@ -24,7 +24,7 @@ import {
   isConfigurationOverrides,
 } from '../../vendor/vscode/src/vs/platform/configuration/common/configuration.js';
 import {Configuration, ConfigurationChangeEvent, ConfigurationModel, UserSettings} from '../../vendor/vscode/src/vs/platform/configuration/common/configurationModels.js';
-import {ConfigurationScope, Extensions, type IConfigurationRegistry} from '../../vendor/vscode/src/vs/platform/configuration/common/configurationRegistry.js';
+import {ConfigurationScope, Extensions, type IConfigurationRegistry, type IConfigurationPropertySchema} from '../../vendor/vscode/src/vs/platform/configuration/common/configurationRegistry.js';
 import {Registry} from '../../vendor/vscode/src/vs/platform/registry/common/platform.js';
 import '../../vendor/vscode/src/vs/editor/common/config/editorConfigurationSchema.js'; // registers every editor.* schema
 import {DefaultConfiguration} from '../../vendor/vscode/src/vs/platform/configuration/common/configurations.js';
@@ -44,7 +44,7 @@ const users = new Map<string, IExtensionPointUser<unknown>>();
 
 const registry = Registry.as<IConfigurationRegistry>(Extensions.Configuration);
 
-const colour = (description: string, value: string) => ({
+const colour = (description: string, value: string): IConfigurationPropertySchema => ({
   type: 'string', default: value, description, pattern: '^#[0-9a-fA-F]{6}$', patternErrorMessage: 'Use a colour as #rrggbb.',
 });
 
