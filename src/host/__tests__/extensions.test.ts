@@ -40,6 +40,8 @@ import {
   uninstallExtension,
 } from '../extensions';
 
+const withoutLocation = <T extends {location?: string}>(views: T[]) => views.map(({location: _location, ...v}) => v);
+
 const mockFiles = fs.mkdtempSync(path.join(os.tmpdir(), 'brx-'));
 
 jest.mock('../../../specs/NativeBRCoreFS', () => ({
@@ -332,7 +334,7 @@ describe('G-EXT', () => {
       },
     });
     expect(contributedLanguage('note.fixture')).toBe('fixture');
-    expect(contributedViews()).toEqual([
+    expect(withoutLocation(contributedViews())).toEqual([
       {id: 'fixture.view', name: 'Fixture View', type: 'tree', extensionId: ''},
     ]);
   });
@@ -350,9 +352,29 @@ describe('G-EXT', () => {
         },
       },
     });
-    expect(contributedViews().filter(v => v.id.startsWith('pub.'))).toEqual([
+    expect(withoutLocation(contributedViews().filter(v => v.id.startsWith('pub.')))).toEqual([
       {id: 'pub.web', name: 'Web', type: 'webview', extensionId: 'pub.ext'},
       {id: 'pub.tree', name: 'Tree', type: 'tree', extensionId: 'pub.ext'},
+    ]);
+  });
+
+  test('a view says where its manifest puts it: built-in containers and viewsContainers by area and title', () => {
+    applyContributes({
+      publisher: 'loc',
+      name: 'ext',
+      contributes: {
+        viewsContainers: {activitybar: [{id: 'loc-side', title: 'Loc'}], panel: [{id: 'loc-panel', title: '%loc.panel%'}]},
+        views: {
+          explorer: [{id: 'loc.a', name: 'A'}],
+          'loc-side': [{id: 'loc.b', name: 'B', type: 'webview'}],
+          'loc-panel': [{id: 'loc.c', name: 'C', type: 'webview'}],
+        },
+      },
+    });
+    expect(contributedViews().filter(v => v.id.startsWith('loc.')).map(v => v.location)).toEqual([
+      'Side bar · Explorer',
+      'Side bar · Loc',
+      'Panel',
     ]);
   });
 
@@ -364,7 +386,7 @@ describe('G-EXT', () => {
     const install = () => installExtension(vsix(variant('brcode-noop', {contributes}), 'c.vsix'));
     const expectContributed = () => {
       expect(contributedLanguage('a.fixture')).toBe('fixture');
-      expect(contributedViews()).toEqual([
+      expect(withoutLocation(contributedViews())).toEqual([
         {id: 'brcode.web', name: 'Web', type: 'webview', extensionId: 'brcode.brcode-noop'},
       ]);
     };
@@ -432,7 +454,7 @@ describe('G-EXT', () => {
         return installExtension(vsix(dir, 'n.vsix'));
       };
       const expectName = () =>
-        expect(contributedViews()).toEqual([
+        expect(withoutLocation(contributedViews())).toEqual([
           {id: 'brcode.web', name: 'Pet Panel', type: 'webview', extensionId: 'brcode.brcode-noop'},
         ]);
 

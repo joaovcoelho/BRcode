@@ -240,7 +240,7 @@ test('two views of one extension sit under one header with the extension name', 
   const group = root.root.findAll(n => n.props.testID === 'extension-views-pub.man' && typeof n.type === 'string');
   expect(group).toHaveLength(1);
   const texts = group[0].findAll(n => String(n.type) === 'Text').map(n => n.props.children).filter(t => t.length > 1);
-  expect(texts).toEqual(['Man Ext', 'Manifest View', 'Tree View']);
+  expect(texts).toEqual(['Man Ext', '2 views', 'Manifest View', 'Tree View']);
   expect(find('extension-views-intro').length).toBeGreaterThan(0);
   expect(find('webview-provider-m.view').length).toBeGreaterThan(0);
   expect(find('tree-provider-m.tree').length).toBeGreaterThan(0);
