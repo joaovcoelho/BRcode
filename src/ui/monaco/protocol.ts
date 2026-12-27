@@ -103,6 +103,9 @@ export type DecorationDTO = {
   ranges: {range: RangeDTO; renderOptions?: Record<string, unknown>}[];
 };
 
+/** One editor context-menu action for the toolbar's More list; the label is Monaco's. */
+export type MenuActionDTO = {id: string; label: string};
+
 /** brcode.keyboard.openOn: the gesture that opens a hidden keyboard (R3). */
 export type OpenOn = 'doubleTap' | 'singleTap';
 
@@ -117,6 +120,10 @@ type HostToWebMessage =
   | {type: 'bufferUri'; uri: string}
   | {type: 'find'}
   | {type: 'action'; id: string}
+  // Selection toolbar: the page answers with `selectionText`; `cut` comes back unchanged.
+  | {type: 'getSelectionText'; cut: boolean}
+  // Paste: replaces the selection with the app's clipboard text.
+  | {type: 'insertText'; text: string}
   // Quick Fix / Refactor in the app's pick list: the page answers with a `codeActions` message.
   | {type: 'codeActions'; only: CodeActionKind; requestId: number}
   | {type: 'replace'}
@@ -165,6 +172,10 @@ type WebToHostMessage =
   | ({type: 'text'; text: string} & SaveAck)
   | {type: 'cursor'; line: number; column: number}
   | {type: 'selection'; selection: RangeDTO; visibleRange?: RangeDTO}
+  // Where the app draws the selection toolbar: top and bottom of the selection in page px.
+  | {type: 'selectionMenu'; hide: true}
+  | {type: 'selectionMenu'; top: number; bottom: number; hasSelection: boolean; actions: MenuActionDTO[]}
+  | {type: 'selectionText'; text: string; cut: boolean}
   // The position carries the buffer (uri, text, versionId) so the request sees what was typed (U7).
   | {type: 'complete'; requestId: number; position: CompletePosition}
   | {type: 'feature'; requestId: number; name: FeatureName; args: FeatureArgs}
@@ -248,6 +259,20 @@ function parseTyped(parsed: object): WebToHostMessage | {type: 'focusGroup'} | n
     const selection = parseRange((msg as {selection?: unknown}).selection);
     const visibleRange = parseRange((msg as {visibleRange?: unknown}).visibleRange);
     return selection ? {type: 'selection', selection, ...(visibleRange ? {visibleRange} : {})} : null;
+  }
+  if (msg.type === 'selectionMenu') {
+    const {hide, top, bottom, hasSelection, actions} = msg as Record<string, unknown>;
+    if (hide === true) {
+      return {type: 'selectionMenu', hide: true};
+    }
+    if (!Number.isFinite(top) || !Number.isFinite(bottom) || typeof hasSelection !== 'boolean' || !Array.isArray(actions)) {
+      return null;
+    }
+    const valid = actions.filter((a): a is MenuActionDTO => !!a && typeof a.id === 'string' && typeof a.label === 'string');
+    return {type: 'selectionMenu', top: top as number, bottom: bottom as number, hasSelection, actions: valid};
+  }
+  if (msg.type === 'selectionText' && typeof msg.text === 'string') {
+    return {type: 'selectionText', text: msg.text, cut: (msg as {cut?: unknown}).cut === true};
   }
   if (
     msg.type === 'complete' &&

@@ -103,6 +103,11 @@ html,body,#eds,#ed,#ed1,#diff{height:100%;margin:0;background:var(--bg);overflow
 #ed,#ed1{flex:1 1 0;min-width:0}
 #ed1,#gap{display:none}
 #gap{flex:0 0 44px;background:var(--bg)}
+#ed,#ed1{position:relative}
+.brcode-handle{position:absolute;z-index:10;width:44px;height:44px;touch-action:none;display:none}
+.brcode-handle::after{content:'';position:absolute;top:0;width:24px;height:24px;background:#007fd4;border-radius:50%}
+.brcode-handle.start::after{right:10px;border-top-right-radius:0}
+.brcode-handle.end::after{left:10px;border-top-left-radius:0}
 .brcode-breakpoint{background:#e51400;border-radius:50%;width:10px!important;height:10px!important;margin-left:6px;margin-top:6px}
 </style>
 </head>
@@ -137,6 +142,8 @@ require(['vs/editor/editor.main'], function () {
     // Extension semantic tokens only show when this is on for every theme.
     'semanticHighlighting.enabled': true,
     mouseWheelZoom: false,
+    // The app draws the selection toolbar; Monaco's DOM menu closes on touch before a pick lands.
+    contextmenu: false,
     // Pin the textarea input path: EditContext (WebView 121+) is untested with Gboard here.
     editContext: false
   };
@@ -519,6 +526,7 @@ require(['vs/editor/editor.main'], function () {
   function postDirty(g) { post({ type: 'dirty', dirty: g.dirty }, g); }
   function onContentChange(g) {
     if (g.loading) { return; }
+    if (selecting && selecting.model === g.model) { endMenu(); }
     g.version = ++versionClock;
     g.dirty = true;
     post({ type: 'dirty', dirty: true }, g);
@@ -576,6 +584,11 @@ require(['vs/editor/editor.main'], function () {
       post({ type: 'cursor', line: e.position.lineNumber, column: e.position.column }, g);
     });
     editor.onDidChangeCursorSelection(function () {
+      if (selecting === g) {
+        if (editor.getSelection().isEmpty()) { endMenu(); }
+        else if (dragging) { placeSelection(g); }
+        else { postMenu(g); }
+      }
       var visible = editor.getVisibleRanges()[0];
       post({ type: 'selection', selection: toRange(editor.getSelection()), visibleRange: visible ? toRange(visible) : undefined }, g);
     });
@@ -585,8 +598,11 @@ require(['vs/editor/editor.main'], function () {
       // Content widgets (suggest, hover) sit inside lines-content and keep their own taps.
       var t = e.initialTarget;
       var onText = !!(t && t.closest && t.closest('.lines-content') && !t.closest('[widgetid]'));
-      var action = tapAction(openOn, g.input.inputMode === 'none', e.tapCount, onText);
       clearTimeout(tapHintTimer);
+      // A hold that lifts before Monaco's own 700 ms arrives as a tap, which would drop the selection.
+      if (held) { e.stopPropagation(); return; }
+      endMenu();
+      var action = tapAction(openOn, g.input.inputMode === 'none', e.tapCount, onText);
       if (action !== 'raise') {
         if (!document.hasFocus()) { post({ type: 'requestFocus' }, g); }
         if (action === 'place' && onText && e.tapCount === 1) {
@@ -623,12 +639,35 @@ require(['vs/editor/editor.main'], function () {
         editor.trigger('keyboard', 'deleteLeft', null);
       }
     }, true);
-    // Long-press selects the word under the finger; the context menu then copies/cuts it.
+    var holdTimer;
+    var holdFrom = { x: 0, y: 0 };
+    function cancelHold() { clearTimeout(holdTimer); }
+    el.addEventListener('touchstart', function (e) {
+      cancelHold();
+      held = false;
+      var t = e.touches[0];
+      var on = t.target;
+      if (e.touches.length !== 1 || !on || !on.closest || !on.closest('.lines-content') || on.closest('[widgetid]')) { return; }
+      holdFrom = { x: t.clientX, y: t.clientY };
+      holdTimer = setTimeout(function () {
+        var hit = editor.getTargetAtClientPoint(holdFrom.x, holdFrom.y);
+        if (hit && hit.position) { showMenu(g, hit.position); }
+      }, HOLD_MS);
+    }, { capture: true, passive: true });
+    el.addEventListener('touchmove', function (e) {
+      var t = e.touches[0];
+      if (Math.abs(t.clientX - holdFrom.x) > 10 || Math.abs(t.clientY - holdFrom.y) > 10) { cancelHold(); }
+    }, { capture: true, passive: true });
+    el.addEventListener('touchend', cancelHold, true);
+    el.addEventListener('touchcancel', cancelHold, true);
+    // A mouse right-click, or Monaco's own long-press gesture.
     editor.onContextMenu(function (e) {
-      var p = e.target.position;
-      var word = p && g.model.getWordAtPosition(p);
-      if (word) {
-        editor.setSelection(new monaco.Selection(p.lineNumber, word.startColumn, p.lineNumber, word.endColumn));
+      if (e.event && e.event.preventDefault) { e.event.preventDefault(); }
+      var type = e.target.type;
+      var types = monaco.editor.MouseTargetType;
+      if (e.target.position && (type === types.CONTENT_TEXT || type === types.CONTENT_EMPTY)) {
+        cancelHold();
+        showMenu(g, e.target.position);
       }
     });
     editor.onMouseDown(function (e) {
@@ -642,6 +681,136 @@ require(['vs/editor/editor.main'], function () {
       editor.trigger('brcode', 'editor.action.triggerSuggest', {});
     });
     return g;
+  }
+  // Text selection by touch: a long-press selects the word, the page draws the two handles and the app
+  // draws the toolbar. selecting is the group that has them.
+  var HOLD_MS = 500;
+  var selecting = null;
+  var held = false;
+  var dragging = false;
+  var menuTimer;
+  // The MenuId.EditorContext entries of vendor/vscode src/vs/editor/contrib (plus Toggle Line Comment).
+  // shortcut: Monaco's API cannot list a menu, so the ids are fixed; extend when VS Code adds an entry.
+  var MENU_ACTIONS = [
+    'editor.action.revealDefinition', 'editor.action.revealDeclaration', 'editor.action.goToTypeDefinition',
+    'editor.action.goToImplementation', 'editor.action.goToReferences', 'editor.action.peekDefinition',
+    'editor.action.peekDeclaration', 'editor.action.peekTypeDefinition', 'editor.action.peekImplementation',
+    'editor.action.referenceSearch.trigger', 'editor.action.quickOutline', 'editor.action.rename',
+    'editor.action.changeAll', 'editor.action.formatDocument', 'editor.action.formatSelection',
+    'editor.action.refactor', 'editor.action.sourceAction', 'editor.action.commentLine', 'editor.action.quickCommand'
+  ];
+  // The app answers these with its own commands, so Monaco need not support them.
+  var APP_ACTIONS = ['editor.action.revealDefinition', 'editor.action.refactor', 'editor.action.quickCommand'];
+  function menuActions(editor) {
+    return MENU_ACTIONS.map(function (id) { return editor.getAction(id); }).filter(function (a) {
+      return a && (APP_ACTIONS.indexOf(a.id) >= 0 || a.isSupported());
+    }).map(function (a) { return { id: a.id, label: a.label }; });
+  }
+  // Moves the handles to the selection ends; returns its top and bottom in page px, or null when out of view.
+  function placeSelection(g) {
+    var sel = g.editor.getSelection();
+    var from = g.editor.getScrolledVisiblePosition(sel.getStartPosition());
+    var to = g.editor.getScrolledVisiblePosition(sel.getEndPosition());
+    var box = g.el.getBoundingClientRect();
+    [from, to].forEach(function (p, i) {
+      var y = p ? p.top + p.height : -1;
+      var handle = g.handles[i];
+      handle.style.display = !sel.isEmpty() && y > 0 && y <= box.height ? 'block' : 'none';
+      if (p) {
+        handle.style.left = (p.left - (i ? 10 : 34)) + 'px';
+        handle.style.top = y + 'px';
+      }
+    });
+    if (!from || !to || to.top + to.height <= 0 || from.top >= box.height) { return null; }
+    return { top: box.top + Math.max(0, from.top), bottom: box.top + Math.min(box.height, to.top + to.height) };
+  }
+  function postMenu(g) {
+    clearTimeout(menuTimer);
+    var at = placeSelection(g);
+    if (!at) {
+      post({ type: 'selectionMenu', hide: true }, g);
+      return;
+    }
+    post({ type: 'selectionMenu', top: at.top, bottom: at.bottom, hasSelection: !g.editor.getSelection().isEmpty(), actions: menuActions(g.editor) }, g);
+  }
+  function endMenu() {
+    var g = selecting;
+    if (!g) { return; }
+    selecting = null;
+    dragging = false;
+    clearTimeout(menuTimer);
+    g.handles.forEach(function (h) { h.style.display = 'none'; });
+    post({ type: 'selectionMenu', hide: true }, g);
+  }
+  function showMenu(g, position) {
+    takeFocus(g);
+    var word = g.model.getWordAtPosition(position);
+    if (word) {
+      g.editor.setSelection(new monaco.Selection(position.lineNumber, word.startColumn, position.lineNumber, word.endColumn));
+    } else {
+      g.editor.setPosition(position);
+    }
+    held = true;
+    if (!g.handles) { makeHandles(g); }
+    selecting = g;
+    postMenu(g);
+  }
+  // Handles sit beside the editor, not inside it, so Monaco's gestures never see a drag that starts on one.
+  function makeHandles(g) {
+    g.handles = ['start', 'end'].map(function (side) {
+      var handle = document.createElement('div');
+      var grab = null;
+      handle.className = 'brcode-handle ' + side;
+      handle.setAttribute('aria-label', side === 'start' ? 'Selection start handle' : 'Selection end handle');
+      function own(e) { e.preventDefault(); e.stopPropagation(); }
+      handle.addEventListener('touchstart', function (e) {
+        own(e);
+        var sel = g.editor.getSelection();
+        var moved = side === 'start' ? sel.getStartPosition() : sel.getEndPosition();
+        var p = g.editor.getScrolledVisiblePosition(moved);
+        if (!p) { return; }
+        var box = g.el.getBoundingClientRect();
+        var t = e.touches[0];
+        // The finger is on the handle, below the text: aim at the line by the same offset while it moves.
+        grab = {
+          anchor: side === 'start' ? sel.getEndPosition() : sel.getStartPosition(),
+          dx: t.clientX - (box.left + p.left),
+          dy: t.clientY - (box.top + p.top + p.height / 2)
+        };
+        dragging = true;
+        clearTimeout(menuTimer);
+        post({ type: 'selectionMenu', hide: true }, g);
+      }, { passive: false });
+      handle.addEventListener('touchmove', function (e) {
+        own(e);
+        if (!grab || !dragging) { return; }
+        var t = e.touches[0];
+        var hit = g.editor.getTargetAtClientPoint(t.clientX - grab.dx, t.clientY - grab.dy);
+        var to = hit && hit.position;
+        var a = grab.anchor;
+        if (to && (to.lineNumber !== a.lineNumber || to.column !== a.column)) {
+          g.editor.setSelection(new monaco.Selection(a.lineNumber, a.column, to.lineNumber, to.column));
+        }
+      }, { passive: false });
+      function drop(e) {
+        own(e);
+        grab = null;
+        dragging = false;
+        if (selecting === g) { postMenu(g); }
+      }
+      handle.addEventListener('touchend', drop);
+      handle.addEventListener('touchcancel', drop);
+      g.el.appendChild(handle);
+      return handle;
+    });
+    g.editor.onDidScrollChange(function (e) {
+      if (selecting !== g || dragging || !(e.scrollTopChanged || e.scrollLeftChanged)) { return; }
+      // As Android does: the toolbar leaves while the text moves and returns when it rests.
+      clearTimeout(menuTimer);
+      placeSelection(g);
+      post({ type: 'selectionMenu', hide: true }, g);
+      menuTimer = setTimeout(function () { postMenu(g); }, 300);
+    });
   }
   function groupAt(index) {
     var i = index === 1 ? 1 : 0;
@@ -769,6 +938,7 @@ require(['vs/editor/editor.main'], function () {
   }
   function openDiff(msg) {
     closeDiff();
+    endMenu();
     document.getElementById('eds').style.display = 'none';
     var host = document.getElementById('diff');
     host.style.display = '';
@@ -801,6 +971,7 @@ require(['vs/editor/editor.main'], function () {
   var TAP_HINT_DELAY_MS = 450;
   function loadInto(g, msg) {
     closeDiff();
+    endMenu();
     flushBuffer(g);
     var lang = msg.language || 'plaintext';
     var uri = typeof msg.uri === 'string' ? msg.uri : null;
@@ -848,6 +1019,7 @@ require(['vs/editor/editor.main'], function () {
     into.editor.restoreViewState(view);
   }
   function applySplit(msg) {
+    endMenu();
     var second = groupAt(1);
     var wasShown = second.shown;
     if (msg.enabled) {
@@ -950,6 +1122,13 @@ require(['vs/editor/editor.main'], function () {
       editor.layout();
       var caret = editor.getPosition();
       if (caret) { editor.revealPositionInCenterIfOutsideViewport(caret); }
+      if (selecting === g) { postMenu(g); }
+    } else if (msg.type === 'getSelectionText') {
+      post({ type: 'selectionText', text: g.model.getValueInRange(editor.getSelection()), cut: msg.cut === true }, g);
+    } else if (msg.type === 'insertText' && typeof msg.text === 'string') {
+      focusQuietly(editor, g.input, document.activeElement);
+      // 'paste', not 'type': pasted brackets must not auto-close and whole-line indent stays.
+      editor.trigger('keyboard', 'paste', { text: msg.text });
     } else if (msg.type === 'key') {
       // Gboard keeps a composing region on the word at the caret. A model edit inside it leaves
       // Monaco drawing the stale composed word; blur+focus in one task commits it and keeps the IME up.

@@ -5,13 +5,17 @@
  */
 
 import React, {forwardRef, useEffect, useImperativeHandle, useRef, useState} from 'react';
-import {Keyboard, StyleSheet} from 'react-native';
+import {Keyboard, StyleSheet, View} from 'react-native';
 import {WebView} from 'react-native-webview';
 import type {WebViewMessageEvent} from 'react-native-webview';
+import {clipboard} from '../host/app';
+import {executeCommand} from '../host/commands';
 import {getDecorations, getProviders, onDecorationsChanged, onProvidersChanged, requestFeature} from '../host/languageFeatures';
 import {isLightTheme} from '../host/themes';
 import {clearFocus, hide, raise, setFocus, show, showTapHint} from './keyboard/controller';
 import type {Modifier} from './keyboard/keys';
+import {SelectionToolbar, type SelectionMenu} from './editor/SelectionToolbar';
+import {showHint} from './overlays/hint';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
 import {useOpenOn} from './TerminalView';
 import {acceptBufferVersion, encodeHostMessage, parseWebMessage} from './monaco/protocol';
@@ -27,6 +31,13 @@ import type {
   SaveAck,
   TextEditDTO,
 } from './monaco/protocol';
+
+/** More actions the app runs itself: its pick lists and palette work by touch, Monaco's widgets do not. */
+const APP_COMMANDS: Record<string, string> = {
+  'editor.action.revealDefinition': 'editor.action.revealDefinition',
+  'editor.action.refactor': 'editor.action.refactor',
+  'editor.action.quickCommand': 'workbench.action.showCommands',
+};
 
 const AnyWebView = WebView as unknown as React.ComponentType<Record<string, unknown>>;
 
@@ -105,6 +116,8 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     null,
   );
   const [ready, setReady] = useState(false);
+  const [menu, setMenu] = useState<SelectionMenu | null>(null);
+  const [height, setHeight] = useState(0);
   const versions = useRef<Record<string, number>>({});
   // Messages sent before the page posts `ready` (a fresh mount after the welcome view) would be lost.
   const queued = useRef<string[] | null>([]);
@@ -138,6 +151,19 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
   const sendKey = (key: string, mods?: Modifier[], text?: boolean) =>
     sendTo({type: 'key', key, ...(mods?.length ? {mods} : {}), ...(text ? {text} : {})});
 
+  const runAction = (id: string, group?: Group) => {
+    // The rename box needs the soft keyboard, which needs Android focus on the WebView.
+    web.current?.requestFocus?.();
+    sendTo({type: 'action', id}, group);
+  };
+
+  const paste = (group: Group) => {
+    const text = clipboard();
+    if (text) {
+      sendTo({type: 'insertText', text}, group);
+    }
+  };
+
   useImperativeHandle(ref, () => ({
     load: (text: string, language = 'plaintext', buffer?: {uri: string; dirty: boolean}, group?: Group, focus = true) => {
       if (group !== undefined && focus) {
@@ -159,11 +185,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     saved: (ack?: SaveAck) => sendTo({type: 'saveResult', ok: true, ...ack}, ack?.group),
     bufferUri: (uri: string) => sendTo({type: 'bufferUri', uri}),
     find: () => sendTo({type: 'find'}),
-    action: (id: string) => {
-      // The rename box needs the soft keyboard, which needs Android focus on the WebView.
-      web.current?.requestFocus?.();
-      sendTo({type: 'action', id});
-    },
+    action: (id: string) => runAction(id),
     codeActions: (only: CodeActionKind) =>
       new Promise<CodeActionDTO[]>(resolve => {
         const requestId = ++codeActionId.current;
@@ -243,6 +265,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     }
     if (msg.type === 'ready') {
       versions.current = {}; // a reloaded page restarts its versionIds
+      setMenu(null);
       clearFocus('editor'); // and lost its focus without a blur
       const pending = queued.current ?? [];
       queued.current = null;
@@ -263,6 +286,26 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     }
     if (msg.type === 'dirty') {
       onDirty?.(msg.dirty, msg.group);
+      return;
+    }
+    if (msg.type === 'selectionMenu') {
+      setMenu('hide' in msg ? null : msg);
+      return;
+    }
+    if (msg.type === 'selectionText') {
+      if (!msg.text) {
+        return;
+      }
+      try {
+        clipboard(msg.text);
+      } catch {
+        // Android rejects a very large clip; the text must then stay in the file.
+        showHint({message: 'The selection is too large to copy', y: windowTop.current});
+        return;
+      }
+      if (msg.cut) {
+        sendTo({type: 'action', id: 'deleteRight'}, msg.group ?? 0);
+      }
       return;
     }
     if (msg.type === 'bufferText') {
@@ -329,29 +372,53 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     }
   };
 
+  const group = menu?.group ?? 0;
   return (
-    <AnyWebView
-      ref={web}
-      style={styles.web}
-      onLayout={(e?: {currentTarget?: {measureInWindow?: (cb: (x: number, y: number) => void) => void}}) => {
-        sendAll({type: 'revealCaret'});
-        e?.currentTarget?.measureInWindow?.((_x, y) => {
-          windowTop.current = y;
-        });
-      }}
-      originWhitelist={['file://*']}
-      allowFileAccess
-      allowingReadAccessToURL="file:///android_asset/"
-      mixedContentMode="never"
-      nestedScrollEnabled
-      hideKeyboardAccessoryView
-      keyboardDisplayRequiresUserAction={false}
-      textZoom={100}
-      // The page reads them for its first frame; messages cover later changes.
-      injectedJavaScriptBeforeContentLoaded={`window.brcodeTheme=${JSON.stringify(monacoTheme)};${openOn === 'singleTap' ? 'window.brcodeOpenOn="singleTap";' : ''}true;`}
-      source={{uri: 'file:///android_asset/monaco/index.html'}}
-      onMessage={onMessage}
-    />
+    <View style={styles.web} onLayout={e => setHeight(e.nativeEvent.layout.height)}>
+      <AnyWebView
+        ref={web}
+        style={styles.web}
+        onLayout={(e?: {currentTarget?: {measureInWindow?: (cb: (x: number, y: number) => void) => void}}) => {
+          sendAll({type: 'revealCaret'});
+          e?.currentTarget?.measureInWindow?.((_x, y) => {
+            windowTop.current = y;
+          });
+        }}
+        originWhitelist={['file://*']}
+        allowFileAccess
+        allowingReadAccessToURL="file:///android_asset/"
+        mixedContentMode="never"
+        nestedScrollEnabled
+        hideKeyboardAccessoryView
+        keyboardDisplayRequiresUserAction={false}
+        textZoom={100}
+        // The page reads them for its first frame; messages cover later changes.
+        injectedJavaScriptBeforeContentLoaded={`window.brcodeTheme=${JSON.stringify(monacoTheme)};${openOn === 'singleTap' ? 'window.brcodeOpenOn="singleTap";' : ''}true;`}
+        source={{uri: 'file:///android_asset/monaco/index.html'}}
+        onMessage={onMessage}
+      />
+      {menu ? (
+        <SelectionToolbar
+          menu={menu}
+          height={height}
+          onCut={() => sendTo({type: 'getSelectionText', cut: true}, group)}
+          onCopy={() => {
+            sendTo({type: 'getSelectionText', cut: false}, group);
+            setMenu(null);
+          }}
+          onPaste={() => paste(group)}
+          onSelectAll={() => sendTo({type: 'action', id: 'editor.action.selectAll'}, group)}
+          onAction={id => {
+            setMenu(null);
+            if (APP_COMMANDS[id]) {
+              void executeCommand(APP_COMMANDS[id]);
+            } else {
+              runAction(id, group);
+            }
+          }}
+        />
+      ) : null}
+    </View>
   );
 });
 

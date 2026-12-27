@@ -210,7 +210,7 @@ describe('monaco protocol', () => {
     focusQuietly(editor, typing, typing);
     expect(typing.inputMode).toBe('');
     // load, action and goto; no other path focuses an editor.
-    expect(html.match(/focusQuietly\((g\.)?editor, g\.input, document\.activeElement\);/g)).toHaveLength(3);
+    expect(html.match(/focusQuietly\((g\.)?editor, g\.input, document\.activeElement\);/g)).toHaveLength(4);
     expect(html.match(/editor\.focus\(\)/g)).toHaveLength(1);
   });
 
@@ -484,5 +484,163 @@ describe('monaco protocol', () => {
     expect(html).toContain("var editorTheme = window.brcodeTheme === 'vs' ? 'vs' : 'vs-dark';");
     expect(html).toContain('theme: editorTheme,');
     expect(html).not.toMatch(/theme: 'vs-dark',\s*automaticLayout: true,\s*readOnly/);
+  });
+});
+
+describe('selection toolbar and handles', () => {
+  test('selectionMenu and selectionText are parsed; a malformed menu is dropped', () => {
+    const menu = {type: 'selectionMenu', top: 1, bottom: 2, hasSelection: true, actions: [{id: 'a', label: 'A'}]};
+    expect(parseWebMessage(JSON.stringify({...menu, group: 1}))).toEqual({...menu, group: 1});
+    expect(parseWebMessage(JSON.stringify({...menu, actions: [{id: 1}]}))).toEqual({...menu, actions: []});
+    expect(parseWebMessage(JSON.stringify({...menu, top: 'x'}))).toBeNull();
+    expect(parseWebMessage(JSON.stringify({type: 'selectionMenu', hide: true}))).toEqual({type: 'selectionMenu', hide: true});
+    expect(parseWebMessage(JSON.stringify({type: 'selectionText', text: 't', cut: true}))).toEqual({type: 'selectionText', text: 't', cut: true});
+    expect(JSON.parse(encodeHostMessage({type: 'insertText', text: 't'}))).toEqual({type: 'insertText', text: 't'});
+  });
+
+  test('the page replaces the Monaco context menu', () => {
+    const {html} = require('../../../../scripts/copy-monaco') as {html: string};
+    expect(html).toContain('contextmenu: false');
+  });
+
+  // Runs the generated page against a small Monaco stub: one line, 10 px per column.
+  function startPage() {
+    const {html} = require('../../../../scripts/copy-monaco') as {html: string};
+    const script = html.split('<script>')[2].split('</script>')[0];
+    type Handler = (e?: unknown) => void;
+    const node = () => {
+      const on: Record<string, Handler> = {};
+      return {
+        on,
+        style: {} as Record<string, string>,
+        addEventListener: (type: string, cb: Handler) => (on[type] = cb),
+        appendChild: () => {},
+        setAttribute: () => {},
+        getBoundingClientRect: () => ({left: 0, top: 0, height: 400}),
+      };
+    };
+    const created: ReturnType<typeof node>[] = [];
+    const els: Record<string, ReturnType<typeof node>> = {};
+    const posted: Record<string, unknown>[] = [];
+    type Pos = {lineNumber: number; column: number};
+    class Selection {
+      constructor(private al: number, private ac: number, private bl: number, private bc: number) {}
+      isEmpty = () => this.al === this.bl && this.ac === this.bc;
+      getStartPosition = () => ({lineNumber: this.al, column: Math.min(this.ac, this.bc)});
+      getEndPosition = () => ({lineNumber: this.al, column: Math.max(this.ac, this.bc)});
+    }
+    let selection = new Selection(1, 1, 1, 1);
+    const triggered: unknown[][] = [];
+    let changed = () => {};
+    const model = {getWordAtPosition: () => ({startColumn: 2, endColumn: 5}), getValueInRange: () => 'abc'};
+    const editor = new Proxy(
+      {
+        input: {addEventListener: () => {}},
+        getDomNode: () => ({querySelector: () => ({addEventListener: () => {}})}),
+        onDidChangeCursorSelection: (cb: () => void) => (changed = cb),
+        getSelection: () => selection,
+        setSelection: (next: Selection) => {
+          selection = next;
+          changed();
+        },
+        getTargetAtClientPoint: (x: number) => ({position: {lineNumber: 1, column: Math.round(x / 10)}}),
+        getScrolledVisiblePosition: (p: Pos) => ({left: p.column * 10, top: 100, height: 18}),
+        getVisibleRanges: () => [],
+        getAction: (id: string) => (id === 'editor.action.rename' ? {id, label: 'Rename Symbol', isSupported: () => true} : null),
+        trigger: (...args: unknown[]) => triggered.push(args),
+      } as Record<string, unknown>,
+      {get: (target, key: string) => target[key] ?? (() => ({set: () => {}}))},
+    );
+    const noop = () => {};
+    const monaco = {
+      editor: {createModel: () => model, create: () => editor, registerCommand: noop, MouseTargetType: {}, setModelLanguage: noop},
+      languages: {getLanguages: () => [], CompletionItemKind: {}},
+      KeyMod: {},
+      KeyCode: {},
+      Selection,
+    };
+    let onMessage: Handler = noop;
+    const document = {
+      getElementById: (id: string) => (els[id] ??= node()),
+      createElement: () => {
+        const n = node();
+        created.push(n);
+        return n;
+      },
+      createTextNode: noop,
+      head: {appendChild: noop},
+      addEventListener: noop,
+      hasFocus: () => true,
+      documentElement: {style: {setProperty: noop}},
+      activeElement: null,
+    };
+    const window = {
+      ReactNativeWebView: {postMessage: (s: string) => posted.push(JSON.parse(s))},
+      addEventListener: (type: string, cb: Handler) => type === 'message' && (onMessage = cb),
+    };
+    const req = Object.assign((_deps: string[], cb: () => void) => cb(), {config: noop});
+    require('vm').runInNewContext(script, {require: req, monaco, window, document, self: {}, setTimeout, clearTimeout});
+    const touch = (x: number, y: number) => ({
+      touches: [{clientX: x, clientY: y, target: {closest: (s: string) => (s === '.lines-content' ? {} : null)}}],
+      preventDefault: noop,
+      stopPropagation: noop,
+    });
+    return {
+      ed: els.ed,
+      handles: () => created.slice(1),
+      posted,
+      triggered,
+      touch,
+      selection: () => selection,
+      send: (msg: object) => onMessage({data: JSON.stringify(msg)}),
+      menus: () => posted.filter(m => m.type === 'selectionMenu'),
+    };
+  }
+
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  test('a hold selects the word and posts the menu; the lift is not a tap, the next tap ends it', () => {
+    const page = startPage();
+    page.ed.on.touchstart(page.touch(30, 108));
+    jest.advanceTimersByTime(500);
+    expect(page.selection().getEndPosition().column).toBe(5);
+    expect(page.menus().pop()).toMatchObject({top: 100, bottom: 118, hasSelection: true, actions: [{id: 'editor.action.rename', label: 'Rename Symbol'}]});
+    const stopPropagation = jest.fn();
+    page.ed.on['-monaco-gesturetap']({tapCount: 1, stopPropagation});
+    expect(stopPropagation).toHaveBeenCalled();
+    page.ed.on.touchstart(page.touch(30, 108));
+    page.ed.on.touchend();
+    page.ed.on['-monaco-gesturetap']({tapCount: 1, stopPropagation, pageY: 0});
+    expect(page.menus().pop()).toMatchObject({hide: true});
+  });
+
+  test('a moving finger scrolls instead of selecting', () => {
+    const page = startPage();
+    page.ed.on.touchstart(page.touch(30, 108));
+    page.ed.on.touchmove(page.touch(30, 140));
+    jest.advanceTimersByTime(600);
+    expect(page.menus()).toEqual([]);
+  });
+
+  test('dragging the end handle moves that end and keeps the other', () => {
+    const page = startPage();
+    page.ed.on.touchstart(page.touch(30, 108));
+    jest.advanceTimersByTime(500);
+    const end = page.handles()[1];
+    expect(end.style).toMatchObject({display: 'block', left: '40px', top: '118px'});
+    end.on.touchstart(page.touch(50, 130));
+    end.on.touchmove(page.touch(90, 130));
+    end.on.touchend(page.touch(90, 130));
+    expect([page.selection().getStartPosition().column, page.selection().getEndPosition().column]).toEqual([2, 9]);
+    expect(page.menus().pop()).toMatchObject({hasSelection: true});
+  });
+
+  test('the page returns the selected text and pastes without typing it', () => {
+    const page = startPage();
+    page.send({type: 'getSelectionText', cut: true});
+    expect(page.posted.pop()).toMatchObject({type: 'selectionText', text: 'abc', cut: true});
+    page.send({type: 'insertText', text: '('});
+    expect(page.triggered.pop()).toEqual(['keyboard', 'paste', {text: '('}]);
   });
 });
