@@ -18,14 +18,14 @@ import {pathToFileURL} from 'url';
 export {};
 
 const ROOT = path.resolve(__dirname, '../../..');
-const ESBUILD = path.join(ROOT, 'vendor/vscode/build/node_modules/esbuild');
-const HAVE_ESBUILD = fs.existsSync(ESBUILD);
+const {loadEsbuild} = require('../../../scripts/eh-deps.js');
+const HAVE_VENDOR = fs.existsSync(path.join(ROOT, 'vendor/vscode/package.json'));
 
-if (!HAVE_ESBUILD && process.env.BRCODE_REQUIRE_EH === '1') {
-  throw new Error(`BRCODE_REQUIRE_EH=1 but ${ESBUILD} is absent (run vendor npm ci)`);
+if (!HAVE_VENDOR && process.env.BRCODE_REQUIRE_EH === '1') {
+  throw new Error('BRCODE_REQUIRE_EH=1 but vendor/vscode is absent (run git submodule update --init)');
 }
 
-(HAVE_ESBUILD ? describe : describe.skip)('settings model', () => {
+(HAVE_VENDOR ? describe : describe.skip)('settings model', () => {
   let tmp = '';
   let model: any;
   const setting = (key: string) => model.settings.find((s: any) => s.key === key);
@@ -41,7 +41,7 @@ if (!HAVE_ESBUILD && process.env.BRCODE_REQUIRE_EH === '1') {
     fs.writeFileSync(entry, `export {updateExtensionSettings} from ${at('src/sidecar/configuration.ts')};
 export {settingsModel} from ${at('src/sidecar/settingsModel.ts')};
 `);
-    require(ESBUILD).buildSync({
+    loadEsbuild().buildSync({
       entryPoints: [entry],
       outfile: bundle,
       bundle: true,
