@@ -22,7 +22,7 @@ import {CancellationToken} from '../../vendor/vscode/src/vs/base/common/cancella
 import type {IPosition} from '../../vendor/vscode/src/vs/editor/common/core/position.js';
 import {URI, type UriComponents} from '../../vendor/vscode/src/vs/base/common/uri.js';
 import {score} from '../../vendor/vscode/src/vs/editor/common/languageSelector.js';
-import {ExtHostContext, type ICodeActionDto, type ICodeLensDto, type ISignatureHelpProviderMetadataDto, type IdentifiableInlineCompletion} from '../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol.js';
+import {ExtHostContext, type ICodeActionDto, type ICodeLensDto, type IDocumentFilterDto, type ISignatureHelpProviderMetadataDto, type IdentifiableInlineCompletion} from '../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol.js';
 import {decodeSemanticTokensDto} from '../../vendor/vscode/src/vs/editor/common/services/semanticTokensDto.js';
 import type {SemanticTokensLegend} from '../../vendor/vscode/src/vs/editor/common/languages.js';
 import type {RPCProtocol} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/rpcProtocol.js';
@@ -31,7 +31,7 @@ import type {MainThreadHandlers} from './protocol';
 type Json = Record<string, unknown>;
 type PageKind = 'formatDocument' | 'formatRange' | 'formatOnType' | 'rename' | 'signatureHelp' | 'codeAction' | 'references' | 'documentHighlight' | 'documentSymbol' | 'foldingRange' | 'documentLink' | 'inlayHint' | 'codeLens' | 'selectionRange' | 'inlineCompletion' | 'semanticTokens';
 type Kind = 'completion' | 'hover' | 'definition' | PageKind;
-type Provider = {kind: Kind; selector: any; triggers?: string[]; retriggers?: string[]; kinds?: string[]; resolves?: boolean; legend?: SemanticTokensLegend};
+type Provider = {kind: Kind; selector: IDocumentFilterDto[]; triggers?: string[]; retriggers?: string[]; kinds?: string[]; resolves?: boolean; legend?: SemanticTokensLegend};
 const PAGE_KINDS = new Set<Kind>(['formatDocument', 'formatRange', 'formatOnType', 'rename', 'signatureHelp', 'codeAction', 'references', 'documentHighlight', 'documentSymbol', 'foldingRange', 'documentLink', 'inlayHint', 'codeLens', 'selectionRange', 'inlineCompletion', 'semanticTokens']);
 type Doc = {text: string; versionId: number; languageId: string};
 
@@ -102,7 +102,7 @@ export function featureHandlers(emit: (msg: Json) => void): MainThreadHandlers {
         })),
     });
   const register = <Rest extends unknown[]>(kind: Kind, extra: (...rest: Rest) => Partial<Provider> = () => ({})) =>
-    (handle: number, selector: unknown, ...rest: Rest) => {
+    (handle: number, selector: IDocumentFilterDto[], ...rest: Rest) => {
       providers.set(handle, {kind, selector, ...extra(...rest)});
       if (PAGE_KINDS.has(kind)) {
         announce();

@@ -51,7 +51,8 @@ function returnKind(node, echo) {
   return kindOf(node, echo);
 }
 
-const warn = (name, f) => console.warn(`vscode-surface: cannot resolve ${name} from ${f}`);
+// A missing interface would leave an empty table, and its methods would answer undefined.
+const unresolved = (name, f) => new Error(`vscode-surface: cannot resolve ${name} from ${f}`);
 
 /** Parses `file` and the files it imports interfaces from; `read` is injectable for tests. */
 function surfaceOf(file, read = f => fs.readFileSync(f, 'utf8'), context = 'MainContext') {
@@ -96,7 +97,7 @@ function surfaceOf(file, read = f => fs.readFileSync(f, 'utf8'), context = 'Main
     for (const clause of decl.heritageClauses ?? []) {
       for (const base of clause.types) {
         if (!methodsOf(f, base.expression.getText(), out)) {
-          warn(base.expression.getText(), f);
+          throw unresolved(base.expression.getText(), f);
         }
       }
     }
@@ -114,7 +115,7 @@ function surfaceOf(file, read = f => fs.readFileSync(f, 'utf8'), context = 'Main
     const sid = call.arguments[0].text;
     surface[sid] = {};
     if (!methodsOf(file, typeName(call.typeArguments[0]), surface[sid])) {
-      warn(typeName(call.typeArguments[0]), file);
+      throw unresolved(typeName(call.typeArguments[0]), file);
     }
   }
   return surface;

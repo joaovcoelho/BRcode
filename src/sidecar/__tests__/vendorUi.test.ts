@@ -109,6 +109,12 @@ console.log(JSON.stringify({handle, args: asked[0][1]}));`);
     expect(out.args).toMatchObject({severity: 1, message: 'sure?', detail: 'd', items: [{title: 'Yes', handle: 7}]});
   });
 
+  test('a prompt with a markdown detail sends its text', () => {
+    const out = run('() => 7', `await s.dialog.prompt({type: 1, message: 'sure?', detail: {value: 'why'}, buttons: [{label: 'Yes', run: () => 7}]});
+console.log(JSON.stringify(asked[0][1]));`);
+    expect(out).toMatchObject({message: 'sure?', detail: 'why'});
+  });
+
   test('a modal message carries its own extension, also when two overlap', () => {
     const out = run('() => 7', `const m = new V.ModalSourceMessages(make(V.MainThreadMessageService), s.dialog);
 const from = (value, label) => ({modal: true, source: {identifier: {value}, label}});

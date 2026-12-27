@@ -45,6 +45,14 @@ test('createIfNone asks the user, creates the session and returns it', async () 
   expect(ext.$createSession).toHaveBeenCalledWith('p', ['read'], {activateImmediate: true, account: undefined});
 });
 
+test('a challenge request asks for its fallback scopes, or for none', async () => {
+  const {h, ext, register} = setup();
+  await register();
+  await h[GET]('p', {wwwAuthenticate: 'Bearer', fallbackScopes: ['read']}, 'e', 'E', {silent: true});
+  await h[GET]('p', {wwwAuthenticate: 'Bearer'}, 'e', 'E', {silent: true});
+  expect(ext.$getSessions.mock.calls.map((c: unknown[]) => c[1])).toEqual([['read'], []]);
+});
+
 test('a silent get after consent returns the session without asking', async () => {
   const {h, ask, ext, register} = setup();
   await register();

@@ -76,7 +76,7 @@ async function bundleHost(out, minify) {
 /** Packages loaded by string, which esbuild does not record as imports. */
 function lazyPackages(source) {
   const code = source.replace(/^\s*(?:\/\/|\*|\/\*).*$/gm, '');
-  return [...code.matchAll(/\b(?:importAMDNodeModule(?:<.*?>(?=\())?|require)\(\s*'([^'./][^']*)'/g)].map(m => m[1]);
+  return [...code.matchAll(/\b(?:importAMDNodeModule(?:<.*?>(?=\())?|require)\(\s*['"]([^'"./][^'"]*)['"]/g)].map(m => m[1]);
 }
 
 function assertPackagesShipped(imports) {
