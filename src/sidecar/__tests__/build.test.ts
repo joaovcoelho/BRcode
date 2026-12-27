@@ -38,7 +38,7 @@ test('the build names a package the host loads and the app does not ship', () =>
 test('packages loaded by string are found, comments and relative paths are not', () => {
   const source = [
     "const a = await importAMDNodeModule<typeof import('x')>('@vscode/iconv-lite-umd', 'lib/i.js');",
-    "const b = require('undici');",
+    'const b = require("undici");',
     "const c = require('./local');",
     "// const d = require('commented');",
     " * `require('documented')`",

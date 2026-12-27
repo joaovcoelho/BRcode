@@ -10,9 +10,10 @@ const path = require('path');
 const {blocker, lockedVersions, surfaceChanges} = require('../upgrade-vscode');
 
 test('an upgrade is refused on uncommitted changes and on a vendor other worktrees use', () => {
-  const clean = {status: '', vendor: '/v/own', otherVendors: {'/wt/a': '/v/shared', '/wt/b': undefined}};
+  const clean = {status: '', vendorStatus: '', vendor: '/v/own', otherVendors: {'/wt/a': '/v/shared', '/wt/b': undefined}};
   expect(blocker(clean)).toBeUndefined();
   expect(blocker({...clean, status: ' M a.ts'})).toContain('uncommitted changes');
+  expect(blocker({...clean, vendorStatus: ' M src/x.ts'})).toContain('local edits');
   expect(blocker({...clean, vendor: '/v/shared'})).toContain('shared with /wt/a');
 });
 

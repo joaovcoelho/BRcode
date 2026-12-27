@@ -9,6 +9,7 @@
 // usage: node scripts/upgrade-vscode.js <tag>
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const {execFileSync, spawnSync} = require('child_process');
 const {OUT: SURFACE, PROTOCOL, surfaceOf} = require('./vscode-surface');
@@ -23,9 +24,12 @@ const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
 const writeJson = (file, value) => fs.writeFileSync(file, JSON.stringify(value, null, 2) + '\n');
 
 /** Why this checkout must not be upgraded, or undefined. */
-function blocker({status, vendor, otherVendors}) {
+function blocker({status, vendorStatus, vendor, otherVendors}) {
   if (status) {
     return `the worktree has uncommitted changes:\n${status}`;
+  }
+  if (vendorStatus) {
+    return `vendor/vscode has local edits, which would be bundled unnoticed:\n${vendorStatus}`;
   }
   const user = Object.keys(otherVendors).find(worktree => otherVendors[worktree] === vendor);
   return user && `vendor/vscode is shared with ${user}; give this worktree its own checkout first`;
@@ -37,6 +41,7 @@ function readState() {
   const others = worktrees.filter(dir => fs.existsSync(dir) && fs.realpathSync(dir) !== fs.realpathSync(ROOT));
   return {
     status: git(ROOT, 'status', '--porcelain', '--untracked-files=no'),
+    vendorStatus: git(VENDOR, 'status', '--porcelain', '--untracked-files=no'),
     vendor: fs.realpathSync(VENDOR),
     otherVendors: Object.fromEntries(others.map(dir => [dir, vendorOf(dir)])),
   };
@@ -79,13 +84,16 @@ function updateEhDeps() {
   }
   pkg.devDependencies.esbuild = {...build.dependencies, ...build.devDependencies}.esbuild;
   delete pkg.overrides;
+  // Resolved in a scratch folder: a failed install must not leave the build without a lockfile.
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'brcode-eh-deps-'));
+  const lock = path.join(scratch, 'package-lock.json');
   const install = () => {
-    writeJson(file, pkg);
-    fs.rmSync(path.join(EH_DEPS, 'package-lock.json'), {force: true});
-    execFileSync('npm', ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund'], {cwd: EH_DEPS, stdio: 'pipe'});
+    writeJson(path.join(scratch, 'package.json'), pkg);
+    fs.rmSync(lock, {force: true});
+    execFileSync('npm', ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund'], {cwd: scratch, stdio: 'pipe'});
   };
   install();
-  const {packages} = readJson(path.join(EH_DEPS, 'package-lock.json'));
+  const {packages} = readJson(lock);
   const drifted = Object.entries(packages)
     .filter(([key, p]) => key && !p.dev)
     .map(([key, p]) => [key.split('node_modules/').pop(), p.version])
@@ -94,6 +102,9 @@ function updateEhDeps() {
     pkg.overrides = Object.fromEntries(drifted.map(([name]) => [name, locked.get(name)[0]]));
     install();
   }
+  writeJson(file, pkg);
+  fs.copyFileSync(lock, path.join(EH_DEPS, 'package-lock.json'));
+  fs.rmSync(scratch, {recursive: true, force: true});
 }
 
 function replaceVersion(relPath, from, to) {
@@ -122,6 +133,8 @@ function main(tag) {
   git(VENDOR, 'fetch', '--depth', '1', 'origin', 'tag', tag, '--no-tags'); // an unknown tag stops here, before any edit
   const before = {main: readJson(SURFACE), ext: surfaceOf(PROTOCOL, undefined, 'ExtHostContext')};
 
+  const previous = git(VENDOR, 'rev-parse', 'HEAD');
+  console.log(`[upgrade] nothing is committed. To undo: git restore --staged --worktree . && git -C vendor/vscode checkout --detach ${previous}`);
   git(VENDOR, 'checkout', '--detach', tag);
   git(ROOT, 'update-index', '--cacheinfo', `160000,${git(VENDOR, 'rev-parse', 'HEAD')},vendor/vscode`);
   replaceVersion('src/host/version.ts', /VSCODE_VERSION = '[^']+'/, `VSCODE_VERSION = '${tag}'`);

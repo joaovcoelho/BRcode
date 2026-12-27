@@ -9,6 +9,7 @@ on:
     paths:
       - 'src/sidecar/**'
       - 'src/core/extHost.ts'
+      - 'src/host/version.ts'
       - 'scripts/build-eh.js'
       - 'scripts/eh-preload.cjs'
       - 'scripts/eh-shims/**'
@@ -25,6 +26,7 @@ on:
     paths:
       - 'src/sidecar/**'
       - 'src/core/extHost.ts'
+      - 'src/host/version.ts'
       - 'scripts/build-eh.js'
       - 'scripts/eh-preload.cjs'
       - 'scripts/eh-shims/**'
