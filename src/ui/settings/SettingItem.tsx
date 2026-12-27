@@ -11,6 +11,7 @@ import type {Json} from '../../host/configuration';
 import {userValueOf, type SettingDef} from '../../host/settingsModel';
 import {Icon} from '../Icon';
 import {Pressable} from '../Pressable';
+import {box} from '../shell/box';
 import {useChrome, useStyles, type Chrome} from '../shell/useChrome';
 import {Description, type DescriptionLinks} from './Description';
 import {isModified} from './filter';
@@ -211,10 +212,10 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     category: {color: tokens.fgMuted, fontWeight: '400'},
     chip: {color: tokens.link, fontSize: z(12)},
     more: {minWidth: tap, minHeight: tap, alignItems: 'center', justifyContent: 'center'},
-    menu: {alignSelf: 'flex-end', borderWidth: 1, borderColor: tokens.outline, borderRadius: 4, backgroundColor: tokens.card},
+    menu: {alignSelf: 'flex-end', ...box(tokens), borderRadius: 4, backgroundColor: tokens.card},
     key: {color: tokens.fgMuted, fontSize: z(12)},
     dropdown: {alignSelf: 'flex-start', minWidth: z(200), maxWidth: '100%', gap: z(2)},
-    btn: {minHeight: tap, justifyContent: 'center', paddingHorizontal: z(12), borderWidth: 1, borderColor: tokens.outline, borderRadius: 4, backgroundColor: tokens.card},
+    btn: {minHeight: tap, justifyContent: 'center', paddingHorizontal: z(12), ...box(tokens), borderRadius: 4, backgroundColor: tokens.card},
     option: {minHeight: tap, justifyContent: 'center', paddingHorizontal: z(12), paddingVertical: z(4)},
     optionOn: {backgroundColor: tokens.accent},
     label: {color: tokens.fgSoft, fontSize: z(15)},

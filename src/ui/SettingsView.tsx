@@ -14,6 +14,7 @@ import {SafeModal} from './overlays/SafeModal';
 import {Pressable} from './Pressable';
 import {buildRows, type SettingsRow} from './settings/filter';
 import {SettingItem} from './settings/SettingItem';
+import {box} from './shell/box';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
 
 const OPEN_SETTINGS = 'workbench.action.openSettings';
@@ -262,8 +263,7 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
       paddingHorizontal: z(12),
       marginTop: z(8),
       marginHorizontal: z(12),
-      borderWidth: 1,
-      borderColor: tokens.outline,
+      ...box(tokens),
       borderRadius: 4,
       backgroundColor: tokens.card,
     },
