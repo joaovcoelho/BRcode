@@ -22,10 +22,12 @@ export type KeyboardState = {surface: Surface; visible: boolean; modifiers: Reco
 export const TOGGLE_KEYBOARD_COMMAND_ID = 'brcode.keyboard.toggle';
 
 const LOCK_WINDOW_MS = 300;
+const BLUR_GRACE_MS = 200;
 const NO_MODIFIERS: KeyboardState['modifiers'] = {ctrl: 'off', alt: 'off', shift: 'off'};
 
 let state: KeyboardState = {surface: 'none', visible: false, modifiers: NO_MODIFIERS};
 let opener: Opener | undefined;
+let blurTimer: ReturnType<typeof setTimeout> | undefined;
 let target: Target | undefined;
 const armedAt: Partial<Record<Modifier, number>> = {};
 const listeners = new Set<() => void>();
@@ -61,6 +63,7 @@ export function subscribe(listener: () => void): () => void {
 }
 
 export function setFocus(surface: Surface, open?: Opener, send?: Target): void {
+  clearTimeout(blurTimer);
   opener = open;
   target = send;
   if (surface !== state.surface) {
@@ -69,13 +72,18 @@ export function setFocus(surface: Surface, open?: Opener, send?: Target): void {
   update({surface});
 }
 
-/** A late blur from a surface that already lost the focus to another changes nothing. */
+/**
+ * A late blur from a surface that already lost the focus to another changes nothing. The surface
+ * goes to 'none' only after BLUR_GRACE_MS: moving between surfaces (the WebView reports its focus
+ * about 50 ms after the terminal's blur) must not hide the bar for a few frames.
+ */
 export function clearFocus(surface: Surface): void {
   if (state.surface === surface) {
     opener = undefined;
     target = undefined;
     endTapHintSession();
-    update({surface: 'none'});
+    clearTimeout(blurTimer);
+    blurTimer = setTimeout(() => update({surface: 'none'}), BLUR_GRACE_MS);
   }
 }
 
