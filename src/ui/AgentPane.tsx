@@ -18,6 +18,7 @@ import {NO_CUSTOMIZATIONS, readCustomizations, type CustomFile, type Customizati
 import {AttentionCard, hasRequests} from './ExtensionDetail';
 import {ExtensionIcon, ExtensionViewGroups, useExtensionInfos, type ViewGroup, type ViewRow} from './WebviewViewsPane';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
+import {box} from './shell/box';
 
 const AGENT_CATEGORIES = ['ai', 'chat'];
 
@@ -249,8 +250,7 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
       marginBottom: 0,
       padding: z(12),
       gap: z(8),
-      borderWidth: 1,
-      borderColor: tokens.outline,
+      ...box(tokens),
       borderRadius: 4,
       backgroundColor: tokens.card,
     },
@@ -262,8 +262,7 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
       alignItems: 'center',
       gap: z(8),
       paddingHorizontal: z(12),
-      borderWidth: 1,
-      borderColor: tokens.outline,
+      ...box(tokens),
       borderRadius: 4,
       backgroundColor: tokens.card,
     },
@@ -278,8 +277,7 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
       minHeight: tap,
       justifyContent: 'center',
       alignItems: 'center',
-      borderWidth: 1,
-      borderColor: tokens.outline,
+      ...box(tokens),
       borderRadius: 4,
     },
   });

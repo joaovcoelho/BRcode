@@ -25,6 +25,7 @@ import {ExtTreeView} from './ExtTreeView';
 import {ExtHostWebView} from './ExtWebView';
 import {Icon} from './Icon';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
+import {box} from './shell/box';
 
 /** Sidebar title action, like VS Code's Running Extensions restart; disabled while a restart runs. */
 export function RestartExtHostAction() {
@@ -326,14 +327,13 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     header: {flexDirection: 'row', alignItems: 'center', gap: z(8)},
     headerName: {flex: 1, fontWeight: '600'},
     viewRow: {paddingLeft: z(44)},
-    note: {margin: z(12), padding: z(12), gap: z(8), borderWidth: 1, borderColor: tokens.outline, borderRadius: 4},
+    note: {margin: z(12), padding: z(12), gap: z(8), ...box(tokens), borderRadius: 4},
     emptyAction: {marginHorizontal: z(12)},
     trust: {
       minHeight: tap,
       justifyContent: 'center',
       alignItems: 'center',
-      borderWidth: 1,
-      borderColor: tokens.outline,
+      ...box(tokens),
       borderRadius: 4,
       backgroundColor: tokens.card,
     },
