@@ -65,7 +65,7 @@ afterEach(() => {
 
 test('shows every group with its labels', () => {
   open();
-  for (const label of ['More key F1', 'More key Page Up', 'More key Ctrl+C', 'Run Save', 'Run Go to Line', 'Customize']) {
+  for (const label of ['More key F1', 'More key Page Up', 'More key Ctrl+C', 'Run Save', 'Run Go to Line', 'Customize extra keys']) {
     expect(byLabel(label).length).toBeGreaterThan(0);
   }
 });
@@ -117,7 +117,7 @@ test('a user snippet sends its text', () => {
   expect(send).toHaveBeenCalledWith({key: 'console.log(', mods: [], text: true});
 });
 
-test.each(['No snippets yet', 'Customize'])('"%s" opens the layout setting', label => {
+test.each(['No snippets yet', 'Customize extra keys'])('"%s" opens the layout setting', label => {
   open();
   press(label);
   expect(onCustomize).toHaveBeenCalled();

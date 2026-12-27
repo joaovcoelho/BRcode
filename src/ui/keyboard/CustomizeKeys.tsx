@@ -29,6 +29,9 @@ import {
   type ShortcutModifier,
 } from './customize';
 import {useBarColours} from './ExtraKeysBar';
+import {chartColor} from '../chartColors';
+import {Icon} from '../Icon';
+import type {IconName} from '../icons';
 import type {Key} from './keys';
 import {PAGE_KEY_LIMIT, type KeyLayout} from './layout';
 
@@ -46,6 +49,9 @@ const KIND_NAMES: Record<NewKind, string> = {
 function Button(props: {
   label: string;
   name?: string;
+  icon?: IconName;
+  /** The icon alone; the label stays the spoken name. */
+  iconOnly?: boolean;
   onPress: () => void;
   disabled?: boolean;
   selected?: boolean;
@@ -61,9 +67,12 @@ function Button(props: {
       style={[styles.button, selected && styles.selected, disabled && styles.disabled]}
       onPress={props.onPress}
     >
-      <Text style={styles.text} numberOfLines={1}>
-        {label}
-      </Text>
+      {props.icon ? <Icon name={props.icon} size={18} /> : null}
+      {props.iconOnly ? null : (
+        <Text style={styles.text} numberOfLines={1}>
+          {label}
+        </Text>
+      )}
     </Pressable>
   );
 }
@@ -205,6 +214,7 @@ function Picker({section, onAdd, onClose, styles}: {section: Section; onAdd: (ke
 export function CustomizeKeys({onClose, onOpenSettings}: {onClose: () => void; onOpenSettings: () => void}) {
   const styles = useStyles(makeStyles);
   const colours = useBarColours();
+  const {themeId} = useChrome();
   const [stored] = useState(storedLayout);
   const [draft, setDraft] = useState<KeyLayout>(stored.layout);
   const [adding, setAdding] = useState<Section>();
@@ -231,20 +241,20 @@ export function CustomizeKeys({onClose, onOpenSettings}: {onClose: () => void; o
               {summary(key)}
             </Text>
           </View>
-          <Button styles={styles} label="↑" name={`Move up ${name}`} disabled={!canMove(draft, section, i, -1)} onPress={() => setDraft(moveKey(draft, section, i, -1))} />
-          <Button styles={styles} label="↓" name={`Move down ${name}`} disabled={!canMove(draft, section, i, 1)} onPress={() => setDraft(moveKey(draft, section, i, 1))} />
-          <Button styles={styles} label="Remove" name={`Remove ${name}`} disabled={!canRemove(draft, section, key)} onPress={() => setDraft(removeKey(draft, section, i))} />
+          <Button styles={styles} icon="arrow-up" iconOnly label="Move up" name={`Move up ${name}`} disabled={!canMove(draft, section, i, -1)} onPress={() => setDraft(moveKey(draft, section, i, -1))} />
+          <Button styles={styles} icon="arrow-down" iconOnly label="Move down" name={`Move down ${name}`} disabled={!canMove(draft, section, i, 1)} onPress={() => setDraft(moveKey(draft, section, i, 1))} />
+          <Button styles={styles} icon="trash" iconOnly label="Remove" name={`Remove ${name}`} disabled={!canRemove(draft, section, key)} onPress={() => setDraft(removeKey(draft, section, i))} />
         </View>
       );
     });
   const addButton = (section: Section, where: string) => (
     <>
       {isFull(draft, section) ? <Text style={styles.hint}>A page holds up to {PAGE_KEY_LIMIT} keys.</Text> : null}
-      <Button styles={styles} label="Add key" name={`Add key to ${where}`} disabled={isFull(draft, section)} onPress={() => setAdding(section)} />
+      <Button styles={styles} icon="add" label="Add key" name={`Add key to ${where}`} disabled={isFull(draft, section)} onPress={() => setAdding(section)} />
     </>
   );
-  const header = (title: string) => (
-    <Text accessibilityRole="header" style={styles.header}>
+  const header = (title: string, n: number) => (
+    <Text accessibilityRole="header" style={[styles.header, {color: chartColor(themeId, n)}]}>
       {title}
     </Text>
   );
@@ -288,11 +298,11 @@ export function CustomizeKeys({onClose, onOpenSettings}: {onClose: () => void; o
           />
         ) : (
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-            {header('Top row')}
+            {header('Top row', 0)}
             {rows({type: 'row', index: 0}, 'Top row')}
             {addButton({type: 'row', index: 0}, 'Top row')}
 
-            {header('Swipe pages')}
+            {header('Swipe pages', 1)}
             {draft.pages.map((_, i) => (
               <View key={i} style={styles.content}>
                 <View style={styles.line}>
@@ -309,9 +319,9 @@ export function CustomizeKeys({onClose, onOpenSettings}: {onClose: () => void; o
                 {addButton({type: 'page', index: i}, `Page ${i + 1}`)}
               </View>
             ))}
-            <Button styles={styles} label="Add page" onPress={() => setAdding({type: 'page', index: draft.pages.length})} />
+            <Button styles={styles} icon="add" label="Add page" onPress={() => setAdding({type: 'page', index: draft.pages.length})} />
 
-            {header('More menu')}
+            {header('More menu', 2)}
             {draft.more.map((group, i) => (
               <View key={i} style={styles.content}>
                 <View style={styles.line}>
@@ -329,13 +339,13 @@ export function CustomizeKeys({onClose, onOpenSettings}: {onClose: () => void; o
                 {addButton({type: 'group', index: i}, `More group ${i + 1}`)}
               </View>
             ))}
-            <Button styles={styles} label="Add group" onPress={() => setGroups([...draft.more, {title: 'New group', keys: []}])} />
+            <Button styles={styles} icon="add" label="Add group" onPress={() => setGroups([...draft.more, {title: 'New group', keys: []}])} />
 
-            {header('Snippets')}
+            {header('Snippets', 3)}
             {rows({type: 'snippets', index: 0}, 'Snippets')}
             {addButton({type: 'snippets', index: 0}, 'Snippets')}
 
-            {header('Layout')}
+            {header('Layout', 4)}
             <View style={styles.line}>
               {resetting ? (
                 <>
@@ -376,6 +386,8 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     button: {
       minWidth: tap,
       minHeight: tap,
+      flexDirection: 'row',
+      gap: z(6),
       alignItems: 'center',
       justifyContent: 'center',
       paddingHorizontal: z(8),

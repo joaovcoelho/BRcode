@@ -9,7 +9,9 @@ import {ScrollView, StyleSheet, Text, View} from 'react-native';
 import {SafeModal} from '../overlays/SafeModal';
 import {useSheet} from '../overlays/sheet';
 import {Pressable} from '../Pressable';
-import {useStyles, type Chrome} from '../shell/useChrome';
+import {chartColor} from '../chartColors';
+import {Icon} from '../Icon';
+import {useChrome, useStyles, type Chrome} from '../shell/useChrome';
 import {getKeyboardState, getTarget, hide, show, takeModifiers} from './controller';
 import {storedLayout} from './customize';
 import {deliver, toStroke} from './deliver';
@@ -25,6 +27,7 @@ const MOVES_FOCUS = ['actions.find', 'editor.action.startFindReplaceAction', 'br
 export function MoreSheet({onClose, onCustomize}: {onClose: () => void; onCustomize: () => void}) {
   const sheet = useSheet();
   const styles = useStyles(makeStyles);
+  const {themeId} = useChrome();
   const {snippets, more} = useLayout();
   const invalid = !!storedLayout().error;
   // Read before the dialog shows: a WebView page blurs under it and the controller drops its target.
@@ -85,9 +88,9 @@ export function MoreSheet({onClose, onCustomize}: {onClose: () => void; onCustom
       </Text>
     </Pressable>
   );
-  const group = (id: React.Key, title: string, items: React.ReactNode) => (
+  const group = (id: React.Key, title: string, items: React.ReactNode, n: number) => (
     <View key={id}>
-      <Text accessibilityRole="header" style={styles.title}>
+      <Text accessibilityRole="header" style={[styles.title, {color: chartColor(themeId, n)}]}>
         {title}
       </Text>
       <View style={styles.items}>{items}</View>
@@ -110,6 +113,20 @@ export function MoreSheet({onClose, onCustomize}: {onClose: () => void; onCustom
           accessible={false}
           accessibilityLabel="More keys"
         >
+          <View style={styles.header}>
+            <Text accessibilityRole="header" style={styles.heading}>
+              More keys
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Customize extra keys"
+              hitSlop={8}
+              style={styles.gear}
+              onPress={customize}
+            >
+              <Icon name="settings-gear" size={20} />
+            </Pressable>
+          </View>
           <ScrollView>
             {invalid ? (
               <Pressable
@@ -128,6 +145,7 @@ export function MoreSheet({onClose, onCustomize}: {onClose: () => void; onCustom
                 keys.map(k =>
                   item(k.id, k.label, `${k.kind === 'command' ? 'Run' : 'More key'} ${k.label}`, () => press(k)),
                 ),
+                i,
               ),
             )}
             {group(
@@ -136,8 +154,8 @@ export function MoreSheet({onClose, onCustomize}: {onClose: () => void; onCustom
               <>
                 {snippets.map(k => item(k.id, k.label, `Snippet ${k.label}`, () => press(k)))}
                 {snippets.length ? null : item('none', 'No snippets yet', 'No snippets yet', customize)}
-                {item('customize', 'Customize', 'Customize', customize)}
               </>,
+              more.length,
             )}
           </ScrollView>
         </Pressable>
@@ -151,7 +169,10 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     scrim: {flex: 1, justifyContent: 'flex-end', padding: z(16)},
     card: {backgroundColor: tokens.card, borderRadius: 6, padding: z(16), flexShrink: 1},
     notice: {minHeight: tap, justifyContent: 'center'},
-    title: {color: tokens.fg, fontWeight: '600', fontSize: z(14), marginVertical: z(8)},
+    header: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'},
+    heading: {color: tokens.fg, fontWeight: '600', fontSize: z(16)},
+    gear: {minWidth: tap, minHeight: tap, alignItems: 'center', justifyContent: 'center'},
+    title: {fontWeight: '600', fontSize: z(14), marginVertical: z(8)},
     items: {flexDirection: 'row', flexWrap: 'wrap', gap: z(8)},
     item: {
       minWidth: tap,
