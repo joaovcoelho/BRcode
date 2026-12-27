@@ -644,3 +644,10 @@ describe('selection toolbar and handles', () => {
     expect(page.triggered.pop()).toEqual(['keyboard', 'paste', {text: '('}]);
   });
 });
+
+test('selection: a quick tap after a hold is not a double tap; a new hold clears the other group; a drag through the anchor keeps going', () => {
+  const {html} = require('../../../../scripts/copy-monaco') as {html: string};
+  expect(html).toContain('var tapCount = e.tapCount === 2 && Date.now() - holdLiftAt < 450 ? 1 : e.tapCount;');
+  expect(html).toMatch(/function showMenu\(g, position\) \{\s*\/\/[^\n]*\n\s*endMenu\(\);/);
+  expect(html).toContain('if (editor.getSelection().isEmpty() && !dragging) { endMenu(); }');
+});

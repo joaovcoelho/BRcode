@@ -585,7 +585,7 @@ require(['vs/editor/editor.main'], function () {
     });
     editor.onDidChangeCursorSelection(function () {
       if (selecting === g) {
-        if (editor.getSelection().isEmpty()) { endMenu(); }
+        if (editor.getSelection().isEmpty() && !dragging) { endMenu(); }
         else if (dragging) { placeSelection(g); }
         else { postMenu(g); }
       }
@@ -600,12 +600,14 @@ require(['vs/editor/editor.main'], function () {
       var onText = !!(t && t.closest && t.closest('.lines-content') && !t.closest('[widgetid]'));
       clearTimeout(tapHintTimer);
       // A hold that lifts before Monaco's own 700 ms arrives as a tap, which would drop the selection.
-      if (held) { e.stopPropagation(); return; }
+      if (held) { holdLiftAt = Date.now(); e.stopPropagation(); return; }
       endMenu();
-      var action = tapAction(openOn, g.input.inputMode === 'none', e.tapCount, onText);
+      // Monaco still counted the swallowed lift, so a quick tap after a hold is not a double tap.
+      var tapCount = e.tapCount === 2 && Date.now() - holdLiftAt < 450 ? 1 : e.tapCount;
+      var action = tapAction(openOn, g.input.inputMode === 'none', tapCount, onText);
       if (action !== 'raise') {
         if (!document.hasFocus()) { post({ type: 'requestFocus' }, g); }
-        if (action === 'place' && onText && e.tapCount === 1) {
+        if (action === 'place' && onText && tapCount === 1) {
           // After the double-tap window, so a double tap shows no hint.
           var y = e.pageY;
           tapHintTimer = setTimeout(function () { post({ type: 'tapHint', y: y }, g); }, TAP_HINT_DELAY_MS);
@@ -685,6 +687,7 @@ require(['vs/editor/editor.main'], function () {
   // Text selection by touch: a long-press selects the word, the page draws the two handles and the app
   // draws the toolbar. selecting is the group that has them.
   var HOLD_MS = 500;
+  var holdLiftAt = 0;
   var selecting = null;
   var held = false;
   var dragging = false;
@@ -743,6 +746,8 @@ require(['vs/editor/editor.main'], function () {
     post({ type: 'selectionMenu', hide: true }, g);
   }
   function showMenu(g, position) {
+    // A hold in the other group leaves no handles behind in this one.
+    endMenu();
     takeFocus(g);
     var word = g.model.getWordAtPosition(position);
     if (word) {
