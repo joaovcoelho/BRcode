@@ -8,10 +8,11 @@
 
 import * as fs from 'fs';
 import type {ExtHostAuthenticationShape} from '../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol.js';
+import type {Proxied} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/proxyIdentifier.js';
 import type {MainThreadHandlers} from './protocol';
 
 type Ask = (name: string, args: unknown, timeoutMs: number) => Promise<unknown>;
-type ExtHostAuth = Pick<ExtHostAuthenticationShape, '$getSessions' | '$createSession' | '$removeSession' | '$onDidChangeAuthenticationSessions'>;
+type ExtHostAuth = Pick<Proxied<ExtHostAuthenticationShape>, '$getSessions' | '$createSession' | '$removeSession' | '$onDidChangeAuthenticationSessions'>;
 
 const USER_TIMEOUT_MS = 10 * 60_000;
 
@@ -79,7 +80,7 @@ export function authHandlers(
       }
       await ensure(providerId);
       const scopes = [...('wwwAuthenticate' in scopeListOrRequest ? scopeListOrRequest.fallbackScopes ?? [] : scopeListOrRequest)];
-      const sessions = await ext().$getSessions(providerId, scopes, {account: options.account});
+      const sessions = await ext().$getSessions(providerId, scopes, {account: options.account, authorizationServer: options.authorizationServer});
       const key = `${providerId}|${extensionId.toLowerCase()}`;
       if (!options.forceNewSession && sessions.length && allowed.has(key)) {
         return sessions[0];
@@ -91,7 +92,7 @@ export function authHandlers(
         }
         const session = sessions.length && !options.forceNewSession
           ? sessions[0]
-          : await ext().$createSession(providerId, scopes, {activateImmediate: true, account: options.account});
+          : await ext().$createSession(providerId, scopes, {activateImmediate: true, account: options.account, authorizationServer: options.authorizationServer});
         allowed.add(key);
         saveAllowed();
         return session;

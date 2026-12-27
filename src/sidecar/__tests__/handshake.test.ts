@@ -162,6 +162,33 @@ const children: ChildProcess[] = [];
     expect(gone.removed).toEqual(['brcodeNls.hi']);
   }, 30000);
 
+  test('extensions in a trusted workspace see it as trusted', async () => {
+    const s = startSidecar(true);
+    children.push(s.child);
+    await s.waitFor(m => m.type === 'initialized');
+    const dir = path.join(s.extensionsDir, 'brcode.brcode-trust-0.0.1');
+    fs.mkdirSync(dir);
+    fs.writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({
+        name: 'brcode-trust',
+        publisher: 'brcode',
+        version: '0.0.1',
+        main: './extension.js',
+        activationEvents: ['onStartupFinished'],
+        contributes: {commands: [{command: 'brcodeTrust.get', title: 'Trust'}]},
+      }),
+    );
+    fs.writeFileSync(
+      path.join(dir, 'extension.js'),
+      "exports.activate = () => { const v = require('vscode'); v.commands.registerCommand('brcodeTrust.get', () => v.workspace.isTrusted); };\n",
+    );
+    s.send({type: 'delta', disabledExtensionIds: []});
+    await s.waitFor(m => m.type === 'activated' && m.id === 'brcode.brcode-trust');
+    s.send({type: 'rpc', id: 9, name: 'executeContributedCommand', args: 'brcodeTrust.get'});
+    expect((await s.waitFor(m => m.type === 'rpcResult' && m.id === 9)).result).toBe(true);
+  }, 30000);
+
   test('an untrusted workspace runs in restricted mode', async () => {
     const s = startSidecar(false);
     children.push(s.child);

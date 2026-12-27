@@ -4,7 +4,7 @@
   "description": "Runtime packages of the extension host, at the versions the pinned VS Code locks, and the esbuild it builds with.",
   "dependencies": {
     "@vscode/iconv-lite-umd": "0.7.1",
-    "@vscode/proxy-agent": "0.44.0",
+    "@vscode/proxy-agent": "0.47.0",
     "http-proxy-agent": "7.0.0",
     "https-proxy-agent": "7.0.2",
     "jschardet": "3.1.4",
@@ -13,5 +13,13 @@
   },
   "devDependencies": {
     "esbuild": "0.27.2"
+  },
+  "overrides": {
+    "agent-base": "7.1.1",
+    "debug": "4.3.4",
+    "ip-address": "10.7.4",
+    "ms": "2.1.2",
+    "socks": "2.8.8",
+    "socks-proxy-agent": "8.0.4"
   }
 }

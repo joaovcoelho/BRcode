@@ -82,6 +82,14 @@ test('treeChildren of a node asks for its handle only and an empty answer gives 
   expect(calls).toEqual([['$getChildren', 'a.tree', ['h1']]]);
 });
 
+test('treeChildren gives no rows when the provider threw (error group)', async () => {
+  const {rpc, handlers} = setup();
+  const trees = (rpc as unknown as {getProxy: (id: string) => {$getChildren: unknown}}).getProxy('trees');
+  trees.$getChildren = async () => [{index: 0, message: 'boom'}];
+  await handlers['MainThreadTreeViews.$registerTreeViewDataProvider']('a.tree', {});
+  expect(await treeViewRequest(rpc, 'treeChildren', {viewId: 'a.tree', handle: 'h1'})).toEqual([]);
+});
+
 test('treeItemClick runs the command of that item with its arguments; an item without one does nothing', async () => {
   const {calls, rpc, handlers} = setup([
     {handle: 'h', label: {label: 'A'}, collapsibleState: 0, command: {id: '__vsc1', arguments: ['x /1']}},

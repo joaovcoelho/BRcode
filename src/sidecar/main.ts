@@ -32,6 +32,7 @@ import * as net from 'net';
 import * as path from 'path';
 import {fileURLToPath} from 'url';
 import {DisposableStore} from '../../vendor/vscode/src/vs/base/common/lifecycle.js';
+import {WorkbenchMode} from '../../vendor/vscode/src/vs/platform/workspace/common/workspace.js';
 import type {UriDto} from '../../vendor/vscode/src/vs/base/common/uri.js';
 import type {IExtensionHostInitData} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/extensionHostProtocol.js';
 import {VSBuffer} from '../../vendor/vscode/src/vs/base/common/buffer.js';
@@ -218,6 +219,7 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
   // other workspaces under filesDir; real isolation needs an Android isolatedProcess (deferred).
   r.getProxy(ExtHostContext.ExtHostWorkspace).$initializeWorkspace(
     {id: workspaceId, name, folders: [{uri: URI.file(dto.posixRoot).toJSON(), name, index: 0}]},
+    WorkbenchMode.Editor,
     dto.trusted,
   );
   startTabs(r);
