@@ -34,7 +34,7 @@ jest.mock('react-native/Libraries/Components/Keyboard/Keyboard', () => ({
     },
   },
 }));
-const mockNative = {showKeyboard: jest.fn()};
+const mockNative = {showKeyboard: jest.fn(), clipboard: jest.fn(), haptic: jest.fn()};
 jest.mock('../../../specs/NativeBRCoreApp', () => ({__esModule: true, default: mockNative}));
 
 let mockTheme: string | undefined;
@@ -394,4 +394,66 @@ test('a page closeKeyboard message hides the keyboard', async () => {
   });
   expect(hidden).toHaveBeenCalledTimes(1);
   hidden.mockRestore();
+});
+
+describe('selection toolbar', () => {
+  const sent = (msg: object) => JSON.stringify(JSON.stringify(msg));
+  const fromPage = (msg: object) =>
+    ReactTestRenderer.act(() => {
+      webProps?.onMessage({nativeEvent: {data: JSON.stringify(msg)}});
+    });
+  const open = async () => {
+    mockNative.clipboard.mockReset();
+    let root!: ReactTestRenderer.ReactTestRenderer;
+    await ReactTestRenderer.act(() => {
+      root = ReactTestRenderer.create(<MonacoEditor saveArmed={false} />);
+    });
+    await ready();
+    await fromPage({type: 'selectionMenu', top: 100, bottom: 118, hasSelection: true, actions: [{id: 'editor.action.quickCommand', label: 'Command Palette'}], group: 0});
+    injected.length = 0;
+    const find = (label: string) => root.root.findAll(n => n.props.accessibilityLabel === label && n.props.onPress)[0];
+    const press = (label: string) =>
+      ReactTestRenderer.act(() => {
+        find(label).props.onPress();
+      });
+    return {find, press};
+  };
+
+  test('Cut copies the page text, then deletes the selection', async () => {
+    const bar = await open();
+    await bar.press('Cut');
+    expect(injected.at(-1)).toContain(sent({type: 'getSelectionText', cut: true}));
+    await fromPage({type: 'selectionText', text: 'abc', cut: true, group: 0});
+    expect(mockNative.clipboard).toHaveBeenCalledWith('abc');
+    expect(injected.at(-1)).toContain(sent({type: 'action', id: 'deleteRight'}));
+  });
+
+  test('a clipboard that rejects the text keeps it in the file', async () => {
+    await open();
+    mockNative.clipboard.mockImplementation(() => {
+      throw new Error('too large');
+    });
+    await fromPage({type: 'selectionText', text: 'abc', cut: true});
+    expect(injected).toHaveLength(0);
+  });
+
+  test('Copy only copies, Paste sends the clipboard, and a hide message removes the bar', async () => {
+    const bar = await open();
+    await bar.press('Paste');
+    expect(injected).toHaveLength(0); // empty clipboard
+    mockNative.clipboard.mockReturnValue('xyz');
+    await bar.press('Paste');
+    expect(injected.at(-1)).toContain(sent({type: 'insertText', text: 'xyz'}));
+    await bar.press('Select All');
+    expect(injected.at(-1)).toContain(sent({type: 'action', id: 'editor.action.selectAll'}));
+    await bar.press('Copy');
+    expect(injected.at(-1)).toContain(sent({type: 'getSelectionText', cut: false}));
+    expect(bar.find('Copy')).toBeUndefined();
+    await fromPage({type: 'selectionText', text: 'abc', cut: false});
+    expect(injected.at(-1)).toContain(sent({type: 'getSelectionText', cut: false}));
+    await fromPage({type: 'selectionMenu', top: 1, bottom: 2, hasSelection: true, actions: []});
+    expect(bar.find('Copy')).toBeDefined();
+    await fromPage({type: 'selectionMenu', hide: true});
+    expect(bar.find('Copy')).toBeUndefined();
+  });
 });

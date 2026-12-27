@@ -160,6 +160,8 @@ export function useExtensionInfos(ids: string[]): Record<string, RowInfo> {
 export function ExtensionViewGroups(props: {
   onShowExtensions: () => void;
   emptyText: string;
+  /** Label of the empty state's button to the Extensions activity. */
+  emptyActionLabel?: string;
   accept?: (info: RowInfo | undefined) => boolean;
   renderGroup: (group: ViewGroup) => React.ReactNode;
   /** Above the groups, only when some are shown. */
@@ -167,7 +169,7 @@ export function ExtensionViewGroups(props: {
   /** Below the groups, or below the empty state. */
   footer?: React.ReactNode;
 }) {
-  const {onShowExtensions, emptyText, accept, renderGroup, renderHeader, footer} = props;
+  const {onShowExtensions, emptyText, emptyActionLabel = 'Open Extensions', accept, renderGroup, renderHeader, footer} = props;
   const styles = useStyles(makeStyles);
   const [rows, setRows] = useState(readRows);
   const [hostStatus, setHostStatus] = useState(getExtHostStatus);
@@ -248,10 +250,10 @@ export function ExtensionViewGroups(props: {
             <Pressable
               testID="webview-open-extensions"
               accessibilityRole="button"
-              accessibilityLabel="Open Extensions"
+              accessibilityLabel={emptyActionLabel}
               style={[styles.trust, styles.emptyAction]}
               onPress={onShowExtensions}>
-              <Text style={styles.text}>Open Extensions</Text>
+              <Text style={styles.text}>{emptyActionLabel}</Text>
             </Pressable>
           </View>
         )}
@@ -283,7 +285,13 @@ export function WebviewViewsPane({onOpen, onShowExtensions}: {onOpen: (view: Vie
   return (
     <ExtensionViewGroups
       onShowExtensions={onShowExtensions}
-      emptyText="No extension views"
+      emptyText="No extension adds a view yet. Extensions such as AI assistants or previews add their panels here."
+      emptyActionLabel="Browse extensions"
+      renderHeader={() => (
+        <Text testID="extension-views-intro" style={[styles.text, styles.intro]}>
+          Panels added by your extensions, such as chats, previews and tool windows. Tap one to open it.
+        </Text>
+      )}
       renderGroup={g => (
         <View testID={`extension-views-${g.extensionId}`}>
           <View style={[styles.row, styles.header]}>
@@ -314,6 +322,7 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     action: {minWidth: tap, minHeight: tap, alignItems: 'center', justifyContent: 'center'},
     row: {minHeight: tap, paddingHorizontal: z(12), justifyContent: 'center'},
     text: {color: tokens.fgDim, fontSize: z(13)},
+    intro: {color: tokens.fgMuted, marginHorizontal: z(12), marginVertical: z(8)},
     header: {flexDirection: 'row', alignItems: 'center', gap: z(8)},
     headerName: {flex: 1, fontWeight: '600'},
     viewRow: {paddingLeft: z(44)},

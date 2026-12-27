@@ -23,6 +23,7 @@ import {clearFocus, setFocus, show} from './keyboard/controller';
 import {webviewKeyJs} from './keyboard/deliver';
 import {WEBVIEW_FOCUS_JS, parseWebviewFocus} from './monaco/protocol';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
+import {WEBVIEW_SELECTION_JS} from './webviewSelection';
 
 const AnyWebView = WebView as unknown as React.ComponentType<Record<string, unknown>>;
 
@@ -120,7 +121,8 @@ const vscodeApi = (light: boolean) =>
   `document.addEventListener('DOMContentLoaded',function(){var b=document.body;b.classList.add(${JSON.stringify(themeKind(light))});b.dataset.vscodeThemeKind=${JSON.stringify(themeKind(light))};b.dataset.vscodeThemeName=${JSON.stringify(themeName(light))};` +
   `var st=document.createElement('style');st.id='_defaultStyles';st.textContent=${JSON.stringify(DEFAULT_CSS)};document.head.prepend(st);});` +
   '})();true;';
-const VSCODE_API = {dark: vscodeApi(false) + WEBVIEW_FOCUS_JS, light: vscodeApi(true) + WEBVIEW_FOCUS_JS};
+const PAGE_JS = WEBVIEW_FOCUS_JS + WEBVIEW_SELECTION_JS;
+const VSCODE_API = {dark: vscodeApi(false) + PAGE_JS, light: vscodeApi(true) + PAGE_JS};
 
 export const WEBVIEW_ORIGIN = 'http://localhost';
 
@@ -198,7 +200,7 @@ export function ExtWebView({dto}: Props) {
       mixedContentMode="never"
       allowFileAccess
       source={{html: dto.html, baseUrl: 'file:///android_asset/'}}
-      injectedJavaScriptBeforeContentLoaded={WEBVIEW_FOCUS_JS}
+      injectedJavaScriptBeforeContentLoaded={PAGE_JS}
       onMessage={(event: {nativeEvent: {data: string}}) => {
         if (keyboard.onFocusMessage(event.nativeEvent.data)) {
           return;
