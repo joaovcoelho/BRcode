@@ -9,6 +9,7 @@ import {StyleSheet, Switch, Text, TextInput, View} from 'react-native';
 import {clipboardWrite} from '../../host/clipboard';
 import type {Json} from '../../host/configuration';
 import {userValueOf, type SettingDef} from '../../host/settingsModel';
+import {Icon} from '../Icon';
 import {Pressable} from '../Pressable';
 import {useChrome, useStyles, type Chrome} from '../shell/useChrome';
 import {Description, type DescriptionLinks} from './Description';
@@ -178,7 +179,7 @@ export function SettingItem(props: ControlProps & DescriptionLinks) {
           accessibilityRole="button"
           accessibilityState={{expanded: menu}}
           accessibilityLabel={`More actions for ${def.key}`}>
-          <Text style={styles.label}>...</Text>
+          <Icon name="settings-gear" size={16} />
         </Pressable>
       </View>
       {menu ? (
