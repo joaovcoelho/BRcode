@@ -113,17 +113,8 @@ function TreeLevel({
                 drag?.target === entry.uri && styles.dropTarget,
               ]}>
               {guides ? <IndentGuides path={path} active={active} /> : null}
-              {entry.type === 'directory' ? (
-                <>
-                  <Icon name={open ? 'chevron-down' : 'chevron-right'} size={z(CHEVRON_SIZE)} />
-                  <Icon name={open ? 'folder-opened' : 'folder'} size={z(CHEVRON_SIZE)} />
-                </>
-              ) : (
-                <>
-                  <View style={styles.chevronGap} />
-                  <Icon name="file" size={z(CHEVRON_SIZE)} />
-                </>
-              )}
+              {/* As VS Code with its default icons: no folder icon, and a file's icon in the column of the arrows. */}
+              <Icon name={entry.type !== 'directory' ? 'file' : open ? 'chevron-down' : 'chevron-right'} size={z(CHEVRON_SIZE)} />
               <Text style={styles.label} numberOfLines={1}>
                 {entry.name}
               </Text>
@@ -190,7 +181,6 @@ export function ExplorerActions({onNew, onRefresh, onCollapse}: ExplorerActionsP
 const makeStyles = ({tokens, z, tap}: Chrome) =>
   StyleSheet.create({
     row: {flexDirection: 'row', alignItems: 'center', minHeight: tap, paddingRight: z(12), gap: z(6)},
-    chevronGap: {width: z(CHEVRON_SIZE)},
     label: {color: tokens.fgDim, fontSize: z(16), flexShrink: 1},
     current: {backgroundColor: tokens.currentRow},
     pressed: {backgroundColor: tokens.menuTile},
