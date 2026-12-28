@@ -56,6 +56,8 @@ export type ChromeTokens = {
   terminalInput: string;
   extName: string;
   selection: string;
+  /** list.inactiveSelectionBackground: the current row of a tree. */
+  currentRow: string;
   errorAlt: string;
   /** 1 dp outline on inputs where the field colour does not stand out from its card (light). */
   fieldBorderWidth: number;
@@ -113,6 +115,7 @@ export const DARK_TOKENS: ChromeTokens = {
   terminalInput: '#111111',
   extName: '#4fc1ff',
   selection: '#094771',
+  currentRow: '#37373d',
   errorAlt: '#f48771',
   fieldBorderWidth: 0,
 };
@@ -170,6 +173,7 @@ export const LIGHT_TOKENS: ChromeTokens = {
   terminalInput: '#FFFFFF',
   extName: '#005FB8',
   selection: '#ADD6FF',
+  currentRow: '#E4E6F1',
   errorAlt: '#C72E0F',
   fieldBorderWidth: 1,
 };

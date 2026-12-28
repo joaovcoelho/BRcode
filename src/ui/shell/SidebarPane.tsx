@@ -78,6 +78,8 @@ type Props = {
   /** Explorer row to scroll to; `onRevealed` clears it. */
   revealUri: string | null;
   onRevealed: () => void;
+  /** The Explorer's current row. */
+  currentUri: string | null;
   onNew: (kind: 'file' | 'folder') => void;
   onRefresh: () => void | Promise<void>;
   onCollapse: () => void;
@@ -120,6 +122,7 @@ export function SidebarPane({
   breakLines,
   revealUri,
   onRevealed,
+  currentUri,
   onNew,
   onRefresh,
   onCollapse,
@@ -279,6 +282,7 @@ export function SidebarPane({
                 onOpenFile={onOpenFile}
                 onOpenDir={onOpenDir}
                 revealUri={revealUri}
+                currentUri={currentUri}
                 onReveal={scrollToRow}
                 rootUri={explorerRootUri}
                 onLongPress={explorerMenu ? treeDrag.hold : undefined}

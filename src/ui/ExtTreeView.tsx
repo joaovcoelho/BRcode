@@ -16,9 +16,8 @@ import {
   type TreeItemDTO,
 } from '../host/extTreeViews';
 import {Icon} from './Icon';
-import {TreeGuides, guideXs, treePad} from './TreeGuides';
+import {IndentGuides, treePad, useGuidesVisible} from './TreeGuides';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
-
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -69,16 +68,20 @@ export function ExtTreeView({viewId, fallbackTitle, onBack}: {viewId: string; fa
   };
 
   // shortcut: no icons (themeIcon is sent but not drawn), checkboxes, drag and drop, inline actions or context menus; add with the Icon set and a menu sheet.
-  // `rails` holds, per ancestor level, whether that ancestor has rows below it (its rail keeps going).
-  const level = (handle: string, depth: number, rails: boolean[]): React.ReactNode =>
-    (kids[handle] ?? []).map((item, i, items) => (
+  const guides = useGuidesVisible();
+  const [current, setCurrent] = useState<{handle: string; parent: string | null} | null>(null);
+  const active = current && (open[current.handle] && kids[current.handle]?.length ? current.handle : current.parent);
+  // `path`: the handles of the row's ancestors, outermost first.
+  const level = (handle: string, path: string[]): React.ReactNode =>
+    (kids[handle] ?? []).map(item => (
       <View key={item.handle}>
         <Pressable
           testID={`tree-row-${item.handle}`}
           accessibilityLabel={item.label}
-          accessibilityState={item.collapsible ? {expanded: !!open[item.handle]} : undefined}
-          style={[styles.row, {paddingLeft: treePad(depth, z)}]}
+          accessibilityState={{selected: item.handle === current?.handle, ...(item.collapsible ? {expanded: !!open[item.handle]} : {})}}
+          style={[styles.row, {paddingLeft: treePad(path.length, z)}, item.handle === current?.handle && styles.current]}
           onPress={() => {
+            setCurrent({handle: item.handle, parent: path.at(-1) ?? null});
             if (item.collapsible) {
               toggle(item);
             }
@@ -86,16 +89,7 @@ export function ExtTreeView({viewId, fallbackTitle, onBack}: {viewId: string; fa
               clickTreeItem(viewId, item.handle).catch((e: unknown) => setError(errorText(e)));
             }
           }}>
-          {depth > 0 ? (
-            <TreeGuides
-              rails={guideXs(depth, z)
-                .slice(0, -1)
-                .filter((_, l) => rails[l + 1])}
-              x={guideXs(depth, z)[depth - 1]}
-              tickEnd={treePad(depth, z) + (item.collapsible ? 0 : z(16)) - z(4)}
-              last={i === items.length - 1}
-            />
-          ) : null}
+          {guides ? <IndentGuides path={path} active={active} /> : null}
           {item.collapsible ? <Icon name={open[item.handle] ? 'chevron-down' : 'chevron-right'} size={z(16)} /> : <View style={styles.gap} />}
           <Text style={styles.label} numberOfLines={1}>
             {item.label}
@@ -106,7 +100,7 @@ export function ExtTreeView({viewId, fallbackTitle, onBack}: {viewId: string; fa
             </Text>
           ) : null}
         </Pressable>
-        {item.collapsible && open[item.handle] ? level(item.handle, depth + 1, [...rails, i < items.length - 1]) : null}
+        {item.collapsible && open[item.handle] ? level(item.handle, [...path, item.handle]) : null}
       </View>
     ));
 
@@ -131,7 +125,7 @@ export function ExtTreeView({viewId, fallbackTitle, onBack}: {viewId: string; fa
           {error}
         </Text>
       ) : null}
-      <ScrollView>{level('', 0, [])}</ScrollView>
+      <ScrollView>{level('', [])}</ScrollView>
     </View>
   );
 }
@@ -143,6 +137,7 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     back: {minWidth: tap, minHeight: tap, paddingHorizontal: z(12), justifyContent: 'center'},
     title: {flex: 1, paddingRight: z(12)},
     row: {flexDirection: 'row', alignItems: 'center', minHeight: tap, paddingRight: z(12), gap: z(6)},
+    current: {backgroundColor: tokens.currentRow},
     gap: {width: z(16)},
     pad: {padding: z(12)},
     label: {color: tokens.fgDim, fontSize: z(13), flexShrink: 1},

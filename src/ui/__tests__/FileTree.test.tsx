@@ -10,9 +10,9 @@ import type {FileEntryDTO} from '../../host/files';
 import {useWorkspaceStore} from '../../services/workspaceStore';
 import {EXPLORER_HEADER, copyTree, createNamed, freeName} from '../explorer';
 import {chromeTokens} from '../../host/themes';
-import {ExplorerActions, FileTree, guidesVisible} from '../FileTree';
+import {ExplorerActions, FileTree} from '../FileTree';
 import {Icon} from '../Icon';
-import {GUIDE_WIDTH, guideXs, treePad} from '../TreeGuides';
+import {guideXs, guidesVisible, treePad} from '../TreeGuides';
 
 let mockSetting: unknown;
 jest.mock('../../host/configuration', () => ({
@@ -88,8 +88,8 @@ test('directory children indent under the parent', () => {
 test('guideXs gives one x per ancestor level, centred under that level chevron', () => {
   expect(guideXs(0)).toEqual([]);
   expect(guideXs(1)).toEqual([20]);
-  expect(guideXs(2)).toEqual([20, 36]);
-  expect(guideXs(3)).toEqual([20, 36, 52]);
+  expect(guideXs(2)).toEqual([20, 28]);
+  expect(guideXs(3)).toEqual([20, 28, 36]);
 });
 
 test('only the none setting hides indent guides', () => {
@@ -99,56 +99,96 @@ test('only the none setting hides indent guides', () => {
   expect(guidesVisible(undefined)).toBe(true);
 });
 
-describe('indent guide rows', () => {
-  const NESTED: FileEntryDTO = {uri: 'file:///p/src/a.ts', name: 'a.ts', type: 'file'};
-  const props = {
-    childrenByUri: {[DIR.uri]: [NESTED]},
-    expanded: {[DIR.uri]: true},
-    onOpenFile: jest.fn(),
-    onOpenDir: jest.fn(),
+describe('tree lines and the current row', () => {
+  const at = (path: string, type: 'file' | 'directory' = 'file'): FileEntryDTO => ({uri: `file:///p/${path}`, name: path.split('/').pop()!, type});
+  const SRC = at('src', 'directory');
+  const UI = at('src/ui', 'directory');
+  const SHELL = at('src/ui/shell', 'directory');
+  const ASSETS = at('src/assets', 'directory');
+  const README = at('README.md');
+  const childrenByUri = {
+    [SRC.uri]: [ASSETS, UI],
+    [ASSETS.uri]: [],
+    [UI.uri]: [SHELL, at('src/ui/FileTree.tsx'), at('src/ui/TreeGuides.tsx')],
+    [SHELL.uri]: [at('src/ui/shell/DropTray.tsx')],
   };
-  const guidesIn = (tree: ReactTestRenderer.ReactTestRenderer, label: string) =>
-    tree.root
-      .findByProps({accessibilityLabel: label})
-      .findAllByProps({testID: 'indent-guide'})
-      .filter(node => typeof node.type === 'string');
+  const ALL_OPEN = {[SRC.uri]: true, [UI.uri]: true, [SHELL.uri]: true, [ASSETS.uri]: true};
+  const tree = (currentUri: string | null, expanded: Record<string, boolean> = ALL_OPEN) =>
+    render(<FileTree entries={[SRC, README]} expanded={expanded} childrenByUri={childrenByUri} currentUri={currentUri} onOpenFile={jest.fn()} onOpenDir={jest.fn()} />);
+  const flat = (node: ReactTestRenderer.ReactTestInstance) => StyleSheet.flatten(node.props.style);
+  const hosts = (root: ReactTestRenderer.ReactTestInstance, testID: string) => root.findAll(n => typeof n.type === 'string' && n.props.testID === testID);
+  const row = (t: ReactTestRenderer.ReactTestRenderer, name: string) => t.root.findAll(n => typeof n.type === 'string' && n.props.accessibilityLabel === name)[0];
+  const lines = (t: ReactTestRenderer.ReactTestRenderer, name: string) => hosts(row(t, name), 'indent-guide').map(flat);
+  /** Per row, the strength of its lines from the outermost folder in. */
+  const strengths = (t: ReactTestRenderer.ReactTestRenderer) =>
+    Object.fromEntries(['src', 'assets', 'ui', 'shell', 'DropTray.tsx', 'FileTree.tsx', 'TreeGuides.tsx', 'README.md'].filter(n => row(t, n)).map(n => [n, lines(t, n).map(l => l.opacity)]));
+  const currentRows = (t: ReactTestRenderer.ReactTestRenderer) =>
+    t.root
+      .findAll(n => typeof n.type === 'string' && !!n.props.accessibilityLabel && flat(n).backgroundColor === chromeTokens().currentRow)
+      .map(n => [n.props.accessibilityLabel, n.props.accessibilityState.selected]);
 
   afterEach(() => {
     mockSetting = undefined;
   });
 
-  const flat = (node: ReactTestRenderer.ReactTestInstance) => StyleSheet.flatten(node.props.style);
-
-  test('a nested row draws an L connector in the theme token, a top-level row none', () => {
-    const tree = render(<FileTree entries={[DIR]} {...props} />);
-    expect(guidesIn(tree, 'src')).toHaveLength(0);
-    const guides = guidesIn(tree, 'a.ts');
-    expect(guides).toHaveLength(1);
-    expect(flat(guides[0])).toMatchObject({left: guideXs(1)[0], width: GUIDE_WIDTH, bottom: '50%', backgroundColor: chromeTokens().guide});
-    const tick = tree.root.findByProps({accessibilityLabel: 'a.ts'}).findAll(n => typeof n.type === 'string' && n.props.testID === 'guide-tick');
-    expect(flat(tick[0])).toMatchObject({top: '50%', height: GUIDE_WIDTH, left: guideXs(1)[0], width: treePad(1) + 16 - 4 - guideXs(1)[0]});
+  test('US1-AC1: one full height line per folder, also on the last item, and no horizontal stroke', () => {
+    const t = tree(null);
+    const last = lines(t, 'TreeGuides.tsx');
+    expect(last.map(l => l.left)).toEqual(guideXs(2));
+    last.forEach(l => expect(l).toMatchObject({top: 0, bottom: 0, width: 1, backgroundColor: chromeTokens().guide}));
+    expect(lines(t, 'ui')).toHaveLength(1);
+    expect(lines(t, 'src')).toHaveLength(0);
+    expect(hosts(t.root, 'guide-tick')).toHaveLength(0);
   });
 
-  test('a middle child runs the line through its row; a rail continues under a parent that is not last', () => {
-    const SUB: FileEntryDTO = {uri: 'file:///p/src/lib', name: 'lib', type: 'directory'};
-    const DEEP: FileEntryDTO = {uri: 'file:///p/src/lib/b.ts', name: 'b.ts', type: 'file'};
-    const tree = render(
-      <FileTree
-        entries={[DIR]}
-        {...props}
-        childrenByUri={{[DIR.uri]: [SUB, NESTED], [SUB.uri]: [DEEP]}}
-        expanded={{[DIR.uri]: true, [SUB.uri]: true}}
-      />,
-    );
-    const [lib] = guidesIn(tree, 'lib');
-    expect(flat(lib).bottom).toBe(0);
-    expect(guidesIn(tree, 'b.ts').map(n => flat(n).left)).toEqual([guideXs(2)[0], guideXs(2)[1]]);
-  });
-
-  test('none hides every guide', () => {
+  test('US1-AC4: "none" draws no line, not even a bright one, and levels stay 8 dp apart', () => {
     mockSetting = 'none';
-    const tree = render(<FileTree entries={[DIR]} {...props} />);
-    expect(guidesIn(tree, 'a.ts')).toHaveLength(0);
+    const t = tree(at('src/ui/FileTree.tsx').uri);
+    expect(hosts(t.root, 'indent-guide')).toHaveLength(0);
+    expect(['src', 'ui', 'shell', 'DropTray.tsx'].map(n => flat(row(t, n)).paddingLeft)).toEqual([12, 20, 28, 36]);
+  });
+
+  test('US2-AC1: the open file has the background and the line of its folder is the bright one', () => {
+    const t = tree(at('src/ui/FileTree.tsx').uri);
+    expect(currentRows(t)).toEqual([['FileTree.tsx', true]]);
+    expect(strengths(t)).toEqual({
+      src: [],
+      assets: [0.4],
+      ui: [0.4],
+      shell: [0.4, 1],
+      'DropTray.tsx': [0.4, 1, 0.4],
+      'FileTree.tsx': [0.4, 1],
+      'TreeGuides.tsx': [0.4, 1],
+      'README.md': [],
+    });
+  });
+
+  test('US2-AC3: an open folder lights its own line; closed, the line of the folder that holds it', () => {
+    const open = tree(SHELL.uri);
+    expect(currentRows(open)).toEqual([['shell', true]]);
+    expect(lines(open, 'DropTray.tsx').map(l => l.opacity)).toEqual([0.4, 0.4, 1]);
+    const closed = tree(SHELL.uri, {...ALL_OPEN, [SHELL.uri]: false});
+    expect(currentRows(closed)).toEqual([['shell', true]]);
+    expect(lines(closed, 'shell').map(l => l.opacity)).toEqual([0.4, 1]);
+  });
+
+  test('US2-AC4: a file at the top level has the background and no line is bright', () => {
+    const t = tree(README.uri);
+    expect(currentRows(t)).toEqual([['README.md', true]]);
+    expect(Object.values(strengths(t)).flat()).not.toContain(1);
+  });
+
+  test('US2-AC5: a file inside a closed folder marks no row and lights no line', () => {
+    const t = tree(at('src/ui/FileTree.tsx').uri, {[SRC.uri]: true, [ASSETS.uri]: true});
+    expect(row(t, 'FileTree.tsx')).toBeUndefined();
+    expect(currentRows(t)).toEqual([]);
+    expect(Object.values(strengths(t)).flat()).not.toContain(1);
+  });
+
+  test('US2-AC6: an empty folder has the background and the line of the folder that holds it is bright', () => {
+    const t = tree(ASSETS.uri);
+    expect(currentRows(t)).toEqual([['assets', true]]);
+    expect(lines(t, 'assets').map(l => l.opacity)).toEqual([1]);
   });
 });
 

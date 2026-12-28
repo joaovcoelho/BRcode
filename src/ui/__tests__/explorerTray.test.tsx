@@ -73,6 +73,7 @@ function render(explorerMenu: (entry: FileEntryDTO, parentUri: string) => {label
           onSelectView={noop}
           onShowExtensions={noop}
           revealUri={null}
+          currentUri={null}
           onRevealed={noop}
           onStatus={noop}
         />
