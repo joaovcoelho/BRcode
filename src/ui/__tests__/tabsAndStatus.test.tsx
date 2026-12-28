@@ -96,6 +96,7 @@ describe('tab menu', () => {
     onCopyPath: jest.fn(),
     onRevealTab: jest.fn(),
     onCloseView: jest.fn(),
+    onClosePanel: jest.fn(),
     onCloseDiff: jest.fn(),
   };
   const area = (over: Partial<React.ComponentProps<typeof EditorArea>> = {}) => (
