@@ -57,7 +57,15 @@ class FakeEditor {
   onContextMenu = () => {};
   onMouseDown = () => {};
   addCommand = () => {};
-  input = {addEventListener: () => {}, selectionStart: 1, selectionEnd: 1, blur: () => {}, focus: () => {}};
+  typing: Record<string, Array<(e: Record<string, unknown>) => void>> = {};
+  /** A trusted event on Monaco's text input; true when the page took it. */
+  press(type: string, e: Record<string, unknown>) {
+    let taken = false;
+    const event = {isTrusted: true, preventDefault: () => (taken = true), stopImmediatePropagation: () => {}, ...e};
+    this.typing[type]?.forEach(on => on(event));
+    return taken;
+  }
+  input = {addEventListener: (type: string, on: (e: Record<string, unknown>) => void) => (this.typing[type] ??= []).push(on), selectionStart: 1, selectionEnd: 1, blur: () => {}, focus: () => {}};
   getDomNode = () => ({querySelector: () => this.input});
   createDecorationsCollection = () => ({set: () => {}});
   getRawOptions = () => ({fontSize: 12, wordWrap: 'on'});
@@ -172,6 +180,26 @@ describe('Monaco page groups', () => {
     page.send({type: 'theme', theme: light});
     expect(page.themes.at(-1)).toEqual(['brcode', {...light, inherit: true, rules: []}]);
     expect(page.variables['--vscode-editor-background']).toBe('#ffffff');
+  });
+
+  test('a letter typed while Ctrl is on in the extra keys bar is a shortcut, not text; the next one is text', () => {
+    const page = startPage();
+    const letter = {inputType: 'insertText', data: 'a'};
+    expect(page.editors[0].press('beforeinput', letter)).toBe(false);
+    page.send({type: 'modifiers', held: true, locked: false});
+    expect(page.editors[0].press('beforeinput', letter)).toBe(true);
+    expect(only(page.posted, 'chord')).toEqual([{type: 'chord', key: 'a', group: 0}]);
+    expect(page.editors[0].press('beforeinput', letter)).toBe(false);
+  });
+
+  test('a locked modifier takes every key, Enter and Backspace too', () => {
+    const page = startPage();
+    page.send({type: 'modifiers', held: true, locked: true});
+    page.editors[0].press('beforeinput', {inputType: 'insertText', data: 'b'});
+    page.editors[0].press('beforeinput', {inputType: 'insertLineBreak', data: null});
+    page.editors[0].press('keydown', {key: 'Backspace', keyCode: 8});
+    page.editors[0].press('keydown', {key: 'Unidentified', keyCode: 229});
+    expect(only(page.posted, 'chord').map(m => m.key)).toEqual(['b', 'Enter', 'Backspace']);
   });
 
   test('split shows the second editor with the divider fraction and hides it again', () => {

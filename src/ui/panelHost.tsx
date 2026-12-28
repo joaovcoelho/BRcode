@@ -5,7 +5,7 @@
  */
 
 import {useRef} from 'react';
-import {ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
+import {ScrollView, StyleSheet, Text, View} from 'react-native';
 import {Pressable} from './Pressable';
 import type {TestItemDTO} from '../host/testing';
 import {Icon} from './Icon';
@@ -14,6 +14,7 @@ import {TerminalView} from './TerminalView';
 import {TerminalTabs} from './shell/TerminalTabs';
 import type {MarkerDTO} from './monaco/protocol';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
+import {TextInput} from './TextInput';
 
 export const PANEL_TABS = ['terminal', 'problems', 'output', 'debug', 'testing'] as const;
 export type PanelTabId = (typeof PANEL_TABS)[number];
@@ -157,8 +158,6 @@ export function PanelHost(props: {
                   onFocus={() => setFocus('terminal', undefined, stroke => onTermKey.current?.(stroke))}
                   onBlur={() => clearFocus('terminal')}
                   testID="term-input"
-                  autoCapitalize="none"
-                  autoCorrect={false}
                   style={styles.termInput}
                   placeholder="echo hi"
                   placeholderTextColor={tokens.placeholder}

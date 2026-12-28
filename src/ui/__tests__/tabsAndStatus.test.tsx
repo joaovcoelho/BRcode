@@ -123,7 +123,6 @@ describe('tab menu', () => {
       error={null}
       toasts={[]}
       activeWebview={null}
-      saveArmed={false}
       onDismissToast={noop}
       onSelectPanel={noop}
       onSelectView={noop}

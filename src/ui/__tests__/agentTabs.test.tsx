@@ -117,7 +117,6 @@ const area = (overrides: Partial<React.ComponentProps<typeof EditorArea>> = {}) 
       error={null}
       toasts={[]}
       activeWebview={null}
-      saveArmed={false}
       onSelectView={onSelectView}
       onCloseView={onCloseView}
       onClosePanel={onClosePanel}

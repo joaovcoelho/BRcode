@@ -123,7 +123,7 @@ type HostToWebMessage =
   | {type: 'find'}
   | {type: 'action'; id: string}
   // Selection toolbar: the page answers with `selectionText`; `cut` comes back unchanged.
-  | {type: 'getSelectionText'; cut: boolean}
+  | {type: 'getSelectionText'; cut: boolean; line?: boolean}
   // Paste: replaces the selection with the app's clipboard text.
   | {type: 'insertText'; text: string}
   // Quick Fix / Refactor in the app's pick list: the page answers with a `codeActions` message.
@@ -144,6 +144,8 @@ type HostToWebMessage =
   // passive: the keyboard is already up, so no refocus and no answer.
   | {type: 'keyboard'; allowed: boolean; passive?: boolean}
   | {type: 'openOn'; value: OpenOn}
+  // Ctrl, Alt or Shift is on in the extra keys bar: the next typed key comes back as `chord`. `locked`: every key does.
+  | {type: 'modifiers'; held: boolean; locked: boolean}
   // The editor was resized (keyboard inset, panel clamp): scroll the caret back into view (KTD14).
   | {type: 'revealCaret'}
   // Extra-keys bar: a DOM KeyboardEvent.key name ('Tab', 'ArrowLeft', '{') with the held modifiers.
@@ -195,6 +197,8 @@ type WebToHostMessage =
   | {type: 'tapHint'; y: number}
   // Monaco's text input gained or lost focus; the extra-keys row shows only while focused (U7).
   | {type: 'focus'; focused: boolean}
+  // A key typed while a modifier of the extra keys bar was on; it was not inserted.
+  | {type: 'chord'; key: string}
   // Debounced full text of a dirty model; versionId increases on every change (KTD9).
   | {type: 'bufferText'; uri: string; text: string; versionId: number};
 
@@ -319,6 +323,9 @@ function parseTyped(parsed: object): WebToHostMessage | {type: 'focusGroup'} | n
   }
   if (msg.type === 'requestFocus') {
     return {type: 'requestFocus'};
+  }
+  if (msg.type === 'chord' && typeof (msg as {key?: unknown}).key === 'string') {
+    return {type: 'chord', key: (msg as unknown as {key: string}).key};
   }
   if (msg.type === 'keyboardAllowed') {
     return {type: 'keyboardAllowed'};

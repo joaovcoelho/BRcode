@@ -125,7 +125,7 @@ import { TitleBar } from './shell/TitleBar';
 import { useTrayAnchor } from './shell/DropTray';
 import { WorkbenchMenu, type MenuCommands } from './shell/WorkbenchMenu';
 import { useKeybindings } from './shell/useKeybindings';
-import { changedOnDisk, isInternalPath, autoSaveMode, silentReplyMatches, useAutoSave } from './shell/useAutoSave';
+import { changedOnDisk, isInternalPath, autoSaveMode, saveRequest, silentReplyMatches, useAutoSave } from './shell/useAutoSave';
 import { STATUS_TOAST_MS, useToasts } from './shell/useToasts';
 import { useSettings } from './shell/useSettings';
 import { SettingsView } from './SettingsView';
@@ -162,7 +162,6 @@ export function EditorShell() {
   const collapseExpanded = useWorkspaceStore((s) => s.collapseExpanded);
   const reset = useWorkspaceStore((s) => s.reset);
   const [error, setError] = useState<string | null>(null);
-  const [saveArmed, setSaveArmed] = useState(false);
   const { toasts, setStatus, dismiss: dismissToast } = useToasts();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
@@ -265,7 +264,7 @@ export function EditorShell() {
   const [quickQuery, setQuickQuery] = useState('');
   const [quickFiles, setQuickFiles] = useState<Array<FileEntry>>([]);
   const search = useWorkspaceSearch(workspaceUri, setError);
-  const onHardwareKey = useKeybindings(workspaceUri);
+  const { runChord, onHardwareKey } = useKeybindings(workspaceUri);
   const wrapSetting = wordWrapSetting();
   const [wrapOn, setWrapOn] = useState(() => wrapStateFor(wrapSetting));
   const [customizeOpen, setCustomizeOpen] = useState(false);
@@ -374,14 +373,12 @@ export function EditorShell() {
   const onSaveRef = useRef<(group: GroupId) => boolean>(() => false);
   const silentSave = useRef(false);
   const silentUri = useRef<string | null>(null);
-  const saveArmedRef = useRef(saveArmed);
-  saveArmedRef.current = saveArmed;
+  const [saving] = useState(saveRequest);
   /** Every save starts here, so a silent (autosave) flag cannot outlive its request. A silent save names its file and group. */
   const requestSave = (silent: boolean, group: GroupId = focusedGroupRef.current, uri: string | null = null) => {
     silentSave.current = silent;
     silentUri.current = silent ? uri : null;
-    saveArmedRef.current = true;
-    setSaveArmed(true);
+    saving.ask();
     monaco.current?.requestSave(group);
   };
   const autoSave = useAutoSave({
@@ -392,7 +389,7 @@ export function EditorShell() {
             dirty: useWorkspaceStore.getState().dirty,
             stale: !!useEditorTabs.getState().stale[uri],
             untitled: isUntitled(uri),
-            saving: saveArmedRef.current,
+            saving: saving.running(),
             // settings.json refuses half-typed JSON, so autosave would raise an error every pause.
             internal: isInternalPath(uri) || isUserSettingsUri(uri),
           }
@@ -408,7 +405,7 @@ export function EditorShell() {
         useEditorTabs.getState().markStale(uri);
         return;
       }
-      if (activeTextRef.current === uri && !saveArmedRef.current) {
+      if (activeTextRef.current === uri && !saving.running()) {
         requestSave(true, group, uri);
       }
     },
@@ -858,7 +855,9 @@ export function EditorShell() {
 
   /** True when the file was written without a sync conflict. */
   const saveBuffer = async (text: string, ack: SaveAck): Promise<boolean> => {
-    setSaveArmed(false);
+    if (!saving.answer()) {
+      return false;
+    }
     const silent = silentSave.current;
     const expected = silentUri.current;
     silentSave.current = false;
@@ -1617,7 +1616,6 @@ export function EditorShell() {
           toasts={toasts}
           onDismissToast={dismissToast}
           activeWebview={activeWebview}
-          saveArmed={saveArmed}
           onCloseDiff={closeDiff}
           onSelectPanel={setExtPanelHandle}
           onSelectView={(viewType) => {
@@ -1676,6 +1674,7 @@ export function EditorShell() {
             }
           }}
           onFocusGroup={onFocusGroup}
+          onChord={runChord}
           onReady={() => {
             // A fresh page starts with one editor: say again if the groups are split.
             splitSent.current = false;

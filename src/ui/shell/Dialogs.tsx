@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-import { ScrollView, Text, TextInput, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { Pressable } from '../Pressable';
 import type { FileEntry } from '../../services/vscode-types';
 import type { TaskDTO } from '../../host/tasks';
@@ -16,6 +16,7 @@ import { CardModal, onEscapeKey } from '../overlays/CardModal';
 import { useShared } from './styles';
 import { FileIcon } from '../FileIcon';
 import { useChrome } from './useChrome';
+import { TextInput } from '../TextInput';
 
 function useDialogStyle() {
   const shared = useShared();
@@ -59,8 +60,6 @@ export function QuickOpenDialog(props: {
         onChangeText={props.onQuery}
         onKeyPress={onEscapeKey(props.onClose)}
         autoFocus
-        autoCapitalize="none"
-        autoCorrect={false}
         placeholder="Filename"
         accessibilityLabel="Go to file"
         placeholderTextColor={placeholder}
@@ -170,8 +169,6 @@ export function VsixDialog(props: {
         onChangeText={props.onPath}
         onKeyPress={onEscapeKey(props.onClose)}
         autoFocus
-        autoCapitalize="none"
-        autoCorrect={false}
         placeholder="file:// path under workspace"
         accessibilityLabel="VSIX path"
         placeholderTextColor={placeholder}
@@ -228,8 +225,6 @@ export function SymbolDialog(props: {
         onChangeText={props.onQuery}
         onKeyPress={onEscapeKey(props.onClose)}
         autoFocus
-        autoCapitalize="none"
-        autoCorrect={false}
         placeholder="Symbol name"
         accessibilityLabel="Symbol"
         placeholderTextColor={placeholder}

@@ -5,7 +5,7 @@
  */
 
 import {useEffect, useRef, useState} from 'react';
-import {ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View} from 'react-native';
+import {ScrollView, StyleSheet, Text, useWindowDimensions, View} from 'react-native';
 import {Pressable} from '../Pressable';
 import {dismissCard, useExtensionPrompts, type PickItem, type Prompt, type Separator} from '../../host/quickInput';
 import type {ChromeTokens} from '../../host/themes';
@@ -19,6 +19,7 @@ import {useLayoutMode} from '../layout/policy';
 import {useChrome, useStyles, type Chrome} from '../shell/useChrome';
 import {SafeModal} from './SafeModal';
 import {useSheet} from './sheet';
+import {TextInput} from '../TextInput';
 
 type Pick = Extract<Prompt, {kind: 'pick'}>;
 type Input = Extract<Prompt, {kind: 'input'}>;
@@ -209,8 +210,6 @@ function PickCard({prompt}: {prompt: Pick}) {
         onChangeText={type}
         onKeyPress={escapeKey(dismiss)}
         autoFocus
-        autoCapitalize="none"
-        autoCorrect={false}
         placeholder={prompt.placeHolder}
         placeholderTextColor={tokens.placeholder}
         accessibilityLabel="Filter"
@@ -255,7 +254,6 @@ function InputCard({prompt}: {prompt: Input}) {
         onSubmitEditing={submit}
         onKeyPress={escapeKey(dismiss)}
         autoFocus
-        autoCapitalize="none"
         placeholder={prompt.placeHolder}
         placeholderTextColor={tokens.placeholder}
         accessibilityLabel="Input"

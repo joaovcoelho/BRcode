@@ -5,7 +5,7 @@
  */
 
 import {useEffect, useState} from 'react';
-import {ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
+import {ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {Pressable} from './Pressable';
 import {
   ScmError,
@@ -25,6 +25,7 @@ import {FileIcon} from './FileIcon';
 import {Icon} from './Icon';
 import type {IconName} from './icons';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
+import {TextInput} from './TextInput';
 
 export function nameOf(change: ScmChangeDTO): string {
   return change.uri.split('/').filter(Boolean).pop() ?? change.uri;
@@ -194,7 +195,6 @@ export function ScmView({
             onChangeText={setName}
             placeholder="Name"
             placeholderTextColor={tokens.placeholder}
-            autoCapitalize="none"
             style={styles.input}
           />
           <TextInput
@@ -203,7 +203,6 @@ export function ScmView({
             onChangeText={setEmail}
             placeholder="Email"
             placeholderTextColor={tokens.placeholder}
-            autoCapitalize="none"
             keyboardType="email-address"
             style={styles.input}
           />

@@ -62,7 +62,6 @@ type Props = {
   toasts: string[];
   onDismissToast: (text: string) => void;
   activeWebview: WebviewDTO | null;
-  saveArmed: boolean;
   onCloseDiff: () => void;
   onSelectPanel: (handle: string | null) => void;
   onSelectView: (viewType: string) => void;
@@ -90,6 +89,7 @@ type Props = {
   onToggleBreakpoint: (line: number, group?: GroupId) => void;
   onFocusChange: (focused: boolean, group?: GroupId) => void;
   onFocusGroup?: (group: GroupId) => void;
+  onChord?: (chord: string) => boolean;
   onReady: () => void;
   onOpenConflict: (entry: { uri: string; name: string }) => void;
   /** The Agents Window: no tab strip; `empty` covers the area when no session is open. */
@@ -115,7 +115,6 @@ export function EditorArea({
   toasts,
   onDismissToast,
   activeWebview,
-  saveArmed,
   onCloseDiff,
   onSelectPanel,
   onSelectView,
@@ -142,6 +141,7 @@ export function EditorArea({
   onToggleBreakpoint,
   onFocusChange,
   onFocusGroup,
+  onChord,
   onReady,
   onOpenConflict,
   agents,
@@ -384,7 +384,6 @@ export function EditorArea({
           ) : (
             <MonacoEditor
               ref={monacoRef}
-              saveArmed={saveArmed}
               onDirty={onDirty}
               onText={onText}
               onBufferText={onBufferText}
@@ -398,6 +397,7 @@ export function EditorArea({
               onToggleBreakpoint={onToggleBreakpoint}
               onFocusChange={onFocusChange}
               onFocusGroup={onFocusGroup}
+              onChord={onChord}
               onReady={onReady}
             />
           )}

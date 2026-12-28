@@ -11,7 +11,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import {Pressable} from './Pressable';
@@ -57,6 +56,7 @@ import { Icon } from './Icon';
 import { useChrome, useStyles, type Chrome } from './shell/useChrome';
 import { useExtensionFocus } from '../services/extensionFocus';
 import { usePanels } from '../services/panels';
+import { TextInput } from './TextInput';
 
 /** Open VSX's own description (its README), trimmed. */
 export const OPEN_VSX_ABOUT =
@@ -457,8 +457,6 @@ export function ExtensionsView(): React.JSX.Element {
                 placeholder="Search Open VSX"
                 placeholderTextColor={tokens.iconMuted}
                 returnKeyType="search"
-                autoCapitalize="none"
-                autoCorrect={false}
               />
               <Text testID="compat-notice" style={styles.notice}>
                 {COMPAT_NOTICE}
@@ -543,8 +541,6 @@ export function ExtensionsView(): React.JSX.Element {
                 onChangeText={setFilter}
                 placeholder="Filter installed extensions"
                 placeholderTextColor={tokens.iconMuted}
-                autoCapitalize="none"
-                autoCorrect={false}
               />
               <Pressable
                 testID="install-vsix"

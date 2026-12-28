@@ -4,13 +4,14 @@
  * See LICENSE file in the project root for details.
  */
 
-import {ScrollView, StyleSheet, Text, TextInput} from 'react-native';
+import {ScrollView, StyleSheet, Text, } from 'react-native';
 import {Pressable} from '../Pressable';
 import {filterCommands, paletteCommands} from '../commands';
 import {useChrome, useStyles, type Chrome} from '../shell/useChrome';
 import {SafeModal} from './SafeModal';
 import {isMark, markText} from './marks';
 import {useSheet} from './sheet';
+import {TextInput} from '../TextInput';
 
 /** Command palette: the filtered list scrolls inside the card, like Quick Open (R10). */
 export function Palette(props: {
@@ -39,8 +40,6 @@ export function Palette(props: {
               }
             }}
             autoFocus
-            autoCapitalize="none"
-            autoCorrect={false}
             placeholder="Type a command"
             placeholderTextColor={tokens.placeholder}
             style={styles.input}

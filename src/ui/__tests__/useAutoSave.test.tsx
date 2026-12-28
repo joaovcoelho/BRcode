@@ -27,7 +27,7 @@ jest.mock('../../host/configuration', () => ({
   },
 }));
 
-import {
+import {saveRequest, 
   AUTOSAVE_DELAY_MS,
   autoSaveMode,
   changedOnDisk,
@@ -241,5 +241,29 @@ describe('useAutoSave', () => {
     jest.advanceTimersByTime(AUTOSAVE_DELAY_MS * 2);
     expect(h.save).not.toHaveBeenCalled();
     expect(mockAppListener).toBeNull();
+  });
+});
+
+describe('saveRequest', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  test('an answer before the next draw is taken, and the next save can start', () => {
+    const saving = saveRequest();
+    saving.ask();
+    expect(saving.running()).toBe(true);
+    expect(saving.answer()).toBe(true);
+    expect(saving.running()).toBe(false);
+  });
+
+  test('a save that never gets its answer does not stop later saves', () => {
+    const saving = saveRequest();
+    saving.ask();
+    jest.advanceTimersByTime(5000);
+    expect(saving.running()).toBe(false);
+  });
+
+  test('text nobody asked for is not saved', () => {
+    expect(saveRequest().answer()).toBe(false);
   });
 });

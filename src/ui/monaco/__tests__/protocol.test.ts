@@ -576,6 +576,7 @@ describe('selection toolbar and handles', () => {
       stopPropagation: noop,
     });
     return {
+      select: (from: number, to: number) => (selection = new Selection(1, from, 1, to)),
       ed: els.ed,
       handles: () => created.slice(1),
       posted,
@@ -628,6 +629,7 @@ describe('selection toolbar and handles', () => {
 
   test('the page returns the selected text and pastes without typing it', () => {
     const page = startPage();
+    page.select(1, 4);
     page.send({type: 'getSelectionText', cut: true});
     expect(page.posted.pop()).toMatchObject({type: 'selectionText', text: 'abc', cut: true});
     page.send({type: 'insertText', text: '('});

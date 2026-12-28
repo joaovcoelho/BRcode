@@ -5,7 +5,7 @@
  */
 
 import React, {useState} from 'react';
-import {ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
+import {ScrollView, StyleSheet, Text, View} from 'react-native';
 import {listCommands} from '../../host/commands';
 import {updateConfiguration, type Json} from '../../host/configuration';
 import {SafeModal} from '../overlays/SafeModal';
@@ -35,6 +35,7 @@ import type {IconName} from '../icons';
 import type {Key} from './keys';
 import {PAGE_KEY_LIMIT, type KeyLayout} from './layout';
 import {box} from '../shell/box';
+import {TextInput} from '../TextInput';
 
 type NewKey = Omit<Key, 'id'> & {id?: string};
 type NewKind = 'key' | 'text' | 'snippet' | 'command';
@@ -88,8 +89,6 @@ function Field(props: {name: string; value: string; onChange: (text: string) => 
       value={props.value}
       onChangeText={props.onChange}
       multiline={props.multiline}
-      autoCapitalize="none"
-      autoCorrect={false}
       style={props.styles.field}
     />
   );

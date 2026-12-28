@@ -25,7 +25,7 @@ function copyDir(from, to) {
 // named key without a command, reaches Monaco's keybindings as a synthetic keydown on `target`.
 // Anything else is ignored so new key names stay forward compatible (C-EDITOR).
 // ponytail: Esc closes every transient widget at once, not just the topmost as desktop does.
-// shortcut: a synthetic Ctrl+C/X/V keydown cannot use the clipboard; route them to clipboard actions if wanted.
+// A synthetic Ctrl+C/X/V keydown cannot use the clipboard: the host sends those as clipboard messages.
 function applyKey(editor, key, mods, target, isText) {
   /* global KeyboardEvent */
   var commands = {
@@ -42,7 +42,7 @@ function applyKey(editor, key, mods, target, isText) {
     Delete: ['deleteRight']
   };
   var codes = {
-    Tab: 9, Enter: 13, Escape: 27, PageUp: 33, PageDown: 34, End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38,
+    Backspace: 8, Tab: 9, Enter: 13, Escape: 27, PageUp: 33, PageDown: 34, End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38,
     ArrowRight: 39, ArrowDown: 40, Insert: 45, Delete: 46, ';': 186, '=': 187, ',': 188, '-': 189, '.': 190,
     '/': 191, '`': 192, '[': 219, '\\': 220, ']': 221, "'": 222
   };
@@ -522,6 +522,7 @@ require(['vs/editor/editor.main'], function () {
     window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify(msg));
   }
   var refocusing = false;
+  var modifiers = { held: false, locked: false };
   // Hot exit (R2): stream the dirty model's text, debounced, with a versionId that
   // increases on every change for the whole page lifetime (KTD9).
   function flushBuffer(g) {
@@ -653,6 +654,18 @@ require(['vs/editor/editor.main'], function () {
         e.stopImmediatePropagation();
         editor.trigger('keyboard', 'deleteLeft', null);
       }
+    }, true);
+    // A modifier of the extra keys bar is on: the key typed next belongs to it and is not text.
+    function takeChord(e, key) {
+      if (!modifiers.held || !key || [...key].length !== 1 && !/^[A-Z]/.test(key)) { return; }
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      modifiers.held = modifiers.locked;
+      post({ type: 'chord', key: key }, g);
+    }
+    g.input.addEventListener('beforeinput', function (e) { takeChord(e, e.inputType === 'insertLineBreak' ? 'Enter' : e.data); }, true);
+    g.input.addEventListener('keydown', function (e) {
+      if (e.isTrusted && e.keyCode !== 229 && !/^(Control|Alt|Shift|Meta|Unidentified)$/.test(e.key)) { takeChord(e, e.key); }
     }, true);
     var holdTimer;
     var holdFrom = { x: 0, y: 0 };
@@ -1133,7 +1146,14 @@ require(['vs/editor/editor.main'], function () {
       if (caret) { editor.revealPositionInCenterIfOutsideViewport(caret); }
       if (selecting === g) { postMenu(g); }
     } else if (msg.type === 'getSelectionText') {
-      post({ type: 'selectionText', text: g.model.getValueInRange(editor.getSelection()), cut: msg.cut === true }, g);
+      var selection = editor.getSelection();
+      if (!selection.isEmpty()) {
+        post({ type: 'selectionText', text: g.model.getValueInRange(selection), cut: msg.cut === true }, g);
+      } else if (msg.line) {
+        // As in VS Code, copy and cut without a selection take the line.
+        post({ type: 'selectionText', text: g.model.getLineContent(selection.startLineNumber) + g.model.getEOL(), cut: false }, g);
+        if (msg.cut) { editor.trigger('keyboard', 'editor.action.deleteLines', null); }
+      }
     } else if (msg.type === 'insertText' && typeof msg.text === 'string') {
       focusQuietly(editor, g.input, document.activeElement);
       // 'paste', not 'type': pasted brackets must not auto-close and whole-line indent stays.
@@ -1155,6 +1175,8 @@ require(['vs/editor/editor.main'], function () {
         refocusing = false;
         post({ type: 'keyboardAllowed' }, g);
       }
+    } else if (msg.type === 'modifiers') {
+      modifiers = { held: msg.held === true, locked: msg.locked === true };
     } else if (msg.type === 'openOn') {
       openOn = msg.value;
     } else if (msg.type === 'diff') {

@@ -12,7 +12,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
   useWindowDimensions,
   type AccessibilityActionEvent,
@@ -49,6 +48,7 @@ import { ExplorerSectionHeader, useExplorerSection } from './ExplorerSection';
 import { useTreeDrag } from './treeDrag';
 import { useShared } from './styles';
 import { useChrome, useStyles, type Chrome } from './useChrome';
+import { TextInput } from '../TextInput';
 
 export type SearchPaneState = {
   query: string;
@@ -331,8 +331,6 @@ export function SidebarPane({
             value={search.query}
             onChangeText={search.onQuery}
             onSubmitEditing={search.onRun}
-            autoCapitalize="none"
-            autoCorrect={false}
             placeholder="Search"
             placeholderTextColor={tokens.placeholder}
             style={shared.input}

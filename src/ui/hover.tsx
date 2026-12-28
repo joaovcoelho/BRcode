@@ -4,11 +4,12 @@
  * See LICENSE file in the project root for details.
  */
 
-import {StyleSheet, Text, TextInput} from 'react-native';
+import {StyleSheet, Text, } from 'react-native';
 import {Pressable} from './Pressable';
 import {Icon} from './Icon';
 import {SafeModal} from './overlays/SafeModal';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
+import {TextInput} from './TextInput';
 
 type Props = {
   text: string | null;

@@ -5,7 +5,7 @@
  */
 
 import {useState} from 'react';
-import {StyleSheet, Switch, Text, TextInput, View} from 'react-native';
+import {StyleSheet, Switch, Text, View} from 'react-native';
 import {clipboardWrite} from '../../host/clipboard';
 import type {Json} from '../../host/configuration';
 import {userValueOf, type SettingDef} from '../../host/settingsModel';
@@ -15,6 +15,7 @@ import {box} from '../shell/box';
 import {useChrome, useStyles, type Chrome} from '../shell/useChrome';
 import {Description, type DescriptionLinks} from './Description';
 import {isModified} from './filter';
+import {TextInput} from '../TextInput';
 
 type ControlProps = {def: SettingDef; onWrite: (value: Json | undefined) => void; onEditJson: (key: string) => void};
 
@@ -73,8 +74,6 @@ function TextControl({def, onWrite, value}: Omit<ControlProps, 'onEditJson'> & {
           }
         }}
         keyboardType={numeric ? 'numbers-and-punctuation' : 'default'}
-        autoCapitalize="none"
-        autoCorrect={false}
         placeholder="Default"
         placeholderTextColor={tokens.placeholder}
         accessibilityLabel={def.key}

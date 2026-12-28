@@ -62,6 +62,29 @@ export function autoSaveMode(): AutoSaveMode {
   }
 }
 
+/** The editor answers a save in a few milliseconds. */
+const SAVE_ANSWER_MS = 5000;
+
+/**
+ * The save the editor was asked for and has not answered. Not state: the editor can answer before the next draw.
+ * An answer that never comes (the page was closed) must not stop every later save.
+ */
+export function saveRequest() {
+  let askedAt: number | null = null;
+  return {
+    ask: () => {
+      askedAt = Date.now();
+    },
+    running: () => askedAt !== null && Date.now() - askedAt < SAVE_ANSWER_MS,
+    /** True for the answer to a save that was asked for. */
+    answer: () => {
+      const asked = askedAt !== null;
+      askedAt = null;
+      return asked;
+    },
+  };
+}
+
 type Options = {
   /** Null when the editor shows no text buffer (welcome page, diff, webview). */
   getState: () => AutoSaveState | null;

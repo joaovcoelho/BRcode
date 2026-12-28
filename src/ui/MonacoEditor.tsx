@@ -10,9 +10,10 @@ import {WebView} from 'react-native-webview';
 import type {WebViewMessageEvent} from 'react-native-webview';
 import {clipboard} from '../host/app';
 import {executeCommand} from '../host/commands';
+import {chordFromNativeEvent} from '../host/keybindings';
 import {getDecorations, getProviders, onDecorationsChanged, onProvidersChanged, requestFeature} from '../host/languageFeatures';
 import {editorTheme} from '../host/themes';
-import {clearFocus, hide, raise, setFocus, show, showTapHint} from './keyboard/controller';
+import {clearFocus, getKeyboardState, hide, raise, setFocus, show, showTapHint, subscribe, takeModifiers} from './keyboard/controller';
 import type {Modifier} from './keyboard/keys';
 import {SelectionToolbar, type SelectionMenu} from './editor/SelectionToolbar';
 import {showHint} from './overlays/hint';
@@ -87,7 +88,8 @@ type Props = {
   onFocusChange?: (focused: boolean, group?: Group) => void;
   /** An editor of a split page gained focus. */
   onFocusGroup?: (group: Group) => void;
-  saveArmed: boolean;
+  /** Runs the app's command for a chord such as `ctrl+s`; false when the app has none. */
+  onChord?: (chord: string) => boolean;
 };
 
 export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEditor(
@@ -102,7 +104,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     onToggleBreakpoint,
     onFocusChange,
     onFocusGroup,
-    saveArmed,
+    onChord,
   },
   ref,
 ) {
@@ -150,6 +152,19 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     }
   };
 
+  /** A key pressed with modifiers: an app shortcut, the clipboard, or the editor's own shortcut. */
+  const pressChord = (key: string, mods: Modifier[] = [], text?: boolean) => {
+    const chord = chordFromNativeEvent({key, ctrlKey: mods.includes('ctrl'), altKey: mods.includes('alt'), shiftKey: mods.includes('shift')});
+    if (!mods.includes('ctrl') && !mods.includes('alt')) {
+      sendKey(key, mods, text);
+    } else if (chord === 'ctrl+c' || chord === 'ctrl+x') {
+      sendTo({type: 'getSelectionText', cut: chord === 'ctrl+x', line: true});
+    } else if (chord === 'ctrl+v') {
+      paste(focusedGroup.current);
+    } else if (!onChord?.(chord)) {
+      sendKey(key, mods, text);
+    }
+  };
   const sendKey = (key: string, mods?: Modifier[], text?: boolean) =>
     sendTo({type: 'key', key, ...(mods?.length ? {mods} : {}), ...(text ? {text} : {})});
 
@@ -203,7 +218,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     completions: (items: CompletionDTO[], requestId: number) =>
       send({type: 'completions', items, requestId}),
     breakpoints: (lines: number[]) => sendTo({type: 'breakpoints', lines}),
-    key: sendKey,
+    key: pressChord,
     diff: (original: string, modified: string, language?: string) =>
       send({type: 'diff', original, modified, language}),
     closeDiff: () => send({type: 'diffClose'}),
@@ -239,6 +254,19 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     // eslint-disable-next-line react-hooks/exhaustive-deps -- send only reads refs
     [themeId],
   );
+
+  useEffect(() => {
+    let sent = 'false,false';
+    return subscribe(() => {
+      const states = Object.values(getKeyboardState().modifiers);
+      const [held, locked] = [states.some(m => m !== 'off'), states.includes('locked')];
+      if (sent !== `${held},${locked}`) {
+        sent = `${held},${locked}`;
+        send({type: 'modifiers', held, locked});
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- send only reads refs
+  }, []);
 
   // The page reads the first value before it loads; only changes are sent.
   const sentOpenOn = useRef(openOn);
@@ -316,7 +344,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
       }
       return;
     }
-    if (msg.type === 'text' && saveArmed) {
+    if (msg.type === 'text') {
       onText?.(msg.text, {uri: msg.uri, versionId: msg.versionId, ...(msg.group !== undefined ? {group: msg.group} : {})});
     }
     if (msg.type === 'cursor') {
@@ -345,12 +373,16 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
             sendTo({type: 'keyboard', allowed: true});
             return 'deferred'; // raised on keyboardAllowed: the message is asynchronous
           },
-          stroke => sendKey(stroke.key, stroke.mods, stroke.text),
+          stroke => pressChord(stroke.key, stroke.mods, stroke.text),
         );
       } else {
         clearFocus('editor');
       }
       onFocusChange?.(msg.focused, msg.group);
+    }
+    if (msg.type === 'chord') {
+      pressChord(msg.key, takeModifiers());
+      return;
     }
     if (msg.type === 'keyboardAllowed') {
       raise();

@@ -5,7 +5,7 @@
  */
 
 import {useEffect, useMemo, useReducer, useRef, useState} from 'react';
-import {FlatList, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type FlatListProps} from 'react-native';
+import {FlatList, ScrollView, StyleSheet, Text, useWindowDimensions, View, type FlatListProps} from 'react-native';
 import type {Json as CommandArg} from '../core/commands';
 import {onConfigurationChange, type Json} from '../host/configuration';
 import {cachedSettingsModel, loadSettingsModel, writeSetting, type SettingDef} from '../host/settingsModel';
@@ -16,6 +16,7 @@ import {buildRows, type SettingsRow} from './settings/filter';
 import {SettingItem} from './settings/SettingItem';
 import {box} from './shell/box';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
+import {TextInput} from './TextInput';
 
 const OPEN_SETTINGS = 'workbench.action.openSettings';
 const ABOUT = 'about';
@@ -182,8 +183,6 @@ export function SettingsView(props: {
           value={query}
           onChangeText={setQuery}
           onKeyPress={onEscapeKey(props.onClose)}
-          autoCapitalize="none"
-          autoCorrect={false}
           placeholder="Search settings"
           placeholderTextColor={tokens.placeholder}
           accessibilityLabel="Search settings"
