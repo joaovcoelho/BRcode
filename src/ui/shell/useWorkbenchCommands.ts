@@ -98,7 +98,6 @@ type Context = {
   setSidebarOpen: (open: boolean) => void;
   setNameKind: (kind: NameKind) => void;
   setNameValue: (value: string) => void;
-  setDiffName: (name: string | null) => void;
   setPaletteOpen: (open: boolean) => void;
   setPaletteQuery: (query: string) => void;
   setDeviceCheckOpen: (open: boolean) => void;

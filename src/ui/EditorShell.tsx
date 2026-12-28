@@ -42,6 +42,7 @@ import {
 import { continueDebug, getBreakpoints, stopDebug } from '../host/debug';
 import { startExtHost, stopExtHost, syncExtHostDocument } from '../host/extHost';
 import { publishDirty, publishEditor, publishSaved, watchEditorTabs } from '../host/editors';
+import { closeExtDiff, type ExtDiff } from '../host/extDiffs';
 import { setEditorBridge } from '../services/editorBridge';
 import { diff as scmDiff, refreshScm, type ScmChangeDTO } from '../host/scm';
 import { runActive, runFailureMessage } from '../host/run';
@@ -116,6 +117,7 @@ import { agentsBack, currentSession, enterAgents, leaveAgents, openedFile, type 
 import { useStartSession } from './useStartSession';
 import { disposeExtWebviewPanel, listOpenViewWebviews } from '../host/extWebviews';
 import { useSessionSignals } from './shell/useSessionSignals';
+import { useExtensionDiffs } from './shell/useExtensionDiffs';
 import { useSessionLifecycle } from './shell/useSessionLifecycle';
 import { usePanels } from '../services/panels';
 import { useOpenViews } from './shell/useOpenViews';
@@ -297,8 +299,10 @@ export function EditorShell() {
   useEffect(() => {
     void checkForUpdates({manual: false});
   }, []);
-  // Transient "<file> (Diff)" tab over the buffer editor (U5); Back closes it.
-  const [diffName, setDiffName] = useState<string | null>(null);
+  // The comparison over the buffer editor: a transient "<file> (Diff)" tab that Back closes, or (with an id) an extension's.
+  const [diff, setDiff] = useState<{ name: string; id?: string; show: (m: MonacoHandle) => void } | null>(null);
+  const diffRef = useRef(diff);
+  diffRef.current = diff;
   const [activeWebview, setActiveWebview] = useState<WebviewDTO | null>(null);
   const lineRef = useRef(1);
   const colRef = useRef(1);
@@ -324,7 +328,11 @@ export function EditorShell() {
   const sessionOrder = useRef<string[]>([]);
   const sessions = agentSessions(agentIds, openViews.views, webviewPanels, sessionOrder.current, listOpenViewWebviews());
   const callingSessions = useSessionSignals(sessions, openViews.activeId, openViews.activeId ? null : extPanelHandle);
-  const session = currentSession(sessions, openViews.activeId, extPanelHandle);
+  const lastSeen = useRef<string | undefined>(undefined);
+  const session = currentSession(sessions, openViews.activeId, extPanelHandle, lastSeen.current);
+  if (openViews.activeId || extPanelHandle) {
+    lastSeen.current = session?.key;
+  }
   const inAgents = agentsMode === 'session';
   const showSession = (next: AgentSession) => {
     setExtPanelHandle(next.kind === 'panel' ? next.id : null);
@@ -364,10 +372,15 @@ export function EditorShell() {
     }
   }, [extPanelHandle, selectOpenView]);
   useSessionLifecycle(webviewPanels, openViews.activeId ? null : extPanelHandle, openViews.views.length, setStatus);
-  // The tab Monaco shows; the extension host sees no editor for the welcome page, a webview or a diff.
-  const activeTextUri = selectedUri && !activeWebview && !extPanelHandle && !openViews.activeId && !diffName ? selectedUri : null;
+  const editorCovered = !!activeWebview || !!extPanelHandle || !!openViews.activeId;
+  const extDiffId = diff?.id && !editorCovered ? diff.id : undefined;
+  const diffName = diff && (!diff.id || extDiffId) ? diff.name : null;
+  // The tab Monaco shows; the extension host sees no editor for the welcome page, a webview or a source control diff.
+  const activeTextUri = selectedUri && !editorCovered && !diffName ? selectedUri : null;
   const activeTextRef = useRef(activeTextUri);
   activeTextRef.current = activeTextUri;
+  const extDiffRef = useRef(extDiffId);
+  extDiffRef.current = extDiffId;
   const saveWaiter = useRef<((ok: boolean) => void) | null>(null);
   const onSaveRef = useRef<(group: GroupId) => boolean>(() => false);
   const silentSave = useRef(false);
@@ -553,7 +566,7 @@ export function EditorShell() {
       autoSave.flush();
     }
     clearExtTabs();
-    setDiffName(null); // the page drops its diff on the next load
+    setDiff(null); // the page drops its diff on the next load
     try {
       const buffered = editorTabs().dirty[entry.uri];
       const isSettings = isUserSettingsUri(entry.uri);
@@ -613,12 +626,44 @@ export function EditorShell() {
   );
 
   const closeDiff = () => {
-    setDiffName(null);
+    setDiff(null);
     monaco.current?.closeDiff();
   };
 
+  // What an extension's comparison covered: leaving it, answered or not, goes back there.
+  const underDiff = useRef<{ panel: string | null; view: string | null }>({ panel: null, view: null });
+  const showExtDiff = (next: ExtDiff) => {
+    if (!extDiffId) {
+      underDiff.current = { panel: extPanelHandle, view: openViews.activeId };
+    }
+    clearExtTabs();
+    setActiveWebview(null);
+    const name = next.uri.replace(/[?#].*$/, '').split('/').pop() ?? '';
+    const show = (m: MonacoHandle) => m.diff(next.original, next.modified, contributedLanguage(name) ?? languageOf(name));
+    withEditor(show);
+    setDiff({ name: next.title, id: next.id, show });
+    setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
+    setError(null);
+  };
+  const leaveExtDiff = () => {
+    closeDiff();
+    if (!extDiffId) {
+      return;
+    }
+    const { panel, view } = underDiff.current;
+    if (view && openViews.views.some((v) => v.viewType === view)) {
+      selectOpenView(view);
+    } else if (panel && webviewPanels.some((p) => p.handle === panel)) {
+      setExtPanelHandle(panel);
+    }
+    setAgentsMode((mode) => (mode === 'away' ? enterAgents() : mode));
+  };
+  const extDiffs = useExtensionDiffs({ held: diff?.id, onScreen: !!extDiffId, show: showExtDiff, leave: leaveExtDiff, notice: setStatus });
+
   const returnToAgents = () => {
-    if (diffName !== null) {
+    if (extDiffId) {
+      leaveExtDiff();
+    } else if (diff) {
       closeDiff();
     }
     setAgentsMode(enterAgents);
@@ -630,8 +675,9 @@ export function EditorShell() {
       const d = await scmDiff(change);
       const name = nameOf(change);
       setActiveWebview(null);
-      withEditor((m) => m.diff(d.original, d.modified, contributedLanguage(name) ?? languageOf(name)));
-      setDiffName(`${name} (Diff)`);
+      const show = (m: MonacoHandle) => m.diff(d.original, d.modified, contributedLanguage(name) ?? languageOf(name));
+      withEditor(show);
+      setDiff({ name: `${name} (Diff)`, show });
       setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
       setError(null);
     } catch (err) {
@@ -950,7 +996,7 @@ export function EditorShell() {
 
   const onNewUntitled = () => {
     const buf = openUntitled();
-    setDiffName(null); // the page drops its diff on the next load
+    setDiff(null); // the page drops its diff on the next load
     withEditor((m) => m.load('', languageOf(buf.name), { uri: buf.uri, dirty: false }));
     setSelectedUri(buf.uri);
     setLang(languageOf(buf.name));
@@ -1336,7 +1382,6 @@ export function EditorShell() {
     setSidebarOpen,
     setNameKind,
     setNameValue,
-    setDiffName,
     setPaletteOpen,
     setPaletteQuery,
     setDeviceCheckOpen,
@@ -1419,7 +1464,12 @@ export function EditorShell() {
           setSidebarOpen(false);
           break;
         case 'diff':
-          closeDiff();
+          // Closing an extension's comparison answers it, so Back only leaves it.
+          if (extDiffId) {
+            leaveExtDiff();
+          } else {
+            closeDiff();
+          }
           break;
         case 'panel':
           setPanelOpen(false);
@@ -1447,8 +1497,8 @@ export function EditorShell() {
       return true;
     });
     return () => sub.remove();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- returnToAgents only calls setters
-  }, [overlayOpen, sidebarOpen, orientation, panelOpen, diffName, autoSave, setStatus, agentsMode]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the diff functions read only what is listed
+  }, [overlayOpen, sidebarOpen, orientation, panelOpen, diffName, extDiffId, webviewPanels, openViews.views, autoSave, setStatus, agentsMode]);
 
   useEffect(() => {
     syncSplit();
@@ -1486,7 +1536,7 @@ export function EditorShell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orientation]);
   useEffect(() => watchEditorTabs(), []);
-  useEffect(() => publishEditor({ uri: activeTextUri }, true), [activeTextUri]);
+  useEffect(() => publishEditor({ uri: activeTextUri, diff: extDiffId }, true), [activeTextUri, extDiffId]);
   useEffect(() => {
     if (activeTextUri) {
       publishDirty(activeTextUri, dirty);
@@ -1698,6 +1748,7 @@ export function EditorShell() {
                   ]
                 : []),
               { label: 'Terminal', onPress: toggleTerminal },
+              ...extDiffs.map((d) => ({ label: d.title, onPress: () => showExtDiff(d) })),
             ]}
             commands={menuCommands}
             onAppMenu={menuTray.open}
@@ -1746,6 +1797,7 @@ export function EditorShell() {
               : undefined
           }
           diffName={diffName}
+          extDiffs={{ list: extDiffs, shownId: extDiffId, onShow: showExtDiff, onClose: closeExtDiff }}
           webviewPanels={webviewPanels}
           extPanelHandle={extPanelHandle}
           openViews={openViews.views}
@@ -1807,7 +1859,7 @@ export function EditorShell() {
           }}
           onSelection={(selection, visibleRange, group = 0) => {
             if (group === focusedGroupRef.current) {
-              publishEditor({ uri: activeTextRef.current, selection, visibleRange });
+              publishEditor({ uri: activeTextRef.current, diff: extDiffRef.current, selection, visibleRange });
             }
           }}
           onToggleBreakpoint={commands.onToggleBreakpoint}
@@ -1835,7 +1887,7 @@ export function EditorShell() {
                 await showInGroup(first, 0);
               }
               // Work queued for the page runs last, so it wins over the reload.
-              const pending = pendingEditor.current;
+              const pending = pendingEditor.current ?? diffRef.current?.show;
               pendingEditor.current = null;
               if (pending && monaco.current) {
                 pending(monaco.current);

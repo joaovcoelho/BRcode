@@ -84,16 +84,88 @@ function setup() {
   };
   const ask = jest.fn(async (..._args: unknown[]): Promise<unknown> => true);
   const log = jest.fn();
+  const readFile = jest.fn(async (uri: {scheme: string}): Promise<string> => {
+    if (uri.scheme !== 'agentfs') {
+      throw new Error(`No file system provider found for ${uri.scheme}`);
+    }
+    return 'agent text';
+  });
+  const openDiff = (left: object, right: object, label?: string): Promise<void> => mod.openDiff(ask, rpc, readFile, left, right, label);
   const h = {
-    ...mod.editorHandlers(ask, () => rpc, log),
+    ...mod.editorHandlers(ask, () => rpc, log, readFile),
     ...decorations.decorationHandlers((msg: unknown) => emitted.push(msg), mod.isShownEditor),
   } as Record<string, (...args: any[]) => any>;
   const send = (msg: Record<string, unknown>) => mod.onEditorMessage(rpc, msg);
   const deltas = () => calls.filter(c => c.method === '$acceptDocumentsAndEditorsDelta').map(c => c.args[0]);
   // What the extension host sees: the group model, then one operation per change.
   const tabOps = () => tabCalls.filter(c => c.method === '$acceptTabOperation').map(c => c.args[0]);
-  return {h, send, calls, tabCalls, tabOps, deltas, ask, log, emitted, provideText};
+  return {h, send, calls, tabCalls, tabOps, deltas, ask, log, emitted, provideText, readFile, openDiff};
 }
+
+describe('comparisons', () => {
+  const LEFT = {scheme: 'file', path: '/w/app.js'};
+  const RIGHT = {scheme: 'agentfs', path: '/w/app.js'};
+  /** The app's part: it shows what it is asked to show and says so. */
+  const openShown = async () => {
+    const kit = setup();
+    kit.ask.mockImplementation(async (name: unknown, args: any) => {
+      if (name === 'showDiff') {
+        kit.send({type: 'editor', uri: null, diff: args.id});
+      }
+      return true;
+    });
+    await kit.openDiff(LEFT, RIGHT, 'app.js (proposed)');
+    const id = kit.tabOps()[0].tabDto.id as string;
+    return {...kit, id};
+  };
+
+  test('both texts go to the app and the extension sees one active comparison tab with its proposed side open', async () => {
+    const {ask, tabOps, deltas, readFile, id} = await openShown();
+    expect(ask).toHaveBeenCalledWith('showDiff', expect.objectContaining({id, title: 'app.js (proposed)', originalUri: 'file:///w/app.js', uri: 'agentfs:/w/app.js', original: expect.any(String), modified: expect.any(String)}), 60_000);
+    expect(readFile).toHaveBeenCalledTimes(1);
+    expect(tabOps()).toEqual([{kind: 0, index: 0, groupId: 1, tabDto: expect.objectContaining({label: 'app.js (proposed)', isActive: true, input: {kind: 2, original: expect.objectContaining(LEFT), modified: expect.objectContaining(RIGHT)}})}]);
+    expect(deltas().at(-1)).toMatchObject({newActiveEditor: 'brcode-editor-1', addedEditors: [{documentUri: RIGHT}]});
+  });
+
+  test('closing it in the app closes the tab, its editor and the proposed document', async () => {
+    const {send, tabOps, deltas, id} = await openShown();
+    send({type: 'diffClosed', id});
+    expect(tabOps().at(-1)).toMatchObject({kind: 1, index: 0, tabDto: {id}});
+    expect(deltas().slice(-2)).toEqual([
+      {removedEditors: ['brcode-editor-1'], newActiveEditor: null},
+      {removedDocuments: [expect.objectContaining(RIGHT)]},
+    ]);
+    const count = tabOps().length;
+    send({type: 'diffClosed', id});
+    expect(tabOps()).toHaveLength(count);
+  });
+
+  test('the extension closes it through the app; a file tab stays open', async () => {
+    const {h, send, ask, tabOps, id} = await openShown();
+    await expect(h['MainThreadEditorTabs.$closeTab']([id])).resolves.toBe(true);
+    expect(ask).toHaveBeenCalledWith('closeDiff', {id}, 10_000);
+    expect(tabOps().at(-1)).toMatchObject({kind: 1, tabDto: {id}});
+    send({type: 'editor', uri: 'file:///w/a.ts'});
+    await expect(h['MainThreadEditorTabs.$closeTab'](['file:///w/a.ts'])).resolves.toBe(false);
+  });
+
+  test('leaving it for a file keeps its tab, and opening the same comparison again reuses it with fresh text', async () => {
+    const {send, tabOps, deltas, readFile, openDiff, id} = await openShown();
+    send({type: 'editor', uri: 'file:///w/a.ts'});
+    expect(deltas().at(-1)).toMatchObject({addedEditors: [{documentUri: {path: '/w/a.ts'}}]});
+    expect(tabOps().filter(op => op.kind === 1)).toEqual([]);
+    await openDiff(LEFT, RIGHT, 'app.js (proposed)');
+    expect(readFile).toHaveBeenCalledTimes(2);
+    expect(tabOps().at(-1)).toMatchObject({kind: 2, tabDto: {id, isActive: true}});
+  });
+
+  test('a side that cannot be read is reported to the app and to the extension, and leaves no tab', async () => {
+    const {openDiff, ask, tabOps} = setup();
+    await expect(openDiff(LEFT, {scheme: 'gone', path: '/w/app.js'}, 'app.js')).rejects.toThrow('No file system provider');
+    expect(ask.mock.calls).toEqual([['diffFailed', {title: 'app.js'}, 10_000]]);
+    expect(tabOps()).toEqual([]);
+  });
+});
 
 test('a new active tab adds the editor with its selection', () => {
   const {send, deltas} = setup();
@@ -243,10 +315,16 @@ describe('MainThreadDocuments', () => {
     expect(uri.toString()).toBe('file:///w/a.ts');
   });
 
-  test('opening an unreadable file or another scheme throws a clear error', async () => {
+  test('opening an unreadable file or an unknown scheme throws a clear error', async () => {
     const {h} = setup();
     await expect(h['MainThreadDocuments.$tryOpenDocument']({scheme: 'file', path: '/w/missing.ts'})).rejects.toThrow('Cannot open /w/missing.ts');
-    await expect(h['MainThreadDocuments.$tryOpenDocument']({scheme: 'git', path: '/w/a.ts'})).rejects.toThrow('the git scheme is not supported yet');
+    await expect(h['MainThreadDocuments.$tryOpenDocument']({scheme: 'git', path: '/w/a.ts'})).rejects.toThrow('No file system provider found for git');
+  });
+
+  test("a file of an extension's own file system opens through the file service", async () => {
+    const {h} = setup();
+    await h['MainThreadDocuments.$tryOpenDocument']({scheme: 'agentfs', path: '/a'});
+    expect(mockFeatures.syncDocument).toHaveBeenCalledWith(expect.anything(), 'agentfs:/a', 'agent text');
   });
 
   describe('content providers', () => {
@@ -268,11 +346,11 @@ describe('MainThreadDocuments', () => {
       await expect(open(h)).rejects.toThrow('the provider returned no text');
     });
 
-    test('after unregistering, the scheme is not supported again', async () => {
+    test('after unregistering, the scheme cannot be opened again', async () => {
       const {h, provideText} = setup();
       h['MainThreadDocumentContentProviders.$registerTextContentProvider'](7, 'virt');
       h['MainThreadDocumentContentProviders.$unregisterTextContentProvider'](7);
-      await expect(open(h)).rejects.toThrow('the virt scheme is not supported yet');
+      await expect(open(h)).rejects.toThrow('No file system provider found for virt');
       expect(provideText).not.toHaveBeenCalled();
     });
 

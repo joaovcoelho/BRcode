@@ -38,7 +38,8 @@ import type {IExtensionHostInitData} from '../../vendor/vscode/src/vs/workbench/
 import {VSBuffer} from '../../vendor/vscode/src/vs/base/common/buffer.js';
 import {MarshalledId} from '../../vendor/vscode/src/vs/base/common/marshallingIds.js';
 import {cloneAndChange} from '../../vendor/vscode/src/vs/base/common/objects.js';
-import {URI} from '../../vendor/vscode/src/vs/base/common/uri.js';
+import {URI, type UriComponents} from '../../vendor/vscode/src/vs/base/common/uri.js';
+import {IFileService} from '../../vendor/vscode/src/vs/platform/files/common/files.js';
 import {PersistentProtocol} from '../../vendor/vscode/src/vs/base/parts/ipc/common/ipc.net.js';
 import {NodeSocket} from '../../vendor/vscode/src/vs/base/parts/ipc/node/ipc.net.js';
 import {CommandsRegistry} from '../../vendor/vscode/src/vs/platform/commands/common/commands.js';
@@ -55,7 +56,7 @@ import {type SettingsConfigurationService, updateExtensionSettings} from './conf
 import {watchWorkspaceFolder} from './fileWatcher.js';
 import {activationEventsOf, contributedCommands, scanExtensions} from './extensions.js';
 import {decorationHandlers} from './decorations.js';
-import {editorHandlers, isEditorMessage, isShownEditor, onEditorMessage, startTabs} from './editors.js';
+import {editorHandlers, isEditorMessage, isShownEditor, onEditorMessage, openDiff, startTabs, type ReadFile} from './editors.js';
 import {featureHandlers, isFeatureRequest, isMirrored, languageCommands, learnLanguages, mirroredText, openLanguages, provide, syncDocument} from './features.js';
 import {parseProgramReport} from './callerTag.js';
 import {createHostRequests} from './hostRequest.js';
@@ -132,7 +133,11 @@ const stringifyUris = (value: unknown) =>
     }
     return obj instanceof URI ? obj.toString() : undefined;
   });
-const workbench = workbenchCommands(CommandsRegistry, hostRequest, stringifyUris, languageCommands(() => rpc));
+const readFile: ReadFile = async uri => (await storage!.instantiation.invokeFunction(a => a.get(IFileService)).readFile(uri)).value.toString();
+const workbench = workbenchCommands(CommandsRegistry, hostRequest, stringifyUris, {
+  ...languageCommands(() => rpc),
+  '_workbench.diff': (left: UriComponents, right: UriComponents, label?: unknown) => rpc && openDiff(hostRequest, rpc, readFile, left, right, label),
+});
 
 function logInventory(): void {
   for (const hit of inventory.values()) {
@@ -182,7 +187,7 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
   const r = new RPCProtocol(protocol);
   const actor = createActors({log, inventory, onActivated: id => emit({type: 'activated', id}), extra: {
     ...featureHandlers(emit),
-    ...editorHandlers(hostRequest, () => r, log),
+    ...editorHandlers(hostRequest, () => r, log, readFile),
     ...decorationHandlers(emit, isShownEditor),
     ...webviewHandlers(emit),
     ...treeViewHandlers(emit),

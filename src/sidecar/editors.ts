@@ -9,8 +9,9 @@
 //
 // Hermes -> sidecar:
 //   {type:'editor', uri: string | null, selection?: Range, visibleRange?: Range}
+//   {type:'editor', uri: null, diff: id} when a comparison is on screen  {type:'diffClosed', id}
 //   {type:'documentClosed', uri}  {type:'documentDirty', uri, dirty}  {type:'documentSaved', uri}
-// Sidecar -> Hermes (hostRequest): showDocument, applyEdits, setSelection, saveDocument.
+// Sidecar -> Hermes (hostRequest): showDocument, applyEdits, setSelection, saveDocument, showDiff, diffFailed, closeDiff.
 // Range is 1-based {startLine, startColumn, endLine, endColumn}; uris are file:// strings.
 
 import {URI, type UriComponents} from '../../vendor/vscode/src/vs/base/common/uri.js';
@@ -22,23 +23,25 @@ import {forgetDocument, isMirrored, mirroredText, openDocument, syncDocument} fr
 import type {MainThreadHandlers} from './protocol';
 
 type Ask = (name: string, args: unknown, timeoutMs: number) => Promise<unknown>;
-type Handler = (...args: any[]) => unknown;
 type Range = {startLine: number; startColumn: number; endLine: number; endColumn: number};
 type IRange = {startLineNumber: number; startColumn: number; endLineNumber: number; endColumn: number};
 type ISelection = {selectionStartLineNumber: number; selectionStartColumn: number; positionLineNumber: number; positionColumn: number};
-type EditorMessage = {type: string; uri?: unknown; selection?: Range; visibleRange?: Range; dirty?: unknown};
+type EditorMessage = {type: string; uri?: unknown; selection?: Range; visibleRange?: Range; dirty?: unknown; diff?: unknown; id?: unknown};
+/** Reads a file through VS Code's file service, which knows the file systems extensions register. */
+export type ReadFile = (uri: URI) => Promise<string>;
 
 export const EDITOR_ID = 'brcode-editor-1';
 const QUICK_TIMEOUT_MS = 10_000;
 const SHOW_TIMEOUT_MS = 60_000;
 const EDITOR_WAIT_MS = 5_000;
-const MESSAGES = new Set(['editor', 'documentClosed', 'documentDirty', 'documentSaved']);
+const MESSAGES = new Set(['editor', 'documentClosed', 'documentDirty', 'documentSaved', 'diffClosed']);
 // TextEditorCursorStyle.Line and RenderLineNumbersType.On; the app has no per-editor options yet.
 const OPTIONS = {tabSize: 4, indentSize: 4, originalIndentSize: 'tabSize' as const, insertSpaces: true, cursorStyle: 1, lineNumbers: 1};
 const START: Range = {startLine: 1, startColumn: 1, endLine: 1, endColumn: 1};
 
-// Wire values of TabInputKind.TextInput and TabModelOperationKind; the vendor const enums do not load here.
+// Wire values of TabInputKind and TabModelOperationKind; the vendor const enums do not load here.
 const TEXT_INPUT = 1;
+const TEXT_DIFF_INPUT = 2;
 const TAB_OPEN = 0;
 const TAB_CLOSE = 1;
 const TAB_UPDATE = 2;
@@ -54,6 +57,9 @@ const dirty = new Set<string>();
 let activeTab: string | undefined;
 let tabsRpc: RPCProtocol | undefined;
 let untitledCount = 0;
+/** Comparisons an extension opened with vscode.diff, by tab key. */
+const diffs = new Map<string, {original: URI; modified: URI; label: string}>();
+let diffCount = 0;
 /** Content provider handle -> the scheme it serves. */
 const contentProviders = new Map<number, string>();
 const waiters = new Set<{uri: string; resolve: () => void}>();
@@ -83,9 +89,13 @@ function removeEditor(rpc: RPCProtocol): void {
   rpc.getProxy(ExtHostContext.ExtHostDocumentsAndEditors).$acceptDocumentsAndEditorsDelta({removedEditors: [EDITOR_ID], newActiveEditor: null});
 }
 
+const baseName = (uri: URI) => uri.path.slice(uri.path.lastIndexOf('/') + 1);
+
 const tabDto = (key: string) => {
-  const uri = URI.parse(key);
-  return {id: key, label: uri.path.slice(uri.path.lastIndexOf('/') + 1), input: {kind: TEXT_INPUT, uri}, isActive: key === activeTab, isPinned: false, isPreview: false, isDirty: dirty.has(key)};
+  const diff = diffs.get(key);
+  const uri = diff ? diff.modified : URI.parse(key);
+  const input = diff ? {kind: TEXT_DIFF_INPUT, original: diff.original, modified: uri} : {kind: TEXT_INPUT, uri};
+  return {id: key, label: diff?.label ?? baseName(uri), input, isActive: key === activeTab, isPinned: false, isPreview: false, isDirty: dirty.has(key)};
 };
 
 function tabOperation(rpc: RPCProtocol, kind: number, key: string, index: number): void {
@@ -143,9 +153,84 @@ function setDirty(rpc: RPCProtocol, key: string, isDirty: boolean): void {
   }
 }
 
+/** Mirrors a document to the extension host. A file of an extension's file system is read again each time: nothing reports its changes here. */
+async function openText(rpc: RPCProtocol, uri: URI, readFile: ReadFile): Promise<void> {
+  const key = uri.toString();
+  if (uri.scheme === 'file') {
+    if (!openDocument(rpc, key)) {
+      throw new Error(`Cannot open ${uri.fsPath}`);
+    }
+    return;
+  }
+  const provider = [...contentProviders].find(([, scheme]) => scheme === uri.scheme);
+  if (!provider && uri.scheme !== 'untitled') {
+    syncDocument(rpc, key, await readFile(uri));
+  } else if (!isMirrored(key)) {
+    const text = provider && await rpc.getProxy(ExtHostContext.ExtHostDocumentContentProviders).$provideTextDocumentContent(provider[0], uri);
+    if (typeof text !== 'string') {
+      throw new Error(`Cannot open ${key}: the provider returned no text`);
+    }
+    syncDocument(rpc, key, text);
+  }
+}
+
+/** vscode.diff: the app shows both texts; resolves once the extension host has the tab, as extensions look for it at once. */
+export async function openDiff(ask: Ask, rpc: RPCProtocol, readFile: ReadFile, left: UriComponents, right: UriComponents, label?: unknown): Promise<void> {
+  const [original, modified] = [URI.revive(left), URI.revive(right)];
+  const [from, to] = [original.toString(), modified.toString()];
+  const title = typeof label === 'string' && label ? label : baseName(modified);
+  const known = [...diffs].find(([, d]) => d.original.toString() === from && d.modified.toString() === to)?.[0];
+  const id = known ?? `brcode-diff:${++diffCount}`;
+  try {
+    await openText(rpc, original, readFile);
+    await openText(rpc, modified, readFile);
+    diffs.set(id, {original, modified, label: title});
+    await ask('showDiff', {id, title, originalUri: from, uri: to, original: mirroredText(from), modified: mirroredText(to)}, SHOW_TIMEOUT_MS);
+  } catch (err) {
+    if (!known) {
+      diffs.delete(id);
+    }
+    await ask('diffFailed', {title}, QUICK_TIMEOUT_MS).catch(() => undefined);
+    throw err;
+  }
+  if (activeTab !== id && !(await waitForEditor(to))) {
+    throw new Error(`The comparison ${title} did not open`);
+  }
+}
+
+function closeDiffTab(rpc: RPCProtocol, id: string): void {
+  const diff = diffs.get(id);
+  if (!diff) {
+    return;
+  }
+  if (activeTab === id && editor) {
+    removeEditor(rpc);
+  }
+  closeTab(rpc, id);
+  diffs.delete(id);
+  // The files of an extension's file system live as long as their comparison.
+  const inUse = [...diffs.values()].flatMap(d => [d.original.toString(), d.modified.toString()]);
+  const gone = [diff.original, diff.modified].filter(uri => uri.scheme !== 'file' && isMirrored(uri.toString()) && !inUse.includes(uri.toString()));
+  if (gone.length) {
+    rpc.getProxy(ExtHostContext.ExtHostDocumentsAndEditors).$acceptDocumentsAndEditorsDelta({removedDocuments: gone});
+    gone.forEach(uri => forgetDocument(uri.toString()));
+  }
+}
+
 /** App -> sidecar messages of the contract. */
 export function onEditorMessage(rpc: RPCProtocol, msg: EditorMessage): void {
   startTabs(rpc);
+  if (msg.type === 'diffClosed') {
+    closeDiffTab(rpc, String(msg.id));
+    return;
+  }
+  const diff = msg.type === 'editor' && typeof msg.diff === 'string' ? diffs.get(msg.diff) : undefined;
+  if (diff) {
+    const key = diff.modified.toString();
+    showEditor(rpc, key, key, msg);
+    activateTab(rpc, msg.diff as string);
+    return;
+  }
   if (msg.type === 'editor' && msg.uri === null) {
     // Editors before tabs, so a tab listener already sees the new activeTextEditor.
     if (editor) {
@@ -238,7 +323,7 @@ function waitForEditor(uri: string): Promise<boolean> {
 // expansion (vendor SnippetParser) comes with the snippet controller.
 const stripPlaceholders = (template: string) => template.replace(/\$\{\d+:([^}]*)\}|\$\{\d+\}|\$\d+/g, '$1');
 
-export function editorHandlers(ask: Ask, getRpc: () => RPCProtocol | undefined, log: (text: string) => void): MainThreadHandlers {
+export function editorHandlers(ask: Ask, getRpc: () => RPCProtocol | undefined, log: (text: string) => void, readFile: ReadFile): MainThreadHandlers {
   const failure = (what: string, err: unknown) => log(`${what} failed: ${err instanceof Error ? err.message : String(err)}`);
   const applyEdits = async (id: string, edits: {range: IRange; text: string | null}[]) => {
     if (id !== EDITOR_ID || !editor) {
@@ -274,25 +359,23 @@ export function editorHandlers(ask: Ask, getRpc: () => RPCProtocol | undefined, 
     'MainThreadDocuments.$tryOpenDocument': async (resource: UriComponents) => {
       const uri = URI.revive(resource);
       const rpc = getRpc();
-      if (isMirrored(uri.toString())) {
-        return uri;
+      if (!rpc) {
+        throw new Error('extension host not ready');
       }
-      const provider = [...contentProviders].find(([, scheme]) => scheme === uri.scheme);
-      if (provider && rpc) {
-        const text = await rpc.getProxy(ExtHostContext.ExtHostDocumentContentProviders).$provideTextDocumentContent(provider[0], uri);
-        if (typeof text !== 'string') {
-          throw new Error(`Cannot open ${uri.toString()}: the provider returned no text`);
-        }
-        syncDocument(rpc, uri.toString(), text);
-        return uri;
-      }
-      if (uri.scheme !== 'file') {
-        throw new Error(`Cannot open ${uri.toString()}: the ${uri.scheme} scheme is not supported yet`);
-      }
-      if (!rpc || !openDocument(rpc, uri.toString())) {
-        throw new Error(`Cannot open ${uri.fsPath}`);
-      }
+      await openText(rpc, uri, readFile);
       return uri;
+    },
+    // Only comparisons: BRcode asks the user before it closes a file.
+    'MainThreadEditorTabs.$closeTab': async (ids: string[]) => {
+      const rpc = getRpc();
+      const closing = ids.filter(id => diffs.has(id));
+      for (const id of closing) {
+        await ask('closeDiff', {id}, QUICK_TIMEOUT_MS);
+        if (rpc) {
+          closeDiffTab(rpc, id);
+        }
+      }
+      return closing.length === ids.length;
     },
     'MainThreadDocumentContentProviders.$registerTextContentProvider': (handle: number, scheme: string) => {
       contentProviders.set(handle, scheme);
