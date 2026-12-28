@@ -310,6 +310,15 @@ describe('reveal', () => {
     expect(onReveal).not.toHaveBeenCalled();
   });
 
+  test('a row past the first ones of a long folder is revealed too', () => {
+    const files: FileEntryDTO[] = Array.from({length: 300}, (_, i) => ({uri: `${DIR.uri}/${i}`, name: `${i}.ts`, type: 'file'}));
+    const onReveal = jest.fn();
+    render(
+      <FileTree entries={[DIR]} expanded={{[DIR.uri]: true}} childrenByUri={{[DIR.uri]: files}} onOpenFile={jest.fn()} onOpenDir={jest.fn()} revealUri={files[250].uri} onReveal={onReveal} />,
+    );
+    expect(onReveal).toHaveBeenCalledTimes(1);
+  });
+
   test('without a reveal uri no row has a ref', () => {
     const tree = render(
       <FileTree entries={[DIR, FILE]} expanded={{}} childrenByUri={{}} onOpenFile={jest.fn()} onOpenDir={jest.fn()} onReveal={jest.fn()} />,

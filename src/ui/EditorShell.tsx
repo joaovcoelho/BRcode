@@ -752,7 +752,6 @@ export function EditorShell() {
       }
       setError(null);
     } catch (err) {
-      setExpanded(entry.uri, false);
       setError(formatFileError(err));
     }
   };
