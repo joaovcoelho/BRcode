@@ -30,17 +30,28 @@ export function useGuidesVisible(): boolean {
   return visible;
 }
 
-/** VS Code's tree lines of one row: one per folder in `path` (its ancestors, outermost first), bright for `active`. */
-export function IndentGuides({path, active}: {path: string[]; active: string | null}) {
-  const {tokens, z} = useChrome();
-  return guideXs(path.length, z).map((left, level) => (
+/** One of VS Code's tree lines at `left`, bright for the active folder. */
+function Guide({left, active}: {left: number; active: boolean}) {
+  const {tokens} = useChrome();
+  return (
     <View
-      key={path[level]}
       testID="indent-guide"
       pointerEvents="none"
-      style={[styles.rail, styles.thin, {left, backgroundColor: tokens.guide, opacity: path[level] === active ? 1 : INACTIVE_OPACITY}]}
+      style={[styles.rail, styles.thin, {left, backgroundColor: tokens.guide, opacity: active ? 1 : INACTIVE_OPACITY}]}
     />
-  ));
+  );
+}
+
+/** The lines of one row in a flat list: one per folder in `path` (its ancestors, outermost first), bright for `active`. */
+export function IndentGuides({path, active}: {path: string[]; active: string | null}) {
+  const {z} = useChrome();
+  return guideXs(path.length, z).map((left, level) => <Guide key={path[level]} left={left} active={path[level] === active} />);
+}
+
+/** The line of one open folder, down the whole view that holds its rows at `depth`. */
+export function LevelGuide({depth, active}: {depth: number; active: boolean}) {
+  const {z} = useChrome();
+  return <Guide left={guideXs(depth, z)[depth - 1]} active={active} />;
 }
 
 /** The menu's L connector at `x`: down the whole row (├), or to its middle for the `last` row (└), then across to `tickEnd`. */

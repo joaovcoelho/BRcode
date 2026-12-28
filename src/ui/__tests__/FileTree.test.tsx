@@ -25,6 +25,7 @@ jest.mock('../../host/configuration', () => ({
   onConfigurationChange: () => () => {},
 }));
 
+jest.mock('../Icon', () => ({Icon: jest.fn(jest.requireActual('../Icon').Icon)}));
 jest.mock('../../../specs/NativeBRCoreFS', () => ({
   __esModule: true,
   default: {getLastTreeUri: jest.fn(() => ''), hasPersistedPermission: jest.fn(() => false)},
@@ -118,7 +119,16 @@ describe('tree lines and the current row', () => {
   const flat = (node: ReactTestRenderer.ReactTestInstance) => StyleSheet.flatten(node.props.style);
   const hosts = (root: ReactTestRenderer.ReactTestInstance, testID: string) => root.findAll(n => typeof n.type === 'string' && n.props.testID === testID);
   const row = (t: ReactTestRenderer.ReactTestRenderer, name: string) => t.root.findAll(n => typeof n.type === 'string' && n.props.accessibilityLabel === name)[0];
-  const lines = (t: ReactTestRenderer.ReactTestRenderer, name: string) => hosts(row(t, name), 'indent-guide').map(flat);
+  /** The lines beside a row, outermost first: each open folder draws one over the view that holds its rows. */
+  const lines = (t: ReactTestRenderer.ReactTestRenderer, name: string) => {
+    const found: ReactTestRenderer.ReactTestInstance[] = [];
+    for (let level = row(t, name).parent; level; level = level.parent) {
+      if (typeof level.type === 'string') {
+        found.unshift(...level.children.flatMap(c => (typeof c !== 'string' && c.findAllByType(Icon).length === 0 ? hosts(c, 'indent-guide') : [])));
+      }
+    }
+    return found.map(flat);
+  };
   /** Per row, the strength of its lines from the outermost folder in. */
   const strengths = (t: ReactTestRenderer.ReactTestRenderer) =>
     Object.fromEntries(['src', 'assets', 'ui', 'shell', 'DropTray.tsx', 'FileTree.tsx', 'TreeGuides.tsx', 'README.md'].filter(n => row(t, n)).map(n => [n, lines(t, n).map(l => l.opacity)]));
@@ -222,6 +232,27 @@ describe('tree lines and the current row', () => {
     expect(row(t, 'FileTree.tsx')).toBeUndefined();
     expect(currentRows(t)).toEqual([]);
     expect(Object.values(strengths(t)).flat()).not.toContain(1);
+  });
+
+  test('a tap redraws only the rows that change, also when the handlers are new', () => {
+    const drawn = jest.requireMock('../Icon').Icon as jest.Mock;
+    const el = (currentUri: string) => (
+      <FileTree entries={[SRC, README]} expanded={ALL_OPEN} childrenByUri={childrenByUri} currentUri={currentUri} onOpenFile={jest.fn()} onOpenDir={jest.fn()} />
+    );
+    const t = render(el(SHELL.uri));
+    drawn.mockClear();
+    ReactTestRenderer.act(() => t.update(el(README.uri)));
+    expect(currentRows(t)).toEqual([['README.md', true]]);
+    expect(drawn).toHaveBeenCalledTimes(2);
+  });
+
+  test('a row calls the handlers of the last render', () => {
+    const [first, last] = [jest.fn(), jest.fn()];
+    const el = (onOpenFile: jest.Mock) => <FileTree entries={[README]} expanded={{}} childrenByUri={{}} onOpenFile={onOpenFile} onOpenDir={jest.fn()} />;
+    const t = render(el(first));
+    ReactTestRenderer.act(() => t.update(el(last)));
+    ReactTestRenderer.act(() => t.root.findByProps({accessibilityLabel: 'README.md'}).props.onPress());
+    expect([first.mock.calls.length, last.mock.calls.length]).toEqual([0, 1]);
   });
 
   test('US2-AC6: an empty folder has the background and the line of the folder that holds it is bright', () => {
