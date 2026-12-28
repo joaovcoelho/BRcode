@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-import {ScrollView, StyleSheet, Text} from 'react-native';
+import {ScrollView, StyleSheet, Text, View} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import ReactTestRenderer from 'react-test-renderer';
 import {chromeTokens} from '../../host/themes';
@@ -205,6 +205,91 @@ describe('tab menu', () => {
     longPress(tree, 0);
     press(tree, 'Close');
     expect(handlers.onCloseTab).toHaveBeenLastCalledWith(A.uri, false, 0);
+  });
+
+  describe('the shown tab stays in sight', () => {
+    const TAB = 100;
+    const BAR = 250;
+    const files = Array.from({length: 8}, (_, i) => ({uri: `brcode-saf:/ws/f${i}.ts`, name: `f${i}.ts`}));
+    const scrollTo = jest.spyOn(ScrollView.prototype as unknown as {scrollTo: (at: {x: number}) => void}, 'scrollTo');
+    let slid = 0;
+    let dirtyWidth = 0;
+
+    // Tabs lie side by side, 100 dp each, in a bar of 250 dp.
+    beforeAll(() => {
+      const geometry = (proto: object, props: Record<string, (this: {props: {children: unknown}}) => number>) =>
+        Object.entries(props).forEach(([name, get]) => Object.defineProperty(proto, name, {configurable: true, get}));
+      geometry(View.prototype, {
+        offsetLeft() {
+          return order.indexOf(nameOf(this)) * TAB;
+        },
+        offsetWidth() {
+          return TAB + dirtyWidth;
+        },
+      });
+      geometry(ScrollView.prototype, {
+        scrollLeft: () => slid,
+        clientWidth: () => BAR,
+      });
+      jest.spyOn(global, 'requestAnimationFrame').mockImplementation(run => {
+        run(0);
+        return 0;
+      });
+    });
+    afterAll(() => {
+      for (const [proto, name] of [[View.prototype, 'offsetLeft'], [View.prototype, 'offsetWidth'], [ScrollView.prototype, 'scrollLeft'], [ScrollView.prototype, 'clientWidth']] as const) {
+        delete (proto as unknown as Record<string, unknown>)[name];
+      }
+      jest.mocked(global.requestAnimationFrame).mockRestore();
+    });
+    beforeEach(() => {
+      slid = 0;
+      dirtyWidth = 0;
+      order = files.map(f => f.name);
+    });
+
+    let order: string[] = [];
+    const nameOf = (tab: {props: {children: unknown}}) => {
+      const [hit] = tab.props.children as [{props: {accessibilityLabel: string}}];
+      return hit.props.accessibilityLabel.replace(', unsaved', '');
+    };
+    const update = (tree: ReactTestRenderer.ReactTestRenderer, over: Partial<React.ComponentProps<typeof EditorArea>>) =>
+      act(() => tree.update(<SafeAreaProvider initialMetrics={METRICS}>{area({tabs: files, ...over})}</SafeAreaProvider>));
+
+    test('a file opened past the right end slides the bar just far enough', () => {
+      const tree = render(area({tabs: files, selectedUri: files[0].uri}));
+      expect(scrollTo).not.toHaveBeenCalled();
+      update(tree, {selectedUri: files[7].uri});
+      expect(scrollTo.mock.calls).toEqual([[{x: 8 * TAB - BAR, animated: true}]]);
+    });
+
+    test('a session opened before the files slides the bar left to it', () => {
+      slid = 8 * TAB - BAR;
+      const tree = render(area({tabs: files, selectedUri: files[7].uri}));
+      expect(scrollTo).not.toHaveBeenCalled();
+      order = ['Claude Code', ...order];
+      update(tree, {selectedUri: files[7].uri, openViews: [{viewType: 'claude', title: 'Claude Code'} as never], activeViewId: 'claude'});
+      expect(scrollTo.mock.calls).toEqual([[{x: 0, animated: true}]]);
+    });
+
+    test('a bar the user slid stays through typing and saving, until the file is opened again', () => {
+      const tree = render(area({tabs: files, selectedUri: files[0].uri, opened: [1, 0]}));
+      slid = 500;
+      update(tree, {selectedUri: files[0].uri, opened: [1, 0], dirty: true});
+      update(tree, {selectedUri: files[0].uri, opened: [1, 0], dirty: false});
+      expect(scrollTo).not.toHaveBeenCalled();
+      update(tree, {selectedUri: files[0].uri, opened: [2, 0]});
+      expect(scrollTo.mock.calls).toEqual([[{x: 0, animated: true}]]);
+    });
+
+    test('a tab in sight stays in sight when its title grows', () => {
+      slid = 150;
+      const tree = render(area({tabs: files, selectedUri: files[3].uri}));
+      expect(scrollTo).not.toHaveBeenCalled();
+      dirtyWidth = 12;
+      update(tree, {selectedUri: files[3].uri, dirty: true});
+      expect(scrollTo.mock.calls).toEqual([[{x: 162, animated: true}]]);
+    });
   });
 
   describe('split editor', () => {

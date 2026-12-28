@@ -28,6 +28,7 @@ import {
 } from '../overlays/drawerGestures';
 import type { GroupId, Tab } from '../useEditorTabs';
 import { middleEllipsis } from './tabLabels';
+import { useTabInSight } from './useTabInSight';
 
 export const TAB_STRIP_HEIGHT = 44;
 export const CLOSE_GROUP_WIDTH = 44;
@@ -129,6 +130,7 @@ type StripProps = {
   tabs: Tab[];
   labels: Record<string, string>;
   activeUri: string | null;
+  opened?: number;
   focused: boolean;
   pinned: Record<string, true>;
   isDirty: (uri: string) => boolean;
@@ -146,6 +148,7 @@ export function SecondStrip({
   tabs,
   labels,
   activeUri,
+  opened,
   focused,
   pinned,
   isDirty,
@@ -155,6 +158,7 @@ export function SecondStrip({
   onCloseGroup,
 }: StripProps) {
   const refs = useRef<Record<string, HostInstance | null>>({});
+  const strip = useTabInSight(activeUri, opened, (uri) => refs.current[uri]);
   const focus = stripFocus(tokens, focused);
   return (
     <View
@@ -162,7 +166,7 @@ export function SecondStrip({
       accessibilityState={focus.accessibilityState}
       style={[styles.strip, { left, width, backgroundColor: tokens.tabBar }, focus.style]}
     >
-      <ScrollView horizontal style={styles.stripScroll} contentContainerStyle={styles.stripRow}>
+      <ScrollView horizontal ref={strip} style={styles.stripScroll} contentContainerStyle={styles.stripRow}>
         {tabs.map((tab) => {
           const dirty = isDirty(tab.uri);
           return (

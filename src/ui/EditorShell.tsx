@@ -233,6 +233,7 @@ export function EditorShell() {
   const second = useEditorTabs((s) => s.second);
   const moved = useEditorTabs((s) => s.moved);
   const groupActive = useEditorTabs((s) => s.active);
+  const tabsOpened = useEditorTabs((s) => s.opened);
   const splitFraction = useEditorTabs((s) => s.fraction);
   // Split editor: selectedUri, dirty and the published editor follow the focused group.
   const [focusedGroup, setFocusedGroup] = useState<GroupId>(0);
@@ -1614,6 +1615,7 @@ export function EditorShell() {
           tokens={tokens}
           monacoRef={monaco}
           tabs={group0Tabs}
+          opened={tabsOpened}
           splitUi={
             landscape
               ? {

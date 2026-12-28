@@ -44,6 +44,8 @@ type SplitState = {
   moved: Record<string, true>;
   /** The tab each group shows. */
   active: [string | null, string | null];
+  /** Counts the opens in each group: opening the shown tab again must bring it back into sight. */
+  opened: [number, number];
   /** Group 0's share of the width left after the gap between the groups. */
   fraction: number;
   /** The page group whose buffer stays when the split ends: 1 after group 0 closed or emptied. */
@@ -51,7 +53,7 @@ type SplitState = {
   folded: FoldedSplit | null;
 };
 
-const NO_SPLIT: SplitState = {second: [], moved: {}, active: [null, null], fraction: 0.5, keep: 0, folded: null};
+const NO_SPLIT: SplitState = {second: [], moved: {}, active: [null, null], opened: [0, 0], fraction: 0.5, keep: 0, folded: null};
 
 /** Uris of a group in strip order. */
 export function groupUris(s: Pick<EditorTabsState, 'tabs' | 'second' | 'moved'>, group: GroupId): string[] {
@@ -202,7 +204,8 @@ export const useEditorTabs = create<EditorTabsState>((set, get) => ({
       // Opened in group 0 while only group 1 had it: it shows in both.
       const moved = group === 0 && s.moved[tab.uri] ? without(s.moved, tab.uri) : s.moved;
       const active: [string | null, string | null] = s.active[group] === tab.uri ? s.active : group === 0 ? [tab.uri, s.active[1]] : [s.active[0], tab.uri];
-      return tabs === s.tabs && second === s.second && moved === s.moved && active === s.active ? s : {tabs, second, moved, active};
+      const opened: [number, number] = group === 0 ? [s.opened[0] + 1, s.opened[1]] : [s.opened[0], s.opened[1] + 1];
+      return {tabs, second, moved, active, opened};
     }),
   close: uri =>
     set(s => {

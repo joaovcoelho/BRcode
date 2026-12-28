@@ -40,11 +40,14 @@ import { middleEllipsis, tabLabels } from './tabLabels';
 import { tabKind, tabMenuItems } from './tabMenu';
 import { ToastStack } from './ToastStack';
 import { useChrome, type Chrome } from './useChrome';
+import { useTabInSight } from './useTabInSight';
 
 type Props = {
   tokens: ChromeTokens;
   monacoRef: RefObject<MonacoHandle | null>;
   tabs: Tab[];
+  /** Opens counted per group, see useEditorTabs. */
+  opened?: [number, number];
   /** The comparison on screen, from source control or from an extension. */
   diffName: string | null;
   /** Comparisons extensions opened; each keeps its tab until it is answered or closed. */
@@ -100,6 +103,7 @@ export function EditorArea({
   tokens,
   monacoRef,
   tabs,
+  opened,
   diffName,
   extDiffs,
   webviewPanels,
@@ -162,6 +166,10 @@ export function EditorArea({
   const geo = split && splitUi ? splitGeometry(splitUi.fraction, areaWidth) : null;
   const activeUri0 = split && splitUi ? splitUi.active[0] : selectedUri;
   const focus0 = split && splitUi ? stripFocus(tokens, splitUi.focused === 0) : null;
+  const shownTab =
+    shownExtDiff?.id ??
+    (diffName ? 'diff' : activeViewId ? `view:${activeViewId}` : extPanelHandle ? `panel:${extPanelHandle}` : activeUri0);
+  const strip = useTabInSight(shownTab, opened?.[0], (key) => tabRefs.current[key]);
   const closeOnly = (onClose: () => void): MenuItem[] => tabMenuItems('other').map((label) => ({ label, onPress: onClose }));
   const fileItems = (tab: Tab, group: GroupId = 0): MenuItem[] => {
     const actions: Record<string, () => void> = {
@@ -193,6 +201,7 @@ export function EditorArea({
       {!agents && (tabs.length || diffName || extDiffs?.list.length || webviewPanels.length || openViews.length) ? (
         <ScrollView
           horizontal
+          ref={strip}
           testID="tab-strip-0"
           accessibilityState={focus0?.accessibilityState}
           style={[
@@ -313,6 +322,7 @@ export function EditorArea({
             tabs={splitUi.tabs1}
             labels={tabLabels(splitUi.tabs1)}
             activeUri={splitUi.active[1]}
+            opened={opened?.[1]}
             focused={splitUi.focused === 1}
             pinned={pinned}
             isDirty={isDirty}
