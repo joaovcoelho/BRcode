@@ -52,13 +52,13 @@ function rowIcons(tree: ReactTestRenderer.ReactTestRenderer, label: string): str
   return row.findAllByType(Icon).map(i => i.props.name);
 }
 
-test('directory row renders a chevron and a folder icon, file row a file icon', () => {
+test('US1-AC7: a folder row has its arrow and no folder icon, a file row its file icon', () => {
   const props = {childrenByUri: {}, onOpenFile: jest.fn(), onOpenDir: jest.fn()};
   const shut = render(<FileTree entries={[DIR, FILE]} expanded={{}} {...props} />);
-  expect(rowIcons(shut, 'src')).toEqual(['chevron-right', 'folder']);
+  expect(rowIcons(shut, 'src')).toEqual(['chevron-right']);
   expect(rowIcons(shut, 'readme.md')).toEqual(['file']);
   const open = render(<FileTree entries={[DIR]} expanded={{[DIR.uri]: true}} {...props} />);
-  expect(rowIcons(open, 'src')).toEqual(['chevron-down', 'folder-opened']);
+  expect(rowIcons(open, 'src')).toEqual(['chevron-down']);
 });
 
 test('the new-folder header action asks for a folder, and the folder prompt calls mkdir, not create', async () => {
@@ -146,6 +146,45 @@ describe('tree lines and the current row', () => {
     const t = tree(at('src/ui/FileTree.tsx').uri);
     expect(hosts(t.root, 'indent-guide')).toHaveLength(0);
     expect(['src', 'ui', 'shell', 'DropTray.tsx'].map(n => flat(row(t, n)).paddingLeft)).toEqual([12, 20, 28, 36]);
+  });
+
+  /** Where a row starts: its first drawn thing after the lines, at the row's left padding. */
+  const start = (t: ReactTestRenderer.ReactTestRenderer, name: string) => {
+    const first = t.root.findByProps({accessibilityLabel: name}).findAllByType(Icon)[0].props.name;
+    return [flat(row(t, name)).paddingLeft, first];
+  };
+
+  test("US1-AC6: a file inside a folder starts one level in, a file after it in the column of the folder's arrow", () => {
+    const FOLDER = at('Folder content', 'directory');
+    const INSIDE = at('Folder content/Another-file.js');
+    const t = render(
+      <FileTree entries={[FOLDER, at('test-python.py')]} expanded={{[FOLDER.uri]: true}} childrenByUri={{[FOLDER.uri]: [INSIDE]}} onOpenFile={jest.fn()} onOpenDir={jest.fn()} />,
+    );
+    expect(start(t, 'Folder content')).toEqual([12, 'chevron-down']);
+    expect(start(t, 'test-python.py')).toEqual([12, 'file']);
+    expect(start(t, 'Another-file.js')).toEqual([20, 'file']);
+    expect([lines(t, 'test-python.py').length, lines(t, 'Another-file.js').length]).toEqual([0, 1]);
+  });
+
+  test('US1-AC7: a folder says whether it is open', () => {
+    const t = tree(null, {[SRC.uri]: true});
+    expect(['src', 'ui'].map(n => row(t, n).props.accessibilityState.expanded)).toEqual([true, false]);
+  });
+
+  test('US1-AC8: an empty open folder has an arrow down, no rows and no line on the file after it', () => {
+    const t = render(<FileTree entries={[ASSETS, README]} expanded={{[ASSETS.uri]: true}} childrenByUri={{[ASSETS.uri]: []}} onOpenFile={jest.fn()} onOpenDir={jest.fn()} />);
+    expect(start(t, 'assets')).toEqual([12, 'chevron-down']);
+    expect(start(t, 'README.md')).toEqual([12, 'file']);
+    expect(hosts(t.root, 'indent-guide')).toHaveLength(0);
+  });
+
+  test('US1-AC9: a closed folder and the file next to it start in the same column with the same line', () => {
+    const t = render(
+      <FileTree entries={[UI]} expanded={{[UI.uri]: true}} childrenByUri={childrenByUri} onOpenFile={jest.fn()} onOpenDir={jest.fn()} />,
+    );
+    expect(start(t, 'shell')).toEqual([20, 'chevron-right']);
+    expect(start(t, 'FileTree.tsx')).toEqual([20, 'file']);
+    expect([lines(t, 'shell').length, lines(t, 'FileTree.tsx').length]).toEqual([1, 1]);
   });
 
   test('US2-AC1: the open file has the background and the line of its folder is the bright one', () => {
