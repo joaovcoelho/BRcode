@@ -61,7 +61,10 @@ function hold(h: Harness, dragged: FileEntryDTO) {
   ReactTestRenderer.act(() => h.api().hold(row.entry, row.parentUri, at(10, row.y + 15)));
 }
 
+let last: GestureResponderEvent;
+
 function dragTo(h: Harness, pageX: number, pageY: number) {
+  last = at(pageX, pageY);
   ReactTestRenderer.act(() => {
     expect(h.api().responder.onMoveShouldSetResponderCapture!(at(pageX, pageY))).toBe(true);
     h.api().responder.onResponderGrant!(at(pageX, pageY));
@@ -69,7 +72,8 @@ function dragTo(h: Harness, pageX: number, pageY: number) {
   ReactTestRenderer.act(() => h.api().responder.onResponderMove!(at(pageX, pageY)));
 }
 
-const release = (h: Harness) => ReactTestRenderer.act(() => h.api().responder.onResponderRelease!(at(0, 0)));
+/** Lifts the finger where the drag last was. */
+const release = (h: Harness) => ReactTestRenderer.act(() => h.api().responder.onResponderRelease!(last));
 
 test('release over another folder moves the file there once', () => {
   const h = mount();
