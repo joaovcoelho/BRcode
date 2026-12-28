@@ -458,10 +458,13 @@ export function useWorkbenchCommands(ctx: Context) {
       setActiveActivity('webviews');
       setSidebarOpen(true);
     });
-    bindCommand(SHOW_PALETTE_COMMAND_ID, async () => {
-      setPaletteQuery('');
-      setPaletteOpen(true);
-    });
+    // VS Code's id too: the editor's hold menu, Ctrl+Shift+P and the user's own shortcuts use it.
+    for (const id of [SHOW_PALETTE_COMMAND_ID, 'workbench.action.showCommands']) {
+      bindCommand(id, async () => {
+        setPaletteQuery('');
+        setPaletteOpen(true);
+      });
+    }
     contributeToggleCommand();
     contributeCustomizeCommand(async () => dispatchRef.current(CUSTOMIZE_KEYS_COMMAND_ID));
     return () => {
