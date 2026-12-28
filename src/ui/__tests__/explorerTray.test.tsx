@@ -41,6 +41,10 @@ function render(explorerMenu: (entry: FileEntryDTO, parentUri: string) => {label
     tree = ReactTestRenderer.create(
       <SafeAreaProvider initialMetrics={METRICS}>
         <SidebarPane
+      onCloseView={() => {}}
+      webviewPanels={[]}
+      extPanelHandle={null}
+      onSelectPanel={() => {}}
           tokens={chromeTokens()}
           landscape={false}
           sidebarOpen

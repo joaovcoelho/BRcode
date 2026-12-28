@@ -23,6 +23,10 @@ export type ExtWebviewDTO = {
   title: string;
   html: string;
   options?: unknown;
+  /** The extension asked for its page to stay alive while hidden. */
+  retain?: boolean;
+  /** Grows each time the extension asks for the panel to be shown. */
+  reveals?: number;
 };
 
 const trimmed = (path: string) => path.replace(/\/+$/, '');
@@ -123,6 +127,7 @@ export function handleWebviewEvent(event: {type: string; [key: string]: unknown}
         title: typeof event.title === 'string' ? event.title : viewType,
         html: '',
         options: event.options,
+        retain: (event.panelOptions as {retainContextWhenHidden?: boolean} | undefined)?.retainContextWhenHidden === true,
       });
       notify();
       break;
@@ -132,7 +137,15 @@ export function handleWebviewEvent(event: {type: string; [key: string]: unknown}
       queued.delete(handle);
       notify();
       break;
-    // ponytail: reveal, show and description events are ignored until the UI has focus and subtitle slots.
+    case 'webviewPanelReveal': {
+      const row = webviews.get(handle);
+      if (row && (event.showOptions as {preserveFocus?: boolean} | undefined)?.preserveFocus !== true) {
+        row.reveals = (row.reveals ?? 0) + 1;
+        notify();
+      }
+      break;
+    }
+    // ponytail: show and description events are ignored until the UI has focus and subtitle slots.
     default:
       break;
   }
@@ -193,6 +206,18 @@ export function postToExtWebview(handle: string, message: unknown): Promise<unkn
     userActed(extensionId);
   }
   return invokeMainThread('postMessageToWebview', {handle, message});
+}
+
+/** Tells the extensions which of their panels is on screen, as VS Code does on every tab switch. */
+export function reportPanelStates(shown: string | null): void {
+  const states = Object.fromEntries(listWebviewPanels().map(p => [p.handle, {active: p.handle === shown, visible: p.handle === shown}]));
+  if (Object.keys(states).length) {
+    invokeMainThread('webviewPanelViewStates', {states}).catch(() => {});
+  }
+}
+
+export function reportViewVisible(handle: string, visible: boolean): void {
+  invokeMainThread('webviewViewVisibility', {handle, visible}).catch(() => {});
 }
 
 /** The user closed a panel tab: tell the extension, then drop it here even if the host is gone. */

@@ -136,6 +136,9 @@ export function EditorArea({
   onOpenConflict,
 }: Props) {
   const menu = useActionTray();
+  const retained = webviewPanels.filter((p) => p.retain);
+  const shownPanel = activeViewId ? null : extPanelHandle;
+  const covered = !!activeViewId || retained.some((p) => p.handle === shownPanel);
   const { z, zb, tap } = useChrome();
   const shared = useShared();
   const styles = useMemo(() => makeStyles(tokens, z, zb, tap), [tokens, z, zb, tap]);
@@ -315,16 +318,28 @@ export function EditorArea({
             pointerEvents={v.viewType === activeViewId ? 'auto' : 'none'}
             importantForAccessibility={v.viewType === activeViewId ? 'auto' : 'no-hide-descendants'}
           >
-            <OpenViewContent view={v} onClose={() => onCloseView(v.viewType)} />
+            <OpenViewContent view={v} visible={v.viewType === activeViewId} onClose={() => onCloseView(v.viewType)} />
+          </View>
+        ))}
+        {/* The same for a panel whose extension asked to keep it alive; other panels load when shown. */}
+        {retained.map((p) => (
+          <View
+            key={p.handle}
+            testID={`panel-layer-${p.handle}`}
+            style={p.handle === shownPanel ? styles.viewShown : styles.viewHidden}
+            pointerEvents={p.handle === shownPanel ? 'auto' : 'none'}
+            importantForAccessibility={p.handle === shownPanel ? 'auto' : 'no-hide-descendants'}
+          >
+            <ExtHostWebView handle={p.handle} />
           </View>
         ))}
         <View
           testID="editor-main"
-          style={activeViewId ? styles.viewHidden : styles.viewShown}
-          pointerEvents={activeViewId ? 'none' : 'auto'}
-          importantForAccessibility={activeViewId ? 'no-hide-descendants' : 'auto'}
+          style={covered ? styles.viewHidden : styles.viewShown}
+          pointerEvents={covered ? 'none' : 'auto'}
+          importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}
         >
-          {extPanelHandle ? (
+          {extPanelHandle && !retained.some((p) => p.handle === extPanelHandle) ? (
             <ExtHostWebView handle={extPanelHandle} />
           ) : activeWebview ? (
             <ExtWebView dto={activeWebview} />

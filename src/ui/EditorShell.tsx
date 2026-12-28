@@ -105,6 +105,7 @@ import {
 import { PanelArea, PanelHandle, stepPanelHeight } from './shell/PanelArea';
 import { SidebarPane } from './shell/SidebarPane';
 import { agentWaiting, useAgentExtensionIds } from './AgentPane';
+import { useSessionLifecycle } from './shell/useSessionLifecycle';
 import { usePanels } from '../services/panels';
 import { useOpenViews } from './shell/useOpenViews';
 import { StatusBar } from './shell/StatusBar';
@@ -299,6 +300,7 @@ export function EditorShell() {
       selectOpenView(null);
     }
   }, [extPanelHandle, selectOpenView]);
+  useSessionLifecycle(webviewPanels, openViews.activeId ? null : extPanelHandle, openViews.views.length, setStatus);
   // The tab Monaco shows; the extension host sees no editor for the welcome page, a webview or a diff.
   const activeTextUri = selectedUri && !activeWebview && !extPanelHandle && !openViews.activeId && !diffName ? selectedUri : null;
   const activeTextRef = useRef(activeTextUri);
@@ -1343,6 +1345,13 @@ export function EditorShell() {
       onSelectView={(viewType) => {
         setExtPanelHandle(null);
         selectOpenView(viewType);
+        setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
+      }}
+      onCloseView={openViews.close}
+      webviewPanels={webviewPanels}
+      extPanelHandle={extPanelHandle}
+      onSelectPanel={(handle) => {
+        setExtPanelHandle(handle);
         setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
       }}
       onShowExtensions={() => setActiveActivity('extensions')}

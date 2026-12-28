@@ -15,10 +15,11 @@ import {
   listCommands as listCoreCommands,
   setContext as setCoreContext,
   setSaveBridge,
+  subscribeContext,
 } from '../core/commands';
 
 export type {CommandDTO, Json};
-export {SAVE_FILE_COMMAND_ID, bindCommand, contributeCommand, setSaveBridge};
+export {SAVE_FILE_COMMAND_ID, bindCommand, contributeCommand, setSaveBridge, subscribeContext};
 
 const LANGUAGE_COMMANDS: Array<CommandDTO> = [
   {id: 'editor.action.showHover', title: 'Show Hover'},

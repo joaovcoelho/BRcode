@@ -130,6 +130,20 @@ test('disposeWebviewPanel tells the extension host', async () => {
   expect(disposed).toEqual(['p1']);
 });
 
+test('view states and visibility reach the extension host in the vendor shape', async () => {
+  const {webviewRequest} = require('../webviews') as {webviewRequest: (rpc: never, name: string, args: object) => Promise<null>};
+  const calls: unknown[] = [];
+  const rpc = {
+    getProxy: () => ({
+      $onDidChangeWebviewPanelViewStates: (s: unknown) => calls.push(s),
+      $onDidChangeWebviewViewVisibility: (...a: unknown[]) => calls.push(a),
+    }),
+  };
+  await webviewRequest(rpc as never, 'webviewPanelViewStates', {states: {p1: {active: true, visible: true}}});
+  await webviewRequest(rpc as never, 'webviewViewVisibility', {handle: 'v1', visible: false});
+  expect(calls).toEqual([{p1: {active: true, visible: true, position: 0}}, ['v1', false]]);
+});
+
 test('panel calls emit events and an unknown webview sub-call logs once and returns undefined', () => {
   // require, not import: tsc excludes src/sidecar/*.ts, which pull in vendor sources.
   type Handlers = Record<string, (...args: any[]) => unknown>;

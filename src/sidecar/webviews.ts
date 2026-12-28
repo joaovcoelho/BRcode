@@ -21,6 +21,8 @@
 //   resolveWebviewView    {viewType, handle, title?, state?}  Hermes picks the handle for a view
 //   postMessageToWebview  {handle, message}                   message is any JSON value
 //   disposeWebviewPanel   {handle}                            the user closed the panel tab
+//   webviewPanelViewStates {states}                          handle -> {active, visible} of every open panel
+//   webviewViewVisibility {handle, visible}                   a view tab was shown or hidden
 
 import {CancellationToken} from '../../vendor/vscode/src/vs/base/common/cancellation.js';
 import {ExtHostContext} from '../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol.js';
@@ -83,21 +85,32 @@ export function webviewHandlers(emit: (msg: Json) => void): MainThreadHandlers {
   };
 }
 
-const REQUESTS = new Set(['resolveWebviewView', 'postMessageToWebview', 'disposeWebviewPanel']);
+const REQUESTS = new Set(['resolveWebviewView', 'postMessageToWebview', 'disposeWebviewPanel', 'webviewPanelViewStates', 'webviewViewVisibility']);
 
 export function isWebviewRequest(name: string): boolean {
   return REQUESTS.has(name);
 }
 
-type Request = {viewType?: unknown; handle?: unknown; title?: unknown; state?: unknown; message?: unknown};
+type Request = {viewType?: unknown; handle?: unknown; title?: unknown; state?: unknown; message?: unknown; visible?: unknown; states?: unknown};
 
 /** Answers a Hermes webview call; throws on bad args, so the caller reports an rpcError. */
 export async function webviewRequest(rpc: RPCProtocol, name: string, args: Request): Promise<null> {
+  if (name === 'webviewPanelViewStates') {
+    const states = Object.entries((args?.states ?? {}) as Record<string, {active: boolean; visible: boolean}>);
+    rpc
+      .getProxy(ExtHostContext.ExtHostWebviewPanels)
+      .$onDidChangeWebviewPanelViewStates(Object.fromEntries(states.map(([handle, s]) => [handle, {active: !!s.active, visible: !!s.visible, position: 0}])));
+    return null;
+  }
   if (typeof args?.handle !== 'string') {
     throw new Error(`${name}: handle missing`);
   }
   if (name === 'disposeWebviewPanel') {
     await rpc.getProxy(ExtHostContext.ExtHostWebviewPanels).$onDidDisposeWebviewPanel(args.handle);
+    return null;
+  }
+  if (name === 'webviewViewVisibility') {
+    rpc.getProxy(ExtHostContext.ExtHostWebviewViews).$onDidChangeWebviewViewVisibility(args.handle, args.visible === true);
     return null;
   }
   if (name === 'postMessageToWebview') {

@@ -7,7 +7,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Image, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {Pressable} from './Pressable';
-import {disposeWebviewView, getExtWebview, resolveWebviewView, subscribeExtWebviews} from '../host/extWebviews';
+import {disposeWebviewView, getExtWebview, resolveWebviewView, subscribeExtWebviews, reportViewVisible} from '../host/extWebviews';
 import {subscribeTreeViews} from '../host/extTreeViews';
 import {
   describeExtHostStatus,
@@ -50,7 +50,7 @@ export function RestartExtHostAction() {
   );
 }
 
-export type ViewRow = {viewType: string; extensionId: string; title: string; tree?: boolean; location?: string};
+export type ViewRow = {viewType: string; extensionId: string; title: string; tree?: boolean; location?: string; when?: string};
 
 /** Only manifest-contributed views, like VS Code; a runtime-only provider has no place in the list. */
 function readRows(): ViewRow[] {
@@ -60,6 +60,7 @@ function readRows(): ViewRow[] {
     title: v.name,
     tree: v.type !== 'webview',
     location: v.location,
+    ...(v.when ? {when: v.when} : {}),
   }));
 }
 
@@ -78,7 +79,7 @@ export function ExtensionIcon({uri, size}: {uri?: string; size: number}) {
 }
 
 /** The body of a view tab: resolves the webview on mount and disposes it on unmount; a lost handle closes the tab. */
-export function OpenViewContent({view, onClose}: {view: ViewRow; onClose: () => void}) {
+export function OpenViewContent({view, visible = true, onClose}: {view: ViewRow; visible?: boolean; onClose: () => void}) {
   const styles = useStyles(makeStyles);
   const [handle, setHandle] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -110,6 +111,12 @@ export function OpenViewContent({view, onClose}: {view: ViewRow; onClose: () => 
       }
     };
   }, [view.viewType, view.tree]);
+
+  useEffect(() => {
+    if (handle) {
+      reportViewVisible(handle, visible);
+    }
+  }, [handle, visible]);
 
   // A restarted host drops every webview: close the tab whose handle is gone.
   useEffect(
