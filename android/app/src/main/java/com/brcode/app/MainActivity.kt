@@ -7,6 +7,7 @@ package com.brcode.app
 
 import android.content.res.Configuration
 import android.graphics.Rect
+import android.os.Bundle
 import android.view.WindowInsets
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
@@ -27,6 +28,12 @@ class MainActivity : ReactActivity() {
    */
   override fun createReactActivityDelegate(): ReactActivityDelegate =
       DefaultReactActivityDelegate(this, mainComponentName, fabricEnabled)
+
+  /** The theme's colour from the last run: the style only knows the default theme. */
+  override fun onCreate(savedInstanceState: Bundle?) {
+    StartColor.apply(this)
+    super.onCreate(savedInstanceState)
+  }
 
   /** Keeps system Back from taking the left-edge swipe that opens the drawer (EdgeSwipe.tsx). */
   override fun onWindowFocusChanged(hasFocus: Boolean) {

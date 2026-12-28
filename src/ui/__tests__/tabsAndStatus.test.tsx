@@ -7,7 +7,7 @@
 import {ScrollView, StyleSheet, Text} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import ReactTestRenderer from 'react-test-renderer';
-import {chromeTokens, LIGHT_TOKENS} from '../../host/themes';
+import {chromeTokens} from '../../host/themes';
 import {ACTIVITY_BAR_SIZE, STATUS_BAR_HEIGHT, TAB_BAR_HEIGHT, TITLE_BAR_HEIGHT} from '../layout';
 import {ActivityBar} from '../ActivityBar';
 import {TitleBar} from '../shell/TitleBar';
@@ -16,6 +16,8 @@ import {EditorArea} from '../shell/EditorArea';
 import {StatusBar} from '../shell/StatusBar';
 import {StatusItemsDialog} from '../shell/StatusItemsDialog';
 import {refreshChrome} from '../shell/useChrome';
+
+const LIGHT_TOKENS = chromeTokens('Light 2026');
 
 let mockConfig: Record<string, unknown> = {};
 let mockWorkspaceConfig: Record<string, unknown> = {};
@@ -415,7 +417,7 @@ describe('status bar', () => {
     act(() =>
       useStatusEntries.setState({
         entries: {
-          'ext.low': {id: 'ext.low', name: 'Low', text: 'Low', alignLeft: true, color: '#007acc'},
+          'ext.low': {id: 'ext.low', name: 'Low', text: 'Low', alignLeft: true, color: '#202122'},
           'ext.high': {id: 'ext.high', name: 'High', text: 'High', alignLeft: true, color: '#ffff00'},
         },
       }),

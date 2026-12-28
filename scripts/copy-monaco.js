@@ -97,26 +97,30 @@ const html = `<!doctype html>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"/>
 <style>
-:root{--bg:#1e1e1e}
-html,body,#eds,#ed,#ed1,#diff{height:100%;margin:0;background:var(--bg);overflow:hidden}
+html,body,#eds,#ed,#ed1,#diff{height:100%;margin:0;background:var(--vscode-editor-background);overflow:hidden}
 #eds{display:flex}
 #ed,#ed1{flex:1 1 0;min-width:0}
 #ed1,#gap{display:none}
-#gap{flex:0 0 44px;background:var(--bg)}
+#gap{flex:0 0 44px;background:var(--vscode-editor-background)}
 #ed,#ed1{position:relative}
 .brcode-handle{position:absolute;z-index:10;width:44px;height:44px;touch-action:none;display:none}
-.brcode-handle::after{content:'';position:absolute;top:0;width:24px;height:24px;background:#007fd4;border-radius:50%}
+.brcode-handle::after{content:'';position:absolute;top:0;width:24px;height:24px;background:var(--vscode-button-background);border-radius:50%}
 .brcode-handle.start::after{right:10px;border-top-right-radius:0}
 .brcode-handle.end::after{left:10px;border-top-left-radius:0}
-.brcode-breakpoint{background:#e51400;border-radius:50%;width:10px!important;height:10px!important;margin-left:6px;margin-top:6px}
+.brcode-breakpoint{background:var(--vscode-debugIcon-breakpointForeground);border-radius:50%;width:10px!important;height:10px!important;margin-left:6px;margin-top:6px}
 </style>
 </head>
 <body>
 <div id="eds"><div id="ed"></div><div id="gap"></div><div id="ed1"></div></div>
 <div id="diff" style="display:none"></div>
 <script>
-// The host sets window.brcodeTheme ('vs' or 'vs-dark') before the page loads; the dark default CSS must not show first.
-document.documentElement.style.setProperty('--bg', window.brcodeTheme === 'vs' ? '#ffffff' : '#1e1e1e');
+// The host sets window.brcodeTheme ({base, colors}) before the page loads, so no other colour shows first.
+function setThemeVariables(colors) {
+  Object.keys(colors).forEach(function (id) {
+    document.documentElement.style.setProperty('--vscode-' + id.split('.').join('-'), colors[id]);
+  });
+}
+setThemeVariables(window.brcodeTheme.colors);
 self.MonacoEnvironment = {
   getWorkerUrl: function () {
     return URL.createObjectURL(new Blob([
@@ -130,7 +134,13 @@ self.MonacoEnvironment = {
 <script>
 require.config({ paths: { vs: 'file:///android_asset/monaco/vs' } });
 require(['vs/editor/editor.main'], function () {
-  var editorTheme = window.brcodeTheme === 'vs' ? 'vs' : 'vs-dark';
+  var theme = window.brcodeTheme;
+  // VS Code's colours over Monaco's own syntax colours. One name for every theme: Monaco redraws when it is defined again.
+  function defineTheme() {
+    monaco.editor.defineTheme('brcode', { base: theme.base, inherit: true, rules: [], colors: theme.colors });
+  }
+  defineTheme();
+  var editorTheme = 'brcode';
   var EDITOR_OPTIONS = {
     theme: editorTheme,
     automaticLayout: true,
@@ -859,23 +869,11 @@ require(['vs/editor/editor.main'], function () {
   var decorationSheet = document.createElement('style');
   document.head.appendChild(decorationSheet);
   var decorationClasses = {};
-  // shortcut: a few fixed dark-theme colors stand in for ThemeColor ids and other ids are skipped; upgrade with a theme service.
-  var themeColors = {
-    'editorError.foreground': '#f14c4c',
-    'editorWarning.foreground': '#cca700',
-    'editorInfo.foreground': '#3794ff',
-    'editorHint.foreground': '#eeeeee',
-    'editorCodeLens.foreground': '#999999',
-    'editorLineNumber.foreground': '#858585',
-    'editor.findMatchHighlightBackground': 'rgba(234,92,0,0.33)',
-    'editor.wordHighlightBackground': 'rgba(87,87,87,0.72)',
-    'editor.selectionHighlightBackground': 'rgba(173,214,255,0.15)'
-  };
   var BOX_STYLE = [['backgroundColor', 'background-color'], ['border', 'border'], ['borderColor', 'border-color'], ['borderRadius', 'border-radius'], ['borderStyle', 'border-style'], ['borderWidth', 'border-width'], ['outline', 'outline'], ['outlineColor', 'outline-color'], ['outlineStyle', 'outline-style'], ['outlineWidth', 'outline-width']];
   var TEXT_STYLE = [['color', 'color'], ['fontStyle', 'font-style'], ['fontWeight', 'font-weight'], ['textDecoration', 'text-decoration'], ['opacity', 'opacity'], ['letterSpacing', 'letter-spacing'], ['cursor', 'cursor']];
   var CONTENT_STYLE = BOX_STYLE.concat(TEXT_STYLE, [['margin', 'margin'], ['padding', 'padding']]);
   function cssValue(v) {
-    if (v && typeof v === 'object') { v = themeColors[v.id]; }
+    if (v && typeof v === 'object') { v = Object.prototype.hasOwnProperty.call(theme.colors, v.id) ? 'var(--vscode-' + v.id.split('.').join('-') + ')' : null; }
     if (typeof v !== 'string' || v.length > 200 || /[;{}<>"'@*]/.test(v) || v.indexOf(String.fromCharCode(92)) !== -1) { return null; }
     var lower = v.toLowerCase();
     return lower.indexOf('url') !== -1 || lower.indexOf('expression') !== -1 || lower.indexOf('import') !== -1 ? null : v;
@@ -894,8 +892,11 @@ require(['vs/editor/editor.main'], function () {
     }
     return decorationClasses[css];
   }
+  function ofKind(o) {
+    return /light|^vs$/.test(theme.base) ? o.light : o.dark;
+  }
   function sideOf(o, side) {
-    return Object.assign({}, o[side], o.dark && o.dark[side]);
+    return Object.assign({}, o[side], ofKind(o) && ofKind(o)[side]);
   }
   // shortcut: before and after text is Monaco injected text at the range start or end, not a CSS pseudo-element; gutter icons, the overview ruler and hover messages are not drawn.
   function injectedText(c) {
@@ -907,7 +908,7 @@ require(['vs/editor/editor.main'], function () {
     var all = [];
     items.forEach(function (item) {
       if (!item || !item.options || !Array.isArray(item.ranges)) { return; }
-      var o = Object.assign({}, item.options, item.options.dark);
+      var o = Object.assign({}, item.options, ofKind(item.options));
       var box = styleClass(declarations(o, BOX_STYLE));
       var text = styleClass(declarations(o, TEXT_STYLE));
       item.ranges.forEach(function (entry) {
@@ -1170,11 +1171,11 @@ require(['vs/editor/editor.main'], function () {
       if (msg.reveal) { editor.revealRangeInCenterIfOutsideViewport(target); }
     } else if (msg.type === 'decorations' && Array.isArray(msg.items)) {
       updateExtensionDecorations(g, msg.items);
-    } else if (msg.type === 'theme' && (msg.theme === 'vs' || msg.theme === 'vs-dark')) {
-      // The standalone setTheme is global: the diff editor follows too, and later diff editors reuse editorTheme.
-      editorTheme = msg.theme;
-      monaco.editor.setTheme(editorTheme);
-      document.documentElement.style.setProperty('--bg', editorTheme === 'vs' ? '#ffffff' : '#1e1e1e');
+    } else if (msg.type === 'theme' && msg.theme && msg.theme.colors) {
+      // A Monaco theme is global: every editor on the page follows.
+      theme = msg.theme;
+      defineTheme();
+      setThemeVariables(theme.colors);
     } else if (msg.type === 'breakpoints' && Array.isArray(msg.lines)) {
       updateBreakpointDecorations(g, msg.lines.filter(function (line) { return typeof line === 'number'; }));
     }

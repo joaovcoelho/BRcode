@@ -15,7 +15,7 @@ import {
 } from 'react-native';
 import BRTerminalView, {Commands} from '../../specs/BRTerminalViewNativeComponent';
 import {getConfiguration} from '../host/configuration';
-import {isLightTheme} from '../host/themes';
+import {terminalPalette} from '../host/themes';
 import {clearFocus, getKeyboardState, hide, setFocus, show, showTapHint, type Stroke} from './keyboard/controller';
 import {sendNativeKey} from './keyboard/deliver';
 import type {OpenOn} from './monaco/protocol';
@@ -99,7 +99,7 @@ export function TerminalView({
         altArmed={!!altArmed}
         shiftArmed={!!shiftArmed}
         lockedMods={lockedMods ?? 0}
-        light={isLightTheme(themeId)}
+        palette={terminalPalette(themeId).join(',')}
         openOn={openOn}
         onCtrlUsed={onCtrlUsed}
         onOpenKeyboard={() => {

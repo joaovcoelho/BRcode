@@ -29,7 +29,7 @@ jest.mock('../specs/NativeBRCoreProc', () => ({
 }));
 jest.mock('../specs/NativeBRCoreApp', () => ({
   __esModule: true,
-  default: {clipboard: jest.fn(), share: jest.fn(), openExternal: jest.fn(), appDirs: () => ({}), setLightNavigationBar: jest.fn()},
+  default: {clipboard: jest.fn(), share: jest.fn(), openExternal: jest.fn(), appDirs: () => ({}), setLightNavigationBar: jest.fn(), setStartColor: jest.fn()},
 }));
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
 jest.mock('react-native-webview', () => ({
@@ -73,7 +73,7 @@ test('status and navigation bar icons follow the theme: light icons on dark, dar
   autoDetect.mockRestore();
 });
 
-test('the default theme is Dark Modern whatever the OS scheme', async () => {
+test('the default theme is Dark 2026 whatever the OS scheme', async () => {
   const scheme = jest.spyOn(Appearance, 'getColorScheme').mockReturnValue('light');
   refreshChrome();
   let tree!: ReactTestRenderer.ReactTestRenderer;

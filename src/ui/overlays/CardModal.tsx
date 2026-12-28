@@ -7,7 +7,7 @@
 import type {ReactNode} from 'react';
 import {ScrollView, StyleSheet, Text} from 'react-native';
 import {Pressable} from '../Pressable';
-import {DARK_TOKENS} from '../../host/themes';
+import {chromeTokens} from '../../host/themes';
 import {useThemeTokens} from '../shell/useChrome';
 import {SafeModal} from './SafeModal';
 
@@ -25,7 +25,7 @@ export function CardModal(props: {
   children: ReactNode;
 }) {
   const current = useThemeTokens();
-  const tokens = props.themed ? current : DARK_TOKENS;
+  const tokens = props.themed ? current : chromeTokens();
   return (
     <SafeModal visible={props.visible} onRequestClose={props.onClose}>
       <Pressable

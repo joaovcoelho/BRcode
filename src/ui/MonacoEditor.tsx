@@ -4,14 +4,14 @@
  * See LICENSE file in the project root for details.
  */
 
-import React, {forwardRef, useEffect, useImperativeHandle, useRef, useState} from 'react';
+import React, {forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState} from 'react';
 import {Keyboard, StyleSheet, View} from 'react-native';
 import {WebView} from 'react-native-webview';
 import type {WebViewMessageEvent} from 'react-native-webview';
 import {clipboard} from '../host/app';
 import {executeCommand} from '../host/commands';
 import {getDecorations, getProviders, onDecorationsChanged, onProvidersChanged, requestFeature} from '../host/languageFeatures';
-import {isLightTheme} from '../host/themes';
+import {editorTheme} from '../host/themes';
 import {clearFocus, hide, raise, setFocus, show, showTapHint} from './keyboard/controller';
 import type {Modifier} from './keyboard/keys';
 import {SelectionToolbar, type SelectionMenu} from './editor/SelectionToolbar';
@@ -109,7 +109,8 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
   const {themeId} = useChrome();
   const styles = useStyles(makeStyles);
   const openOn = useOpenOn();
-  const monacoTheme = isLightTheme(themeId) ? 'vs' : 'vs-dark';
+  const theme = useMemo(() => editorTheme(themeId), [themeId]);
+  const themeJs = useMemo(() => JSON.stringify(theme), [theme]);
   /** The page's window y, for the tap hint. */
   const windowTop = useRef(0);
   const web = useRef<{injectJavaScript: (s: string) => void; requestFocus?: () => void} | null>(
@@ -233,9 +234,9 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
   );
 
   useEffect(
-    () => send({type: 'theme', theme: monacoTheme}),
+    () => send({type: 'theme', theme}),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- send only reads refs
-    [monacoTheme],
+    [themeId],
   );
 
   // The page reads the first value before it loads; only changes are sent.
@@ -393,7 +394,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
         keyboardDisplayRequiresUserAction={false}
         textZoom={100}
         // The page reads them for its first frame; messages cover later changes.
-        injectedJavaScriptBeforeContentLoaded={`window.brcodeTheme=${JSON.stringify(monacoTheme)};${openOn === 'singleTap' ? 'window.brcodeOpenOn="singleTap";' : ''}true;`}
+        injectedJavaScriptBeforeContentLoaded={`window.brcodeTheme=${themeJs};${openOn === 'singleTap' ? 'window.brcodeOpenOn="singleTap";' : ''}true;`}
         source={{uri: 'file:///android_asset/monaco/index.html'}}
         onMessage={onMessage}
       />

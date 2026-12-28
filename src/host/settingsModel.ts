@@ -6,7 +6,7 @@
 
 import {getConfiguration, storageGet, storageSet, updateConfiguration, type Json} from './configuration';
 import {invokeMainThread} from './extHost';
-import {COLOR_THEME_IDS} from './themes';
+import {COLOR_THEME_IDS, DEFAULT_COLOR_THEME} from './themes';
 
 /** One setting as the sidecar describes it (src/sidecar/settingsModel.ts): VS Code's schema subset. */
 export type SettingDef = {
@@ -40,7 +40,8 @@ const CACHE_KEY = 'settings.model';
 // The ranges the app keeps (src/ui/shell/useChrome.ts) and the labels of the old page.
 const APP_SCHEMA: {[key: string]: Partial<SettingDef>} = {
   'editor.fontSize': {minimum: 6, maximum: 40},
-  'workbench.colorTheme': {enum: COLOR_THEME_IDS},
+  // shortcut: without the two old Visual Studio themes and high contrast, until high contrast has its outlines.
+  'workbench.colorTheme': {default: DEFAULT_COLOR_THEME, enum: COLOR_THEME_IDS.filter(id => !/Visual Studio|High Contrast/.test(id))},
   'window.zoomLevel': {minimum: -3, maximum: 5},
   'brcode.keyboard.openOn': {title: 'Open keyboard with'},
   'brcode.extraKeys.background': {title: 'Extra keys: Background colour (#rrggbb)'},

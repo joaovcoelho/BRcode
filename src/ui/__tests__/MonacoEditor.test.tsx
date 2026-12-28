@@ -51,6 +51,7 @@ jest.mock('../../host/configuration', () => ({
 import * as controller from '../keyboard/controller';
 import {getKeyboardState, show} from '../keyboard/controller';
 import {MonacoEditor, type MonacoHandle} from '../MonacoEditor';
+import {editorTheme} from '../../host/themes';
 import {refreshChrome} from '../shell/useChrome';
 
 test('a load sent to a freshly mounted editor (after the welcome state) arrives once the page is ready', async () => {
@@ -64,14 +65,14 @@ test('a load sent to a freshly mounted editor (after the welcome state) arrives 
     webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'ready'})}});
   });
   expect(injected).toHaveLength(2);
-  expect(injected[0]).toContain(JSON.stringify(JSON.stringify({type: 'theme', theme: 'vs-dark'})));
+  expect(injected[0]).toContain(JSON.stringify(JSON.stringify({type: 'theme', theme: editorTheme('Dark 2026')})));
   expect(injected[1]).toContain('const a = 1;');
   expect(injected[1]).toContain('content://a.ts');
 });
 
 test('the page gets the resolved theme on mount and whenever it changes', async () => {
   const themeMessages = () => injected.filter(s => s.includes('theme'));
-  mockTheme = 'Default Light Modern';
+  mockTheme = 'Light 2026';
   ReactTestRenderer.act(() => refreshChrome());
   injected.length = 0;
   await ReactTestRenderer.act(() => {
@@ -80,28 +81,28 @@ test('the page gets the resolved theme on mount and whenever it changes', async 
   await ReactTestRenderer.act(() => {
     webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'ready'})}});
   });
-  expect(themeMessages().at(-1)).toContain(JSON.stringify(JSON.stringify({type: 'theme', theme: 'vs'})));
-  mockTheme = 'Default Dark Modern';
+  expect(themeMessages().at(-1)).toContain(JSON.stringify(JSON.stringify({type: 'theme', theme: editorTheme('Light 2026')})));
+  mockTheme = 'Dark 2026';
   await ReactTestRenderer.act(() => refreshChrome());
-  expect(themeMessages().at(-1)).toContain(JSON.stringify(JSON.stringify({type: 'theme', theme: 'vs-dark'})));
+  expect(themeMessages().at(-1)).toContain(JSON.stringify(JSON.stringify({type: 'theme', theme: editorTheme('Dark 2026')})));
   mockTheme = undefined;
   ReactTestRenderer.act(() => refreshChrome());
 });
 
 test('the light theme reaches the page before it loads', async () => {
   const before = () => (webProps as unknown as {injectedJavaScriptBeforeContentLoaded: string}).injectedJavaScriptBeforeContentLoaded;
-  mockTheme = 'Default Light Modern';
+  mockTheme = 'Light 2026';
   ReactTestRenderer.act(() => refreshChrome());
   await ReactTestRenderer.act(() => {
     ReactTestRenderer.create(<MonacoEditor saveArmed={false} />);
   });
-  expect(before()).toBe('window.brcodeTheme="vs";true;');
-  mockTheme = 'Default Dark Modern';
+  expect(before()).toBe(`window.brcodeTheme=${JSON.stringify(editorTheme('Light 2026'))};true;`);
+  mockTheme = 'Dark 2026';
   ReactTestRenderer.act(() => refreshChrome());
   await ReactTestRenderer.act(() => {
     ReactTestRenderer.create(<MonacoEditor saveArmed={false} />);
   });
-  expect(before()).toBe('window.brcodeTheme="vs-dark";true;');
+  expect(before()).toBe(`window.brcodeTheme=${JSON.stringify(editorTheme('Dark 2026'))};true;`);
   mockTheme = undefined;
   ReactTestRenderer.act(() => refreshChrome());
 });

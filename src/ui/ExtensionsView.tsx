@@ -795,9 +795,9 @@ const makeStyles = ({ tokens, z, tap }: Chrome) =>
     banner: { backgroundColor: tokens.card, padding: z(8), marginVertical: z(4) },
     bannerText: { color: tokens.fgSoft, fontSize: z(14) },
     bannerOnAccent: { color: tokens.buttonFg },
-    progress: { backgroundColor: tokens.accent },
+    progress: { backgroundColor: tokens.primaryBg },
     error: { backgroundColor: tokens.errorBg },
-    track: { height: 4, marginTop: z(8), borderRadius: 2, backgroundColor: 'rgba(0,0,0,0.35)' },
+    track: { height: 4, marginTop: z(8), borderRadius: 2, backgroundColor: tokens.scrim },
     fill: { height: 4, borderRadius: 2, backgroundColor: tokens.buttonFg },
     item: {
       paddingVertical: z(8),
@@ -896,10 +896,10 @@ const makeStyles = ({ tokens, z, tap }: Chrome) =>
       minHeight: z(28),
       paddingHorizontal: z(12),
       justifyContent: 'center',
-      backgroundColor: tokens.accent,
+      backgroundColor: tokens.badgeBg,
       borderRadius: z(14),
     },
-    pillText: { color: tokens.buttonFg, fontSize: z(13) },
+    pillText: { color: tokens.badgeFg, fontSize: z(13) },
   });
 
 function thousands(n: number): string {

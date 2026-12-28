@@ -179,6 +179,10 @@ class NativeBRCoreAppModule(reactContext: ReactApplicationContext) :
     }
   }
 
+  override fun setStartColor(color: String) {
+    reactApplicationContext.currentActivity?.let { StartColor.save(it, color) }
+  }
+
   override fun haptic(kind: String) {
     val activity = reactApplicationContext.currentActivity ?: return
     val constant = when (kind) {

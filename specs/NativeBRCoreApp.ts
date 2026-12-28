@@ -41,6 +41,8 @@ export interface Spec extends TurboModule {
   hideKeyboard(): void;
   /** Dark navigation bar icons on a light theme; RN's StatusBar sets only the status bar. */
   setLightNavigationBar(light: boolean): void;
+  /** The window's colour (#rrggbb) before React Native draws, kept for the next start. */
+  setStartColor(color: string): void;
   /** kind: longPress | confirm | reject. The system haptic; follows the phone's touch feedback setting. */
   haptic(kind: string): void;
   deviceCheck(): DeviceCheck;

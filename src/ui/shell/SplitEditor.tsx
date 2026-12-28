@@ -14,6 +14,7 @@ import {
   type HostInstance,
 } from 'react-native';
 import {Pressable} from '../Pressable';
+import { useThemeTokens } from './useChrome';
 import type { ChromeTokens } from '../../host/themes';
 import { Icon } from '../Icon';
 import {
@@ -77,6 +78,7 @@ type HandleProps = {
 
 /** The drag handle between the groups. It sits in the page's empty gap, so its full 44 dp covers no tab or text. */
 export function SplitHandle({ first, total, onFraction }: HandleProps) {
+  const { grip } = useThemeTokens();
   const live = useRef({ first, total });
   live.current = { first, total };
   const start = useRef(0);
@@ -111,7 +113,7 @@ export function SplitHandle({ first, total, onFraction }: HandleProps) {
       style={[styles.handle, { left: first, width: SPLIT_GAP }]}
       {...responder.panHandlers}
     >
-      <View style={styles.handleLine} />
+      <View style={[styles.handleLine, { backgroundColor: grip }]} />
     </View>
   );
 }
@@ -198,7 +200,7 @@ export function SecondStrip({
 
 const styles = StyleSheet.create({
   handle: { position: 'absolute', top: 0, bottom: 0, alignItems: 'center' },
-  handleLine: { width: 2, flex: 1, backgroundColor: '#5a5a5a' },
+  handleLine: { width: 2, flex: 1 },
   strip: {
     position: 'absolute',
     top: 0,

@@ -192,8 +192,8 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     title: {color: tokens.fgSoft, fontSize: z(18)},
     muted: {color: tokens.fgMuted, fontSize: z(14)},
     badge: {
-      color: tokens.buttonFg,
-      backgroundColor: tokens.accent,
+      color: tokens.badgeFg,
+      backgroundColor: tokens.badgeBg,
       alignSelf: 'flex-start',
       paddingHorizontal: z(6),
       marginVertical: z(4),

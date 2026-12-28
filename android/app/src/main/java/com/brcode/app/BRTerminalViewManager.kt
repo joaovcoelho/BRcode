@@ -6,6 +6,7 @@
 package com.brcode.app
 
 import android.annotation.SuppressLint
+import android.graphics.Color
 import android.view.GestureDetector
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
@@ -78,7 +79,6 @@ class BRTerminalViewManager :
     view.isFocusable = true
     view.isFocusableInTouchMode = true
     view.keepScreenOn = true
-    view.setBackgroundColor(TermBridge.background(false))
     // React Native wraps this listener, so it stays after its own focus events are attached.
     view.setOnFocusChangeListener { _, focused ->
       client.focusReported = focused
@@ -97,7 +97,7 @@ class BRTerminalViewManager :
     if (bridge != null) {
       bridge.view = view
       bridge.describeScreen = BuildConfig.DEBUG
-      bridge.useScheme(client.light)
+      client.palette?.let(bridge::usePalette)
       view.attachSession(bridge.session)
       view.onScreenUpdated()
       if (bridge.describeScreen) {
@@ -129,11 +129,12 @@ class BRTerminalViewManager :
     }
   }
 
-  override fun setLight(view: TerminalView, value: Boolean) {
+  override fun setPalette(view: TerminalView, value: String?) {
+    val palette = value?.split(',')?.takeIf { it.size == TermBridge.PALETTE_SIZE } ?: return
     val client = client(view)
-    client.light = value
-    client.bridge?.useScheme(value)
-    view.setBackgroundColor(TermBridge.background(value))
+    client.palette = palette
+    client.bridge?.usePalette(palette)
+    view.setBackgroundColor(Color.parseColor(palette[1]))
   }
 
   override fun setCtrlArmed(view: TerminalView, value: Boolean) {
@@ -211,7 +212,7 @@ class BRTerminalViewManager :
     var altArmed = false
     var shiftArmed = false
     var lockedMods = 0
-    var light = false
+    var palette: List<String>? = null
     var singleTapOpens = false
     private var fontDp = DEFAULT_FONT_DP
 

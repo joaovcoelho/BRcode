@@ -19,8 +19,8 @@ export interface NativeProps extends ViewProps {
   shiftArmed?: boolean;
   /** Modifiers that stay after a key. Bits: 1 Ctrl, 2 Alt, 4 Shift. */
   lockedMods?: CodegenTypes.WithDefault<CodegenTypes.Int32, 0>;
-  /** VS Code Light Modern terminal colours instead of Dark Modern. */
-  light?: boolean;
+  /** The theme's terminal colours as #rrggbb, comma separated: foreground, background, cursor, then the 16 ANSI colours. */
+  palette?: string;
   /** brcode.keyboard.openOn: the tap that asks for the keyboard. */
   openOn?: CodegenTypes.WithDefault<'doubleTap' | 'singleTap', 'doubleTap'>;
   /** The openOn gesture happened; the app's keyboard controller opens the keyboard. */

@@ -4,6 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
+import {defaults as themeDefaults} from '../host/generated/themes.json';
 import {createDecorator, getServices, ILogService} from './instantiation';
 
 export type ConfigScope = 'default' | 'user' | 'workspace';
@@ -64,7 +65,7 @@ const DEFAULTS: {[key: string]: Json} = {
   telemetry: {telemetryLevel: 'off'},
   terminal: {integrated: {fontSize: 14}},
   window: {autoDetectColorScheme: false, zoomLevel: 0},
-  workbench: {colorTheme: 'Default Dark Modern', tree: {renderIndentGuides: 'always'}},
+  workbench: {colorTheme: themeDefaults.dark, tree: {renderIndentGuides: 'always'}},
 };
 
 export const SETTINGS_ERRORS = 'settings.json has errors; not saved';

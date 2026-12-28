@@ -12,7 +12,7 @@ import {useEffect, useState} from 'react';
 import {SafeAreaProvider, useSafeAreaInsets} from 'react-native-safe-area-context';
 import {StatusBar, StyleSheet, View} from 'react-native';
 import {bootHost} from './src/host';
-import {setLightNavigationBar} from './src/host/app';
+import {setLightNavigationBar, setStartColor} from './src/host/app';
 import {isLightTheme} from './src/host/themes';
 import {EditorShell} from './src/ui/EditorShell';
 import {TermsGate} from './src/ui/TermsGate';
@@ -38,6 +38,10 @@ function AppContent() {
   useEffect(() => {
     setLightNavigationBar(light);
   }, [light]);
+
+  useEffect(() => {
+    setStartColor(tokens.bg);
+  }, [tokens.bg]);
 
   useEffect(() => {
     let alive = true;

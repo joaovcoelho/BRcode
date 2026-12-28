@@ -4,6 +4,8 @@
  * See LICENSE file in the project root for details.
  */
 
+import type {EditorTheme} from '../../host/themes';
+
 export type MarkerSeverity = 'error' | 'warning' | 'info' | 'hint';
 
 export type MarkerDTO = {
@@ -155,8 +157,8 @@ type HostToWebMessage =
   | {type: 'setSelection'; range: RangeDTO; reveal: boolean}
   // The full decoration set of the shown document; the page replaces what it drew.
   | {type: 'decorations'; items: DecorationDTO[]}
-  // The resolved colour theme: 'vs' for a light theme, 'vs-dark' otherwise. The page starts dark until it arrives.
-  | {type: 'theme'; theme: 'vs' | 'vs-dark'};
+  // The colour theme: every VS Code colour, and the Monaco theme that gives the syntax colours.
+  | {type: 'theme'; theme: EditorTheme};
 
 export type HostToWeb =
   | (HostToWebMessage & {group?: Group})

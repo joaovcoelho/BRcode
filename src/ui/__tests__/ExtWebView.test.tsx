@@ -26,7 +26,7 @@ jest.mock('../../host/app', () => ({openExternal: jest.fn(async () => undefined)
 jest.mock('../../host/extHost', () => ({invokeMainThread: jest.fn(async () => null)}));
 jest.mock('../../host/extensions', () => ({listExtensions: jest.fn(() => [])}));
 jest.mock('../../core/workspace', () => ({getPublishedIdentity: jest.fn(() => null)}));
-let mockTheme = 'Default Dark Modern';
+let mockTheme = 'Dark 2026';
 jest.mock('../../host/configuration', () => ({
   ...jest.requireActual('../../host/configuration'),
   getConfiguration: (key: string) => {
@@ -46,6 +46,7 @@ import {getKeyboardState, getTarget, show} from '../keyboard/controller';
 import {WEBVIEW_FOCUS_JS, parseWebviewFocus} from '../monaco/protocol';
 import {WEBVIEW_SELECTION_JS} from '../webviewSelection';
 import {ExtHostWebView, WEBVIEW_ORIGIN, WEBVIEW_SHOW_KEYBOARD_JS, fromWebviewOrigin} from '../ExtWebView';
+import {themeOf} from '../../host/themes';
 import {refreshChrome} from '../shell/useChrome';
 
 const app = NativeBRCoreApp as unknown as {registerWebview: jest.Mock; unregisterWebview: jest.Mock};
@@ -95,24 +96,38 @@ test('the injected theme table, body class and background follow the colour them
     });
     return root;
   };
-  const dark = await mount('Default Dark Modern');
+  const dark = await mount('Dark 2026');
   expect(webOf(dark).props.injectedJavaScriptBeforeContentLoaded).toContain('vscode-dark');
-  expect(webOf(dark).props.injectedJavaScriptBeforeContentLoaded).toContain('--vscode-editor-background:#1e1e1e');
-  expect(StyleSheet.flatten(webOf(dark).props.style).backgroundColor).toBe('#1e1e1e');
+  expect(webOf(dark).props.injectedJavaScriptBeforeContentLoaded).toContain('--vscode-editor-background:#121314');
+  expect(StyleSheet.flatten(webOf(dark).props.style).backgroundColor).toBe('#121314');
   await ReactTestRenderer.act(() => dark.unmount());
 
-  const light = await mount('Default Light Modern');
+  const light = await mount('Light 2026');
   expect(webOf(light).props.injectedJavaScriptBeforeContentLoaded).toContain('vscode-light');
-  expect(webOf(light).props.injectedJavaScriptBeforeContentLoaded).toContain('--vscode-editor-background:#FFFFFF');
-  expect(StyleSheet.flatten(webOf(light).props.style).backgroundColor).toBe('#FFFFFF');
+  expect(webOf(light).props.injectedJavaScriptBeforeContentLoaded).toContain('--vscode-editor-background:#ffffff');
+  expect(StyleSheet.flatten(webOf(light).props.style).backgroundColor).toBe('#ffffff');
 
   injected.length = 0;
   await ReactTestRenderer.act(() => webOf(light).props.onLoadEnd());
-  mockTheme = 'Default Dark Modern';
+  mockTheme = 'Dark 2026';
   await ReactTestRenderer.act(() => refreshChrome());
   expect(injected.at(-1)).toContain('vscode-dark');
-  expect(injected.at(-1)).toContain('--vscode-editor-background:#1e1e1e');
+  expect(injected.at(-1)).toContain('--vscode-editor-background:#121314');
   await ReactTestRenderer.act(() => light.unmount());
+});
+
+test('US1-AC2: a page is given every colour of the theme, its class and its name', async () => {
+  mockTheme = 'Dark 2026';
+  ReactTestRenderer.act(() => refreshChrome());
+  let root!: ReactTestRenderer.ReactTestRenderer;
+  await ReactTestRenderer.act(() => {
+    root = ReactTestRenderer.create(<ExtHostWebView handle="h1" />);
+  });
+  const script: string = root.root.findAll(n => n.props.testID === 'ext-webview-h1')[0].props.injectedJavaScriptBeforeContentLoaded;
+  const missing = Object.entries(themeOf('Dark 2026').colors).filter(([id, color]) => !script.includes(`--vscode-${id.replace(/\./g, '-')}:${color}`));
+  expect(missing).toEqual([]);
+  expect(script).toContain('--vscode-sideBar-background:#191a1b');
+  expect(script).toContain('b.dataset.vscodeThemeKind="vscode-dark";b.dataset.vscodeThemeName="Dark 2026"');
 });
 
 test('a clicked web link opens in the phone browser; a subframe and other schemes are left alone', async () => {

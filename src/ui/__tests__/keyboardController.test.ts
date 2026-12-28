@@ -127,7 +127,7 @@ test('the webview script reports focus and a blur that leaves the page', () => {
 test('mounting the native terminal sends no show request; its focus event moves the surface', () => {
   jest.isolateModules(() => {
     jest.doMock('../shell/useChrome', () => ({useChrome: () => ({themeId: '', tokens: {}, z: (n: number) => n, terminalFontSize: 13})}));
-    jest.doMock('../../host/themes', () => ({isLightTheme: () => false}));
+    jest.doMock('../../host/themes', () => ({terminalPalette: () => []}));
     // One React instance for the component and the renderer.
     jest.doMock('react', () => React);
     const {TerminalView} = require('../TerminalView') as typeof import('../TerminalView');

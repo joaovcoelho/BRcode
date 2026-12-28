@@ -33,6 +33,7 @@ import {ILogService} from '../../vendor/vscode/src/vs/platform/log/common/log.js
 import {ConfigurationEditing, EditableConfigurationTarget} from '../../vendor/vscode/src/vs/workbench/services/configuration/common/configurationEditing.js';
 import {ExtensionIdentifier, type IExtensionDescription} from '../../vendor/vscode/src/vs/platform/extensions/common/extensions.js';
 import '../../vendor/vscode/src/vs/workbench/api/common/configurationExtensionPoint.js'; // registers the `configuration` extension point
+import {ThemeSettingDefaults} from '../../vendor/vscode/src/vs/workbench/services/themes/common/workbenchThemeService.js';
 import {ExtensionMessageCollector, ExtensionsRegistry, type IExtensionPointUser} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/extensionsRegistry.js';
 
 type Json = Record<string, any>;
@@ -85,7 +86,7 @@ registry.registerConfiguration({
   title: 'Workbench',
   properties: {
     // workbench/services/themes/common/themeConfiguration.ts
-    'workbench.colorTheme': {type: 'string', default: 'Default Dark Modern', markdownDescription: 'Specifies the color theme used in the workbench when `#window.autoDetectColorScheme#` is not enabled.'},
+    'workbench.colorTheme': {type: 'string', default: ThemeSettingDefaults.COLOR_THEME_DARK, markdownDescription: 'Specifies the color theme used in the workbench when `#window.autoDetectColorScheme#` is not enabled.'},
     'window.autoDetectColorScheme': {type: 'boolean', default: false, markdownDescription: 'If enabled, will automatically select a color theme based on the system color mode.'},
     // workbench/electron-browser/desktop.contribution.ts
     'window.zoomLevel': {type: 'number', default: 0, markdownDescription: 'Adjust the default zoom level for all windows. Each increment above `0` (e.g. `1`) or below (e.g. `-1`) represents zooming `20%` larger or smaller.'},

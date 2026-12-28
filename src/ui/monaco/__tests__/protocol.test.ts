@@ -475,16 +475,6 @@ describe('monaco protocol', () => {
       });
     });
   });
-
-  test('theme message: the host sends vs or vs-dark and the page applies it to every editor', () => {
-    expect(JSON.parse(encodeHostMessage({type: 'theme', theme: 'vs'}))).toEqual({type: 'theme', theme: 'vs'});
-    expect(JSON.parse(encodeHostMessage({type: 'theme', theme: 'vs-dark'}))).toEqual({type: 'theme', theme: 'vs-dark'});
-    const {html} = require('../../../../scripts/copy-monaco') as {html: string};
-    expect(html).toMatch(/msg\.type === 'theme' && \(msg\.theme === 'vs' \|\| msg\.theme === 'vs-dark'\)\) \{[^}]*editorTheme = msg\.theme;[^}]*monaco\.editor\.setTheme\(editorTheme\)/);
-    expect(html).toContain("var editorTheme = window.brcodeTheme === 'vs' ? 'vs' : 'vs-dark';");
-    expect(html).toContain('theme: editorTheme,');
-    expect(html).not.toMatch(/theme: 'vs-dark',\s*automaticLayout: true,\s*readOnly/);
-  });
 });
 
 describe('selection toolbar and handles', () => {
@@ -506,7 +496,7 @@ describe('selection toolbar and handles', () => {
   // Runs the generated page against a small Monaco stub: one line, 10 px per column.
   function startPage() {
     const {html} = require('../../../../scripts/copy-monaco') as {html: string};
-    const script = html.split('<script>')[2].split('</script>')[0];
+    const script = html.split('<script>').slice(1).map(part => part.split('</script>')[0]).join('\n');
     type Handler = (e?: unknown) => void;
     const node = () => {
       const on: Record<string, Handler> = {};
@@ -553,7 +543,7 @@ describe('selection toolbar and handles', () => {
     );
     const noop = () => {};
     const monaco = {
-      editor: {createModel: () => model, create: () => editor, registerCommand: noop, MouseTargetType: {}, setModelLanguage: noop},
+      editor: {defineTheme: noop, createModel: () => model, create: () => editor, registerCommand: noop, MouseTargetType: {}, setModelLanguage: noop},
       languages: {getLanguages: () => [], CompletionItemKind: {}},
       KeyMod: {},
       KeyCode: {},
@@ -575,6 +565,7 @@ describe('selection toolbar and handles', () => {
       activeElement: null,
     };
     const window = {
+      brcodeTheme: {base: 'vs-dark', colors: {}},
       ReactNativeWebView: {postMessage: (s: string) => posted.push(JSON.parse(s))},
       addEventListener: (type: string, cb: Handler) => type === 'message' && (onMessage = cb),
     };

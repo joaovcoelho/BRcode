@@ -82,17 +82,17 @@ test('a native single tap that left the keyboard down asks for the tap hint at i
   hint.mockRestore();
 });
 
-test('the native terminal gets the light colours on a light theme', () => {
-  const lightProp = () => {
+test("the native terminal gets the theme's colours", () => {
+  const background = () => {
     ReactTestRenderer.act(() => refreshChrome());
-    return render(<TerminalView text="" nativeSessionId="s1" />).root.findByProps({testID: 'term-native'}).props.light;
+    return render(<TerminalView text="" nativeSessionId="s1" />).root.findByProps({testID: 'term-native'}).props.palette.split(',')[1];
   };
   config.mockImplementation((key: string) => (key === 'window.autoDetectColorScheme' ? true : undefined));
   const scheme = jest.spyOn(Appearance, 'getColorScheme');
   scheme.mockReturnValue('dark');
-  expect(lightProp()).toBe(false);
+  expect(background()).toBe('#191a1b');
   scheme.mockReturnValue('light');
-  expect(lightProp()).toBe(true);
+  expect(background()).toBe('#fafafd');
   scheme.mockRestore();
 });
 

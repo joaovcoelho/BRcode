@@ -75,9 +75,13 @@ class FakeEditor {
   focus = () => this.handlers.focus?.();
 }
 
-function startPage(brcodeTheme?: string) {
+const DARK = {base: 'vs-dark', colors: {'editor.background': '#121314'}};
+
+function startPage(brcodeTheme = DARK) {
+  const themes: Array<[string, Record<string, unknown>]> = [];
+  const variables: Record<string, string> = {};
   const {html} = require('../../../../scripts/copy-monaco') as {html: string};
-  const script = html.split('<script>')[2].split('</script>')[0];
+  const script = html.split('<script>').slice(1).map(part => part.split('</script>')[0]).join('\n');
   const editors: FakeEditor[] = [];
   const models: FakeModel[] = [];
   const posted: Msg[] = [];
@@ -94,6 +98,7 @@ function startPage(brcodeTheme?: string) {
         const {model, ...rest} = opts;
         return new FakeEditor(el, model, rest, editors);
       },
+      defineTheme: (name: string, theme: Record<string, unknown>) => themes.push([name, theme]),
       setModelLanguage: noop,
       setModelMarkers: noop,
       registerCommand: noop,
@@ -110,6 +115,7 @@ function startPage(brcodeTheme?: string) {
   let onMessage: ((e: {data: string}) => void) | null = null;
   let onWindowFocus = () => {};
   const doc = {
+    documentElement: {style: {setProperty: (name: string, value: string) => (variables[name] = value)}},
     getElementById: (id: string) => (els[id] ??= {style: {}, addEventListener: noop} as never),
     createElement: () => ({appendChild: noop}),
     createTextNode: noop,
@@ -134,7 +140,7 @@ function startPage(brcodeTheme?: string) {
   const req = Object.assign((_deps: string[], cb: () => void) => cb(), {config: noop});
   vm.runInNewContext(script, {require: req, monaco, window: win, document: doc, self: {}, setTimeout, clearTimeout});
   const send = (msg: Msg) => onMessage?.({data: JSON.stringify(msg)});
-  return {send, posted, editors, models, els, doc, windowFocus: () => onWindowFocus()};
+  return {send, posted, editors, models, els, doc, themes, variables, windowFocus: () => onWindowFocus()};
 }
 
 const only = (posted: Msg[], type: string) => posted.filter(m => m.type === type);
@@ -156,9 +162,16 @@ describe('Monaco page groups', () => {
     expect(only(page.posted, 'dirty').pop()).toMatchObject({dirty: false, group: 0});
   });
 
-  test('the page creates its editor in the theme the host set before load', () => {
-    expect(startPage().editors[0].options).toMatchObject({theme: 'vs-dark'});
-    expect(startPage('vs').editors[0].options).toMatchObject({theme: 'vs'});
+  test('the page has the theme the host set before load, and every editor follows a change', () => {
+    const page = startPage();
+    expect(page.themes).toEqual([['brcode', {...DARK, inherit: true, rules: []}]]);
+    expect(page.variables).toEqual({'--vscode-editor-background': '#121314'});
+    page.send({type: 'split', enabled: true, fraction: 0.5});
+    expect(page.editors.map(e => e.options.theme)).toEqual(['brcode', 'brcode']);
+    const light = {base: 'vs', colors: {'editor.background': '#ffffff'}};
+    page.send({type: 'theme', theme: light});
+    expect(page.themes.at(-1)).toEqual(['brcode', {...light, inherit: true, rules: []}]);
+    expect(page.variables['--vscode-editor-background']).toBe('#ffffff');
   });
 
   test('split shows the second editor with the divider fraction and hides it again', () => {

@@ -18,16 +18,19 @@ jest.mock('../../host/configuration', () => ({
     if (key === 'window.autoDetectColorScheme') {
       return false;
     }
-    return key === 'workbench.colorTheme' ? 'Default Light Modern' : undefined;
+    return key === 'workbench.colorTheme' ? 'Light 2026' : undefined;
   },
 }));
 
 import {StyleSheet, Text} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import ReactTestRenderer from 'react-test-renderer';
-import {DARK_TOKENS, LIGHT_TOKENS} from '../../host/themes';
+import {chromeTokens} from '../../host/themes';
 import {DeviceCheck} from '../DeviceCheck';
 import {refreshChrome} from '../shell/useChrome';
+
+const DARK_TOKENS = chromeTokens('Dark 2026');
+const LIGHT_TOKENS = chromeTokens('Light 2026');
 
 const METRICS = {frame: {x: 0, y: 0, width: 400, height: 800}, insets: {top: 0, left: 0, right: 0, bottom: 0}};
 
