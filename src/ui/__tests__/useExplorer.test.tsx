@@ -64,6 +64,33 @@ test('reloadTree keeps expanded folders expanded and reloads them', async () => 
   expect(h.api().childrenByUri['root/d']).toEqual([file('root/d/b')]);
 });
 
+test('a folder read before opens before its new list arrives, then shows that list', async () => {
+  const h = mount();
+  await h.run(() => h.api().onOpenDir(dir('root/d')));
+  const before = h.api().childrenByUri['root/d'];
+  await h.run(() => h.api().onOpenDir(dir('root/d')));
+  expect(useWorkspaceStore.getState().expanded['root/d']).toBeFalsy();
+  let arrive!: (kids: never) => void;
+  jest.mocked(list).mockReturnValueOnce(new Promise(resolve => (arrive = resolve as never)));
+  await h.run(() => void h.api().onOpenDir(dir('root/d')));
+  expect(useWorkspaceStore.getState().expanded['root/d']).toBe(true);
+  expect(h.api().childrenByUri['root/d']).toBe(before);
+  await h.run(() => arrive([file('root/d/a'), file('root/d/new')] as never));
+  expect(h.api().childrenByUri['root/d']).toEqual([file('root/d/a'), file('root/d/new')]);
+});
+
+test('a folder closed again before its new list arrives stays closed', async () => {
+  const h = mount();
+  await h.run(() => h.api().onOpenDir(dir('root/d')));
+  await h.run(() => h.api().onOpenDir(dir('root/d')));
+  let arrive!: (kids: never) => void;
+  jest.mocked(list).mockReturnValueOnce(new Promise(resolve => (arrive = resolve as never)));
+  await h.run(() => void h.api().onOpenDir(dir('root/d')));
+  await h.run(() => h.api().onOpenDir(dir('root/d')));
+  await h.run(() => arrive([file('root/d/a')] as never));
+  expect(useWorkspaceStore.getState().expanded['root/d']).toBeFalsy();
+});
+
 test('refresh with a new workspace replaces entries', async () => {
   const h = mount();
   await h.run(() => h.api().refresh());

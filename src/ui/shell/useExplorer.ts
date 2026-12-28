@@ -9,7 +9,7 @@ import { list, type FileEntryDTO } from '../../host/files';
 import { getMirrorStatus, subscribeMirror } from '../../host/mirror';
 import { getWorkspaceIdentity } from '../../host/workspace';
 import { useWorkspaceStore } from '../../services/workspaceStore';
-import { explorerRootUri, formatFileError, listExplorerRoot } from '../explorer';
+import { explorerRootUri, formatFileError, listExplorerRoot, sameEntries } from '../explorer';
 
 /** Explorer tree state: root entries, loaded folders, reveal target and the folder new items go into. */
 export function useExplorer(workspaceUri: string | null, setError: (message: string | null) => void) {
@@ -60,12 +60,20 @@ export function useExplorer(workspaceUri: string | null, setError: (message: str
       setExpanded(entry.uri, false);
       return;
     }
+    // As VS Code, a folder that was read before opens from memory; its list is refreshed behind it.
+    const known = Boolean(childrenByUri[entry.uri]);
+    if (known) {
+      setExpanded(entry.uri, true);
+    }
     try {
       const kids = await list(entry.uri);
-      setChildrenByUri((prev) => ({ ...prev, [entry.uri]: kids }));
-      setExpanded(entry.uri, true);
+      setChildrenByUri((prev) => (sameEntries(prev[entry.uri], kids) ? prev : { ...prev, [entry.uri]: kids }));
+      if (!known) {
+        setExpanded(entry.uri, true);
+      }
       setError(null);
     } catch (err) {
+      setExpanded(entry.uri, false);
       setError(formatFileError(err));
     }
   };
