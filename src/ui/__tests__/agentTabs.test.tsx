@@ -163,6 +163,19 @@ describe('view tabs in the tab strip', () => {
     expect(onCloseView).toHaveBeenCalledWith('chat.view');
   });
 
+  test('US1-AC3: a panel that asked to stay alive is hidden, not removed; another loads only when shown', () => {
+    const panel = (handle: string, retain: boolean) => ({handle, kind: 'panel' as const, viewType: 'x', title: handle, html: '', retain});
+    const webviewPanels = [panel('kept', true), panel('plain', false)];
+    const layers = (t: ReactTestRenderer.ReactTestRenderer) => t.root.findAll(n => /^panel-layer-/.test(n.props.testID ?? '') && typeof n.type === 'string');
+    const tree = mount(area({activeViewId: null, openViews: [], webviewPanels, extPanelHandle: 'kept'}));
+    expect(layers(tree).map(l => [l.props.testID, l.props.pointerEvents])).toEqual([['panel-layer-kept', 'auto']]);
+    const kept = layers(tree)[0];
+    ReactTestRenderer.act(() => tree.update(area({activeViewId: null, openViews: [], webviewPanels, extPanelHandle: 'plain'})));
+    expect(layers(tree)[0]).toBe(kept);
+    expect(kept.props.pointerEvents).toBe('none');
+    expect(tree.root.findByProps({testID: 'editor-main'}).props.pointerEvents).toBe('auto');
+  });
+
   test('switching to a file tab and back keeps the view mounted, hidden while inactive', () => {
     const file = {uri: 'content://f/a.ts', name: 'a.ts'};
     const layer = (t: ReactTestRenderer.ReactTestRenderer) => t.root.findByProps({testID: 'view-layer-chat.view'});

@@ -9,6 +9,7 @@ import {StyleSheet} from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 
 jest.mock('react-native-webview', () => ({WebView: () => null}));
+jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
 jest.mock('../../../specs/NativeBRCoreApp', () => ({
   __esModule: true,
   default: {registerWebview: jest.fn(), unregisterWebview: jest.fn()},
@@ -46,16 +47,24 @@ jest.mock('../../host/files', () => ({
   list: jest.fn(),
   read: jest.fn(),
 }));
-jest.mock('../../host/commands', () => ({executeCommand: jest.fn(async () => undefined)}));
+jest.mock('../../host/commands', () => {
+  const core = jest.requireActual('../../core/commands');
+  return {executeCommand: jest.fn(async () => undefined), getContext: core.getContext, subscribeContext: core.subscribeContext};
+});
 jest.mock('../../host/extWebviews', () => ({
   disposeWebviewView: jest.fn(),
   getExtWebview: jest.fn(),
   resolveWebviewView: jest.fn(),
   subscribeExtWebviews: jest.fn(() => () => {}),
+  listWebviewPanels: jest.fn(() => []),
+  disposeExtWebviewPanel: jest.fn(),
+  reportViewVisible: jest.fn(),
 }));
 
 import {agentWaiting, AgentPane} from '../AgentPane';
+import {setContext} from '../../core/commands';
 import {executeCommand} from '../../host/commands';
+import {disposeExtWebviewPanel, listWebviewPanels, subscribeExtWebviews, type ExtWebviewDTO} from '../../host/extWebviews';
 import {useExtensionPrompts} from '../../host/quickInput';
 import {usePanels} from '../../services/panels';
 
@@ -90,8 +99,11 @@ const onOpen = jest.fn();
 const onShowExtensions = jest.fn();
 const onSelectView = jest.fn();
 const onOpenFile = jest.fn();
+const onCloseView = jest.fn();
+const onSelectPanel = jest.fn();
+const panel = (handle: string, title: string, extensionId = 'pub.ai'): ExtWebviewDTO => ({handle, kind: 'panel', viewType: 'x', title, extensionId, html: ''});
 
-async function render(openViews: (typeof AI_VIEW)[] = []) {
+async function render(openViews: (typeof AI_VIEW)[] = [], panels: ExtWebviewDTO[] = []) {
   await ReactTestRenderer.act(async () => {
     root = ReactTestRenderer.create(
       <AgentPane
@@ -100,6 +112,10 @@ async function render(openViews: (typeof AI_VIEW)[] = []) {
         openViews={openViews}
         activeViewId={null}
         onSelectView={onSelectView}
+        onCloseView={onCloseView}
+        webviewPanels={panels}
+        extPanelHandle={null}
+        onSelectPanel={onSelectPanel}
         onOpenFile={onOpenFile}
       />,
     );
@@ -126,24 +142,54 @@ afterEach(async () => {
   });
 });
 
-test('shows a card for an AI-category extension and hides a non-AI one', async () => {
+const press = (testID: string) =>
+  ReactTestRenderer.act(async () => {
+    find(testID).find(n => typeof n.props.onPress === 'function')!.props.onPress();
+  });
+
+const texts = (testID: string) =>
+  find(testID)[0]
+    .findAll(n => String(n.type) === 'Text')
+    .map(n => n.props.children)
+    .filter(t => typeof t === 'string' && t.length > 1);
+const labelled = (testID: string) => find(testID).find(n => n.props.accessibilityLabel)!.props;
+
+test('shows a row for an AI-category extension, hides a non-AI one, and opens its only view', async () => {
+  await render();
+  expect(find('agent-card-pub.theme')).toHaveLength(0);
+  const row = labelled('agent-row-pub.ai');
+  expect(row.accessibilityLabel).toBe('Open AI Helper');
+  expect(StyleSheet.flatten(row.style).minHeight).toBeGreaterThanOrEqual(48);
+  await press('agent-row-pub.ai');
+  expect(onOpen).toHaveBeenCalledWith(AI_VIEW);
+});
+
+test('US4-AC3: of two views with one name only the one whose condition holds is offered', async () => {
   contributedViews.mockReturnValue([
-    {id: 'ai.chat', name: 'Chat', type: 'webview', extensionId: 'pub.ai'},
-    {id: 'theme.view', name: 'Theme View', type: 'webview', extensionId: 'pub.theme'},
+    {id: 'ai.a', name: 'AI', type: 'webview', extensionId: 'pub.ai', location: 'Side bar', when: 'ai.noSecondary'},
+    {id: 'ai.b', name: 'AI', type: 'webview', extensionId: 'pub.ai', location: 'Secondary side bar', when: '!ai.noSecondary'},
   ]);
   await render();
-  const card = root.root.findAll(n => n.props.testID === 'agent-card-pub.ai' && typeof n.type === 'string');
-  expect(card).toHaveLength(1);
-  expect(card[0].findAll(n => String(n.type) === 'Text').map(n => n.props.children).filter(t => t.length > 1)).toEqual(['AI Helper', 'pub', 'Chat']);
-  expect(find('agent-card-pub.theme')).toHaveLength(0);
-  expect(find('webview-provider-theme.view')).toHaveLength(0);
-  const button = find('webview-provider-ai.chat')[0];
-  expect(button.props.accessibilityLabel).toBe('Open view Chat');
-  expect(StyleSheet.flatten(button.props.style).minHeight).toBeGreaterThanOrEqual(44);
-  await ReactTestRenderer.act(async () => {
-    button.props.onPress();
-  });
-  expect(onOpen).toHaveBeenCalledWith({viewType: 'ai.chat', extensionId: 'pub.ai', title: 'Chat', tree: false});
+  await press('agent-row-pub.ai');
+  expect(onOpen).toHaveBeenLastCalledWith(expect.objectContaining({viewType: 'ai.b', title: 'AI'}));
+  // The extension sets its condition later: the panel follows without being reopened.
+  await ReactTestRenderer.act(async () => setContext('ai.noSecondary', true));
+  await press('agent-row-pub.ai');
+  expect(onOpen).toHaveBeenLastCalledWith(expect.objectContaining({viewType: 'ai.a', title: 'AI'}));
+  await ReactTestRenderer.act(async () => setContext('ai.noSecondary', false));
+});
+
+test('US4-AC3: two shown views with one name get different labels', async () => {
+  contributedViews.mockReturnValue([
+    {id: 'ai.a', name: 'AI', type: 'webview', extensionId: 'pub.ai', location: 'Side bar'},
+    {id: 'ai.b', name: 'AI', type: 'webview', extensionId: 'pub.ai', location: 'Panel'},
+  ]);
+  await render();
+  await press('agent-row-pub.ai');
+  expect([labelled('webview-provider-ai.a').accessibilityLabel, labelled('webview-provider-ai.b').accessibilityLabel]).toEqual([
+    'Open view AI - Side bar',
+    'Open view AI - Panel',
+  ]);
 });
 
 test('with no AI extension it shows the empty state and Open Extensions works', async () => {
@@ -156,33 +202,117 @@ test('with no AI extension it shows the empty state and Open Extensions works', 
   expect(onShowExtensions).toHaveBeenCalled();
 });
 
-const press = (testID: string) =>
-  ReactTestRenderer.act(async () => {
-    find(testID).find(n => typeof n.props.onPress === 'function')!.props.onPress();
-  });
 
-test('a chip opens the first view, then runs the matched New command', async () => {
+test('with one agent New session starts it at once: the view opens, then its New command runs', async () => {
   readManifestCommands.mockResolvedValue([
     {command: 'ai.settings', title: 'Open Settings'},
     {command: 'ai.newChat', title: 'New Chat'},
   ]);
   await render();
-  const chip = find('new-session-pub.ai')[0];
-  expect(chip.props.accessibilityLabel).toBe('New AI Helper session');
-  expect(StyleSheet.flatten(chip.props.style).minHeight).toBeGreaterThanOrEqual(44);
-  await press('new-session-pub.ai');
+  await press('new-session');
   expect(executeCommand).toHaveBeenCalledTimes(1);
   expect(executeCommand).toHaveBeenCalledWith('ai.newChat');
   expect(onOpen.mock.invocationCallOrder[0]).toBeLessThan((executeCommand as jest.Mock).mock.invocationCallOrder[0]);
   expect(onOpen).toHaveBeenCalledWith(AI_VIEW);
 });
 
-test('a chip with no New command only opens the view', async () => {
+test('an agent with no New command only opens its view', async () => {
   readManifestCommands.mockResolvedValue([{command: 'ai.newFile', title: 'New File'}]);
   await render();
-  await press('new-session-pub.ai');
+  await press('new-session');
   expect(executeCommand).not.toHaveBeenCalled();
   expect(onOpen).toHaveBeenCalledWith(AI_VIEW);
+});
+
+const TAB_COMMAND = [{command: 'ai.newChat', title: 'New Chat'}, {command: 'ai.tab', title: 'Open in New Tab'}];
+
+test('US1-AC1: an agent that opens tabs gets a further one, and it comes to the front', async () => {
+  readManifestCommands.mockResolvedValue(TAB_COMMAND);
+  let changed = () => {};
+  (subscribeExtWebviews as jest.Mock).mockImplementation(fn => {
+    changed = fn;
+    return () => {};
+  });
+  (listWebviewPanels as jest.Mock).mockReturnValue([panel('p1', 'Fix login')]);
+  await render([], [panel('p1', 'Fix login')]);
+  await press('new-session');
+  expect(executeCommand).toHaveBeenCalledWith('ai.tab');
+  expect(onOpen).not.toHaveBeenCalled();
+  expect(texts('agent-starting')).toEqual(['Starting AI Helper']);
+  (listWebviewPanels as jest.Mock).mockReturnValue([panel('p1', 'Fix login'), panel('p2', 'Untitled', 'PUB.ai')]);
+  await ReactTestRenderer.act(async () => changed());
+  expect(onSelectPanel).toHaveBeenCalledWith('p2');
+  expect(find('agent-starting')).toHaveLength(0);
+});
+
+test('US1-AC8: a session that never opens says so after 10 seconds and can be retried', async () => {
+  jest.useFakeTimers();
+  try {
+    readManifestCommands.mockResolvedValue(TAB_COMMAND);
+    (listWebviewPanels as jest.Mock).mockReturnValue([panel('p1', 'Fix login')]);
+    (executeCommand as jest.Mock).mockReturnValue(new Promise(() => {}));
+    await render([], [panel('p1', 'Fix login')]);
+    await press('new-session');
+    await ReactTestRenderer.act(async () => jest.advanceTimersByTime(9_999));
+    expect(texts('agent-starting')).toEqual(['Starting AI Helper']);
+    await ReactTestRenderer.act(async () => jest.advanceTimersByTime(1));
+    expect(texts('agent-starting')).toEqual(['Could not start a AI Helper session', 'Retry']);
+    expect(find('agent-session-p1').length).toBeGreaterThan(0);
+    await press('agent-start-retry');
+    expect(executeCommand).toHaveBeenCalledTimes(2);
+  } finally {
+    (executeCommand as jest.Mock).mockResolvedValue(undefined);
+    jest.useRealTimers();
+  }
+});
+
+test('US1-AC5: the choice says when an agent replaces its one conversation', async () => {
+  const {listExtensions, readRowInfo} = jest.requireMock('../../host/extensions');
+  readRowInfo.mockResolvedValue({description: '', icon: '', categories: ['ai']});
+  readManifestCommands.mockImplementation(async (e: {id: string}) => (e.id === 'pub.ai' ? [{command: 'n', title: 'New Conversation'}] : TAB_COMMAND));
+  expect(listExtensions()).toHaveLength(2);
+  await render([AI_VIEW, {viewType: 'theme.view', extensionId: 'pub.theme', title: 'Other', tree: false}]);
+  await press('new-session');
+  expect(labelled('new-session-pub.ai').accessibilityLabel).toBe('AI Helper - replaces the current conversation');
+  expect(labelled('new-session-pub.theme').accessibilityLabel).toBe('Pretty Theme');
+  await press('new-session-pub.ai');
+  expect(new Set(find('agent-sessions')[0].findAll(n => /^agent-session-(?!more)/.test(n.props.testID ?? '')).map(n => n.props.testID)).size).toBe(2);
+  readRowInfo.mockImplementation(async (e: {id: string}) => ({description: '', icon: '', categories: e.id === 'pub.ai' ? ['ai'] : ['Themes']}));
+});
+
+test('panels of agents are sessions, those of other extensions are not, and equal titles are numbered', async () => {
+  await render([AI_VIEW], [panel('p1', 'Untitled'), panel('p2', 'Untitled'), panel('p3', 'Colours', 'pub.theme')]);
+  expect(labelled('agent-session-p1').accessibilityLabel).toBe('Untitled, AI Helper');
+  expect(labelled('agent-session-p2').accessibilityLabel).toBe('Untitled 2, AI Helper');
+  expect(find('agent-session-p3')).toHaveLength(0);
+  await press('agent-session-p2');
+  expect(onSelectPanel).toHaveBeenCalledWith('p2');
+});
+
+const closeFromMenu = async (id: string) => {
+  jest.requireActual('@react-native/jest-preset/jest/MockNativeMethods').default.measureInWindow.mockImplementation(
+    (done: (...r: number[]) => void) => done(30, 40, 100, 36),
+  );
+  const more = find(`agent-session-more-${id}`).find(n => typeof n.props.onPress === 'function')!;
+  await ReactTestRenderer.act(async () => more.props.onPress());
+  const item = root.root.findAll(n => n.props.title === 'Close session' && typeof n.props.onPress === 'function')[0];
+  await ReactTestRenderer.act(async () => item.props.onPress());
+};
+
+test('US1-AC6 and AC7: an idle session closes at once, a waiting one asks first and Cancel keeps it', async () => {
+  await render([], [panel('p1', 'Write tests')]);
+  await closeFromMenu('p1');
+  expect(disposeExtWebviewPanel).toHaveBeenCalledWith('p1');
+  (disposeExtWebviewPanel as jest.Mock).mockClear();
+  await ReactTestRenderer.act(async () => usePanels.setState({waiting: [request(1, 'pub.ai', 'AI Helper')]}));
+  await closeFromMenu('p1');
+  expect(disposeExtWebviewPanel).not.toHaveBeenCalled();
+  await press('close-session-cancel');
+  expect(disposeExtWebviewPanel).not.toHaveBeenCalled();
+  expect(find('agent-session-p1').length).toBeGreaterThan(0);
+  await closeFromMenu('p1');
+  await press('close-session-confirm');
+  expect(disposeExtWebviewPanel).toHaveBeenCalledWith('p1');
 });
 
 test('Needs input lists only agent extensions requests and counts them for the Agent badge', async () => {
@@ -198,21 +328,24 @@ test('Needs input lists only agent extensions requests and counts them for the A
 test('Sessions shows an open agent view with its status and a tap selects it', async () => {
   usePanels.setState({waiting: [request(1, 'pub.ai', 'AI Helper')]});
   await render([AI_VIEW]);
-  const row = find('agent-session-ai.chat').find(n => n.props.accessibilityRole === 'button')!;
-  expect(row.findAll(n => String(n.type) === 'Text').map(n => n.props.children)).toContain('Needs input');
+  expect(labelled('agent-session-ai.chat').accessibilityLabel).toBe('Chat, AI Helper, Needs input');
   await press('agent-session-ai.chat');
   expect(onSelectView).toHaveBeenCalledWith('ai.chat');
 });
 
-test.each([
-  ['Working', () => useExtensionPrompts.setState({progress: {1: {extensionName: 'ai helper'}}})],
-  ['Open', () => undefined],
-])('a session with no request reads %s', async (word, arrange) => {
-  arrange();
+test('Working shows on the session only when the agent has exactly one', async () => {
+  useExtensionPrompts.setState({progress: {1: {extensionName: 'ai helper'}}});
   await render([AI_VIEW]);
-  const row = find('agent-session-ai.chat').find(n => n.props.accessibilityRole === 'button')!;
-  const texts = row.findAll(n => String(n.type) === 'Text').map(n => n.props.children);
-  expect(texts).toContain(word);
+  expect(labelled('agent-session-ai.chat').accessibilityLabel).toBe('Chat, AI Helper, Working');
+  await ReactTestRenderer.act(() => root.unmount());
+  await render([AI_VIEW], [panel('p1', 'Two')]);
+  expect(labelled('agent-session-ai.chat').accessibilityLabel).toBe('Chat, AI Helper');
+  expect(texts('agent-row-pub.ai')).toContain('Working');
+});
+
+test('with no session the list says so', async () => {
+  await render();
+  expect(texts('agent-sessions')).toEqual(['Sessions', 'No sessions yet']);
 });
 
 test('Customizations counts AGENTS.md, one skill and two MCP servers and opens a file', async () => {

@@ -46,7 +46,7 @@ const SNIPPETS_KEY = 'extensions.snippets';
 const CONTRIBUTES_KEY = 'extensions.contributes';
 const listeners = new Set<() => void>();
 const extraLang = new Map<string, string>();
-type ContributedView = {id: string; name: string; type: 'webview' | 'tree'; extensionId: string; location?: string};
+type ContributedView = {id: string; name: string; type: 'webview' | 'tree'; extensionId: string; location?: string; when?: string};
 const views: ContributedView[] = [];
 const customPatterns: string[] = [];
 let installed: ExtensionDTO[] = [];
@@ -517,7 +517,7 @@ export function applyContributes(pkg: Record<string, unknown>): void {
       const location = viewLocation(container, contributes.viewsContainers);
       for (const raw of list) {
         if (isObj(raw) && typeof raw.id === 'string' && typeof raw.name === 'string') {
-          views.push({id: raw.id, name: raw.name, type: raw.type === 'webview' ? 'webview' : 'tree', extensionId, location});
+          views.push({id: raw.id, name: raw.name, type: raw.type === 'webview' ? 'webview' : 'tree', extensionId, location, ...(typeof raw.when === 'string' ? {when: raw.when} : {})});
         }
       }
     }

@@ -112,6 +112,8 @@ const RPC_METHODS = new Set([
   'resolveWebviewView',
   'postMessageToWebview',
   'disposeWebviewPanel',
+  'webviewPanelViewStates',
+  'webviewViewVisibility',
   'treeChildren',
   'treeItemClick',
   'treeSetVisible',

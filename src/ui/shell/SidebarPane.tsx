@@ -39,6 +39,7 @@ import {
 } from '../overlays/drawerGestures';
 import { ScmView } from '../ScmView';
 import type { SearchHit } from '../searchHits';
+import type { ExtWebviewDTO } from '../../host/extWebviews';
 import { AgentPane } from '../AgentPane';
 import { RestartExtHostAction, WebviewViewsPane, type ViewRow } from '../WebviewViewsPane';
 import { ActionTray, useActionTray, type MenuItem } from './DropTray';
@@ -93,6 +94,10 @@ type Props = {
   /** Open view tabs and the active one, for the Agent sessions list. */
   openViews: ViewRow[];
   activeViewId: string | null;
+  onCloseView: (viewType: string) => void;
+  webviewPanels: ExtWebviewDTO[];
+  extPanelHandle: string | null;
+  onSelectPanel: (handle: string) => void;
   onSelectView: (viewType: string) => void;
   onShowExtensions: () => void;
   onStatus: (message: string) => void;
@@ -126,6 +131,10 @@ export function SidebarPane({
   onOpenView,
   openViews,
   activeViewId,
+  onCloseView,
+  webviewPanels,
+  extPanelHandle,
+  onSelectPanel,
   onSelectView,
   onShowExtensions,
   onStatus,
@@ -361,6 +370,10 @@ export function SidebarPane({
           openViews={openViews}
           activeViewId={activeViewId}
           onSelectView={onSelectView}
+          onCloseView={onCloseView}
+          webviewPanels={webviewPanels}
+          extPanelHandle={extPanelHandle}
+          onSelectPanel={onSelectPanel}
           onOpenFile={onOpenFile}
         />
       ) : activeActivity === 'webviews' ? (

@@ -67,15 +67,15 @@ export function useWorkbenchFeeds({ activeActivity, workspaceUri, selectedUri, m
   const [breakLines, setBreakLines] = useState<number[]>([]);
   const [webviewPanels, setWebviewPanels] = useState(listWebviewPanels);
   const [extPanelHandle, setExtPanelHandle] = useState<string | null>(null);
-  const knownPanels = useRef(new Set<string>());
+  const knownPanels = useRef(new Map<string, number>());
   useEffect(
     () =>
       subscribeExtWebviews(() => {
         const next = listWebviewPanels();
         setWebviewPanels(next);
-        // A new panel takes focus, as reveal does on desktop; a closed one gives it back.
-        const fresh = next.find(p => !knownPanels.current.has(p.handle));
-        knownPanels.current = new Set(next.map(p => p.handle));
+        // A panel that is new or that its extension reveals takes focus; a closed one gives it back.
+        const fresh = next.find(p => knownPanels.current.get(p.handle) !== (p.reveals ?? 0));
+        knownPanels.current = new Map(next.map(p => [p.handle, p.reveals ?? 0]));
         setExtPanelHandle(cur => (fresh ? fresh.handle : cur && knownPanels.current.has(cur) ? cur : null));
       }),
     [],

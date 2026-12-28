@@ -59,6 +59,10 @@ function render(el: React.ReactElement) {
 function sidebar(landscape: boolean, sidebarOpen: boolean, onClose = noop) {
   return (
     <SidebarPane
+      onCloseView={() => {}}
+      webviewPanels={[]}
+      extPanelHandle={null}
+      onSelectPanel={() => {}}
       tokens={chromeTokens()}
       landscape={landscape}
       sidebarOpen={sidebarOpen}
