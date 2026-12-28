@@ -39,9 +39,6 @@ export async function workbenchCommand(request: unknown): Promise<void> {
   } else if (id === '_workbench.openWith') {
     // shortcut: the app has one editor; every viewId opens the default one, upgrade when custom editors need a choice.
     await openUri(args[0], args[2]);
-  } else if (id === '_workbench.diff') {
-    // shortcut: the app diffs only source control changes; opens the right side.
-    await openUri(args[1], args[3]);
   } else if (id === 'workbench.action.openSettings') {
     await executeCommand(id);
   } else if (id === 'workbench.action.reloadWindow') {

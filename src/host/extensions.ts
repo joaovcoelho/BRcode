@@ -310,27 +310,50 @@ export async function readRowInfo(ext: ExtensionDTO): Promise<RowInfo> {
 
 /** contributes.commands of an installed extension, titles localized from package.nls.json; empty when unreadable. */
 export async function readManifestCommands(ext: ExtensionDTO): Promise<{command: string; title: string}[]> {
-  const dir = toAbs(ext.location);
-  try {
-    const raw = JSON.parse((await readText(`${dir}/package.json`)) ?? '');
-    const nls = await readText(`${dir}/package.nls.json`).then(
-      t => JSON.parse(t ?? ''),
-      () => ({}),
-    );
-    const manifest = localizeManifest(raw, isObj(nls) ? nls : {});
-    const commands = isObj(manifest) && isObj(manifest.contributes) ? manifest.contributes.commands : undefined;
-    const out: {command: string; title: string}[] = [];
-    for (const c of Array.isArray(commands) ? commands : []) {
-      // A title is a string or {value, original}.
-      const title = isObj(c) && isObj(c.title) ? c.title.value : isObj(c) ? c.title : undefined;
-      if (isObj(c) && typeof c.command === 'string' && typeof title === 'string') {
-        out.push({command: c.command, title});
-      }
+  const {commands} = await readContributes(ext);
+  const out: {command: string; title: string}[] = [];
+  for (const c of Array.isArray(commands) ? commands : []) {
+    // A title is a string or {value, original}.
+    const title = isObj(c) && isObj(c.title) ? c.title.value : isObj(c) ? c.title : undefined;
+    if (isObj(c) && typeof c.command === 'string' && typeof title === 'string') {
+      out.push({command: c.command, title});
     }
-    return out;
-  } catch {
-    return [];
   }
+  return out;
+}
+
+export type TitleAction = {command: string; title: string; when?: string};
+
+/** The buttons an extension puts in the title bar of an editor (contributes.menus "editor/title"), in manifest order. */
+export async function readTitleActions(ext: ExtensionDTO): Promise<TitleAction[]> {
+  const [{menus}, commands] = await Promise.all([readContributes(ext), readManifestCommands(ext)]);
+  const entries = isObj(menus) ? menus['editor/title'] : undefined;
+  return (Array.isArray(entries) ? entries : []).flatMap(entry => {
+    const command = isObj(entry) ? commands.find(c => c.command === entry.command) : undefined;
+    return command ? [{...command, ...(typeof entry.when === 'string' ? {when: entry.when} : {})}] : [];
+  });
+}
+
+async function readContributes(ext: ExtensionDTO): Promise<Record<string, unknown>> {
+  try {
+    const manifest = await readManifest(toAbs(ext.location));
+    return isObj(manifest.contributes) ? manifest.contributes : {};
+  } catch {
+    return {};
+  }
+}
+
+/** package.json with its %key% strings in English; rejects when it cannot be read. */
+async function readManifest(dir: string): Promise<Record<string, unknown>> {
+  const raw = JSON.parse((await readText(`${dir}/package.json`)) ?? '');
+  let nls: Record<string, unknown> = {};
+  try {
+    const parsed = JSON.parse((await readText(`${dir}/package.nls.json`)) ?? '');
+    nls = isObj(parsed) ? parsed : {};
+  } catch {
+    // no English strings file: keep the placeholders
+  }
+  return localizeManifest(raw, nls) as Record<string, unknown>;
 }
 
 export async function discardDownload(path: string): Promise<void> {
@@ -458,16 +481,7 @@ async function runBackfill(): Promise<void> {
       continue;
     }
     try {
-      const dir = toAbs(dto.location);
-      const raw = JSON.parse((await readText(`${dir}/package.json`)) ?? '');
-      let nls: Record<string, unknown> = {};
-      try {
-        const parsed = JSON.parse((await readText(`${dir}/package.nls.json`)) ?? '');
-        nls = isObj(parsed) ? parsed : {};
-      } catch {
-        // no English strings file: keep the placeholders
-      }
-      const pkg = localizeManifest(raw, nls) as Record<string, unknown>;
+      const pkg = await readManifest(toAbs(dto.location));
       found[dto.id] = {publisher: pkg.publisher, name: pkg.name, contributes: pkg.contributes ?? {}};
     } catch {
       // unreadable manifest: leave it without contributions

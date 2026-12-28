@@ -169,6 +169,7 @@ const terminals = () => require('./terminals') as typeof import('./terminals');
 let offTerminalStatus: (() => void) | undefined;
 // Lazy: editors pulls the file and workspace TurboModules, which a plain extHost import must not need.
 const editors = () => require('./editors') as typeof import('./editors');
+const extDiffs = () => require('./extDiffs') as typeof import('./extDiffs');
 // Lazy: languageFeatures imports this module for invokeMainThread.
 const languageFeatures = () => require('./languageFeatures') as typeof import('./languageFeatures');
 // Lazy: glibcNotice pulls extensions and marketplace.
@@ -233,6 +234,9 @@ export function wireExtHostSidecar(): void {
       console.warn(`terminals: ${err instanceof Error ? err.message : String(err)}`);
     }
   });
+  service.setHostRequestHandler('showDiff', args => extDiffs().showDiffRequest(args));
+  service.setHostRequestHandler('diffFailed', () => extDiffs().diffFailedRequest());
+  service.setHostRequestHandler('closeDiff', args => extDiffs().closeDiffRequest(args));
 }
 
 /** KTD27: rescan in the running host through $deltaExtensions; false when it is not ready. */

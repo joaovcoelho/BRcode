@@ -38,6 +38,7 @@ jest.mock('../WebviewViewsPane', () => ({
     return null;
   },
 }));
+jest.mock('../DiffActions', () => ({DiffActions: ({uri}: {uri: string}) => jest.requireActual('react').createElement('answers', {uri})}));
 jest.mock('../SyncStatus', () => ({SyncConflictToast: () => null}));
 jest.mock('../shell/ToastStack', () => ({ToastStack: () => null}));
 jest.mock('../WelcomeEditor', () => ({WelcomeEditor: () => null}));
@@ -146,6 +147,32 @@ const area = (overrides: Partial<React.ComponentProps<typeof EditorArea>> = {}) 
     />
   </SafeAreaProvider>
 );
+
+describe('comparisons', () => {
+  const PROPOSED = {id: 'd1', title: 'app.js (proposed)', uri: 'agentfs:/w/app.js', original: 'a', modified: 'b'};
+  const answers = (tree: ReactTestRenderer.ReactTestRenderer) => tree.root.findAll(n => (n.type as unknown) === 'answers').map(n => n.props.uri);
+  const closed = {openViews: [], activeViewId: null};
+
+  test('US5-AC5: a source control comparison has no answers', () => {
+    const tree = mount(area({...closed, diffName: 'app.js (Diff)', extDiffs: {list: [], onShow: noop, onClose: noop}}));
+    expect(labels(tree)).toContain('Close app.js (Diff)');
+    expect(answers(tree)).toEqual([]);
+  });
+
+  test("an extension's comparison has one tab, answers only while it is on screen, and closes through its own tab", () => {
+    const onShow = jest.fn();
+    const onClose = jest.fn();
+    const shown = mount(area({...closed, diffName: PROPOSED.title, extDiffs: {list: [PROPOSED], shownId: 'd1', onShow, onClose}}));
+    expect(answers(shown)).toEqual([PROPOSED.uri]);
+    expect(labels(shown).filter(l => l === `Close ${PROPOSED.title}`)).toHaveLength(1);
+    const behind = mount(area({extDiffs: {list: [PROPOSED], onShow, onClose}}));
+    expect(answers(behind)).toEqual([]);
+    ReactTestRenderer.act(() => behind.root.findByProps({accessibilityLabel: PROPOSED.title}).props.onPress());
+    expect(onShow).toHaveBeenCalledWith(PROPOSED);
+    ReactTestRenderer.act(() => behind.root.findByProps({accessibilityLabel: `Close ${PROPOSED.title}`}).props.onPress());
+    expect(onClose).toHaveBeenCalledWith('d1');
+  });
+});
 
 describe('view tabs in the tab strip', () => {
   beforeEach(() => {

@@ -21,7 +21,8 @@ import {OPEN_FILE_COMMAND_ID} from './workbench';
 
 export const EDITOR_THROTTLE_MS = 150;
 
-type EditorEvent = {uri: string | null; selection?: RangeDTO; visibleRange?: RangeDTO};
+/** `diff`: the id of the extension's comparison on screen; its uri is null. */
+type EditorEvent = {uri: string | null; diff?: string; selection?: RangeDTO; visibleRange?: RangeDTO};
 
 let pending: EditorEvent | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;

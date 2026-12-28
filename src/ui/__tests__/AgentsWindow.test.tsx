@@ -114,6 +114,11 @@ test('US2-AC10: closing the shown session leaves the last opened one, and none w
   expect(currentSession([], null, null)).toBeUndefined();
 });
 
+test('US2-AC6: coming back from a file shows the session the user left, not the newest one', () => {
+  expect(currentSession([S('p1'), S('p2')], null, null, 'panel:p1')?.id).toBe('p1');
+  expect(currentSession([S('p1'), S('p2')], null, null, 'panel:gone')?.id).toBe('p2');
+});
+
 test('US2-AC8: Back closes the drawer, then the panel, then a file opened from the window, then the window', () => {
   const layers = {overlay: false, drawer: true, diff: true, panel: true, agents: true};
   expect(backTarget(layers)).toBe('drawer');

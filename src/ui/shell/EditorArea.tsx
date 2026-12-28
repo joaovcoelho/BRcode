@@ -8,11 +8,13 @@ import { useMemo, useRef, useState, type RefObject, type ReactNode } from 'react
 import { ScrollView, StyleSheet, Text, View, type HostInstance } from 'react-native';
 import { Pressable } from '../Pressable';
 import type { ChromeTokens } from '../../host/themes';
+import type { ExtDiff } from '../../host/extDiffs';
 import type { ExtWebviewDTO } from '../../host/extWebviews';
 import { disposeExtWebviewPanel } from '../../host/extWebviews';
 import type { HotExitDirty } from '../../host/hotExit';
 import { completeItems } from '../../host/languageFeatures';
 import type { WebviewDTO } from '../../host/webview';
+import { DiffActions } from '../DiffActions';
 import { ExtHostWebView, ExtWebView } from '../ExtWebView';
 import { TAB_BAR_HEIGHT } from '../layout';
 import { OpenViewContent, type ViewRow } from '../WebviewViewsPane';
@@ -43,7 +45,10 @@ type Props = {
   tokens: ChromeTokens;
   monacoRef: RefObject<MonacoHandle | null>;
   tabs: Tab[];
+  /** The comparison on screen, from source control or from an extension. */
   diffName: string | null;
+  /** Comparisons extensions opened; each keeps its tab until it is answered or closed. */
+  extDiffs?: { list: ExtDiff[]; shownId?: string; onShow: (diff: ExtDiff) => void; onClose: (id: string) => void };
   webviewPanels: ExtWebviewDTO[];
   extPanelHandle: string | null;
   openViews: ViewRow[];
@@ -95,6 +100,7 @@ export function EditorArea({
   monacoRef,
   tabs,
   diffName,
+  extDiffs,
   webviewPanels,
   extPanelHandle,
   openViews,
@@ -139,6 +145,7 @@ export function EditorArea({
   agents,
 }: Props) {
   const menu = useActionTray();
+  const shownExtDiff = extDiffs?.list.find((d) => d.id === extDiffs.shownId);
   const retained = webviewPanels.filter((p) => p.retain);
   const shownPanel = activeViewId ? null : extPanelHandle;
   const covered = !!agents?.empty || !!activeViewId || retained.some((p) => p.handle === shownPanel);
@@ -181,7 +188,7 @@ export function EditorArea({
   };
   return (
     <View testID="part-editor" style={styles.editorCol} onLayout={(e) => setAreaWidth(e.nativeEvent.layout.width)}>
-      {!agents && (tabs.length || diffName || webviewPanels.length || openViews.length) ? (
+      {!agents && (tabs.length || diffName || extDiffs?.list.length || webviewPanels.length || openViews.length) ? (
         <ScrollView
           horizontal
           testID="tab-strip-0"
@@ -194,7 +201,24 @@ export function EditorArea({
           contentContainerStyle={styles.tabRow}
         >
           {/* First, so the transient tab is on screen however many tabs are open. */}
-          {diffName ? (
+          {extDiffs?.list.map((d) => (
+            <View key={d.id} ref={tabRef(d.id)} style={[styles.tab, d === shownExtDiff && styles.tabActive]}>
+              <Pressable
+                onPress={() => extDiffs.onShow(d)}
+                accessibilityLabel={d.title}
+                style={styles.tabHit}
+                {...menuProps(d.id, closeOnly(() => extDiffs.onClose(d.id)))}
+              >
+                <Text style={styles.tabLabel} numberOfLines={1}>
+                  {middleEllipsis(d.title)}
+                </Text>
+              </Pressable>
+              <Pressable onPress={() => extDiffs.onClose(d.id)} accessibilityLabel={`Close ${d.title}`} style={styles.tabClose}>
+                <Icon name="close" size={zb(16)} color={tokens.iconMuted} />
+              </Pressable>
+            </View>
+          ))}
+          {diffName && !shownExtDiff ? (
             <View ref={tabRef('diff')} style={[styles.tab, styles.tabActive]}>
               <Pressable style={styles.tabHit} {...menuProps('diff', closeOnly(onCloseDiff))}>
                 <Text style={styles.tabLabel} numberOfLines={1}>
@@ -311,6 +335,7 @@ export function EditorArea({
           </Pressable>
         </View>
       ) : null}
+      {shownExtDiff ? <DiffActions uri={shownExtDiff.uri} /> : null}
       <View style={styles.editor}>
         {/* Mounted for as long as the tab is open: hiding keeps the size, so the WebView keeps its state and layout. */}
         {openViews.map((v) => (
