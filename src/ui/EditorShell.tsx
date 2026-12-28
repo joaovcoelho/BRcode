@@ -104,7 +104,12 @@ import {
 } from './shell/Dialogs';
 import { PanelArea, PanelHandle, stepPanelHeight } from './shell/PanelArea';
 import { SidebarPane } from './shell/SidebarPane';
-import { agentWaiting, useAgentExtensionIds } from './AgentPane';
+import { agentWaiting, useAgentExtensionIds, useAgentGroups } from './AgentPane';
+import { agentSessions, type AgentSession } from './agentSessions';
+import { AgentsBar, AgentsEmpty, BackToAgents } from './AgentsWindow';
+import { agentsBack, currentSession, enterAgents, leaveAgents, openedFile, type AgentsMode } from './agentsMode';
+import { useStartSession } from './useStartSession';
+import { disposeExtWebviewPanel } from '../host/extWebviews';
 import { useSessionLifecycle } from './shell/useSessionLifecycle';
 import { usePanels } from '../services/panels';
 import { useOpenViews } from './shell/useOpenViews';
@@ -129,6 +134,10 @@ import { useWorkbenchCommands } from './shell/useWorkbenchCommands';
 import { useWorkspaceSearch } from './shell/useWorkspaceSearch';
 import { useExplorer } from './shell/useExplorer';
 import { useExplorerActions } from './shell/useExplorerActions';
+
+// As VS Code's phone and tablet layouts of its Agents Window split.
+const AGENTS_DOCK_MIN_WIDTH = 640;
+const AGENTS_DOCK_WIDTH = 300;
 
 export function EditorShell() {
   const monaco = useRef<MonacoHandle>(null);
@@ -293,7 +302,46 @@ export function EditorShell() {
   const clearExtTabs = () => {
     setExtPanelHandle(null);
     selectOpenView(null);
+    setAgentsMode(openedFile);
   };
+  // The Agents Window: a mode of this screen, so the mounted sessions stay as they are.
+  const [agentsMode, setAgentsMode] = useState<AgentsMode>('closed');
+  const agentGroups = useAgentGroups(agentIds);
+  const sessionOrder = useRef<string[]>([]);
+  const sessions = agentSessions(agentIds, openViews.views, webviewPanels, sessionOrder.current);
+  const session = currentSession(sessions, openViews.activeId, extPanelHandle);
+  const inAgents = agentsMode === 'session';
+  const showSession = (next: AgentSession) => {
+    setExtPanelHandle(next.kind === 'panel' ? next.id : null);
+    selectOpenView(next.kind === 'view' ? next.id : null);
+  };
+  const closeSession = (gone: AgentSession) => {
+    if (gone.kind === 'panel') {
+      disposeExtWebviewPanel(gone.id);
+    } else {
+      openViews.close(gone.id);
+    }
+  };
+  const sessionStart = useStartSession(
+    (view) => {
+      setExtPanelHandle(null);
+      openViews.open(view);
+    },
+    (handle) => setExtPanelHandle(handle),
+  );
+  const failedStart = sessionStart.starting?.failed ? sessionStart.starting.group.name : null;
+  useEffect(() => {
+    if (failedStart) {
+      setStatus(`Could not start a ${failedStart} session`);
+    }
+  }, [failedStart, setStatus]);
+  // In the window a session is always in front: the one opened last when the active one closed.
+  useEffect(() => {
+    if (inAgents && session) {
+      showSession(session);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- follows the session, not the setters
+  }, [inAgents, session?.key]);
   // A panel that takes focus (new, or picked) leaves no view tab active.
   useEffect(() => {
     if (extPanelHandle) {
@@ -530,6 +578,13 @@ export function EditorShell() {
   const closeDiff = () => {
     setDiffName(null);
     monaco.current?.closeDiff();
+  };
+
+  const returnToAgents = () => {
+    if (diffName !== null) {
+      closeDiff();
+    }
+    setAgentsMode(enterAgents);
   };
 
   const openDiff = async (change: ScmChangeDTO) => {
@@ -1129,6 +1184,7 @@ export function EditorShell() {
         drawer: sidebarOpen && orientation === 'portrait',
         diff: diffName !== null,
         panel: panelOpen,
+        agents: agentsMode !== 'closed',
       });
       if (target !== 'background') {
         exitArmedAt.current = null;
@@ -1142,6 +1198,13 @@ export function EditorShell() {
           break;
         case 'panel':
           setPanelOpen(false);
+          break;
+        case 'agents':
+          if (agentsBack(agentsMode) === 'return') {
+            returnToAgents();
+          } else {
+            setAgentsMode(leaveAgents);
+          }
           break;
         case 'background':
           if (isSecondBack(exitArmedAt.current, Date.now(), STATUS_TOAST_MS)) {
@@ -1159,7 +1222,8 @@ export function EditorShell() {
       return true;
     });
     return () => sub.remove();
-  }, [overlayOpen, sidebarOpen, orientation, panelOpen, diffName, autoSave, setStatus]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- returnToAgents only calls setters
+  }, [overlayOpen, sidebarOpen, orientation, panelOpen, diffName, autoSave, setStatus, agentsMode]);
 
   useEffect(() => {
     syncSplit();
@@ -1281,6 +1345,8 @@ export function EditorShell() {
     mode: layoutMode,
   });
   const landscape = layout.orientation === 'landscape';
+  // Code mode docks the sidebar itself; a wide portrait screen docks it only in the Agents Window.
+  const dockAgents = inAgents && !landscape && width >= AGENTS_DOCK_MIN_WIDTH;
 
   const activityPart = (
     <ActivityBar
@@ -1354,10 +1420,36 @@ export function EditorShell() {
         setExtPanelHandle(handle);
         setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
       }}
+      onOpenAgentsWindow={
+        inAgents
+          ? undefined
+          : () => {
+              setAgentsMode(enterAgents);
+              setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
+            }
+      }
       onShowExtensions={() => setActiveActivity('extensions')}
       onStatus={setStatus}
     />
   );
+  const showActivity = (id: ActivityId) => {
+    setActiveActivity(id);
+    setSidebarOpen(true);
+  };
+  const openFiles = () => {
+    const next = openExplorer(layout);
+    setActiveActivity(next.activeActivity);
+    setSidebarOpen(next.sidebarOpen);
+  };
+  const openPalette = () => {
+    setPaletteQuery('');
+    setPaletteOpen(true);
+  };
+  const toggleTerminal = () => {
+    const next = toggleTerminalPanel(panelOpen, panelTab);
+    setPanelOpen(next.open);
+    setPanelTab(next.tab);
+  };
 
   const keysBar = <ExtraKeysBar key="keys" onMore={() => setMoreOpen(true)} />;
   const activityRow = landscape ? null : <Fragment key="activity">{activityPart}</Fragment>;
@@ -1365,31 +1457,51 @@ export function EditorShell() {
   const mainColumn = (
     <View style={styles.mainCol}>
       <View style={styles.mainCol}>
+        {inAgents ? (
+          <AgentsBar
+            session={session}
+            sessions={sessions}
+            groups={agentGroups}
+            changes={scm.changes.length}
+            appActions={[
+              { label: 'Files', onPress: openFiles },
+              { label: 'Command palette', onPress: openPalette },
+              ...(debugStopped
+                ? [
+                    { label: 'Continue', onPress: () => continueDebug() },
+                    { label: 'Stop', onPress: () => stopDebug() },
+                  ]
+                : []),
+              { label: 'Terminal', onPress: toggleTerminal },
+            ]}
+            commands={menuCommands}
+            onAppMenu={menuTray.open}
+            onBack={() => setAgentsMode(leaveAgents)}
+            onSessions={() => showActivity('agent')}
+            onChanges={() => showActivity('scm')}
+            onStart={(group) => void sessionStart.start(group)}
+            onCloseSession={closeSession}
+          />
+        ) : (
         <TitleBar
           tokens={tokens}
           workspaceName={getWorkspaceIdentity()?.folders[0]?.name}
           openFile={selectedUri && selectedName ? { name: selectedName, dirty } : null}
           debugStopped={!!debugStopped}
-          onFiles={() => {
-            const next = openExplorer(layout);
-            setActiveActivity(next.activeActivity);
-            setSidebarOpen(next.sidebarOpen);
-          }}
-          onPalette={() => {
-            setPaletteQuery('');
-            setPaletteOpen(true);
-          }}
+          onFiles={openFiles}
+          onPalette={openPalette}
           commands={menuCommands}
           onRun={() => void onRunActive()}
           onContinueDebug={() => continueDebug()}
           onStopDebug={() => stopDebug()}
-          onTerminal={() => {
-            const next = toggleTerminalPanel(panelOpen, panelTab);
-            setPanelOpen(next.open);
-            setPanelTab(next.tab);
-          }}
+          onTerminal={toggleTerminal}
           onMenu={menuTray.open}
         />
+        )}
+        {agentsMode === 'away' ? <BackToAgents onPress={returnToAgents} /> : null}
+        {/* The row is always there: adding it later would remount the editor and every session. */}
+        <View style={styles.centralRow}>
+        {dockAgents ? <View style={styles.agentsDock}>{sidebarInner}</View> : null}
         <EditorArea
           tokens={tokens}
           monacoRef={monaco}
@@ -1506,7 +1618,13 @@ export function EditorShell() {
             })();
           }}
           onOpenConflict={(entry) => void loadFile(entry)}
+          agents={
+            inAgents
+              ? { empty: session ? null : <AgentsEmpty groups={agentGroups} starting={sessionStart.starting} onStart={(group) => void sessionStart.start(group)} /> }
+              : undefined
+          }
         />
+        </View>
         {layout.panelOpen ? (
           <PanelHandle
             panHandlers={panelResponder.panHandlers}
@@ -1527,6 +1645,7 @@ export function EditorShell() {
           {...terminal.panelProps}
           {...feeds.panelProps}
         />
+        {inAgents ? null : (
         <StatusBar
           tokens={tokens}
           hasFile={!!selectedUri}
@@ -1539,10 +1658,11 @@ export function EditorShell() {
           branch={scm.branch}
           onCommand={(id) => void executeCommand(id)}
         />
+        )}
         {landscape ? null : <EdgeSwipe enabled={!layout.sidebarOpen} panelExtent={layout.panelOpen ? panelHeight + 14 : 0} onOpen={() => setSidebarOpen(true)} />}
         {landscape ? null : (
-          <Drawer open={layout.sidebarOpen} onClose={() => setSidebarOpen(false)}>
-            {sidebarInner}
+          <Drawer open={layout.sidebarOpen && !dockAgents} onClose={() => setSidebarOpen(false)}>
+            {dockAgents ? null : sidebarInner}
           </Drawer>
         )}
       </View>
@@ -1625,4 +1745,6 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   landscapeRow: { flex: 1, flexDirection: 'row' },
   mainCol: { flex: 1, minWidth: 0 },
+  centralRow: { flex: 1, flexDirection: 'row' },
+  agentsDock: { width: AGENTS_DOCK_WIDTH },
 });

@@ -98,6 +98,8 @@ type Props = {
   webviewPanels: ExtWebviewDTO[];
   extPanelHandle: string | null;
   onSelectPanel: (handle: string) => void;
+  /** Absent while the Agents Window is open. */
+  onOpenAgentsWindow?: () => void;
   onSelectView: (viewType: string) => void;
   onShowExtensions: () => void;
   onStatus: (message: string) => void;
@@ -135,6 +137,7 @@ export function SidebarPane({
   webviewPanels,
   extPanelHandle,
   onSelectPanel,
+  onOpenAgentsWindow,
   onSelectView,
   onShowExtensions,
   onStatus,
@@ -233,7 +236,14 @@ export function SidebarPane({
         ) : activeActivity === 'agent' ||
           activeActivity === 'webviews' ||
           activeActivity === 'extensions' ? (
-          <RestartExtHostAction />
+          <>
+            {activeActivity === 'agent' && onOpenAgentsWindow ? (
+              <Pressable testID="open-agents-window" accessibilityRole="button" accessibilityLabel="Open Agents Window" style={shared.iconBtn} onPress={onOpenAgentsWindow}>
+                <Icon name="multiple-windows" size={z(20)} />
+              </Pressable>
+            ) : null}
+            <RestartExtHostAction />
+          </>
         ) : null}
         <Pressable
           onPress={onClose}

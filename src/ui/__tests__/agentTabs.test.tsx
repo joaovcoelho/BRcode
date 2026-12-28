@@ -176,6 +176,17 @@ describe('view tabs in the tab strip', () => {
     expect(tree.root.findByProps({testID: 'editor-main'}).props.pointerEvents).toBe('auto');
   });
 
+  test('US2-AC1: the Agents Window drops the tab strip and keeps the session mounted; empty covers the editor', () => {
+    const tree = mount(area());
+    const layer = tree.root.findByProps({testID: 'view-layer-chat.view'});
+    ReactTestRenderer.act(() => tree.update(area({agents: {empty: null}})));
+    expect(tree.root.findAll(n => n.props.testID === 'tab-strip-0')).toHaveLength(0);
+    expect(tree.root.findByProps({testID: 'view-layer-chat.view'})).toBe(layer);
+    expect(mockMountCount).toBe(1);
+    ReactTestRenderer.act(() => tree.update(area({activeViewId: null, openViews: [], agents: {empty: 'nothing here'}})));
+    expect(tree.root.findByProps({testID: 'editor-main'}).props.pointerEvents).toBe('none');
+  });
+
   test('switching to a file tab and back keeps the view mounted, hidden while inactive', () => {
     const file = {uri: 'content://f/a.ts', name: 'a.ts'};
     const layer = (t: ReactTestRenderer.ReactTestRenderer) => t.root.findByProps({testID: 'view-layer-chat.view'});

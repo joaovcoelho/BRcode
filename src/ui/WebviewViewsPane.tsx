@@ -18,7 +18,8 @@ import {
   RESTART_EXT_HOST_COMMAND_ID,
   setWorkspaceTrust,
 } from '../host/extHost';
-import {executeCommand} from '../host/commands';
+import {evaluateWhen} from '../core/when';
+import {executeCommand, getContext} from '../host/commands';
 import {contributedViews, listExtensions, readRowInfo, subscribeExtensions, type RowInfo} from '../host/extensions';
 import {getPublishedIdentity} from '../core/workspace';
 import {ExtTreeView} from './ExtTreeView';
@@ -53,7 +54,7 @@ export function RestartExtHostAction() {
 export type ViewRow = {viewType: string; extensionId: string; title: string; tree?: boolean; location?: string; when?: string};
 
 /** Only manifest-contributed views, like VS Code; a runtime-only provider has no place in the list. */
-function readRows(): ViewRow[] {
+export function readRows(): ViewRow[] {
   return contributedViews().map(v => ({
     viewType: v.id,
     extensionId: v.extensionId,
@@ -62,6 +63,12 @@ function readRows(): ViewRow[] {
     location: v.location,
     ...(v.when ? {when: v.when} : {}),
   }));
+}
+
+/** The views VS Code would show now: those whose condition holds. Same names get their place added. */
+export function visibleViews(views: ViewRow[]): ViewRow[] {
+  const shown = views.filter(v => evaluateWhen(v.when, getContext));
+  return shown.map(v => (shown.some(o => o !== v && o.title === v.title) ? {...v, title: [v.title, v.location].filter(Boolean).join(' - ')} : v));
 }
 
 export type ViewGroup = {extensionId: string; name: string; info?: RowInfo; views: ViewRow[]};
