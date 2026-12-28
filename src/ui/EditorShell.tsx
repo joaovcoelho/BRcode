@@ -633,11 +633,22 @@ export function EditorShell() {
     monaco.current?.closeDiff();
   };
 
-  // What an extension's comparison covered: leaving it, answered or not, goes back there.
-  const underDiff = useRef<{ panel: string | null; view: string | null }>({ panel: null, view: null });
+  // What an extension's comparison, or the Agents Window, covered: leaving goes back there. Neither is the file.
+  const inFront = { panel: extPanelHandle, view: openViews.activeId };
+  const underDiff = useRef(inFront);
+  const underAgents = useRef(inFront);
+  const showAgain = ({ panel, view }: typeof inFront) => {
+    const openPanel = webviewPanels.some((p) => p.handle === panel) ? panel : null;
+    setExtPanelHandle(openPanel);
+    selectOpenView(!openPanel && openViews.views.some((v) => v.viewType === view) ? view : null);
+  };
+  const leaveWindow = () => {
+    showAgain(underAgents.current);
+    setAgentsMode(leaveAgents);
+  };
   const showExtDiff = (next: ExtDiff) => {
     if (!extDiffId) {
-      underDiff.current = { panel: extPanelHandle, view: openViews.activeId };
+      underDiff.current = inFront;
     }
     clearExtTabs();
     setActiveWebview(null);
@@ -653,12 +664,7 @@ export function EditorShell() {
     if (!extDiffId) {
       return;
     }
-    const { panel, view } = underDiff.current;
-    if (view && openViews.views.some((v) => v.viewType === view)) {
-      selectOpenView(view);
-    } else if (panel && webviewPanels.some((p) => p.handle === panel)) {
-      setExtPanelHandle(panel);
-    }
+    showAgain(underDiff.current);
     setAgentsMode((mode) => (mode === 'away' ? enterAgents() : mode));
   };
   const extDiffs = useExtensionDiffs({ held: diff?.id, onScreen: !!extDiffId, show: showExtDiff, leave: leaveExtDiff, notice: setStatus });
@@ -1481,7 +1487,7 @@ export function EditorShell() {
           if (agentsBack(agentsMode) === 'return') {
             returnToAgents();
           } else {
-            setAgentsMode(leaveAgents);
+            leaveWindow();
           }
           break;
         case 'background':
@@ -1702,6 +1708,9 @@ export function EditorShell() {
         inAgents
           ? undefined
           : () => {
+              if (agentsMode === 'closed') {
+                underAgents.current = inFront;
+              }
               setAgentsMode(enterAgents);
               setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
             }
@@ -1755,7 +1764,7 @@ export function EditorShell() {
             ]}
             commands={menuCommands}
             onAppMenu={menuTray.open}
-            onBack={() => setAgentsMode(leaveAgents)}
+            onBack={leaveWindow}
             onSessions={() => showActivity('agent')}
             onChanges={() => showActivity('scm')}
             onStart={(group) => void sessionStart.start(group)}
