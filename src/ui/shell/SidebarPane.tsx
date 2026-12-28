@@ -25,6 +25,7 @@ import type { FileEntryDTO } from '../../host/files';
 import type { ScmChangeDTO, ScmStateDTO } from '../../host/scm';
 import type { ChromeTokens } from '../../host/themes';
 import { ExtensionsView } from '../ExtensionsView';
+import { FileIcon } from '../FileIcon';
 import { ExplorerActions, FileTree } from '../FileTree';
 import { Icon } from '../Icon';
 import { ACTIVITY_LABEL, type ActivityId } from '../layout';
@@ -42,7 +43,9 @@ import type { SearchHit } from '../searchHits';
 import type { ExtWebviewDTO } from '../../host/extWebviews';
 import { AgentPane } from '../AgentPane';
 import { RestartExtHostAction, WebviewViewsPane, type ViewRow } from '../WebviewViewsPane';
+import { useTreeLines } from '../useTreeLines';
 import { ActionTray, useActionTray, type MenuItem } from './DropTray';
+import { ExplorerSectionHeader, useExplorerSection } from './ExplorerSection';
 import { useTreeDrag } from './treeDrag';
 import { useShared } from './styles';
 import { useChrome, useStyles, type Chrome } from './useChrome';
@@ -183,6 +186,8 @@ export function SidebarPane({
     rerender();
   };
 
+  const section = useExplorerSection(revealUri);
+  const { lines, touch } = useTreeLines();
   const rowTray = useActionTray();
   const treeDrag = useTreeDrag({
     rootUri: explorerRootUri ?? '',
@@ -230,13 +235,9 @@ export function SidebarPane({
     >
       <View style={styles.drawerHead}>
         <Text style={styles.drawerTitle} numberOfLines={1}>
-          {activeActivity === 'explorer'
-            ? workspaceName ?? ACTIVITY_LABEL.explorer
-            : ACTIVITY_LABEL[activeActivity]}
+          {ACTIVITY_LABEL[activeActivity]}
         </Text>
-        {activeActivity === 'explorer' ? (
-          <ExplorerActions onNew={onNew} onRefresh={onRefresh} onCollapse={onCollapse} />
-        ) : activeActivity === 'agent' ||
+        {activeActivity === 'agent' ||
           activeActivity === 'webviews' ||
           activeActivity === 'extensions' ? (
           <>
@@ -257,6 +258,18 @@ export function SidebarPane({
           <Icon name={landscape ? 'chevron-left' : 'close'} size={z(24)} />
         </Pressable>
       </View>
+      {activeActivity === 'explorer' && workspaceName ? (
+        <ExplorerSectionHeader name={workspaceName} closed={section.closed} onToggle={() => section.close(!section.closed)}>
+          <ExplorerActions
+            onNew={(kind) => {
+              section.close(false);
+              onNew(kind);
+            }}
+            onRefresh={onRefresh}
+            onCollapse={onCollapse}
+          />
+        </ExplorerSectionHeader>
+      ) : null}
       {activeActivity === 'explorer' ? (
         <View
           ref={treeDrag.container}
@@ -265,6 +278,7 @@ export function SidebarPane({
         >
           <ScrollView
             ref={scrollRef}
+            {...touch}
             scrollEnabled={treeDrag.scrollEnabled}
             refreshControl={
               <RefreshControl
@@ -275,7 +289,8 @@ export function SidebarPane({
             }
           >
             <View ref={contentRef}>
-              <FileTree
+              {section.closed ? null : <FileTree
+                lines={lines}
                 entries={entries}
                 expanded={expanded}
                 childrenByUri={childrenByUri}
@@ -287,7 +302,7 @@ export function SidebarPane({
                 rootUri={explorerRootUri}
                 onLongPress={explorerMenu ? treeDrag.hold : undefined}
                 drag={explorerMenu ? treeDrag.drag : undefined}
-              />
+              />}
             </View>
           </ScrollView>
           {treeDrag.dragging ? (
@@ -299,10 +314,7 @@ export function SidebarPane({
                 { transform: treeDrag.ghost.getTranslateTransform() },
               ]}
             >
-              <Icon
-                name={treeDrag.dragging.type === 'directory' ? 'folder' : 'file'}
-                size={z(16)}
-              />
+              {treeDrag.dragging.type === 'directory' ? <Icon name="folder" size={z(16)} /> : <FileIcon name={treeDrag.dragging.name} />}
               <Text style={styles.ghostText} numberOfLines={1}>
                 {treeDrag.dragging.name}
               </Text>
@@ -354,9 +366,12 @@ export function SidebarPane({
                 style={shared.menuRow}
                 onPress={() => search.onOpenHit(hit)}
               >
-                <Text style={shared.menuLabel}>
-                  {hit.name}:{hit.line}
-                </Text>
+                <View style={shared.fileRow}>
+                  <FileIcon name={hit.name} />
+                  <Text style={[shared.menuLabel, shared.fileName]}>
+                    {hit.name}:{hit.line}
+                  </Text>
+                </View>
                 <Text style={styles.hitPreview} numberOfLines={1}>
                   {hit.preview}
                 </Text>

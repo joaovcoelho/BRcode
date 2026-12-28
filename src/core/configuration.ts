@@ -65,7 +65,7 @@ const DEFAULTS: {[key: string]: Json} = {
   telemetry: {telemetryLevel: 'off'},
   terminal: {integrated: {fontSize: 14}},
   window: {autoDetectColorScheme: false, zoomLevel: 0},
-  workbench: {colorTheme: themeDefaults.dark, tree: {renderIndentGuides: 'always'}},
+  workbench: {colorTheme: themeDefaults.dark, tree: {renderIndentGuides: 'onHover'}},
 };
 
 export const SETTINGS_ERRORS = 'settings.json has errors; not saved';

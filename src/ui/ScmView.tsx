@@ -21,6 +21,7 @@ import {
   type ScmLogEntryDTO,
   type ScmStateDTO,
 } from '../host/scm';
+import {FileIcon} from './FileIcon';
 import {Icon} from './Icon';
 import type {IconName} from './icons';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
@@ -145,6 +146,7 @@ export function ScmView({
         accessibilityRole="button"
         accessibilityLabel={`${change.status} ${nameOf(change)}`}
       >
+        <FileIcon name={change.uri} />
         <Text style={styles.rowLabel} numberOfLines={1}>
           {nameOf(change)}
         </Text>
@@ -279,7 +281,7 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     disabled: {opacity: 0.5},
     group: {color: tokens.fgMuted, fontSize: z(12), fontWeight: '700', marginTop: z(12), textTransform: 'uppercase'},
     row: {flexDirection: 'row', alignItems: 'center'},
-    rowHit: {flex: 1, minHeight: tap, flexDirection: 'row', alignItems: 'center'},
+    rowHit: {flex: 1, minHeight: tap, flexDirection: 'row', alignItems: 'center', gap: z(6)},
     rowLabel: {flex: 1, color: tokens.fgSoft, fontSize: z(15)},
     rowStatus: {color: tokens.added, fontWeight: '700', marginHorizontal: z(8), fontSize: z(14)},
     iconBtn: {minWidth: tap, minHeight: tap, alignItems: 'center', justifyContent: 'center'},

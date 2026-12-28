@@ -77,7 +77,7 @@ class FakeEditor {
 
 const DARK = {base: 'vs-dark', colors: {'editor.background': '#121314'}};
 
-function startPage(brcodeTheme = DARK) {
+function startPage(hash = '#vs-dark,121314') {
   const themes: Array<[string, Record<string, unknown>]> = [];
   const variables: Record<string, string> = {};
   const {html} = require('../../../../scripts/copy-monaco') as {html: string};
@@ -126,7 +126,6 @@ function startPage(brcodeTheme = DARK) {
     activeElement: null as unknown,
   };
   const win = {
-    brcodeTheme,
     ReactNativeWebView: {postMessage: (s: string) => posted.push(JSON.parse(s))},
     addEventListener: (type: string, cb: (e: {data: string}) => void) => {
       if (type === 'message') {
@@ -138,7 +137,7 @@ function startPage(brcodeTheme = DARK) {
     },
   };
   const req = Object.assign((_deps: string[], cb: () => void) => cb(), {config: noop});
-  vm.runInNewContext(script, {require: req, monaco, window: win, document: doc, self: {}, setTimeout, clearTimeout});
+  vm.runInNewContext(script, {require: req, monaco, window: win, location: {hash}, document: doc, self: {}, setTimeout, clearTimeout});
   const send = (msg: Msg) => onMessage?.({data: JSON.stringify(msg)});
   return {send, posted, editors, models, els, doc, themes, variables, windowFocus: () => onWindowFocus()};
 }
@@ -165,6 +164,7 @@ describe('Monaco page groups', () => {
   test('the page has the theme the host set before load, and every editor follows a change', () => {
     const page = startPage();
     expect(page.themes).toEqual([['brcode', {...DARK, inherit: true, rules: []}]]);
+    expect(startPage('').themes).toEqual([['brcode', {base: 'vs-dark', colors: {}, inherit: true, rules: []}]]);
     expect(page.variables).toEqual({'--vscode-editor-background': '#121314'});
     page.send({type: 'split', enabled: true, fraction: 0.5});
     expect(page.editors.map(e => e.options.theme)).toEqual(['brcode', 'brcode']);

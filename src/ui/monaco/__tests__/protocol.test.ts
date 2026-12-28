@@ -565,12 +565,11 @@ describe('selection toolbar and handles', () => {
       activeElement: null,
     };
     const window = {
-      brcodeTheme: {base: 'vs-dark', colors: {}},
       ReactNativeWebView: {postMessage: (s: string) => posted.push(JSON.parse(s))},
       addEventListener: (type: string, cb: Handler) => type === 'message' && (onMessage = cb),
     };
     const req = Object.assign((_deps: string[], cb: () => void) => cb(), {config: noop});
-    require('vm').runInNewContext(script, {require: req, monaco, window, document, self: {}, setTimeout, clearTimeout});
+    require('vm').runInNewContext(script, {require: req, monaco, window, location: {hash: ''}, document, self: {}, setTimeout, clearTimeout});
     const touch = (x: number, y: number) => ({
       touches: [{clientX: x, clientY: y, target: {closest: (s: string) => (s === '.lines-content' ? {} : null)}}],
       preventDefault: noop,

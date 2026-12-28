@@ -71,11 +71,13 @@ describe.each(COLOR_THEME_IDS)('%s', id => {
 
   test('text reads at 4.5:1 on what is behind it', () => {
     const pairs = [
-      ['fg', 'bg'], ['fg', 'sidebar'], ['fg', 'card'], ['fg', 'currentRow'], ['fg', 'hover'], ['fgMuted', 'sidebar'], ['fgMuted', 'bg'],
+      ['fg', 'bg'], ['fg', 'sidebar'], ['fg', 'card'], ['rowUnfocusedFg', 'rowUnfocused'], ['rowFocusedFg', 'rowFocused'], ['fg', 'hover'], ['fgMuted', 'sidebar'], ['fgMuted', 'bg'],
       ['menuFg', 'menuBg'], ['tabFg', 'tabActive'], ['statusFg', 'status'], ['buttonFg', 'buttonBg'], ['badgeFg', 'badgeBg'],
       ['error', 'bg'], ['warn', 'bg'], ['added', 'bg'], ['link', 'bg'], ['placeholder', 'inputBg'],
     ] as const;
-    const low = pairs.map(([text, under]) => [`${text} on ${under}`, contrastRatio(flatten(t[text], t[under]), t[under])] as const).filter(([, ratio]) => ratio < 4.5);
+    // A see-through surface is a row of the side bar.
+    const solid = (name: (typeof pairs)[number][1]) => flatten(t[name], t.sidebar);
+    const low = pairs.map(([text, under]) => [`${text} on ${under}`, contrastRatio(flatten(t[text], solid(under)), solid(under))] as const).filter(([, ratio]) => ratio < 4.5);
     expect(low.map(([pair, ratio]) => `${pair} ${ratio.toFixed(1)}`)).toEqual(VS_CODE_BELOW[id] ?? []);
   });
 });

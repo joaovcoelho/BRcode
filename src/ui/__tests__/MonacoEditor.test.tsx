@@ -89,20 +89,17 @@ test('the page gets the resolved theme on mount and whenever it changes', async 
   ReactTestRenderer.act(() => refreshChrome());
 });
 
-test('the light theme reaches the page before it loads', async () => {
-  const before = () => (webProps as unknown as {injectedJavaScriptBeforeContentLoaded: string}).injectedJavaScriptBeforeContentLoaded;
+test("the page's address carries the theme it starts with, and a new theme does not load the page again", async () => {
+  const address = () => (webProps as unknown as {source: {uri: string}}).source.uri;
   mockTheme = 'Light 2026';
   ReactTestRenderer.act(() => refreshChrome());
   await ReactTestRenderer.act(() => {
     ReactTestRenderer.create(<MonacoEditor saveArmed={false} />);
   });
-  expect(before()).toBe(`window.brcodeTheme=${JSON.stringify(editorTheme('Light 2026'))};true;`);
+  expect(address()).toBe('file:///android_asset/monaco/index.html#vs,ffffff');
   mockTheme = 'Dark 2026';
-  ReactTestRenderer.act(() => refreshChrome());
-  await ReactTestRenderer.act(() => {
-    ReactTestRenderer.create(<MonacoEditor saveArmed={false} />);
-  });
-  expect(before()).toBe(`window.brcodeTheme=${JSON.stringify(editorTheme('Dark 2026'))};true;`);
+  await ReactTestRenderer.act(() => refreshChrome());
+  expect(address()).toBe('file:///android_asset/monaco/index.html#vs,ffffff');
   mockTheme = undefined;
   ReactTestRenderer.act(() => refreshChrome());
 });

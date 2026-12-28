@@ -16,6 +16,7 @@ import {EditorArea} from '../shell/EditorArea';
 import {StatusBar} from '../shell/StatusBar';
 import {StatusItemsDialog} from '../shell/StatusItemsDialog';
 import {refreshChrome} from '../shell/useChrome';
+import {FileIcon} from '../FileIcon';
 
 const LIGHT_TOKENS = chromeTokens('Light 2026');
 
@@ -86,6 +87,9 @@ beforeEach(() => {
 
 afterEach(() => act(() => trees.splice(0).forEach(t => t.unmount())));
 
+/** The texts of a tab without the file icon's glyph. */
+const labelsOf = (hit: ReactTestRenderer.ReactTestInstance) => hit.findAllByType(Text).filter(t => StyleSheet.flatten(t.props.style)?.fontFamily !== 'seti');
+
 describe('tab menu', () => {
   const A = {uri: 'brcode-saf:/ws/a.ts', name: 'a.ts'};
   const B = {uri: 'brcode-saf:/ws/b.ts', name: 'b.ts'};
@@ -154,8 +158,8 @@ describe('tab menu', () => {
     const strip = StyleSheet.flatten(tree.root.findByType(ScrollView).props.style);
     expect(strip.maxHeight).toBe(TAB_BAR_HEIGHT);
     const hit = tree.root.findByProps({accessibilityLabel: 'a.ts'});
-    expect(StyleSheet.flatten(hit.props.style)).toMatchObject({maxWidth: 140, minHeight: 36});
-    const label = StyleSheet.flatten(hit.findAllByType(Text)[0].props.style).fontSize;
+    expect(StyleSheet.flatten(hit.props.style)).toMatchObject({maxWidth: 162, minHeight: 36});
+    const label = StyleSheet.flatten(labelsOf(hit)[0].props.style).fontSize;
     expect(label).toBe(Math.round(13 * Math.min(1.2 ** level, 1.44)));
   });
 
@@ -366,12 +370,13 @@ describe('tab menu', () => {
   test('the dirty dot is its own element, outside the truncated label', () => {
     const tree = render(area({dirty: true}));
     const hit = tabHits(tree)[0];
-    const [label, dot] = hit.findAllByType(Text);
+    const [label, dot] = labelsOf(hit);
     expect(label.props.numberOfLines).toBe(1);
     expect(textOf(label)).toBe('a.ts');
     expect(textOf(dot)).toBe(' •');
-    expect(hit.findAllByType(Text)).toHaveLength(2);
-    expect(tabHits(tree)[1].findAllByType(Text)).toHaveLength(1);
+    expect(labelsOf(hit)).toHaveLength(2);
+    expect(hit.findAllByType(FileIcon)).toHaveLength(1);
+    expect(labelsOf(tabHits(tree)[1])).toHaveLength(1);
   });
 });
 

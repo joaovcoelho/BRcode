@@ -17,6 +17,7 @@ import { DiffActions } from '../DiffActions';
 import { ExtHostWebView, ExtWebView } from '../ExtWebView';
 import { TAB_BAR_HEIGHT } from '../layout';
 import { OpenViewContent, type ViewRow } from '../WebviewViewsPane';
+import { FileIcon } from '../FileIcon';
 import { Icon } from '../Icon';
 import type { RangeDTO, SaveAck } from '../monaco/protocol';
 import { MonacoEditor, type MonacoHandle } from '../MonacoEditor';
@@ -282,6 +283,7 @@ export function EditorArea({
                   style={[styles.tabHit, styles.tabLabelRow]}
                   {...menuProps(tab.uri, fileItems(tab, 0))}
                 >
+                  <FileIcon bar name={tab.name} />
                   <Text style={[styles.tabLabel, styles.tabLabelText, pinned[tab.uri] && styles.tabPinned]} numberOfLines={1}>
                     {labels[tab.uri]}
                   </Text>
@@ -454,7 +456,7 @@ const makeStyles = (tokens: ChromeTokens, z: Chrome['z'], zb: Chrome['zb'], tap:
       borderColor: tokens.accent,
     },
     tabHit: { maxWidth: 140, minHeight: 36, justifyContent: 'center' },
-    tabLabelRow: { flexDirection: 'row', alignItems: 'center' },
+    tabLabelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-start', gap: 6, maxWidth: 162 },
     tabLabelText: { flexShrink: 1 },
     tabLabel: { color: tokens.tabFg, fontSize: zb(13) },
     tabPinned: { fontWeight: '700' },

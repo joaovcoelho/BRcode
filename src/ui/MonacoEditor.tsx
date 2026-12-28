@@ -110,7 +110,8 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
   const styles = useStyles(makeStyles);
   const openOn = useOpenOn();
   const theme = useMemo(() => editorTheme(themeId), [themeId]);
-  const themeJs = useMemo(() => JSON.stringify(theme), [theme]);
+  // Set once: a new address would load the page again. Later themes are messages.
+  const [address] = useState(() => `file:///android_asset/monaco/index.html#${theme.base},${theme.colors['editor.background'].slice(1)}`);
   /** The page's window y, for the tap hint. */
   const windowTop = useRef(0);
   const web = useRef<{injectJavaScript: (s: string) => void; requestFocus?: () => void} | null>(
@@ -393,9 +394,9 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
         hideKeyboardAccessoryView
         keyboardDisplayRequiresUserAction={false}
         textZoom={100}
-        // The page reads them for its first frame; messages cover later changes.
-        injectedJavaScriptBeforeContentLoaded={`window.brcodeTheme=${themeJs};${openOn === 'singleTap' ? 'window.brcodeOpenOn="singleTap";' : ''}true;`}
-        source={{uri: 'file:///android_asset/monaco/index.html'}}
+        // The page reads it for its first frame; messages cover later changes.
+        injectedJavaScriptBeforeContentLoaded={`${openOn === 'singleTap' ? 'window.brcodeOpenOn="singleTap";' : ''}true;`}
+        source={{uri: address}}
         onMessage={onMessage}
       />
       {menu ? (

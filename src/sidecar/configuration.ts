@@ -91,7 +91,7 @@ registry.registerConfiguration({
     // workbench/electron-browser/desktop.contribution.ts
     'window.zoomLevel': {type: 'number', default: 0, markdownDescription: 'Adjust the default zoom level for all windows. Each increment above `0` (e.g. `1`) or below (e.g. `-1`) represents zooming `20%` larger or smaller.'},
     // platform/list/browser/listService.ts
-    'workbench.tree.renderIndentGuides': {type: 'string', enum: ['none', 'onHover', 'always'], default: 'always', description: 'Controls whether the tree should render indent guides.'},
+    'workbench.tree.renderIndentGuides': {type: 'string', enum: ['none', 'onHover', 'always'], default: 'onHover', description: 'Controls whether the tree should render indent guides.'},
     // BRcode only: src/services/statusEntries.ts
     'workbench.statusBar.hidden': {type: 'array', items: {type: 'string'}, default: [], description: 'Ids of the status bar items to hide.'},
   },

@@ -4,8 +4,9 @@
  * See LICENSE file in the project root for details.
  */
 
-import {StyleSheet} from 'react-native';
+import {Animated, StyleSheet} from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
+import {chromeTokens} from '../../host/themes';
 import {ExtTreeView} from '../ExtTreeView';
 
 let mockSetting: string | undefined;
@@ -27,13 +28,19 @@ jest.mock('../../host/extTreeViews', () => ({
   subscribeTreeViews: () => () => {},
 }));
 
-const guidesIn = (tree: ReactTestRenderer.ReactTestRenderer, handle: string, testID: string) =>
-  tree.root
-    .findAll(n => n.props.testID === `tree-row-${handle}` && typeof n.type === 'string')[0]
-    .findAll(n => typeof n.type === 'string' && n.props.testID === testID);
+const host = (n: ReactTestRenderer.ReactTestInstance) => typeof n.type === 'string';
 
-const line = (tree: ReactTestRenderer.ReactTestRenderer, handle: string) =>
-  guidesIn(tree, handle, 'indent-guide').map(n => StyleSheet.flatten(n.props.style));
+/** The lines beside a row, outermost first: each open group draws one over the view that holds its rows. */
+const line = (tree: ReactTestRenderer.ReactTestRenderer, handle: string) => {
+  const found: ReactTestRenderer.ReactTestInstance[] = [];
+  for (let level = tree.root.findAll(n => n.props.testID === `tree-row-${handle}` && host(n))[0].parent; level; level = level.parent) {
+    if (host(level)) {
+      found.unshift(...level.children.flatMap(c => (typeof c !== 'string' && !c.findAll(n => /^tree-row/.test(n.props.testID)).length ? c.findAll(n => host(n) && n.props.testID === 'indent-guide') : [])));
+    }
+  }
+  return found.map(n => StyleSheet.flatten(n.props.style));
+};
+const bright = (tree: ReactTestRenderer.ReactTestRenderer, handle: string) => line(tree, handle).map(l => l.backgroundColor === chromeTokens().guide);
 
 async function openGroup() {
   let tree!: ReactTestRenderer.ReactTestRenderer;
@@ -75,13 +82,25 @@ test('US1-AC10: an item outside the group keeps the empty arrow space, so its la
 test('the group of the row tapped last has the bright line, and a top-level row leaves none bright', async () => {
   const {tree, tap} = await openGroup();
   await tap('b');
-  expect(line(tree, 'a')[0].opacity).toBe(1);
+  expect(bright(tree, 'a')).toEqual([true]);
   await tap('other');
-  expect(line(tree, 'a')[0].opacity).toBe(0.4);
+  expect(bright(tree, 'a')).toEqual([false]);
 });
 
 test('FR-3: "none" hides the lines of extension trees too', async () => {
   mockSetting = 'none';
   const {tree} = await openGroup();
   expect(line(tree, 'a')).toEqual([]);
+});
+
+test('US3-AC7: at rest a view without a current row shows no line; a finger on the list shows the line of the open group', async () => {
+  jest.spyOn(Animated, 'timing').mockImplementation((value, {toValue}) => ({start: () => (value as Animated.Value).setValue(toValue as number)}) as never);
+  const {tree, tap} = await openGroup();
+  await tap('other');
+  const visible = () => line(tree, 'a').map(l => l.opacity);
+  expect(visible()).toEqual([0]);
+  ReactTestRenderer.act(() => tree.root.findAll(n => typeof n.props.onScrollBeginDrag === 'function')[0].props.onTouchStart());
+  await tap('b');
+  await tap('other');
+  expect(visible()).toEqual([1]);
 });

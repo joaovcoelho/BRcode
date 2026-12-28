@@ -88,7 +88,7 @@ export function useSessionStatus(close: (session: AgentSession) => void) {
     return (s.signal && SIGNAL_TEXT[s.signal]) || (group && sessions.filter(o => o.extensionId === s.extensionId).length === 1 ? statusOf(group) : '');
   };
   const question = (
-    <CardModal visible={!!closing} onClose={() => setClosing(null)} title="Close this session?" themed>
+    <CardModal visible={!!closing} onClose={() => setClosing(null)} title="Close this session?">
       <Text style={styles.confirmText}>{closing ? `${closing.title} may be working, waits for you, or has something you have not seen.` : ''}</Text>
       <View style={styles.confirmRow}>
         <Pressable testID="close-session-cancel" accessibilityRole="button" accessibilityLabel="Cancel" style={styles.smallButton} onPress={() => setClosing(null)}>
@@ -295,7 +295,7 @@ export function NewSessionPicker(props: {
 }) {
   const {visible, groups, sessions, onClose, onPick} = props;
   return (
-    <CardModal visible={visible} onClose={onClose} title="New session" themed>
+    <CardModal visible={visible} onClose={onClose} title="New session">
       {groups.map(g => (
         <NewSessionChoice
           key={g.extensionId}

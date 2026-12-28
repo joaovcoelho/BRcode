@@ -4,54 +4,23 @@
  * See LICENSE file in the project root for details.
  */
 
-import {useEffect, useState} from 'react';
-import {StyleSheet, View} from 'react-native';
-import {getConfiguration, onConfigurationChange} from '../host/configuration';
+import {Animated, StyleSheet, View} from 'react-native';
 import {useChrome} from './shell/useChrome';
+import {TREE} from './treeValues';
+import type {TreeLines} from './useTreeLines';
 
-const INDENT_GUIDES_SETTING = 'workbench.tree.renderIndentGuides';
-
-/** Touch has no hover, so `onHover` draws like `always`; only `none` hides the guides. */
-export function guidesVisible(setting: unknown): boolean {
-  return setting !== 'none';
-}
-
-function readVisible(): boolean {
-  try {
-    return guidesVisible(getConfiguration(INDENT_GUIDES_SETTING));
-  } catch {
-    return true;
+/** The line of one open folder, down the whole view that holds its rows at `depth`. The active folder's line always shows. */
+export function LevelGuide({depth, active, lines}: {depth: number; active: boolean; lines: TreeLines}) {
+  const {tokens, z} = useChrome();
+  if (lines.mode === 'none') {
+    return null;
   }
-}
-
-export function useGuidesVisible(): boolean {
-  const [visible, setVisible] = useState(readVisible);
-  useEffect(() => onConfigurationChange(() => setVisible(readVisible())), []);
-  return visible;
-}
-
-/** One of VS Code's tree lines at `left`, bright for the active folder. */
-function Guide({left, active}: {left: number; active: boolean}) {
-  const {tokens} = useChrome();
-  return (
-    <View
-      testID="indent-guide"
-      pointerEvents="none"
-      style={[styles.rail, styles.thin, {left, backgroundColor: tokens.guide, opacity: active ? 1 : INACTIVE_OPACITY}]}
-    />
+  const place = [styles.rail, styles.thin, {left: guideX(depth, z)}];
+  return active ? (
+    <View testID="indent-guide" pointerEvents="none" style={[place, {backgroundColor: tokens.guide}]} />
+  ) : (
+    <Animated.View testID="indent-guide" pointerEvents="none" style={[place, {backgroundColor: tokens.guideDim, opacity: lines.others}]} />
   );
-}
-
-/** The lines of one row in a flat list: one per folder in `path` (its ancestors, outermost first), bright for `active`. */
-export function IndentGuides({path, active}: {path: string[]; active: string | null}) {
-  const {z} = useChrome();
-  return guideXs(path.length, z).map((left, level) => <Guide key={path[level]} left={left} active={path[level] === active} />);
-}
-
-/** The line of one open folder, down the whole view that holds its rows at `depth`. */
-export function LevelGuide({depth, active}: {depth: number; active: boolean}) {
-  const {z} = useChrome();
-  return <Guide left={guideXs(depth, z)[depth - 1]} active={active} />;
 }
 
 /** The menu's L connector at `x`: down the whole row (├), or to its middle for the `last` row (└), then across to `tickEnd`. */
@@ -66,28 +35,22 @@ export function MenuConnector({x, tickEnd, last}: {x: number; tickEnd: number; l
   );
 }
 
-export const CHEVRON_SIZE = 16;
-
 const identity = (px: number) => px;
 
-// VS Code's TreeRenderer.DefaultIndent and the transparency of tree.inactiveIndentGuidesStroke.
-const INDENT = 8;
-const INACTIVE_OPACITY = 0.4;
-
 export function treePad(depth: number, z: (px: number) => number = identity): number {
-  return z(12 + depth * INDENT);
+  return z(12 + depth * TREE.indent);
 }
 
-/** One guide per ancestor level, centred under that level's chevron. */
-export function guideXs(depth: number, z: (px: number) => number = identity): number[] {
-  return Array.from({length: depth}, (_, level) => treePad(level, z) + z(CHEVRON_SIZE) / 2);
+/** The line of a folder whose rows are at `depth`: under the middle of that folder's arrow. */
+export function guideX(depth: number, z: (px: number) => number = identity): number {
+  return treePad(depth - 1, z) + z(TREE.twistie) / 2;
 }
 
 export const GUIDE_WIDTH = 2;
 
 const styles = StyleSheet.create({
   rail: {position: 'absolute', top: 0, bottom: 0, width: GUIDE_WIDTH},
-  thin: {width: 1},
+  thin: {width: TREE.lineWidth},
   half: {bottom: '50%'},
   tick: {position: 'absolute', top: '50%', height: GUIDE_WIDTH, marginTop: -GUIDE_WIDTH / 2},
 });

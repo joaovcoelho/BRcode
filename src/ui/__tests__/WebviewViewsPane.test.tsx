@@ -359,7 +359,7 @@ describe('tree views', () => {
       find('tree-row-r2')[0].props.onPress();
     });
     expect(invokeMainThread).toHaveBeenCalledWith('treeItemClick', {viewId: 'm.tree', handle: 'r2'});
-    const style = StyleSheet.flatten(find('tree-row-r2')[0].props.style);
+    const style = StyleSheet.flatten(find('tree-row-r2').find(n => typeof n.type === 'string')!.props.style);
     expect(style.minHeight).toBeGreaterThanOrEqual(44);
   });
 

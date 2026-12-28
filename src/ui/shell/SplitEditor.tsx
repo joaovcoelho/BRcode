@@ -16,6 +16,7 @@ import {
 import {Pressable} from '../Pressable';
 import { useThemeTokens } from './useChrome';
 import type { ChromeTokens } from '../../host/themes';
+import { FileIcon } from '../FileIcon';
 import { Icon } from '../Icon';
 import {
   SPLIT_GAP,
@@ -181,6 +182,7 @@ export function SecondStrip({
                 onAccessibilityAction={() => onMenu(tab, refs.current[tab.uri] ?? null)}
                 style={styles.tabHit}
               >
+                <FileIcon bar name={tab.name} />
                 <Text style={[styles.tabLabel, { color: tokens.tabFg }, pinned[tab.uri] && styles.tabPinned]} numberOfLines={1}>
                   {labels[tab.uri] ?? middleEllipsis(tab.name)}
                   {dirty ? ' •' : ''}
@@ -221,8 +223,8 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'transparent',
   },
-  tabHit: { maxWidth: 140, minHeight: 36, justifyContent: 'center' },
-  tabLabel: { fontSize: 13 },
+  tabHit: { maxWidth: 162, minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  tabLabel: { fontSize: 13, flexShrink: 1 },
   tabPinned: { fontWeight: '700' },
   tabClose: { minWidth: 32, minHeight: 36, alignItems: 'center', justifyContent: 'center' },
 });

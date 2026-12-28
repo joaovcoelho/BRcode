@@ -7,25 +7,21 @@
 import type {ReactNode} from 'react';
 import {ScrollView, StyleSheet, Text} from 'react-native';
 import {Pressable} from '../Pressable';
-import {chromeTokens} from '../../host/themes';
 import {useThemeTokens} from '../shell/useChrome';
 import {SafeModal} from './SafeModal';
 
 /**
  * Centered card over a scrim; tapping the scrim or Back closes it. `scroll={false}` drops the outer
  * ScrollView for content that scrolls itself (a WebView): on Android the outer one steals its drags.
- * `themed` draws the card in the current theme; without it the card stays dark, for content with fixed light text.
  */
 export function CardModal(props: {
   visible: boolean;
   onClose: () => void;
   title?: string;
   scroll?: boolean;
-  themed?: boolean;
   children: ReactNode;
 }) {
-  const current = useThemeTokens();
-  const tokens = props.themed ? current : chromeTokens();
+  const tokens = useThemeTokens();
   return (
     <SafeModal visible={props.visible} onRequestClose={props.onClose}>
       <Pressable

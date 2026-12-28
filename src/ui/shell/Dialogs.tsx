@@ -14,6 +14,7 @@ import { filterFiles } from '../commands';
 import { LicensesView } from '../LicensesView';
 import { CardModal, onEscapeKey } from '../overlays/CardModal';
 import { useShared } from './styles';
+import { FileIcon } from '../FileIcon';
 import { useChrome } from './useChrome';
 
 function useDialogStyle() {
@@ -52,7 +53,7 @@ export function QuickOpenDialog(props: {
 }) {
   const { shared, placeholder, listMax } = useDialogStyle();
   return (
-    <CardModal themed visible={props.visible} onClose={props.onClose} title="Go to File">
+    <CardModal visible={props.visible} onClose={props.onClose} title="Go to File">
       <TextInput
         value={props.query}
         onChangeText={props.onQuery}
@@ -67,8 +68,9 @@ export function QuickOpenDialog(props: {
       />
       <ScrollView style={listMax} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
         {filterFiles(props.query, props.files).map((file) => (
-          <Pressable key={file.uri} style={shared.menuRow} onPress={() => props.onOpenFile(file)}>
-            <Text style={shared.menuLabel}>{file.name}</Text>
+          <Pressable key={file.uri} style={[shared.menuRow, shared.fileRow]} onPress={() => props.onOpenFile(file)}>
+            <FileIcon name={file.name} />
+            <Text style={[shared.menuLabel, shared.fileName]}>{file.name}</Text>
           </Pressable>
         ))}
       </ScrollView>
@@ -86,7 +88,6 @@ export function NameDialog(props: {
   const { shared, placeholder } = useDialogStyle();
   return (
     <CardModal
-      themed
       visible={props.kind !== null}
       onClose={props.onClose}
       title={props.kind ? NAME_TITLE[props.kind] : undefined}
@@ -118,7 +119,7 @@ export function ConfirmDialog(props: { request: DeleteRequest | null; onClose: (
   const shared = useShared();
   const { request, onClose } = props;
   return (
-    <CardModal themed visible={request !== null} onClose={onClose} title={request?.title}>
+    <CardModal visible={request !== null} onClose={onClose} title={request?.title}>
       <Text style={shared.menuLabel}>{request?.message}</Text>
       <View style={shared.cardRow}>
         <Pressable onPress={onClose} style={shared.cardBtn} accessibilityRole="button" accessibilityLabel="Cancel">
@@ -143,7 +144,6 @@ export function ConfirmDialog(props: { request: DeleteRequest | null; onClose: (
 export function LicensesDialog(props: { visible: boolean; onClose: () => void }) {
   return (
     <CardModal
-      themed
       visible={props.visible}
       onClose={props.onClose}
       title="Open-Source Licenses"
@@ -163,7 +163,7 @@ export function VsixDialog(props: {
 }) {
   const { shared, placeholder } = useDialogStyle();
   return (
-    <CardModal themed visible={props.visible} onClose={props.onClose} title="Install from VSIX">
+    <CardModal visible={props.visible} onClose={props.onClose} title="Install from VSIX">
       {props.error ? <Text style={shared.err}>{props.error}</Text> : null}
       <TextInput
         value={props.path}
@@ -197,7 +197,7 @@ export function TaskDialog(props: {
 }) {
   const shared = useShared();
   return (
-    <CardModal themed visible={props.visible} onClose={props.onClose} title="Run Task">
+    <CardModal visible={props.visible} onClose={props.onClose} title="Run Task">
       {props.tasks.map((task) => (
         <Pressable
           key={task.id}
@@ -222,7 +222,7 @@ export function SymbolDialog(props: {
 }) {
   const { shared, placeholder, listMax } = useDialogStyle();
   return (
-    <CardModal themed visible={props.visible} onClose={props.onClose} title="Go to Symbol in Workspace">
+    <CardModal visible={props.visible} onClose={props.onClose} title="Go to Symbol in Workspace">
       <TextInput
         value={props.query}
         onChangeText={props.onQuery}
@@ -256,7 +256,7 @@ export function SymbolDialog(props: {
 export function CodeActionsDialog(props: { actions: CodeActionDTO[]; onClose: (picked?: CodeActionDTO) => void }) {
   const shared = useShared();
   return (
-    <CardModal themed visible={props.actions.length > 0} onClose={() => props.onClose()} title="Code Actions">
+    <CardModal visible={props.actions.length > 0} onClose={() => props.onClose()} title="Code Actions">
       {props.actions.map((action) => (
         <Pressable
           key={`${action.handle}:${action.cacheId}:${action.index}`}

@@ -114,7 +114,10 @@ html,body,#eds,#ed,#ed1,#diff{height:100%;margin:0;background:var(--vscode-edito
 <div id="eds"><div id="ed"></div><div id="gap"></div><div id="ed1"></div></div>
 <div id="diff" style="display:none"></div>
 <script>
-// The host sets window.brcodeTheme ({base, colors}) before the page loads, so no other colour shows first.
+// The address carries the theme's kind and background, so the first frame has them whatever arrives later.
+// The whole theme comes with the first message after "ready".
+var start = /^#(vs|vs-dark|hc-black|hc-light),([0-9a-f]{6})$/.exec(location.hash);
+window.brcodeTheme = start ? { base: start[1], colors: { 'editor.background': '#' + start[2] } } : { base: 'vs-dark', colors: {} };
 function setThemeVariables(colors) {
   Object.keys(colors).forEach(function (id) {
     document.documentElement.style.setProperty('--vscode-' + id.split('.').join('-'), colors[id]);
@@ -1208,5 +1211,6 @@ if (require.main === module) {
   fs.writeFileSync(path.join(path.dirname(dest), 'index.html'), html);
   fs.mkdirSync(path.dirname(codiconDest), {recursive: true});
   fs.copyFileSync(codiconSrc, codiconDest);
-  console.log('copied monaco assets and codicon font');
+  fs.writeFileSync(path.join(path.dirname(codiconDest), 'seti.ttf'), require('./build-file-icons').setiFont());
+  console.log('copied monaco assets and the codicon and seti fonts');
 }
