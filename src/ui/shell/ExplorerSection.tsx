@@ -7,9 +7,9 @@
 import {useEffect, useState, type ReactNode} from 'react';
 import {StyleSheet, Text, View} from 'react-native';
 import {storageGet, storageSet} from '../../host/configuration';
-import {Icon} from '../Icon';
 import {Pressable} from '../Pressable';
 import {treePad} from '../TreeGuides';
+import {Twistie} from '../TreeRow';
 import {TREE} from '../treeValues';
 import {useStyles, type Chrome} from './useChrome';
 
@@ -50,7 +50,7 @@ export function ExplorerSectionHeader({name, closed, onToggle, children}: {name:
         accessibilityRole="button"
         accessibilityLabel={name}
         accessibilityState={{expanded: !closed}}>
-        <Icon name={closed ? 'chevron-right' : 'chevron-down'} size={TREE.twistie} />
+        <Twistie open={!closed} />
         <Text style={styles.text} numberOfLines={1}>
           {name}
         </Text>

@@ -15,9 +15,8 @@ import {
   subscribeTreeViews,
   type TreeItemDTO,
 } from '../host/extTreeViews';
-import {Icon} from './Icon';
 import {LevelGuide} from './TreeGuides';
-import {TreeRow, rowColor} from './TreeRow';
+import {TreeRow, Twistie, rowColor} from './TreeRow';
 import {TREE} from './treeValues';
 import {useTreeLines} from './useTreeLines';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
@@ -26,7 +25,7 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** A lazily loaded, expandable list of an extension's tree view. */
 export function ExtTreeView({viewId, fallbackTitle, onBack}: {viewId: string; fallbackTitle: string; onBack: () => void}) {
-  const {tokens, z} = useChrome();
+  const {tokens} = useChrome();
   const styles = useStyles(makeStyles);
   const [view, setView] = useState(() => getTreeView(viewId));
   const [kids, setKids] = useState<Record<string, TreeItemDTO[]>>({});
@@ -98,7 +97,7 @@ export function ExtTreeView({viewId, fallbackTitle, onBack}: {viewId: string; fa
                     clickTreeItem(viewId, item.handle).catch((e: unknown) => setError(errorText(e)));
                   }
                 }}>
-                {item.collapsible ? <Icon name={open[item.handle] ? 'chevron-down' : 'chevron-right'} size={z(TREE.twistie)} color={how ? color : undefined} /> : <View style={styles.gap} />}
+                {item.collapsible ? <Twistie open={!!open[item.handle]} color={how ? color : undefined} /> : <View style={styles.gap} />}
                 <Text style={[styles.label, {color}]} numberOfLines={1}>
                   {item.label}
                 </Text>

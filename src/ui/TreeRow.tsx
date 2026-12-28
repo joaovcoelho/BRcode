@@ -7,8 +7,9 @@
 import {forwardRef, type ReactNode} from 'react';
 import {StyleSheet, View, type HostInstance, type PressableProps} from 'react-native';
 import type {ChromeTokens} from '../host/themes';
+import {Icon} from './Icon';
 import {Pressable} from './Pressable';
-import {useStyles, type Chrome} from './shell/useChrome';
+import {useChrome, useStyles, type Chrome} from './shell/useChrome';
 import {treePad} from './TreeGuides';
 import {TREE} from './treeValues';
 
@@ -41,6 +42,16 @@ export const TreeRow = forwardRef<HostInstance, Props>(function TreeRow({depth, 
     </Pressable>
   );
 });
+
+/** VS Code's arrow of a folder or group. */
+export function Twistie({open, color}: {open: boolean; color?: string}) {
+  const {z} = useChrome();
+  return (
+    <View style={{transform: [{translateX: z(TREE.twistieShift)}]}}>
+      <Icon name={open ? 'chevron-down' : 'chevron-right'} size={z(TREE.twistie)} color={color} />
+    </View>
+  );
+}
 
 const makeStyles = ({tokens, z, tap}: Chrome) => ({
   ...StyleSheet.create({

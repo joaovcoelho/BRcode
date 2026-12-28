@@ -17,7 +17,7 @@ export function FileIcon({name, bar}: {name: string; bar?: boolean}) {
   const z = bar ? chrome.zb : chrome.z;
   // As in VS Code, only the light themes have light icons; light high contrast keeps the dark ones.
   const {glyph, color} = fileIcon(name, themeOf(themeId).type === 'light');
-  const size = z(GLYPH);
+  const size = z(TREE.textSize * TREE.iconScale);
   return (
     <View style={[styles.box, {width: z(TREE.twistie), height: size}]}>
       <Text accessible={false} importantForAccessibility="no" allowFontScaling={false} style={[styles.glyph, {width: size, fontSize: size, lineHeight: size, color: color ?? tokens.fg}]}>
@@ -27,11 +27,7 @@ export function FileIcon({name, bar}: {name: string; bar?: boolean}) {
   );
 }
 
-// Seti draws small inside its square, so VS Code sets it at 150% of its 13 px rows. Rows here have larger text for
-// touch, but the arrow's column is VS Code's, and a larger icon would touch the line.
-const GLYPH = 20;
-
 const styles = StyleSheet.create({
-  box: {alignItems: 'center', justifyContent: 'center'},
-  glyph: {fontFamily: 'seti', textAlign: 'center'},
+  box: {alignItems: 'flex-start', justifyContent: 'center'},
+  glyph: {fontFamily: 'seti'},
 });

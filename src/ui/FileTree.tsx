@@ -14,8 +14,7 @@ import type {IconName} from './icons';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
 import {FileIcon} from './FileIcon';
 import {LevelGuide} from './TreeGuides';
-import {TreeRow, rowColor, type Current} from './TreeRow';
-import {TREE} from './treeValues';
+import {TreeRow, Twistie, rowColor, type Current} from './TreeRow';
 import type {TreeLines} from './useTreeLines';
 
 type Props = {
@@ -148,7 +147,7 @@ type RowProps = Shared & {
 
 /** Memoised: a tap in a folder with hundreds of files redraws only the rows that change. */
 const Row = memo(function ExplorerRow({entry, parentUri, depth, open, current, reveal, held, draggable, lifted, target, latest, tap}: RowProps) {
-  const {tokens, z} = useChrome();
+  const {tokens} = useChrome();
   const styles = useStyles(makeStyles);
   const folder = entry.type === 'directory';
   const color = rowColor(tokens, current);
@@ -177,7 +176,7 @@ const Row = memo(function ExplorerRow({entry, parentUri, depth, open, current, r
       accessibilityLabel={entry.name}
       accessibilityState={{selected: !!current, ...(folder ? {expanded: open} : {})}}>
       {/* As VS Code with its default icons: no folder icon, and a file's icon in the column of the arrows. */}
-      {folder ? <Icon name={open ? 'chevron-down' : 'chevron-right'} size={z(TREE.twistie)} color={current ? color : undefined} /> : <FileIcon name={entry.name} />}
+      {folder ? <Twistie open={open} color={current ? color : undefined} /> : <FileIcon name={entry.name} />}
       <Text style={[styles.label, {color}]} numberOfLines={1}>
         {entry.name}
       </Text>

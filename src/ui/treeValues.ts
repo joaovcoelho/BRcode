@@ -14,4 +14,9 @@ export const TREE = {
   /** The arrow's or icon's space, and the gap after it. */
   twistie: 16,
   twistieGap: 6,
+  /** The arrow sits this far right of the middle of its space. */
+  twistieShift: 3,
+  /** A file icon starts at the left of that space, where its folder's line is; its size leaves the air between them. */
+  textSize: 13,
+  iconScale: 1.5,
 };
