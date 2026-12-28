@@ -53,6 +53,7 @@ beforeEach(() => {
 test('FR-15: only the buttons that belong to this comparison are offered', () => {
   expect(actionsFor([ACCEPT, REJECT, OPEN, ALWAYS, ODD, ACCEPT], URI)).toEqual([ACCEPT, REJECT]);
   expect(actionsFor([ACCEPT, REJECT], 'file:///w/app.js')).toEqual([]);
+  expect(actionsFor([{command: 'tool.swap', title: 'Swap Sides', when: 'isInDiffEditor'}], URI)).toEqual([]);
   mockContext['agent.pending'] = false;
   expect(actionsFor([ACCEPT, REJECT], URI)).toEqual([]);
 });
@@ -67,8 +68,10 @@ test('US5-AC2, US5-AC3: each button runs its command, and reads its full title a
   await mount();
   expect(readTitleActions).toHaveBeenCalledTimes(1);
   expect(buttons().map(b => b.props.accessibilityLabel)).toEqual([ACCEPT.title, REJECT.title]);
-  await ReactTestRenderer.act(async () => root.root.findAll(n => n.props.testID === 'diff-action-agent.reject' && n.props.onPress)[0].props.onPress());
-  expect(executeCommand).toHaveBeenCalledWith('agent.reject');
+  for (const command of ['agent.accept', 'agent.reject']) {
+    await ReactTestRenderer.act(async () => root.root.findAll(n => n.props.testID === `diff-action-${command}` && n.props.onPress)[0].props.onPress());
+    expect(executeCommand).toHaveBeenLastCalledWith(command);
+  }
 });
 
 test('US5-AC6: the buttons leave when the extension says nothing is pending', async () => {

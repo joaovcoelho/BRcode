@@ -85,6 +85,9 @@ function setup() {
   const ask = jest.fn(async (..._args: unknown[]): Promise<unknown> => true);
   const log = jest.fn();
   const readFile = jest.fn(async (uri: {scheme: string}): Promise<string> => {
+    if (uri.scheme === 'file') {
+      return 'text on disk';
+    }
     if (uri.scheme !== 'agentfs') {
       throw new Error(`No file system provider found for ${uri.scheme}`);
     }
@@ -154,9 +157,50 @@ describe('comparisons', () => {
     send({type: 'editor', uri: 'file:///w/a.ts'});
     expect(deltas().at(-1)).toMatchObject({addedEditors: [{documentUri: {path: '/w/a.ts'}}]});
     expect(tabOps().filter(op => op.kind === 1)).toEqual([]);
+    readFile.mockClear();
     await openDiff(LEFT, RIGHT, 'app.js (proposed)');
-    expect(readFile).toHaveBeenCalledTimes(2);
+    expect(readFile.mock.calls.map(([uri]) => uri.scheme)).toEqual(['file', 'agentfs']);
+    expect(mockFeatures.syncDocument).toHaveBeenCalledWith(expect.anything(), 'file:///w/app.js', 'text on disk');
     expect(tabOps().at(-1)).toMatchObject({kind: 2, tabDto: {id, isActive: true}});
+  });
+
+  test('a file open in a tab is compared with its live text, not the one on disk', async () => {
+    const {send, openDiff, ask, readFile} = setup();
+    send({type: 'editor', uri: 'file:///w/app.js'});
+    ask.mockImplementation(async (name: unknown, args: any) => {
+      if (name === 'showDiff') {
+        send({type: 'editor', uri: null, diff: args.id});
+      }
+      return true;
+    });
+    await openDiff(LEFT, RIGHT);
+    expect(readFile.mock.calls.map(([uri]) => uri.scheme)).toEqual(['agentfs']);
+  });
+
+  test('the same comparison asked for twice at once is one tab', async () => {
+    const {send, openDiff, ask, tabOps} = setup();
+    ask.mockImplementation(async (name: unknown, args: any) => {
+      if (name === 'showDiff') {
+        send({type: 'editor', uri: null, diff: args.id});
+      }
+      return true;
+    });
+    await Promise.all([openDiff(LEFT, RIGHT), openDiff(LEFT, RIGHT)]);
+    expect(tabOps().filter(op => op.kind === 0)).toHaveLength(1);
+  });
+
+  test('a file system that never answers ends in a report, not in silence', async () => {
+    jest.useFakeTimers();
+    try {
+      const {openDiff, ask, readFile} = setup();
+      readFile.mockReturnValue(new Promise(() => {}));
+      const opening = expect(openDiff(LEFT, RIGHT, 'app.js')).rejects.toThrow('not read in time');
+      await jest.advanceTimersByTimeAsync(10_000);
+      await opening;
+      expect(ask).toHaveBeenCalledWith('diffFailed', {title: 'app.js'}, 10_000);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test('a side that cannot be read is reported to the app and to the extension, and leaves no tab', async () => {

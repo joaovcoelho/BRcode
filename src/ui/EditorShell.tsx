@@ -106,11 +106,11 @@ import {
 import { PanelArea, PanelHandle, stepPanelHeight } from './shell/PanelArea';
 import { SidebarPane } from './shell/SidebarPane';
 import { agentWaiting, useAgentExtensionIds, useAgentGroups } from './AgentPane';
-import { agentSessions, type AgentSession } from './agentSessions';
+import { agentSessions, closeSession, type AgentSession } from './agentSessions';
 import { AgentsBar, AgentsEmpty, BackToAgents } from './AgentsWindow';
 import { agentsBack, currentSession, enterAgents, leaveAgents, openedFile, type AgentsMode } from './agentsMode';
 import { useStartSession } from './useStartSession';
-import { disposeExtWebviewPanel, listOpenViewWebviews } from '../host/extWebviews';
+import { listOpenViewWebviews } from '../host/extWebviews';
 import { useSessionSignals } from './shell/useSessionSignals';
 import { useExtensionDiffs } from './shell/useExtensionDiffs';
 import { useSessionLifecycle } from './shell/useSessionLifecycle';
@@ -312,8 +312,7 @@ export function EditorShell() {
   // The Agents Window: a mode of this screen, so the mounted sessions stay as they are.
   const [agentsMode, setAgentsMode] = useState<AgentsMode>('closed');
   const agentGroups = useAgentGroups(agentIds);
-  const sessionOrder = useRef<string[]>([]);
-  const sessions = agentSessions(agentIds, openViews.views, webviewPanels, sessionOrder.current, listOpenViewWebviews());
+  const sessions = agentSessions(agentIds, openViews.views, webviewPanels, listOpenViewWebviews());
   const callingSessions = useSessionSignals(sessions, openViews.activeId, openViews.activeId ? null : extPanelHandle);
   const lastSeen = useRef<string | undefined>(undefined);
   const session = currentSession(sessions, openViews.activeId, extPanelHandle, lastSeen.current);
@@ -324,13 +323,6 @@ export function EditorShell() {
   const showSession = (next: AgentSession) => {
     setExtPanelHandle(next.kind === 'panel' ? next.id : null);
     selectOpenView(next.kind === 'view' ? next.id : null);
-  };
-  const closeSession = (gone: AgentSession) => {
-    if (gone.kind === 'panel') {
-      disposeExtWebviewPanel(gone.id);
-    } else {
-      openViews.close(gone.id);
-    }
   };
   const sessionStart = useStartSession(
     (view) => {
@@ -556,6 +548,7 @@ export function EditorShell() {
       }
       setActiveWebview(null);
       const lines = getBreakpoints(entry.uri);
+      setDiff(null); // one that opened during the read goes behind its tab
       withEditor((m) => {
         m.load(loaded.text, nextLang, { uri: entry.uri, dirty: !!buffered }, group);
         if (line && line > 0) {
@@ -1533,7 +1526,7 @@ export function EditorShell() {
             onSessions={() => showActivity('agent')}
             onChanges={() => showActivity('scm')}
             onStart={(group) => void sessionStart.start(group)}
-            onCloseSession={closeSession}
+            onCloseSession={(gone) => closeSession(gone, openViews.close)}
           />
         ) : (
         <TitleBar

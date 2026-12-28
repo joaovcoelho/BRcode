@@ -153,20 +153,32 @@ function setDirty(rpc: RPCProtocol, key: string, isDirty: boolean): void {
   }
 }
 
+/** An extension's file system or content provider may never answer. */
+function inTime<T>(work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('the document was not read in time')), QUICK_TIMEOUT_MS);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
+
 /** Mirrors a document to the extension host. A file of an extension's file system is read again each time: nothing reports its changes here. */
 async function openText(rpc: RPCProtocol, uri: URI, readFile: ReadFile): Promise<void> {
   const key = uri.toString();
   if (uri.scheme === 'file') {
-    if (!openDocument(rpc, key)) {
+    // No tab shows it: the file may have changed on disk since it was mirrored.
+    if (isMirrored(key) && !tabs.includes(key) && !dirty.has(key)) {
+      syncDocument(rpc, key, await inTime(readFile(uri)));
+    } else if (!openDocument(rpc, key)) {
       throw new Error(`Cannot open ${uri.fsPath}`);
     }
     return;
   }
   const provider = [...contentProviders].find(([, scheme]) => scheme === uri.scheme);
   if (!provider && uri.scheme !== 'untitled') {
-    syncDocument(rpc, key, await readFile(uri));
+    syncDocument(rpc, key, await inTime(readFile(uri)));
   } else if (!isMirrored(key)) {
-    const text = provider && await rpc.getProxy(ExtHostContext.ExtHostDocumentContentProviders).$provideTextDocumentContent(provider[0], uri);
+    const text = provider && await inTime(rpc.getProxy(ExtHostContext.ExtHostDocumentContentProviders).$provideTextDocumentContent(provider[0], uri));
     if (typeof text !== 'string') {
       throw new Error(`Cannot open ${key}: the provider returned no text`);
     }
@@ -181,10 +193,11 @@ export async function openDiff(ask: Ask, rpc: RPCProtocol, readFile: ReadFile, l
   const title = typeof label === 'string' && label ? label : baseName(modified);
   const known = [...diffs].find(([, d]) => d.original.toString() === from && d.modified.toString() === to)?.[0];
   const id = known ?? `brcode-diff:${++diffCount}`;
+  // Before the reads: the same comparison asked for meanwhile is this one, and closing another keeps its documents.
+  diffs.set(id, {original, modified, label: title});
   try {
     await openText(rpc, original, readFile);
     await openText(rpc, modified, readFile);
-    diffs.set(id, {original, modified, label: title});
     await ask('showDiff', {id, title, originalUri: from, uri: to, original: mirroredText(from), modified: mirroredText(to)}, SHOW_TIMEOUT_MS);
   } catch (err) {
     if (!known) {

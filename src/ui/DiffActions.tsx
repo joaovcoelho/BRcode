@@ -5,7 +5,7 @@
  */
 
 // The answers an extension offers for the comparison on screen, such as Accept and Reject for a proposed change:
-// its editor title buttons whose condition holds here and would not hold for an ordinary file.
+// its editor title buttons whose condition holds here and would not hold for just any comparison.
 
 import {useEffect, useReducer, useState} from 'react';
 import {StyleSheet, Text, View} from 'react-native';
@@ -20,7 +20,8 @@ import {useStyles, type Chrome} from './shell/useChrome';
 const TARGET = 48;
 
 const setting = (key: string): Json | undefined => (key.startsWith('config.') ? getConfiguration(key.slice('config.'.length)) ?? null : undefined);
-const inFile = (key: string): Json => setting(key) ?? null;
+/** Any comparison: a button that needs no more than this is a general tool, not an answer. */
+const inAnyComparison = (key: string): Json => (key === 'isInDiffEditor' ? true : setting(key) ?? null);
 const inComparison = (uri: string) => (key: string): Json => {
   const known: Record<string, Json> = {resourceScheme: uri.slice(0, uri.indexOf(':')), resource: uri, isInDiffEditor: true};
   return known[key] ?? setting(key) ?? getContext(key);
@@ -30,7 +31,7 @@ export function actionsFor(actions: TitleAction[], uri: string): TitleAction[] {
   const here = inComparison(uri);
   return actions.filter(
     (action, i) =>
-      !!action.when && evaluateWhen(action.when, here) && !evaluateWhen(action.when, inFile) && actions.findIndex(a => a.command === action.command) === i,
+      !!action.when && evaluateWhen(action.when, here) && !evaluateWhen(action.when, inAnyComparison) && actions.findIndex(a => a.command === action.command) === i,
   );
 }
 

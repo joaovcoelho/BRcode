@@ -9,14 +9,14 @@ import {StyleSheet, Text, View, type HostInstance} from 'react-native';
 import {Pressable} from './Pressable';
 import {subscribeContext} from '../host/commands';
 import {contributedViews, listExtensions, subscribeExtensions, type RowInfo} from '../host/extensions';
-import {disposeExtWebviewPanel, listOpenViewWebviews, type ExtWebviewDTO} from '../host/extWebviews';
+import {listOpenViewWebviews, type ExtWebviewDTO} from '../host/extWebviews';
 import type {FileEntryDTO} from '../host/files';
 import {getMirrorStatus, subscribeMirror} from '../host/mirror';
 import {getWorkspaceIdentity} from '../host/workspace';
 import {useExtensionPrompts} from '../host/quickInput';
 import {usePanels, type Waiting} from '../services/panels';
 import {NO_CUSTOMIZATIONS, readCustomizations, type CustomFile, type Customizations} from './agentCustomizations';
-import {SIGNAL_TEXT, agentSessions, bySignal, newSessionOf, type AgentSession} from './agentSessions';
+import {SIGNAL_TEXT, agentSessions, bySignal, closeSession, newSessionOf, type AgentSession} from './agentSessions';
 import {useStartSession} from './useStartSession';
 import {AttentionCard, hasRequests} from './ExtensionDetail';
 import {Icon} from './Icon';
@@ -71,39 +71,64 @@ export function useAgentGroups(ids: string[]): ViewGroup[] {
   }));
 }
 
+/** What agents and sessions are doing, and the question before a session that is busy or unseen closes. */
+export function useSessionStatus(close: (session: AgentSession) => void) {
+  const styles = useStyles(makeStyles);
+  const waiting = usePanels(s => s.waiting);
+  const progress = useExtensionPrompts(s => s.progress);
+  const [closing, setClosing] = useState<AgentSession | null>(null);
+  const isWorking = (g: ViewGroup) => {
+    const names = [g.name, g.extensionId].map(n => n.toLowerCase());
+    return Object.values(progress).some(p => p.extensionName && names.includes(p.extensionName.toLowerCase()));
+  };
+  const statusOf = (g: ViewGroup) => (hasRequests(g.extensionId, waiting) ? 'Needs input' : isWorking(g) ? 'Working' : '');
+  // BRcode sees which extension works, not which of its sessions.
+  const statusIn = (s: AgentSession, sessions: AgentSession[], groups: ViewGroup[]) => {
+    const group = groups.find(g => g.extensionId === s.extensionId);
+    return (s.signal && SIGNAL_TEXT[s.signal]) || (group && sessions.filter(o => o.extensionId === s.extensionId).length === 1 ? statusOf(group) : '');
+  };
+  const question = (
+    <CardModal visible={!!closing} onClose={() => setClosing(null)} title="Close this session?" themed>
+      <Text style={styles.confirmText}>{closing ? `${closing.title} is working, waits for you, or has something you have not seen.` : ''}</Text>
+      <View style={styles.confirmRow}>
+        <Pressable testID="close-session-cancel" accessibilityRole="button" accessibilityLabel="Cancel" style={styles.smallButton} onPress={() => setClosing(null)}>
+          <Text style={styles.text}>Cancel</Text>
+        </Pressable>
+        <Pressable
+          testID="close-session-confirm"
+          accessibilityRole="button"
+          accessibilityLabel={closing ? `Close ${closing.title}` : 'Close'}
+          style={styles.smallButton}
+          onPress={() => {
+            setClosing(null);
+            if (closing) {
+              close(closing);
+            }
+          }}>
+          <Text style={styles.text}>Close</Text>
+        </Pressable>
+      </View>
+    </CardModal>
+  );
+  return {statusOf, statusIn, requestClose: (s: AgentSession, status: string) => (status ? setClosing(s) : close(s)), question};
+}
+
 /** The Agent drawer: new session, requests, open sessions, one row per AI or Chat extension, customizations. */
 export function AgentPane(props: Props) {
   const {onOpen, onShowExtensions, openViews, activeViewId, onSelectView, onCloseView, webviewPanels, extPanelHandle, onSelectPanel, onOpenFile} = props;
   const {z, tokens} = useChrome();
   const styles = useStyles(makeStyles);
   const menu = useActionTray();
-  const waiting = usePanels(s => s.waiting);
-  const progress = useExtensionPrompts(s => s.progress);
   const [picking, setPicking] = useState(false);
   const {starting, start: startSession} = useStartSession(onOpen, onSelectPanel);
-  const [closing, setClosing] = useState<AgentSession | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [, bump] = useState(0);
   useEffect(() => subscribeContext(() => bump(n => n + 1)), []);
-  const opened = useRef<string[]>([]);
-
-  const isWorking = (g: ViewGroup) => {
-    const names = [g.name, g.extensionId].map(n => n.toLowerCase());
-    return Object.values(progress).some(p => p.extensionName && names.includes(p.extensionName.toLowerCase()));
-  };
-  const statusOf = (g: ViewGroup) => (hasRequests(g.extensionId, waiting) ? 'Needs input' : isWorking(g) ? 'Working' : '');
+  const {statusOf, statusIn, requestClose, question} = useSessionStatus(s => closeSession(s, onCloseView));
 
   const start = (g: ViewGroup) => {
     setPicking(false);
     void startSession(g);
-  };
-  const close = (s: AgentSession) => {
-    setClosing(null);
-    if (s.kind === 'panel') {
-      disposeExtWebviewPanel(s.id);
-    } else {
-      onCloseView(s.id);
-    }
   };
 
   return (
@@ -114,11 +139,8 @@ export function AgentPane(props: Props) {
         accept={isAgent}
         footer={<CustomizationsSection onOpenFile={onOpenFile} />}
         renderHeader={groups => {
-          const sessions = agentSessions(groups.map(g => g.extensionId), openViews, webviewPanels, opened.current, listOpenViewWebviews());
+          const sessions = agentSessions(groups.map(g => g.extensionId), openViews, webviewPanels, listOpenViewWebviews());
           const groupOf = (s: AgentSession) => groups.find(g => g.extensionId === s.extensionId)!;
-          // BRcode sees which extension works, not which of its sessions.
-          const statusIn = (s: AgentSession) =>
-            (s.signal && SIGNAL_TEXT[s.signal]) || (sessions.filter(o => o.extensionId === s.extensionId).length === 1 ? statusOf(groupOf(s)) : '');
           return (
             <>
               <Pressable
@@ -157,12 +179,10 @@ export function AgentPane(props: Props) {
                     key={s.key}
                     session={s}
                     group={groupOf(s)}
-                    status={statusIn(s)}
+                    status={statusIn(s, sessions, groups)}
                     selected={s.kind === 'panel' ? !activeViewId && s.id === extPanelHandle : s.id === activeViewId}
                     onPress={() => (s.kind === 'panel' ? onSelectPanel(s.id) : onSelectView(s.id))}
-                    onMore={target =>
-                      menu.open(target, [{label: 'Close session', onPress: () => (statusIn(s) ? setClosing(s) : close(s))}])
-                    }
+                    onMore={target => menu.open(target, [{label: 'Close session', onPress: () => requestClose(s, statusIn(s, sessions, groups))}])}
                   />
                 ))}
               </View>
@@ -210,22 +230,7 @@ export function AgentPane(props: Props) {
         }}
       />
       <ActionTray tray={menu} label="Session menu" />
-      <CardModal visible={!!closing} onClose={() => setClosing(null)} title="Close this session?" themed>
-        <Text style={styles.confirmText}>{closing ? `${closing.title} is working, waits for you, or has something you have not seen.` : ''}</Text>
-        <View style={styles.confirmRow}>
-          <Pressable testID="close-session-cancel" accessibilityRole="button" accessibilityLabel="Cancel" style={styles.smallButton} onPress={() => setClosing(null)}>
-            <Text style={styles.text}>Cancel</Text>
-          </Pressable>
-          <Pressable
-            testID="close-session-confirm"
-            accessibilityRole="button"
-            accessibilityLabel={closing ? `Close ${closing.title}` : 'Close'}
-            style={styles.smallButton}
-            onPress={() => closing && close(closing)}>
-            <Text style={styles.text}>Close</Text>
-          </Pressable>
-        </View>
-      </CardModal>
+      {question}
     </>
   );
 }

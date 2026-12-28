@@ -310,7 +310,10 @@ export async function readRowInfo(ext: ExtensionDTO): Promise<RowInfo> {
 
 /** contributes.commands of an installed extension, titles localized from package.nls.json; empty when unreadable. */
 export async function readManifestCommands(ext: ExtensionDTO): Promise<{command: string; title: string}[]> {
-  const {commands} = await readContributes(ext);
+  return commandsOf(await readContributes(ext));
+}
+
+function commandsOf({commands}: Record<string, unknown>): {command: string; title: string}[] {
   const out: {command: string; title: string}[] = [];
   for (const c of Array.isArray(commands) ? commands : []) {
     // A title is a string or {value, original}.
@@ -326,8 +329,9 @@ export type TitleAction = {command: string; title: string; when?: string};
 
 /** The buttons an extension puts in the title bar of an editor (contributes.menus "editor/title"), in manifest order. */
 export async function readTitleActions(ext: ExtensionDTO): Promise<TitleAction[]> {
-  const [{menus}, commands] = await Promise.all([readContributes(ext), readManifestCommands(ext)]);
-  const entries = isObj(menus) ? menus['editor/title'] : undefined;
+  const contributes = await readContributes(ext);
+  const commands = commandsOf(contributes);
+  const entries = isObj(contributes.menus) ? contributes.menus['editor/title'] : undefined;
   return (Array.isArray(entries) ? entries : []).flatMap(entry => {
     const command = isObj(entry) ? commands.find(c => c.command === entry.command) : undefined;
     return command ? [{...command, ...(typeof entry.when === 'string' ? {when: entry.when} : {})}] : [];

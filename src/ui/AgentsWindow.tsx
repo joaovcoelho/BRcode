@@ -7,7 +7,7 @@
 import React, {useRef, useState} from 'react';
 import {StyleSheet, Text, View, type HostInstance} from 'react-native';
 import {Pressable} from './Pressable';
-import {NewSessionPicker} from './AgentPane';
+import {NewSessionPicker, useSessionStatus} from './AgentPane';
 import type {AgentSession} from './agentSessions';
 import {Icon} from './Icon';
 import {ExtensionIcon, type ViewGroup} from './WebviewViewsPane';
@@ -43,6 +43,7 @@ export function AgentsBar(props: {
   const runTray = useTrayAnchor();
   const more = useRef<HostInstance | null>(null);
   const [picking, setPicking] = useState(false);
+  const {statusIn, requestClose, question} = useSessionStatus(onCloseSession);
   const group = groups.find(g => g.extensionId === session?.extensionId);
   const files = `${changes} ${changes === 1 ? 'file' : 'files'}`;
   return (
@@ -90,11 +91,12 @@ export function AgentsBar(props: {
               {label: 'Run', onPress: () => runTray.open(target)},
               {label: 'Menu', onPress: () => onAppMenu(target)},
             ];
-            menu.open(target, session ? [[{label: 'Close session', onPress: () => onCloseSession(session)}], app] : [app]);
+            menu.open(target, session ? [[{label: 'Close session', onPress: () => requestClose(session, statusIn(session, sessions, groups))}], app] : [app]);
           }}>
           <Icon name="kebab-vertical" size={zb(20)} />
         </Pressable>
       </View>
+      {question}
       <ActionTray tray={menu} label="More" />
       <RunMenu anchor={runTray.anchor} onClose={runTray.close} commands={commands} />
       <NewSessionPicker

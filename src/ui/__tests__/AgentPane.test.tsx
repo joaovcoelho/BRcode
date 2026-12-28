@@ -238,7 +238,8 @@ test('US1-AC1: an agent that opens tabs gets a further one, and it comes to the 
   (listWebviewPanels as jest.Mock).mockReturnValue([panel('p1', 'Fix login')]);
   await render([], [panel('p1', 'Fix login')]);
   await press('new-session');
-  expect(executeCommand).toHaveBeenCalledWith('ai.tab');
+  await press('new-session');
+  expect((executeCommand as jest.Mock).mock.calls).toEqual([['ai.tab']]);
   expect(onOpen).not.toHaveBeenCalled();
   expect(texts('agent-starting')).toEqual(['Starting AI Helper']);
   (listWebviewPanels as jest.Mock).mockReturnValue([panel('p1', 'Fix login'), panel('p2', 'Untitled', 'PUB.ai')]);

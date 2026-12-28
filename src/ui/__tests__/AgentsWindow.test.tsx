@@ -11,7 +11,9 @@ import ReactTestRenderer from 'react-test-renderer';
 jest.mock('react-native-webview', () => ({WebView: () => null}));
 jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
 jest.mock('../WebviewViewsPane', () => ({ExtensionIcon: () => null}));
-jest.mock('../AgentPane', () => ({NewSessionPicker: () => null}));
+jest.mock('../../../specs/NativeBRCoreApp', () => ({__esModule: true, default: {}}));
+jest.mock('../../../specs/NativeBRCoreFS', () => ({__esModule: true, default: {}}));
+jest.mock('../AgentPane', () => ({...jest.requireActual('../AgentPane'), NewSessionPicker: () => null}));
 
 import {chromeTokens} from '../../host/themes';
 import type {AgentSession} from '../agentSessions';
@@ -94,6 +96,27 @@ test('the bar is one 56 dp row of 48 dp targets, and Changes says it counts the 
   }
   expect(button('agents-changes').props.accessibilityLabel).toBe('Changes in the workspace, 3 files');
   expect(button('agents-title').props.accessibilityLabel).toBe('Fix login, Agent a. Show sessions');
+});
+
+test('FR-5: closing a session that waits asks first, also from the window', async () => {
+  jest.requireActual('@react-native/jest-preset/jest/MockNativeMethods').default.measureInWindow.mockImplementation(
+    (done: (...r: number[]) => void) => done(30, 40, 100, 36),
+  );
+  const onCloseSession = jest.fn();
+  const waiting: AgentSession = {...S('Fix login'), signal: 'waiting'};
+  const close = async () => {
+    await press('agents-more');
+    await ReactTestRenderer.act(async () => root.root.findAll(n => n.props.title === 'Close session' && typeof n.props.onPress === 'function')[0].props.onPress());
+  };
+  await mount(bar({session: waiting, sessions: [waiting], onCloseSession}));
+  await close();
+  expect(onCloseSession).not.toHaveBeenCalled();
+  await press('close-session-confirm');
+  expect(onCloseSession).toHaveBeenCalledWith(waiting);
+  onCloseSession.mockClear();
+  await ReactTestRenderer.act(() => root.update(bar({onCloseSession})));
+  await close();
+  expect(onCloseSession).toHaveBeenCalledTimes(1);
 });
 
 test('US2-AC9: with no session there is one button per agent; while one starts they give way to its name', async () => {

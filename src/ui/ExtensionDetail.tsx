@@ -205,7 +205,7 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     attention: {backgroundColor: tokens.card, borderRadius: 6, padding: z(12), marginVertical: z(8)},
     attentionRow: {flexDirection: 'row', alignItems: 'center', gap: z(8)},
     attentionText: {color: tokens.fgSoft, fontSize: z(14), flex: 1},
-    respond: {minHeight: tap, justifyContent: 'center', paddingHorizontal: z(16), backgroundColor: tokens.primaryBg},
+    respond: {minHeight: Math.max(48, tap), justifyContent: 'center', paddingHorizontal: z(16), backgroundColor: tokens.primaryBg},
     actionText: {color: tokens.buttonFg, fontSize: z(15)},
     imgSlot: {
       minHeight: tap,
