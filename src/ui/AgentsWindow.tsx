@@ -43,7 +43,7 @@ export function AgentsBar(props: {
   const runTray = useTrayAnchor();
   const more = useRef<HostInstance | null>(null);
   const [picking, setPicking] = useState(false);
-  const {statusIn, requestClose, question} = useSessionStatus(onCloseSession);
+  const {requestClose, question} = useSessionStatus(onCloseSession);
   const group = groups.find(g => g.extensionId === session?.extensionId);
   const files = `${changes} ${changes === 1 ? 'file' : 'files'}`;
   return (
@@ -91,7 +91,7 @@ export function AgentsBar(props: {
               {label: 'Run', onPress: () => runTray.open(target)},
               {label: 'Menu', onPress: () => onAppMenu(target)},
             ];
-            menu.open(target, session ? [[{label: 'Close session', onPress: () => requestClose(session, statusIn(session, sessions, groups))}], app] : [app]);
+            menu.open(target, session ? [[{label: 'Close session', onPress: () => requestClose(session, groups)}], app] : [app]);
           }}>
           <Icon name="kebab-vertical" size={zb(20)} />
         </Pressable>
@@ -143,6 +143,24 @@ export function AgentsEmpty({groups, starting, onStart}: {groups: ViewGroup[]; s
   );
 }
 
+/** Under the bar while a further session starts, or when it did not. */
+export function AgentsStarting({starting, onRetry}: {starting: Starting; onRetry: (group: ViewGroup) => void}) {
+  const styles = useStyles(makeStyles);
+  const {group, failed} = starting;
+  return (
+    <View testID="agents-starting" accessibilityLiveRegion="polite" style={styles.startStrip}>
+      <Text numberOfLines={1} style={styles.startText}>
+        {failed ? `Could not start a ${group.name} session` : `Starting ${group.name}`}
+      </Text>
+      {failed ? (
+        <Pressable testID="agents-start-retry" accessibilityRole="button" accessibilityLabel={`Retry ${group.name}`} style={styles.retry} onPress={() => onRetry(group)}>
+          <Text style={styles.backText}>Retry</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
 /** Shown over a file or comparison opened from the window. */
 export function BackToAgents({onPress}: {onPress: () => void}) {
   const {zb} = useChrome();
@@ -185,5 +203,8 @@ const makeStyles = ({tokens, z, zb}: Chrome) =>
     },
     agentName: {flex: 1, color: tokens.fg, fontSize: z(15)},
     backStrip: {minHeight: TARGET, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, backgroundColor: tokens.titleBar},
+    startStrip: {minHeight: TARGET, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 12, backgroundColor: tokens.titleBar},
+    startText: {flex: 1, color: tokens.fgSoft, fontSize: zb(14)},
+    retry: {minWidth: TARGET, minHeight: TARGET, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12},
     backText: {color: tokens.fg, fontSize: zb(14), fontWeight: '600'},
   });

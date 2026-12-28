@@ -107,7 +107,7 @@ import { PanelArea, PanelHandle, stepPanelHeight } from './shell/PanelArea';
 import { SidebarPane } from './shell/SidebarPane';
 import { agentWaiting, useAgentExtensionIds, useAgentGroups, useSessionStatus } from './AgentPane';
 import { agentSessions, closeSession, type AgentSession } from './agentSessions';
-import { AgentsBar, AgentsEmpty, BackToAgents } from './AgentsWindow';
+import { AgentsBar, AgentsEmpty, AgentsStarting, BackToAgents } from './AgentsWindow';
 import { agentsBack, currentSession, enterAgents, leaveAgents, openedFile, type AgentsMode } from './agentsMode';
 import { useStartSession } from './useStartSession';
 import { disposeExtWebviewPanel, listOpenViewWebviews } from '../host/extWebviews';
@@ -319,11 +319,11 @@ export function EditorShell() {
   if (openViews.activeId || extPanelHandle) {
     lastSeen.current = session?.key;
   }
-  const { statusIn, requestClose, question: closeQuestion } = useSessionStatus((gone) => closeSession(gone, openViews.close));
+  const { requestClose, question: closeQuestion } = useSessionStatus((gone) => closeSession(gone, openViews.close));
   const closeTabSession = (key: string, close: () => void) => {
     const closing = sessions.find((s) => s.key === key);
     if (closing) {
-      requestClose(closing, statusIn(closing, sessions, agentGroups));
+      requestClose(closing, agentGroups);
     } else {
       close();
     }
@@ -359,7 +359,8 @@ export function EditorShell() {
       selectOpenView(null);
     }
   }, [extPanelHandle, selectOpenView]);
-  useSessionLifecycle(webviewPanels, openViews.activeId ? null : extPanelHandle, openViews.views.length, setStatus);
+  const sessionViews = sessions.filter((s) => s.kind === 'view').map((s) => s.id);
+  useSessionLifecycle(webviewPanels, openViews.activeId ? null : extPanelHandle, sessionViews, openViews.close, setStatus);
   const editorCovered = !!activeWebview || !!extPanelHandle || !!openViews.activeId;
   const extDiffId = diff?.id && !editorCovered ? diff.id : undefined;
   const diffName = diff && (!diff.id || extDiffId) ? diff.name : null;
@@ -1541,7 +1542,7 @@ export function EditorShell() {
         <TitleBar
           tokens={tokens}
           workspaceName={getWorkspaceIdentity()?.folders[0]?.name}
-          openFile={selectedUri && selectedName ? { name: selectedName, dirty } : null}
+          openFile={diffName ? { name: diffName, dirty: false } : selectedUri && selectedName ? { name: selectedName, dirty } : null}
           debugStopped={!!debugStopped}
           onFiles={openFiles}
           onPalette={openPalette}
@@ -1553,6 +1554,9 @@ export function EditorShell() {
           onMenu={menuTray.open}
         />
         )}
+        {inAgents && session && sessionStart.starting ? (
+          <AgentsStarting starting={sessionStart.starting} onRetry={(group) => void sessionStart.start(group)} />
+        ) : null}
         {agentsMode === 'away' ? <BackToAgents onPress={returnToAgents} /> : null}
         {/* The row is always there: adding it later would remount the editor and every session. */}
         <View style={styles.centralRow}>

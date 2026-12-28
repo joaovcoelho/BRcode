@@ -18,7 +18,7 @@ jest.mock('../AgentPane', () => ({...jest.requireActual('../AgentPane'), NewSess
 import {chromeTokens} from '../../host/themes';
 import type {AgentSession} from '../agentSessions';
 import {agentsBack, currentSession, enterAgents, leaveAgents, openedFile} from '../agentsMode';
-import {AgentsBar, AgentsEmpty} from '../AgentsWindow';
+import {AgentsBar, AgentsEmpty, AgentsStarting} from '../AgentsWindow';
 import {backTarget} from '../layout';
 import {TitleBar} from '../shell/TitleBar';
 
@@ -128,6 +128,17 @@ test('US2-AC9: with no session there is one button per agent; while one starts t
   await ReactTestRenderer.act(() => root.update(<AgentsEmpty groups={groups} starting={{group: groups[1], failed: false}} onStart={onStart} />));
   expect(JSON.stringify(root.toJSON())).toContain('Starting Agent b');
   expect(button('agents-start-pub.a')).toBeUndefined();
+});
+
+test('a further session that starts, or does not, says so under the bar, with Retry', async () => {
+  const onRetry = jest.fn();
+  await mount(<AgentsStarting starting={{group: groups[0], failed: false}} onRetry={onRetry} />);
+  expect(JSON.stringify(root.toJSON())).toContain('Starting Agent a');
+  expect(button('agents-start-retry')).toBeUndefined();
+  await ReactTestRenderer.act(() => root.update(<AgentsStarting starting={{group: groups[0], failed: true}} onRetry={onRetry} />));
+  expect(JSON.stringify(root.toJSON())).toContain('Could not start a Agent a session');
+  await press('agents-start-retry');
+  expect(onRetry).toHaveBeenCalledWith(groups[0]);
 });
 
 test('US2-AC10: closing the shown session leaves the last opened one, and none when it was the only one', () => {
