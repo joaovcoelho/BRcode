@@ -5,7 +5,7 @@
  */
 
 import {githubSlugifier} from '../../vendor/vscode/extensions/markdown-language-features/src/slugify';
-import {renderMarkdown} from '../../vendor/vscode/src/vs/base/browser/markdownRenderer';
+import {allowedMarkdownHtmlAttributes, renderMarkdown} from '../../vendor/vscode/src/vs/base/browser/markdownRenderer';
 import {URI} from '../../vendor/vscode/src/vs/base/common/uri';
 import {parse, type YamlNode} from '../../vendor/vscode/src/vs/base/common/yaml';
 
@@ -65,26 +65,38 @@ const pathOf = (uri: string) => {
 };
 
 page.brcodePreview = (text, file, root) => {
-  const dir = URI.file(`${file.slice(0, file.lastIndexOf('/'))}/`);
+  const here = URI.file(file);
+  // Relative links and pictures, in Markdown and in HTML; the renderer's own base folder does not work in older WebViews.
+  const absolute = (value: string) => {
+    if (value.startsWith('#')) {
+      return value;
+    }
+    try {
+      return new URL(/^\/(?!\/)/.test(value) ? `${URI.file(root)}${value}` : value, here.toString()).href;
+    } catch {
+      return value;
+    }
+  };
+  const rules = ['href', 'src'].map(attributeName => ({
+    attributeName,
+    shouldKeep: (_node: Element, {attrValue}: {attrValue: string}) => {
+      const uri = absolute(attrValue);
+      return attributeName === 'href' || !uri.startsWith('file:') || (root && pathOf(uri).startsWith(`${root}/`)) ? uri : false;
+    },
+  }));
   const matter = FRONT_MATTER.exec(text);
   const body = matter ? text.slice(matter[0].length) : text;
-  const {element} = renderMarkdown({value: body, supportHtml: true, baseUri: dir}, {
+  const {element} = renderMarkdown({value: body, supportHtml: true}, {
+    sanitizerConfig: {allowedAttributes: {override: [...allowedMarkdownHtmlAttributes, ...rules]}},
     actionHandler: href => {
-      // The renderer escapes the '#' of a relative link as part of the path.
-      const [target, fragment] = href.startsWith('file:') ? href.split(/%23|#/) : [href];
-      const path = pathOf(target);
-      if (fragment !== undefined && (path === dir.path || path === file)) {
+      const [target, fragment] = href.split('#');
+      if (fragment && (!target || pathOf(target) === here.path)) {
         document.getElementById(githubSlugifier.fromFragment(decodeURIComponent(fragment)).value)?.scrollIntoView();
       } else {
-        page.ReactNativeWebView.postMessage(JSON.stringify({link: target}));
+        page.ReactNativeWebView.postMessage(JSON.stringify({link: target.startsWith('file:') ? target : href}));
       }
     },
   });
-  for (const picture of element.querySelectorAll('[src^="file:"]')) {
-    if (!pathOf(picture.getAttribute('src') ?? '').startsWith(`${root}/`)) {
-      picture.removeAttribute('src');
-    }
-  }
   const ids = githubSlugifier.createBuilder();
   for (const heading of element.querySelectorAll('h1,h2,h3,h4,h5,h6')) {
     heading.id = ids.add(heading.textContent ?? '').value;
