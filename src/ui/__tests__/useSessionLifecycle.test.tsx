@@ -40,6 +40,18 @@ test('US1-AC9: after a crash with sessions open the dead pages go and one messag
   expect(notice).toHaveBeenCalledTimes(1);
 });
 
+test('a stop, as on a folder switch, closes the pages of the old host too', async () => {
+  (resetExtWebviews as jest.Mock).mockClear();
+  notice.mockClear();
+  await ReactTestRenderer.act(() => {
+    ReactTestRenderer.create(<Probe panels={[P('a')]} shown="a" />);
+  });
+  status('stopped');
+  expect(resetExtWebviews).toHaveBeenCalled();
+  status('ready');
+  expect(notice).toHaveBeenCalledWith(SESSIONS_CLOSED);
+});
+
 test('FR-10: extensions hear which panel is on screen on every switch', async () => {
   (reportPanelStates as jest.Mock).mockClear();
   let tree!: ReactTestRenderer.ReactTestRenderer;

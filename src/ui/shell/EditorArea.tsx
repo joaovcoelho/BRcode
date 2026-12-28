@@ -335,7 +335,7 @@ export function EditorArea({
           </Pressable>
         </View>
       ) : null}
-      {shownExtDiff ? <DiffActions uri={shownExtDiff.uri} /> : null}
+      {shownExtDiff ? <DiffActions key={shownExtDiff.id} uri={shownExtDiff.uri} /> : null}
       <View style={styles.editor}>
         {/* Mounted for as long as the tab is open: hiding keeps the size, so the WebView keeps its state and layout. */}
         {openViews.map((v) => (

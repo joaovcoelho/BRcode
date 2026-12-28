@@ -30,7 +30,7 @@ export async function showMessage(
   if (extensionId && useExtensionFocus.getState().extensionsOpen) {
     useExtensionFocus.getState().focus(extensionId);
   }
-  let answer = (_handle: number) => {};
+  let answer!: (handle: number) => void;
   const answeredInList = new Promise<number>(resolve => (answer = resolve));
   const actions = items.map(i => ({title: i.title, run: () => answer(i.handle)}));
   const shown = open<number>(

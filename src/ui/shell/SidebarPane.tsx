@@ -238,7 +238,7 @@ export function SidebarPane({
           activeActivity === 'extensions' ? (
           <>
             {activeActivity === 'agent' && onOpenAgentsWindow ? (
-              <Pressable testID="open-agents-window" accessibilityRole="button" accessibilityLabel="Open Agents Window" style={shared.iconBtn} onPress={onOpenAgentsWindow}>
+              <Pressable testID="open-agents-window" accessibilityRole="button" accessibilityLabel="Open Agents Window" style={[shared.iconBtn, styles.agentsWindow]} onPress={onOpenAgentsWindow}>
                 <Icon name="multiple-windows" size={z(20)} />
               </Pressable>
             ) : null}
@@ -427,6 +427,7 @@ const makeStyles = ({ tokens, z }: Chrome) =>
   StyleSheet.create({
     sidebarPane: { backgroundColor: tokens.sidebar, paddingTop: z(12), overflow: 'hidden' },
     sidebarPortrait: { flex: 1 },
+    agentsWindow: { minWidth: 48, minHeight: 48 },
     grow: { flex: 1 },
     // Sits above and left of the finger so the row under it stays visible.
     ghost: {

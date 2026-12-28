@@ -24,9 +24,7 @@ export function useSessionLifecycle(panels: ExtWebviewDTO[], shownPanel: string 
     return onExtHostStatus(status => {
       if (status.state === 'crashed' || status.state === 'stopped') {
         lost = lost || open.current > 0;
-        if (status.state === 'crashed') {
-          resetExtWebviews();
-        }
+        resetExtWebviews();
       } else if (status.state === 'ready' && lost) {
         lost = false;
         say.current(SESSIONS_CLOSED);
