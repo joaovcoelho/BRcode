@@ -18,6 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createFileService } from '../services/HeadlessHost';
 import { useWorkspaceStore } from '../services/workspaceStore';
 import type { FileEntry } from '../services/vscode-types';
+import { documentation } from '../host/agentGuide';
 import { EDITOR_MENU_COMMANDS, executeCommand, listCommands } from '../host/commands';
 import { SHOW_PALETTE_COMMAND_ID } from '../host/workbench';
 import { list, read, resolveOpenUri, type FileEntryDTO } from '../host/files';
@@ -60,7 +61,7 @@ import {
   formatFileError,
 } from './explorer';
 import { ActivityBar } from './ActivityBar';
-import { languageOf } from './languageOf';
+import { GUIDE_NAME, languageOf } from './languageOf';
 import {
   DEFAULT_PANEL_FRACTION,
   DEFAULT_PANEL_HEIGHT,
@@ -699,6 +700,27 @@ export function EditorShell() {
   };
   const closeTab = (uri: string, group?: GroupId) => closeTabs([uri], undefined, group);
 
+  /** The guide is a page to read, so Back leaves it for the tab that was on screen before. */
+  const guide = useRef<{ uri: string; from: string | null } | null>(null);
+  const openGuide = async () => {
+    const uri = await documentation();
+    if (selectedUriRef.current !== uri) {
+      guide.current = { uri, from: selectedUriRef.current };
+    }
+    await loadFile({ uri, name: GUIDE_NAME });
+  };
+  const leaveGuide = () => {
+    const opened = guide.current;
+    if (!opened || selectedUriRef.current !== opened.uri || editorTabs().dirty[opened.uri]) {
+      return false;
+    }
+    guide.current = null;
+    closeTabs([opened.uri], opened.from ?? undefined);
+    return true;
+  };
+  const leaveGuideRef = useRef(leaveGuide);
+  leaveGuideRef.current = leaveGuide;
+
   // One confirm lists every tab with unsaved edits; Keep Open tabs stay.
   const closeMany = (uri: string, mode: CloseMode, group: GroupId = focusedGroupRef.current) => {
     const inGroup = tabs.filter((t) => groupUris(editorTabs(), group).includes(t.uri));
@@ -1186,6 +1208,7 @@ export function EditorShell() {
     bumpFont,
     openSettings: settings.openSettings,
     openLicenses: settings.openLicenses,
+    openGuide,
     openStatusItems: () => setStatusItemsOpen(true),
     openCustomizeKeys: () => setCustomizeOpen(true),
     sidebarOpen,
@@ -1272,7 +1295,9 @@ export function EditorShell() {
           }
           break;
         case 'background':
-          if (isSecondBack(exitArmedAt.current, Date.now(), STATUS_TOAST_MS)) {
+          if (leaveGuideRef.current()) {
+            exitArmedAt.current = null;
+          } else if (isSecondBack(exitArmedAt.current, Date.now(), STATUS_TOAST_MS)) {
             exitArmedAt.current = null;
             autoSave.flush();
             // Buffers are already in hot exit; never finish the activity.

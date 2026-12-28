@@ -29,6 +29,7 @@ import { installExtension } from '../../host/extensions';
 import { RESET_BUILDS_COMMAND_ID, resetBuildOverrides } from '../../host/glibcBuilds';
 import { definitionAt, hoverAt, workspaceSymbols, type WorkspaceSymbolHit } from '../../host/languageFeatures';
 import { setMarketplaceConsent } from '../../host/marketplace';
+import { DOCUMENTATION_COMMAND_ID } from '../../host/agentGuide';
 import { syncWorkspace } from '../../host/mirror';
 import { clearOutput, getOutput } from '../../host/output';
 import { initScm, refreshScm } from '../../host/scm';
@@ -110,6 +111,7 @@ type Context = {
   bumpFont: (delta: number) => void;
   openSettings: (query?: string) => void;
   openLicenses: () => void;
+  openGuide: () => Promise<void>;
   openStatusItems: () => void;
   openCustomizeKeys: () => void;
   fileAction: (kind: 'rename' | 'copy' | 'delete') => void;
@@ -427,6 +429,8 @@ export function useWorkbenchCommands(ctx: Context) {
       ctx.openCustomizeKeys();
     } else if (id === 'brcode.openLicenses') {
       ctx.openLicenses();
+    } else if (id === DOCUMENTATION_COMMAND_ID) {
+      return ctx.openGuide();
     }
   };
   useKeyboardVisibility();

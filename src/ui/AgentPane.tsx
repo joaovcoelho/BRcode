@@ -343,7 +343,7 @@ const CUSTOM_KINDS = [
   {key: 'mcpFiles', title: 'MCP Servers'},
 ] as const;
 
-/** Workspace instruction files, skills and MCP servers; a row opens its file list, a file opens in the editor. */
+/** Instruction files and MCP servers of the workspace, and skills of the workspace and the home folder; a row opens its file list, a file opens in the editor. */
 function CustomizationsSection({onOpenFile}: {onOpenFile: (entry: FileEntryDTO) => void}) {
   const styles = useStyles(makeStyles);
   const [data, setData] = useState<Customizations>(NO_CUSTOMIZATIONS);
@@ -395,18 +395,20 @@ function CustomizationsSection({onOpenFile}: {onOpenFile: (entry: FileEntryDTO) 
               <Text style={styles.muted}>{count(key)}</Text>
             </Pressable>
             {open
-              ? files.map(f => (
-                  <Pressable
-                    key={f.uri}
-                    testID={`customization-file-${f.label}`}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Open ${f.label}`}
-                    style={[styles.row, styles.fileRow]}
-                    onPress={() => onOpenFile(f)}>
-                    <Text numberOfLines={1} style={styles.muted}>
-                      {f.label}
-                    </Text>
-                  </Pressable>
+              ? files.map((f, i) => (
+                  <React.Fragment key={f.uri}>
+                    {f.skill && f.skill.group !== files[i - 1]?.skill?.group ? <Text style={styles.group}>{f.skill.group}</Text> : null}
+                    <Pressable
+                      testID={`customization-file-${f.label}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Open ${f.skill?.name ?? f.label}`}
+                      style={[styles.row, styles.fileRow]}
+                      onPress={() => onOpenFile(f)}>
+                      <Text numberOfLines={1} style={styles.muted}>
+                        {f.skill?.name ?? f.label}
+                      </Text>
+                    </Pressable>
+                  </React.Fragment>
                 ))
               : null}
           </React.Fragment>
@@ -450,6 +452,7 @@ const makeStyles = ({tokens, z, tap: appTap}: Chrome) => {
     row: {minHeight: tap, flexDirection: 'row', alignItems: 'center', gap: z(12), paddingHorizontal: z(12), paddingVertical: z(4)},
     viewRow: {paddingLeft: z(48), borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: tokens.outline},
     fileRow: {paddingLeft: z(44)},
+    group: {color: tokens.fgMuted, fontSize: z(11), fontWeight: '600', paddingLeft: z(28), paddingTop: z(4)},
     iconButton: {minHeight: tap, minWidth: tap, alignItems: 'center', justifyContent: 'center'},
     smallButton: {minHeight: tap, minWidth: tap, paddingHorizontal: z(16), alignItems: 'center', justifyContent: 'center', ...box(tokens), borderRadius: 4},
     confirmText: {color: tokens.fgSoft, fontSize: z(14), marginVertical: z(8)},

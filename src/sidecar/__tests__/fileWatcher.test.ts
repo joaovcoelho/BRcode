@@ -109,6 +109,24 @@ process.exit(0);`);
     expect(out).toBe(true);
   });
 
+  test('a burst of changes in the folder is one signal, after it ends', () => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(tmp, 'quiet-')));
+    const out = run(`${services(dir)}
+let signals = 0;
+V.watchWorkspaceFolder(s.instantiation, V.URI.file(${JSON.stringify(dir)}), () => {}, () => signals++);
+await new Promise(r => setTimeout(r, 500));
+for (let i = 0; i < 5; i++) {
+  fs.writeFileSync(${JSON.stringify(dir)} + '/f' + i, 'x');
+  await new Promise(r => setTimeout(r, 300));
+}
+const during = signals;
+await wait(() => signals > 0);
+await new Promise(r => setTimeout(r, 2000));
+console.log(JSON.stringify([during, signals]));
+process.exit(0);`);
+    expect(out).toEqual([0, 1]);
+  });
+
   describe('patch guard', () => {
     const patch = (name: string) => path.join(tmp, name);
 

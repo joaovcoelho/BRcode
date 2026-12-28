@@ -51,6 +51,7 @@ jest.mock('../../host/commands', () => {
   const core = jest.requireActual('../../core/commands');
   return {executeCommand: jest.fn(async () => undefined), getContext: core.getContext, subscribeContext: core.subscribeContext};
 });
+jest.mock('../../host/agentGuide', () => ({homeSkills: jest.fn(async () => [{name: 'brcode', path: '/data/home/.agents/skills/brcode/SKILL.md'}])}));
 jest.mock('../../host/extWebviews', () => ({
   disposeWebviewView: jest.fn(),
   getExtWebview: jest.fn(),
@@ -415,13 +416,17 @@ test('with no session the list says so', async () => {
   expect(texts('agent-sessions')).toEqual(['Sessions', 'No sessions yet']);
 });
 
-test('Customizations counts AGENTS.md, one skill and two MCP servers and opens a file', async () => {
+test('Customizations counts AGENTS.md, a workspace and a user skill, and two MCP servers, and opens a file (guide US2-AC2)', async () => {
   await render();
   const count = (kind: string) => find(`customization-${kind}`).find(n => n.props.accessibilityLabel)!.props.accessibilityLabel;
   expect(count('instructions')).toBe('Instructions, 1');
-  expect(count('skills')).toBe('Skills, 1');
+  expect(count('skills')).toBe('Skills, 2');
   expect(count('mcpFiles')).toBe('MCP Servers, 2');
   await press('customization-skills');
+  expect(texts('agent-customizations')).toEqual(['Customizations', 'Instructions', 'Skills', 'Workspace', 'User', 'brcode', 'MCP Servers']);
+  expect(labelled('customization-file-.claude/skills/x/SKILL.md').accessibilityLabel).toBe('Open x');
+  await press('customization-file-/data/home/.agents/skills/brcode/SKILL.md');
+  expect(onOpenFile).toHaveBeenLastCalledWith(expect.objectContaining({uri: 'file:///data/home/.agents/skills/brcode/SKILL.md'}));
   await press('customization-file-.claude/skills/x/SKILL.md');
   expect(onOpenFile).toHaveBeenCalledWith(expect.objectContaining({uri: 'saf://root/.claude/skills/x/SKILL.md'}));
 });

@@ -128,6 +128,7 @@ describe('G-CMD', () => {
       'brcode.deleteFile',
       'brcode.statusBarItems',
       'brcode.openLicenses',
+      'workbench.action.openDocumentationUrl',
       'workbench.actions.view.problems',
       'workbench.action.output.show',
       'workbench.action.output.clear',

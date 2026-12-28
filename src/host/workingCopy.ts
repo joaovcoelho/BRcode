@@ -5,6 +5,7 @@
  */
 
 import { getServices } from '../core';
+import { inAllowedFolder } from '../core/files';
 import { IWorkingCopyService, type UntitledBuffer } from '../core/workingCopy';
 import { isUserSettingsUri, writeUserSettings } from './configuration';
 import { write } from './files';
@@ -65,7 +66,7 @@ export async function saveActive(req: { uri: string; text: string }): Promise<Sa
   // Fail closed before writing: a tab from a previously open folder must not land in this one.
   // Check the source uri: toFileUri maps a SAF uri outside the folder to posixRoot + its whole path.
   const rel = mirrored ? relativeToWorkspace(identity, req.uri) : null;
-  if (mirrored && rel === null) {
+  if (mirrored && rel === null && !inAllowedFolder(req.uri)) {
     markDirty(req.uri, true);
     throw new Error(`outside the workspace: ${req.uri}`);
   }

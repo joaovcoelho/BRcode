@@ -54,6 +54,7 @@ import {isMessageOfType, MessageType} from '../../vendor/vscode/src/vs/workbench
 import {RPCProtocol} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/rpcProtocol.js';
 import {authHandlers} from './auth.js';
 import {type SettingsConfigurationService, updateExtensionSettings} from './configuration.js';
+import {createAgentGuide, listHomeSkills} from './agentGuide.js';
 import {watchWorkspaceFolder} from './fileWatcher.js';
 import {activationEventsOf, contributedCommands, scanExtensions} from './extensions.js';
 import {decorationHandlers} from './decorations.js';
@@ -223,7 +224,8 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
   // The vendor class sends $initializeConfiguration itself and $acceptConfigurationChanged on every change.
   adopt(MainContext.MainThreadFileSystemEventService, state.instantiation.createInstance(MainThreadFileSystemEventService, r as never));
   // The vendor workbench watches the open folder recursively; the extension host drops uncorrelated watches inside it and relies on that.
-  adoptedStore.add(watchWorkspaceFolder(state.instantiation, URI.file(dto.posixRoot), log));
+  // What an agent or any other program writes reaches the user's own folder without waiting for a terminal command to end.
+  adoptedStore.add(watchWorkspaceFolder(state.instantiation, URI.file(dto.posixRoot), log, () => void hostRequest('folderChanged', {}, 10 * 60_000).catch(() => {})));
   adopt(MainContext.MainThreadConfiguration, state.instantiation.createInstance(MainThreadConfiguration, r as never));
   adopt(MainContext.MainThreadFileSystem, state.instantiation.createInstance(HostSchemeGuardFileSystem, r as never));
   // ponytail: the host only sees the open workspace, but nothing stops extension code from reading
@@ -444,6 +446,16 @@ async function handleRpc(msg: {id: number; name: string; args?: unknown}): Promi
     if (msg.name === 'terminalEnv') {
       const folder = current && {uri: URI.file(current.posixRoot), name: current.name || path.basename(current.posixRoot), index: 0};
       emit({type: 'rpcResult', id: msg.id, result: await applyTerminalEnv(msg.args as {[k: string]: string}, folder && {workspaceFolder: folder})});
+      return;
+    }
+    if (msg.name === 'agentGuide') {
+      const {action, text, home, stateFile} = msg.args as {action: 'setup' | 'install' | 'status'; text: string; home: string; stateFile: string};
+      const guide = createAgentGuide(home, stateFile);
+      emit({type: 'rpcResult', id: msg.id, result: action === 'status' ? guide.status() : guide[action](text)});
+      return;
+    }
+    if (msg.name === 'homeSkills') {
+      emit({type: 'rpcResult', id: msg.id, result: listHomeSkills((msg.args as {home: string}).home)});
       return;
     }
     if (msg.name === 'handleExternalUri') {

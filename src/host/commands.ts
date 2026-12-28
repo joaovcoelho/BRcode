@@ -73,6 +73,7 @@ const VIEW_COMMANDS: Array<CommandDTO> = [
   {id: 'brcode.deleteFile', title: 'Delete File'},
   {id: 'brcode.statusBarItems', title: 'Status Bar Items'},
   {id: 'brcode.openLicenses', title: 'Open Source Licenses'},
+  {id: 'workbench.action.openDocumentationUrl', title: 'Documentation'},
 ];
 
 const PANEL_COMMANDS: Array<CommandDTO> = [
