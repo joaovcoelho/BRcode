@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-import {memo, useDeferredValue, useRef} from 'react';
+import {memo, useCallback, useDeferredValue, useEffect, useRef, useState} from 'react';
 import {StyleSheet, Text, View, type GestureResponderEvent, type HostInstance} from 'react-native';
 import {Pressable} from './Pressable';
 import type {FileEntryDTO} from '../host/files';
@@ -62,17 +62,25 @@ export function FileTree(props: Props) {
   // Rows read the handlers from here, so new handlers do not redraw every row.
   const latest = useRef(props);
   latest.current = props;
-  const active = props.currentUri ? activeFolder(props.currentUri, props) ?? null : null;
-  return <TreeLevel {...props} parentUri={props.rootUri ?? ''} depth={0} guides={useGuidesVisible()} active={active} latest={latest} />;
+  // A tapped folder is marked on its own frame; opening it updates the whole screen, so that waits for the next one.
+  const [tapped, setTapped] = useState<string | null>(null);
+  useEffect(() => setTapped(null), [props.currentUri]);
+  const openDir = useCallback((entry: FileEntryDTO) => {
+    setTapped(entry.uri);
+    requestAnimationFrame(() => latest.current.onOpenDir(entry));
+  }, []);
+  const currentUri = tapped ?? props.currentUri;
+  const active = currentUri ? activeFolder(currentUri, props) ?? null : null;
+  return <TreeLevel {...props} currentUri={currentUri} openDir={openDir} parentUri={props.rootUri ?? ''} depth={0} guides={useGuidesVisible()} active={active} latest={latest} />;
 }
 
 /** More rows than any screen shows: a long folder opens with these, and the rest follow right after. */
 const FIRST_ROWS = 40;
 
-type LevelProps = Rows & Pick<Props, 'revealUri' | 'currentUri' | 'onLongPress' | 'drag'> & {parentUri: string; depth: number; guides: boolean; active: string | null; latest: Latest};
+type LevelProps = Rows & Pick<Props, 'revealUri' | 'currentUri' | 'onLongPress' | 'drag'> & {parentUri: string; depth: number; guides: boolean; active: string | null; latest: Latest; openDir: (entry: FileEntryDTO) => void};
 
 function TreeLevel({entries, parentUri, depth, ...tree}: LevelProps) {
-  const {expanded, childrenByUri, revealUri, currentUri, onLongPress, drag, guides, active, latest} = tree;
+  const {expanded, childrenByUri, revealUri, currentUri, onLongPress, drag, guides, active, latest, openDir} = tree;
   const shown = useDeferredValue(entries, entries.length > FIRST_ROWS ? entries.slice(0, FIRST_ROWS) : entries);
   return (
     <View>
@@ -92,6 +100,7 @@ function TreeLevel({entries, parentUri, depth, ...tree}: LevelProps) {
               lifted={drag?.lifted === entry.uri}
               target={drag?.target === entry.uri}
               latest={latest}
+              openDir={openDir}
             />
             {entry.type === 'directory' && open && childrenByUri[entry.uri] ? (
               <TreeLevel {...tree} entries={childrenByUri[entry.uri]} parentUri={entry.uri} depth={depth + 1} />
@@ -116,10 +125,11 @@ type RowProps = {
   lifted: boolean;
   target: boolean;
   latest: Latest;
+  openDir: (entry: FileEntryDTO) => void;
 };
 
 /** Memoised: a tap in a folder with hundreds of files redraws only the rows that change. */
-const Row = memo(function TreeRow({entry, parentUri, depth, open, current, reveal, held, draggable, lifted, target, latest}: RowProps) {
+const Row = memo(function TreeRow({entry, parentUri, depth, open, current, reveal, held, draggable, lifted, target, latest, openDir}: RowProps) {
   const {z} = useChrome();
   const styles = useStyles(makeStyles);
   const folder = entry.type === 'directory';
@@ -137,7 +147,7 @@ const Row = memo(function TreeRow({entry, parentUri, depth, open, current, revea
           : undefined
       }
       onPressOut={draggable ? () => latest.current.drag?.onPressOut() : undefined}
-      onPress={() => (folder ? latest.current.onOpenDir(entry) : latest.current.onOpenFile(entry))}
+      onPress={() => (folder ? openDir(entry) : latest.current.onOpenFile(entry))}
       onLongPress={onLongPress}
       accessibilityActions={held ? [{name: 'longpress', label: 'File actions'}] : undefined}
       onAccessibilityAction={onLongPress ? event => onLongPress(event as unknown as GestureResponderEvent) : undefined}

@@ -261,6 +261,24 @@ describe('tree lines and the current row', () => {
     expect(row(t, 'file-299.ts')).toBeDefined();
   });
 
+  test('a tapped folder has the background before it opens, and gives it up to the next current row', () => {
+    jest.useFakeTimers();
+    const onOpenDir = jest.fn();
+    const el = (currentUri: string) => (
+      <FileTree entries={[SRC, README]} expanded={{}} childrenByUri={{}} currentUri={currentUri} onOpenFile={jest.fn()} onOpenDir={onOpenDir} />
+    );
+    const t = render(el(README.uri));
+    ReactTestRenderer.act(() => t.root.findByProps({accessibilityLabel: 'src'}).props.onPress());
+    expect(currentRows(t)).toEqual([['src', true]]);
+    expect(onOpenDir).not.toHaveBeenCalled();
+    ReactTestRenderer.act(() => jest.runAllTimers());
+    expect(onOpenDir).toHaveBeenCalledWith(SRC);
+    ReactTestRenderer.act(() => t.update(el(SRC.uri)));
+    ReactTestRenderer.act(() => t.update(el(README.uri)));
+    expect(currentRows(t)).toEqual([['README.md', true]]);
+    jest.useRealTimers();
+  });
+
   test('a row calls the handlers of the last render', () => {
     const [first, last] = [jest.fn(), jest.fn()];
     const el = (onOpenFile: jest.Mock) => <FileTree entries={[README]} expanded={{}} childrenByUri={{}} onOpenFile={onOpenFile} onOpenDir={jest.fn()} />;
