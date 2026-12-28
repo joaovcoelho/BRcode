@@ -89,7 +89,7 @@ export function useSessionStatus(close: (session: AgentSession) => void) {
   };
   const question = (
     <CardModal visible={!!closing} onClose={() => setClosing(null)} title="Close this session?" themed>
-      <Text style={styles.confirmText}>{closing ? `${closing.title} is working, waits for you, or has something you have not seen.` : ''}</Text>
+      <Text style={styles.confirmText}>{closing ? `${closing.title} may be working, waits for you, or has something you have not seen.` : ''}</Text>
       <View style={styles.confirmRow}>
         <Pressable testID="close-session-cancel" accessibilityRole="button" accessibilityLabel="Cancel" style={styles.smallButton} onPress={() => setClosing(null)}>
           <Text style={styles.text}>Cancel</Text>
@@ -110,7 +110,16 @@ export function useSessionStatus(close: (session: AgentSession) => void) {
       </View>
     </CardModal>
   );
-  return {statusOf, statusIn, requestClose: (s: AgentSession, status: string) => (status ? setClosing(s) : close(s)), question};
+  // It may be this one that works, so a busy agent asks for any of its sessions.
+  const requestClose = (s: AgentSession, groups: ViewGroup[]) => {
+    const group = groups.find(g => g.extensionId === s.extensionId);
+    if (s.signal || (group && statusOf(group))) {
+      setClosing(s);
+    } else {
+      close(s);
+    }
+  };
+  return {statusOf, statusIn, requestClose, question};
 }
 
 /** The Agent drawer: new session, requests, open sessions, one row per AI or Chat extension, customizations. */
@@ -182,7 +191,7 @@ export function AgentPane(props: Props) {
                     status={statusIn(s, sessions, groups)}
                     selected={s.kind === 'panel' ? !activeViewId && s.id === extPanelHandle : s.id === activeViewId}
                     onPress={() => (s.kind === 'panel' ? onSelectPanel(s.id) : onSelectView(s.id))}
-                    onMore={target => menu.open(target, [{label: 'Close session', onPress: () => requestClose(s, statusIn(s, sessions, groups))}])}
+                    onMore={target => menu.open(target, [{label: 'Close session', onPress: () => requestClose(s, groups)}])}
                   />
                 ))}
               </View>

@@ -7,59 +7,65 @@
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 
-const listeners: ((s: {state: string}) => void)[] = [];
-jest.mock('../../host/extHost', () => ({onExtHostStatus: jest.fn(fn => (listeners.push(fn), () => {}))}));
-jest.mock('../../host/extWebviews', () => ({reportPanelStates: jest.fn(), resetExtWebviews: jest.fn()}));
+const mockListeners: ((s: {state: string}) => void)[] = [];
+const mockSent = jest.fn(async (..._args: unknown[]) => {});
+jest.mock('../../../specs/NativeBRCoreApp', () => ({__esModule: true, default: {registerWebview: jest.fn(), unregisterWebview: jest.fn()}}));
+jest.mock('../../host/extHost', () => ({
+  onExtHostStatus: jest.fn(fn => (mockListeners.push(fn), () => {})),
+  invokeMainThread: (...args: unknown[]) => mockSent(...args),
+}));
 
-import {reportPanelStates, resetExtWebviews, type ExtWebviewDTO} from '../../host/extWebviews';
+import {handleWebviewEvent, listWebviewPanels, resetExtWebviews, subscribeExtWebviews} from '../../host/extWebviews';
 import {SESSIONS_CLOSED, useSessionLifecycle} from '../shell/useSessionLifecycle';
 
 const notice = jest.fn();
-const P = (handle: string) => ({handle}) as ExtWebviewDTO;
-function Probe({panels, shown}: {panels: ExtWebviewDTO[]; shown: string | null}) {
-  useSessionLifecycle(panels, shown, 0, notice);
+let views: string[] = [];
+const closeView = jest.fn((id: string) => {
+  views = views.filter(v => v !== id);
+});
+/** The rows the Sessions list has, from the real panel store and the open agent views. */
+const rows = () => [...listWebviewPanels().map(p => p.handle), ...views];
+
+function Probe({shown}: {shown: string | null}) {
+  const [, bump] = React.useState(0);
+  React.useEffect(() => subscribeExtWebviews(() => bump(n => n + 1)), []);
+  useSessionLifecycle(listWebviewPanels(), shown, views, closeView, notice);
   return null;
 }
-const status = (state: string) => ReactTestRenderer.act(() => listeners.forEach(fn => fn({state})));
+const act = (fn: () => void) => ReactTestRenderer.act(async () => fn());
+const status = (state: string) => act(() => mockListeners.forEach(fn => fn({state})));
+const openPanel = (handle: string) => handleWebviewEvent({type: 'webviewPanelCreate', handle, viewType: 'x', title: handle, extensionId: 'pub.ai', options: {}});
 
-test('US1-AC9: after a crash with sessions open the dead pages go and one message says so', async () => {
-  let tree!: ReactTestRenderer.ReactTestRenderer;
-  await ReactTestRenderer.act(() => {
-    tree = ReactTestRenderer.create(<Probe panels={[P('a'), P('b')]} shown="a" />);
+let tree: ReactTestRenderer.ReactTestRenderer;
+beforeEach(async () => {
+  jest.clearAllMocks();
+  mockListeners.length = 0;
+  resetExtWebviews();
+  ['a', 'b'].forEach(openPanel);
+  views = ['chat.view'];
+  await act(() => {
+    tree = ReactTestRenderer.create(<Probe shown="a" />);
   });
-  status('crashed');
-  expect(resetExtWebviews).toHaveBeenCalledTimes(1);
-  await ReactTestRenderer.act(() => tree.update(<Probe panels={[]} shown={null} />));
-  status('starting');
+});
+afterEach(() => act(() => tree.unmount()));
+
+test.each(['crashed', 'stopped'])('US1-AC9: when the extension process has %s no dead row stays, and one message says so', async state => {
+  expect(rows()).toEqual(['a', 'b', 'chat.view']);
+  await status(state);
+  expect(rows()).toEqual([]);
+  await status('starting');
   expect(notice).not.toHaveBeenCalled();
-  status('ready');
-  status('ready');
+  await status('ready');
+  await status('ready');
   expect(notice.mock.calls).toEqual([[SESSIONS_CLOSED]]);
-  status('stopped');
-  status('ready');
+  await status('stopped');
+  await status('ready');
   expect(notice).toHaveBeenCalledTimes(1);
 });
 
-test('a stop, as on a folder switch, closes the pages of the old host too', async () => {
-  (resetExtWebviews as jest.Mock).mockClear();
-  notice.mockClear();
-  await ReactTestRenderer.act(() => {
-    ReactTestRenderer.create(<Probe panels={[P('a')]} shown="a" />);
-  });
-  status('stopped');
-  expect(resetExtWebviews).toHaveBeenCalled();
-  status('ready');
-  expect(notice).toHaveBeenCalledWith(SESSIONS_CLOSED);
-});
-
 test('FR-10: extensions hear which panel is on screen on every switch', async () => {
-  (reportPanelStates as jest.Mock).mockClear();
-  let tree!: ReactTestRenderer.ReactTestRenderer;
-  const panels = [P('a'), P('b')];
-  await ReactTestRenderer.act(() => {
-    tree = ReactTestRenderer.create(<Probe panels={panels} shown="a" />);
-  });
-  await ReactTestRenderer.act(() => tree.update(<Probe panels={panels} shown="b" />));
-  await ReactTestRenderer.act(() => tree.update(<Probe panels={panels} shown={null} />));
-  expect((reportPanelStates as jest.Mock).mock.calls.map(c => c[0])).toEqual(['a', 'b', null]);
+  await act(() => tree.update(<Probe shown="b" />));
+  await act(() => tree.update(<Probe shown={null} />));
+  const active = mockSent.mock.calls.map(([, args]) => Object.entries((args as {states?: Record<string, {active: boolean}>}).states ?? {}).find(([, s]) => s.active)?.[0]);
+  expect(active).toEqual(['a', 'b', undefined]);
 });

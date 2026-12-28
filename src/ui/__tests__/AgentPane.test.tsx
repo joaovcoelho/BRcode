@@ -63,6 +63,7 @@ jest.mock('../../host/extWebviews', () => ({
 }));
 
 import {agentWaiting, AgentPane} from '../AgentPane';
+import {openViewIn, type OpenViewsState} from '../shell/useOpenViews';
 import {setContext} from '../../core/commands';
 import {executeCommand} from '../../host/commands';
 import {disposeExtWebviewPanel, listWebviewPanels, subscribeExtWebviews, type ExtWebviewDTO} from '../../host/extWebviews';
@@ -278,8 +279,14 @@ test('US1-AC5: the choice says when an agent replaces its one conversation', asy
   await press('new-session');
   expect(labelled('new-session-pub.ai').accessibilityLabel).toBe('AI Helper - replaces the current conversation');
   expect(labelled('new-session-pub.theme').accessibilityLabel).toBe('Pretty Theme');
+  let open: OpenViewsState = {views: [AI_VIEW], activeId: null};
+  onOpen.mockImplementation(view => {
+    open = openViewIn(open, view);
+  });
   await press('new-session-pub.ai');
-  expect(new Set(find('agent-sessions')[0].findAll(n => /^agent-session-(?!more)/.test(n.props.testID ?? '')).map(n => n.props.testID)).size).toBe(2);
+  expect(onOpen).toHaveBeenCalledTimes(1);
+  expect(open.views).toEqual([AI_VIEW]);
+  onOpen.mockReset();
   readRowInfo.mockImplementation(async (e: {id: string}) => ({description: '', icon: '', categories: e.id === 'pub.ai' ? ['ai'] : ['Themes']}));
 });
 
@@ -316,6 +323,16 @@ test('US1-AC6 and AC7: an idle session closes at once, a waiting one asks first 
   await closeFromMenu('p1');
   await press('close-session-confirm');
   expect(disposeExtWebviewPanel).toHaveBeenCalledWith('p1');
+});
+
+test('FR-5: with two sessions of a working agent, closing either asks: BRcode cannot tell which one works', async () => {
+  useExtensionPrompts.setState({progress: {1: {extensionName: 'ai helper'}}});
+  await render([], [panel('p1', 'Fix login'), panel('p2', 'Write tests')]);
+  for (const id of ['p1', 'p2']) {
+    await closeFromMenu(id);
+    expect(disposeExtWebviewPanel).not.toHaveBeenCalled();
+    await press('close-session-cancel');
+  }
 });
 
 test('Needs input lists only agent extensions requests and counts them for the Agent badge', async () => {
