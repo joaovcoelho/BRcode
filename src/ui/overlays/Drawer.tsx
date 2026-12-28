@@ -18,6 +18,7 @@ import {
   stepDrawerWidth,
 } from './drawerGestures';
 import {useStyles, type Chrome} from '../shell/useChrome';
+import {useTouched} from '../shell/useTouched';
 
 /**
  * Portrait sidebar drawer. Not a Modal: it overlays its parent (title bar down to the status
@@ -25,9 +26,10 @@ import {useStyles, type Chrome} from '../shell/useChrome';
  * Hardware Back is handled by EditorShell's BackHandler (`backTarget` → 'drawer').
  * A left swipe closes it; the handle on its right edge only resizes it, for the rest of the session.
  */
-export function Drawer(props: {open: boolean; onClose: () => void; children: ReactNode}) {
+export function Drawer(props: {open: boolean; /** Drawn as closed, with its pages kept. */ hidden?: boolean; onClose: () => void; children: ReactNode}) {
   const windowWidth = useWindowDimensions().width;
   const styles = useStyles(makeStyles);
+  const {touched, touch} = useTouched();
   const [dragWidth, setDragWidth] = useState<number | null>(null);
   const [, bump] = useState(0);
   const width = dragWidth ?? sessionDrawerWidth(windowWidth);
@@ -71,7 +73,7 @@ export function Drawer(props: {open: boolean; onClose: () => void; children: Rea
     return null;
   }
   return (
-    <View style={styles.overlay}>
+    <View style={[styles.overlay, props.hidden && styles.hidden]}>
       <View style={styles.body} {...closer.panHandlers}>
         <View style={[styles.panel, {width}]}>{props.children}</View>
         <Pressable feedback={false} style={styles.scrim} onPress={props.onClose} accessibilityRole="button" accessibilityLabel="Dismiss sidebar" />
@@ -84,8 +86,9 @@ export function Drawer(props: {open: boolean; onClose: () => void; children: Rea
         accessibilityValue={{text: `${Math.round((width / windowWidth) * 100)}%`}}
         accessibilityActions={[{name: 'increment'}, {name: 'decrement'}]}
         onAccessibilityAction={e => step(e.nativeEvent.actionName === 'increment' ? 1 : -1)}
+        {...touch}
         {...resizer.panHandlers}>
-        <View style={styles.handleLine} />
+        <View style={[styles.handleLine, touched && styles.touched]} />
       </View>
     </View>
   );
@@ -94,9 +97,11 @@ export function Drawer(props: {open: boolean; onClose: () => void; children: Rea
 const makeStyles = ({tokens}: Chrome) =>
   StyleSheet.create({
     overlay: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 10, elevation: 10},
+    hidden: {opacity: 0},
     body: {flex: 1, flexDirection: 'row'},
     panel: {flexDirection: 'row', zIndex: 1},
     scrim: {flex: 1, backgroundColor: tokens.scrim},
     handle: {position: 'absolute', top: 0, bottom: 0, width: HANDLE_TOUCH_WIDTH, zIndex: 2},
     handleLine: {width: 2, flex: 1, backgroundColor: tokens.grip},
+    touched: {backgroundColor: tokens.accent},
   });

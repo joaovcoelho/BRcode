@@ -522,18 +522,17 @@ describe('title and activity bars', () => {
       workspaceName="ws"
       openFile={null}
       debugStopped={false}
-      onFiles={noop}
+      press={() => ({})}
       onPalette={noop}
       commands={{has: () => true, run: noop, checked: () => undefined, enabled: () => true}}
       onRun={noop}
       onContinueDebug={noop}
       onStopDebug={noop}
-      onTerminal={noop}
       onMenu={noop}
     />
   );
   const activity = (landscape = false) => (
-    <ActivityBar landscape={landscape} active="explorer" sidebarOpen panelOpen={false} scmCount={3} onActivity={noop} onTogglePanel={noop} />
+    <ActivityBar landscape={landscape} active="explorer" sidebarOpen panelOpen={false} scmCount={3} press={() => ({})} />
   );
 
   test.each([-3, 0, 2, 5])('both keep their height and button size at zoom level %d', level => {

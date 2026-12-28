@@ -4,6 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
+import {useState} from 'react';
 import {StyleSheet, Text} from 'react-native';
 import type {Json} from '../../core/commands';
 import {openExternal} from '../../host/app';
@@ -20,11 +21,19 @@ const MARKS = /(`#[\w.-]+#`|#[a-zA-Z][\w-]*(?:\.[\w-]+)+#|`[^`]+`|\*\*[^*]+\*\*|
 
 export function Description(props: DescriptionLinks & {text: string; markdown: boolean}) {
   const styles = useStyles(makeStyles);
+  const [pressed, setPressed] = useState<string | null>(null);
   if (!props.markdown) {
     return <Text style={styles.text}>{props.text}</Text>;
   }
   const link = (key: string, text: string, label: string, onPress: () => void) => (
-    <Text key={key} style={styles.link} onPress={onPress} accessibilityRole="link" accessibilityLabel={label}>
+    <Text
+      key={key}
+      style={[styles.link, pressed === key && styles.pressed]}
+      onPressIn={() => setPressed(key)}
+      onPressOut={() => setPressed(null)}
+      onPress={onPress}
+      accessibilityRole="link"
+      accessibilityLabel={label}>
       {text}
     </Text>
   );
@@ -61,6 +70,7 @@ const makeStyles = ({tokens, z}: Chrome) =>
   StyleSheet.create({
     text: {color: tokens.fgMuted, fontSize: z(14), lineHeight: z(20)},
     link: {color: tokens.link},
+    pressed: {backgroundColor: tokens.ripple},
     code: {color: tokens.fgSoft, backgroundColor: tokens.hover, fontFamily: 'monospace'},
     bold: {fontWeight: '700'},
   });

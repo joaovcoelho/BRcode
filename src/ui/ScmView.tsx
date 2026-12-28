@@ -25,6 +25,7 @@ import {FileIcon} from './FileIcon';
 import {Icon} from './Icon';
 import type {IconName} from './icons';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
+import {usePreviewed} from './shell/PageLayers';
 import {TextInput} from './TextInput';
 
 export function nameOf(change: ScmChangeDTO): string {
@@ -66,13 +67,17 @@ export function ScmView({
   const [email, setEmail] = useState('');
   const [entries, setEntries] = useState<ScmLogEntryDTO[]>([]);
 
+  const previewed = usePreviewed();
   useEffect(() => {
+    if (previewed) {
+      return;
+    }
     if (scm.code || scm.error) {
       setEntries([]);
       return;
     }
     log().then(setEntries, () => setEntries([]));
-  }, [scm]);
+  }, [scm, previewed]);
 
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true);

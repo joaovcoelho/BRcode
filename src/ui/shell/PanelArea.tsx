@@ -11,6 +11,7 @@ import { clampPanelHeight } from '../layout';
 import { HANDLE_STEP_FRACTION } from '../overlays/drawerGestures';
 import { PanelHost } from '../panelHost';
 import { useStyles, type Chrome } from './useChrome';
+import { useTouched } from './useTouched';
 
 const HANDLE_BODY = 14;
 const HANDLE_SLOP_TOP = 12;
@@ -27,10 +28,14 @@ type PanelHandleProps = {
   /** Current panel height and the usable height it is clamped against. */
   height: number;
   usableHeight: number;
+  /** A preview of the closed panel: handle and panel lie over the editor, which keeps its size. */
+  over?: boolean;
+  hidden?: boolean;
 };
 
-export function PanelHandle({ panHandlers, onStep, height, usableHeight }: PanelHandleProps) {
+export function PanelHandle({ panHandlers, onStep, height, usableHeight, over, hidden }: PanelHandleProps) {
   const styles = useStyles(makeStyles);
+  const { touched, touch } = useTouched();
   return (
     <View
       testID="panel-resize"
@@ -48,10 +53,11 @@ export function PanelHandle({ panHandlers, onStep, height, usableHeight }: Panel
         }
       }}
       hitSlop={{ top: HANDLE_SLOP_TOP }}
-      style={styles.panelHandle}
+      style={[styles.panelHandle, over && { marginTop: -(HANDLE_BODY + height) }, hidden && styles.hidden]}
+      {...touch}
       {...panHandlers}
     >
-      <View style={styles.panelGrip} />
+      <View testID="panel-grip" style={[styles.panelGrip, touched && styles.touched]} />
     </View>
   );
 }
@@ -59,18 +65,20 @@ export function PanelHandle({ panHandlers, onStep, height, usableHeight }: Panel
 type Props = Omit<ComponentProps<typeof PanelHost>, 'open'> & {
   tokens: ChromeTokens;
   panelOpen: boolean;
+  /** What a held page button would leave; the same as `panelOpen` when none is held. */
+  shownOpen: boolean;
   panelHeight: number;
   /** Whether the hosted panel may take input focus. */
   hostOpen: boolean;
 };
 
-export function PanelArea({ tokens, panelOpen, panelHeight, hostOpen, ...host }: Props) {
+export function PanelArea({ tokens, panelOpen, shownOpen, panelHeight, hostOpen, ...host }: Props) {
   const styles = useStyles(makeStyles);
-  const panelSize = panelOpen ? { height: panelHeight } : styles.panelShut;
+  const panelSize = panelOpen || shownOpen ? { height: panelHeight } : styles.panelShut;
   return (
     <View
       testID="part-panel"
-      style={[styles.panel, panelSize, {backgroundColor: tokens.panel}]}
+      style={[styles.panel, panelSize, {backgroundColor: tokens.panel}, panelOpen && !shownOpen && styles.hidden]}
       pointerEvents={panelOpen ? 'auto' : 'none'}
     >
       <PanelHost open={hostOpen} {...host} />
@@ -87,6 +95,8 @@ const makeStyles = ({ tokens }: Chrome) =>
       borderTopColor: tokens.border,
     },
     panelShut: { height: 0 },
+    hidden: { opacity: 0 },
+    touched: { backgroundColor: tokens.accent },
     panelHandle: { height: HANDLE_BODY, alignItems: 'center', justifyContent: 'center', backgroundColor: tokens.sidebar },
     panelGrip: { width: 36, height: 4, borderRadius: 2, backgroundColor: tokens.grip },
   });

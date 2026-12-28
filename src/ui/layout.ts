@@ -225,3 +225,16 @@ export function backTarget(open: {
 export function isSecondBack(armedAt: number | null, now: number, windowMs: number): boolean {
   return armedAt !== null && now - armedAt < windowMs;
 }
+
+export const PANEL_TABS = ['terminal', 'problems', 'output', 'debug', 'testing'] as const;
+export type PanelTabId = (typeof PANEL_TABS)[number];
+
+export function toggleTerminalPanel(
+  open: boolean,
+  tab: PanelTabId,
+): {open: boolean; tab: PanelTabId} {
+  if (open && tab === 'terminal') {
+    return {open: false, tab};
+  }
+  return {open: true, tab: 'terminal'};
+}

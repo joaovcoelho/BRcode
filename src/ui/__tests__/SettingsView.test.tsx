@@ -35,7 +35,7 @@ const mockCopy = jest.fn();
 jest.mock('../../host/clipboard', () => ({clipboardWrite: (text: string) => mockCopy(text)}));
 jest.mock('../../host/app', () => ({openExternal: jest.fn(() => Promise.resolve()), haptic: jest.fn()}));
 
-import {Switch, Text, TextInput} from 'react-native';
+import {StyleSheet, Switch, Text, TextInput} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import ReactTestRenderer from 'react-test-renderer';
 import {cachedSettingsModel, type SettingsModel} from '../../host/settingsModel';
@@ -266,6 +266,19 @@ test('description links show a setting or run a command', async () => {
   expect(handlers.onCommand).toHaveBeenCalledWith('myExt.run', undefined);
   await act(async () => link('Show setting myExt.old').props.onPress());
   expect(input(tree, 'Search settings').props.value).toBe('@id:myExt.old');
+});
+
+test('a description link is coloured while pressed and opens on the lift only (press US3-AC2)', async () => {
+  withHost();
+  const tree = await render('myExt.count');
+  const link = () => tree.root.findAll(n => n.props.accessibilityRole === 'link' && n.props.accessibilityLabel === 'run')[0];
+  const colour = () => StyleSheet.flatten(link().props.style).backgroundColor;
+  handlers.onCommand.mockClear();
+  await act(async () => link().props.onPressIn());
+  expect(colour()).toBeTruthy();
+  expect(handlers.onCommand).not.toHaveBeenCalled();
+  await act(async () => link().props.onPressOut());
+  expect(colour()).toBeUndefined();
 });
 
 test('the model lists an extension under Extensions with a table of contents entry', async () => {

@@ -7,6 +7,8 @@
 import ReactTestRenderer from 'react-test-renderer';
 import {Alert, Text} from 'react-native';
 import {ExtensionsView, confirmCode} from '../ExtensionsView';
+import {useExtensionFocus} from '../../services/extensionFocus';
+import {PageLayers} from '../shell/PageLayers';
 import {usePanels} from '../../services/panels';
 import {MarkdownView} from '../MarkdownView';
 import {COMPAT_NOTICE, Markdown, UNVERIFIED_LINE} from '../ExtensionDetail';
@@ -390,4 +392,23 @@ test('an Installed row opens its detail from the installed manifest: README, no 
   await press(tree, 'Back to results');
   expect(has(tree, {testID: 'extension-brcode.brcode-snippets'})).toBe(true);
   usePanels.setState({waiting: []});
+});
+
+test('a previewed page goes online and takes a waiting request only once it is kept (preview US2-AC4)', async () => {
+  mkt.marketplaceConsent.mockReturnValue('allow');
+  const page = (kept: boolean) => (
+    <PageLayers page={kept ? 'extensions' : null} shown="extensions">{() => <ExtensionsView />}</PageLayers>
+  );
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  await ReactTestRenderer.act(async () => {
+    tree = ReactTestRenderer.create(page(false));
+  });
+  mounted.push(tree);
+  await ReactTestRenderer.act(async () => useExtensionFocus.getState().focus('esbenp.prettier-vscode'));
+  expect(mkt.checkUpdates).not.toHaveBeenCalled();
+  expect(mkt.searchMarketplace).not.toHaveBeenCalled();
+  expect(useExtensionFocus.getState().extensionId).toBe('esbenp.prettier-vscode');
+  await ReactTestRenderer.act(async () => tree.update(page(true)));
+  expect(mkt.checkUpdates).toHaveBeenCalledTimes(1);
+  expect(useExtensionFocus.getState().extensionId).toBeUndefined();
 });

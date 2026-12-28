@@ -40,9 +40,8 @@ import { contributeToggleCommand, useKeyboardVisibility } from '../keyboard/cont
 import { CUSTOMIZE_KEYS_COMMAND_ID, contributeCustomizeCommand } from '../keyboard/customize';
 import { finishCodeActions, presentCodeActions } from '../codeActions';
 import type { CodeActionDTO } from '../monaco/protocol';
-import type { ActivityId } from '../layout';
+import { toggleTerminalPanel, type ActivityId, type PanelTabId } from '../layout';
 import type { MonacoHandle } from '../MonacoEditor';
-import { toggleTerminalPanel, type PanelTabId } from '../panelHost';
 import { autoSaveMode } from './useAutoSave';
 import { DEBUG_UNAVAILABLE, type useWorkbenchFeeds } from './useWorkbenchFeeds';
 import type { NameKind, SymbolDialog, TaskDialog, VsixDialog } from './Dialogs';

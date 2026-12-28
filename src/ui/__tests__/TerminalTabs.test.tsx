@@ -24,7 +24,7 @@ jest.mock('../../host/configuration', () => ({
 
 import * as pty from '../../host/pty';
 import {create, get, hide, kill, list, show} from '../../host/terminals';
-import type {PanelTabId} from '../panelHost';
+import type {PanelTabId} from '../layout';
 import {TerminalTabs, useTerminalPanelRequests} from '../shell/TerminalTabs';
 import {useTerminal} from '../shell/useTerminal';
 

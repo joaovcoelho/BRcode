@@ -22,7 +22,8 @@ import {createElement} from 'react';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import ReactTestRenderer from 'react-test-renderer';
 import {encodeHostMessage, type MarkerDTO} from '../monaco/protocol';
-import {PANEL_TABS, PanelHost, toggleTerminalPanel} from '../panelHost';
+import {PANEL_TABS, toggleTerminalPanel} from '../layout';
+import {PanelHost} from '../panelHost';
 
 const FIXTURE: MarkerDTO = {
   severity: 'error',

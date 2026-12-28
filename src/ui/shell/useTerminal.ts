@@ -8,8 +8,8 @@ import { useCallback, useEffect, useRef, useState, type ComponentProps, type Mut
 import { write as ptyWrite } from '../../host/pty';
 import { feedTerm, get, list, setVisible, subscribe } from '../../host/terminals';
 import { getWorkspaceIdentity } from '../../host/workspace';
-import { TERM_CHROME_HEIGHT } from '../layout';
-import type { PanelHost, PanelTabId } from '../panelHost';
+import { TERM_CHROME_HEIGHT, type PanelTabId } from '../layout';
+import type { PanelHost } from '../panelHost';
 import { releaseArmed, takeModifiers, useKeyboardState, type Stroke } from '../keyboard/controller';
 import { terminalKeyBytes } from '../keyboard/deliver';
 import {

@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import {Pressable} from '../Pressable';
 import { useThemeTokens } from './useChrome';
+import { useTouched } from './useTouched';
 import type { ChromeTokens } from '../../host/themes';
 import { FileIcon } from '../FileIcon';
 import { Icon } from '../Icon';
@@ -79,7 +80,8 @@ type HandleProps = {
 
 /** The drag handle between the groups. It sits in the page's empty gap, so its full 44 dp covers no tab or text. */
 export function SplitHandle({ first, total, onFraction }: HandleProps) {
-  const { grip } = useThemeTokens();
+  const { grip, accent } = useThemeTokens();
+  const { touched, touch } = useTouched();
   const live = useRef({ first, total });
   live.current = { first, total };
   const start = useRef(0);
@@ -112,9 +114,10 @@ export function SplitHandle({ first, total, onFraction }: HandleProps) {
       accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
       onAccessibilityAction={onAction}
       style={[styles.handle, { left: first, width: SPLIT_GAP }]}
+      {...touch}
       {...responder.panHandlers}
     >
-      <View style={[styles.handleLine, { backgroundColor: grip }]} />
+      <View style={[styles.handleLine, { backgroundColor: touched ? accent : grip }]} />
     </View>
   );
 }

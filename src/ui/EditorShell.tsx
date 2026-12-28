@@ -69,10 +69,10 @@ import {
   clampPanelHeight,
   dismissSidebarAfterPick,
   isSecondBack,
-  openExplorer,
   toLayoutDTO,
   useKeyboardInset,
   EXTRA_KEYS_HEIGHT,
+  type PanelTabId,
 } from './layout';
 import { getConfiguration, isUserSettingsUri, onConfigurationChange, readUserSettings, userSettingsUri } from '../host/configuration';
 import { monacoOptionsFor, wordWrapSetting, wrapStateFor } from './layout/monacoOptions';
@@ -90,7 +90,6 @@ import { CustomizeKeys } from './keyboard/CustomizeKeys';
 import { MoreSheet } from './keyboard/MoreSheet';
 import { HintLayer } from './overlays/HintLayer';
 import { groupUris, isSplit, useEditorTabs, useHotExit, type GroupId, type Tab } from './useEditorTabs';
-import { toggleTerminalPanel, type PanelTabId } from './panelHost';
 import { EditorArea } from './shell/EditorArea';
 import {
   CodeActionsDialog,
@@ -133,6 +132,8 @@ import { settingLine } from './settings/filter';
 import { useWorkbenchFeeds } from './shell/useWorkbenchFeeds';
 import { useTerminal } from './shell/useTerminal';
 import { useTerminalPanelRequests } from './shell/TerminalTabs';
+import { PageLayers, PreviewShield } from './shell/PageLayers';
+import { pagesAfter, usePagePreview, type Pages } from './shell/usePagePreview';
 import { useWorkbenchCommands } from './shell/useWorkbenchCommands';
 import { useWorkspaceSearch } from './shell/useWorkspaceSearch';
 import { useExplorer } from './shell/useExplorer';
@@ -1390,6 +1391,15 @@ export function EditorShell() {
   const tokens = chromeTokens(settings.themeId);
   const shared = useShared();
 
+  const now: Pages = { sidebarOpen, activeActivity, panelOpen, panelTab };
+  const keepPages = (next: Pages) => {
+    setActiveActivity(next.activeActivity);
+    setSidebarOpen(next.sidebarOpen);
+    setPanelOpen(next.panelOpen);
+    setPanelTab(next.panelTab);
+  };
+  const { shown, held, press } = usePagePreview(now, keepPages);
+
   if (!bootDone) {
     return <View style={[styles.root, {backgroundColor: tokens.bg}]} />;
   }
@@ -1422,30 +1432,22 @@ export function EditorShell() {
   const activityPart = (
     <ActivityBar
       landscape={landscape}
-      active={activeActivity}
-      sidebarOpen={sidebarOpen}
-      panelOpen={panelOpen}
+      active={shown.activeActivity}
+      sidebarOpen={shown.sidebarOpen}
+      panelOpen={shown.panelOpen}
       scmCount={scm.changes.length}
       agentCount={agentWaiting(waitingRequests, agentIds).length + callingSessions.length}
       tokens={tokens}
-      onActivity={(id) => {
-        if (id === activeActivity && sidebarOpen) {
-          setSidebarOpen(false);
-          return;
-        }
-        setActiveActivity(id);
-        setSidebarOpen(true);
-      }}
-      onTogglePanel={() => setPanelOpen((open) => !open)}
+      press={press}
     />
   );
 
-  const sidebarInner = (
+  const sidebarPage = (id: ActivityId) => (
     <SidebarPane
       tokens={tokens}
       landscape={landscape}
-      sidebarOpen={layout.sidebarOpen}
-      activeActivity={activeActivity}
+      sidebarOpen={layout.sidebarOpen || shown.sidebarOpen}
+      activeActivity={id}
       workspaceName={getWorkspaceIdentity()?.folders[0]?.name}
       entries={entries}
       expanded={expanded}
@@ -1517,20 +1519,13 @@ export function EditorShell() {
     setActiveActivity(id);
     setSidebarOpen(true);
   };
-  const openFiles = () => {
-    const next = openExplorer(layout);
-    setActiveActivity(next.activeActivity);
-    setSidebarOpen(next.sidebarOpen);
-  };
+  const sidebarShown = shown.sidebarOpen ? shown.activeActivity : null;
+  const openFiles = () => keepPages(pagesAfter('files', now));
   const openPalette = () => {
     setPaletteQuery('');
     setPaletteOpen(true);
   };
-  const toggleTerminal = () => {
-    const next = toggleTerminalPanel(panelOpen, panelTab);
-    setPanelOpen(next.open);
-    setPanelTab(next.tab);
-  };
+  const toggleTerminal = () => keepPages(pagesAfter('terminal', now));
 
   const keysBar = <ExtraKeysBar key="keys" onMore={() => setMoreOpen(true)} />;
   const activityRow = landscape ? null : <Fragment key="activity">{activityPart}</Fragment>;
@@ -1570,13 +1565,12 @@ export function EditorShell() {
           workspaceName={getWorkspaceIdentity()?.folders[0]?.name}
           openFile={diffName ? { name: diffName, dirty: false } : selectedUri && selectedName ? { name: selectedName, dirty } : null}
           debugStopped={!!debugStopped}
-          onFiles={openFiles}
+          press={press}
           onPalette={openPalette}
           commands={menuCommands}
           onRun={() => void onRunActive()}
           onContinueDebug={() => continueDebug()}
           onStopDebug={() => stopDebug()}
-          onTerminal={toggleTerminal}
           onMenu={menuTray.open}
         />
         )}
@@ -1586,7 +1580,11 @@ export function EditorShell() {
         {agentsMode === 'away' ? <BackToAgents onPress={returnToAgents} /> : null}
         {/* The row is always there: adding it later would remount the editor and every session. */}
         <View style={styles.centralRow}>
-        {dockAgents ? <View style={styles.agentsDock}>{sidebarInner}</View> : null}
+        {dockAgents ? (
+          <View style={styles.agentsDock}>
+            <PageLayers page={activeActivity} shown={shown.activeActivity}>{sidebarPage}</PageLayers>
+          </View>
+        ) : null}
         <EditorArea
           tokens={tokens}
           monacoRef={monaco}
@@ -1712,8 +1710,10 @@ export function EditorShell() {
           }
         />
         </View>
-        {layout.panelOpen ? (
+        {layout.panelOpen || shown.panelOpen ? (
           <PanelHandle
+            over={!layout.panelOpen}
+            hidden={!shown.panelOpen}
             panHandlers={panelResponder.panHandlers}
             height={panelHeight}
             usableHeight={usableHeight}
@@ -1723,6 +1723,8 @@ export function EditorShell() {
         <PanelArea
           tokens={tokens}
           panelOpen={layout.panelOpen}
+          shownOpen={shown.panelOpen}
+          shownTab={shown.panelTab}
           panelHeight={panelHeight}
           // The portrait drawer covers the panel: the terminal must give up the keyboard under it.
           hostOpen={layout.panelOpen && (landscape || !layout.sidebarOpen)}
@@ -1748,8 +1750,11 @@ export function EditorShell() {
         )}
         {landscape ? null : <EdgeSwipe enabled={!layout.sidebarOpen} panelExtent={layout.panelOpen ? panelHeight + 14 : 0} onOpen={() => setSidebarOpen(true)} />}
         {landscape ? null : (
-          <Drawer open={layout.sidebarOpen && !dockAgents} onClose={() => setSidebarOpen(false)}>
-            {dockAgents ? null : sidebarInner}
+          <Drawer
+            open={(layout.sidebarOpen || shown.sidebarOpen) && !dockAgents}
+            hidden={!shown.sidebarOpen}
+            onClose={() => setSidebarOpen(false)}>
+            <PageLayers page={layout.sidebarOpen ? activeActivity : null} shown={sidebarShown}>{sidebarPage}</PageLayers>
           </Drawer>
         )}
       </View>
@@ -1767,7 +1772,7 @@ export function EditorShell() {
       {landscape ? (
         <View style={styles.landscapeRow}>
           {activityPart}
-          {sidebarInner}
+          <PageLayers page={activeActivity} shown={sidebarShown} beside={{ open: layout.sidebarOpen }}>{sidebarPage}</PageLayers>
           {mainColumn}
         </View>
       ) : (
@@ -1825,6 +1830,7 @@ export function EditorShell() {
       <HintLayer onCommand={(id, args) => void executeCommand(id, args)} />
       {moreOpen ? <MoreSheet onClose={() => setMoreOpen(false)} onCustomize={() => setCustomizeOpen(true)} /> : null}
       {customizeOpen ? <CustomizeKeys onClose={() => setCustomizeOpen(false)} onOpenSettings={openLayoutSetting} /> : null}
+      {held ? <PreviewShield /> : null}
     </View>
   );
 }

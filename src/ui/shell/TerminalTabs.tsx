@@ -8,7 +8,7 @@ import {useEffect, useRef, useState} from 'react';
 import {ScrollView, StyleSheet, Text, View, type HostInstance} from 'react-native';
 import {kill, list, setActive, show, subscribe, type TerminalEntry} from '../../host/terminals';
 import {Icon} from '../Icon';
-import type {PanelTabId} from '../panelHost';
+import type {PanelTabId} from '../layout';
 import {Pressable} from '../Pressable';
 import {DropTray, useTrayAnchor} from './DropTray';
 import {useChrome, useStyles, type Chrome} from './useChrome';

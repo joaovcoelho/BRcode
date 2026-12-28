@@ -65,12 +65,11 @@ test('US2-AC2: every action of the app bar is in More', async () => {
       openFile={null}
       debugStopped={false}
       commands={commands}
-      onFiles={noop}
+      press={() => ({onPress: noop})}
       onPalette={noop}
       onRun={noop}
       onContinueDebug={noop}
       onStopDebug={noop}
-      onTerminal={noop}
       onMenu={noop}
     />,
   );

@@ -48,6 +48,8 @@ import { ExplorerSectionHeader, useExplorerSection } from './ExplorerSection';
 import { useTreeDrag } from './treeDrag';
 import { useShared } from './styles';
 import { useChrome, useStyles, type Chrome } from './useChrome';
+import { usePreviewed } from './PageLayers';
+import { useTouched } from './useTouched';
 import { TextInput } from '../TextInput';
 
 export type SearchPaneState = {
@@ -186,7 +188,9 @@ export function SidebarPane({
     rerender();
   };
 
-  const section = useExplorerSection(revealUri);
+  const revealed = usePreviewed() ? null : revealUri;
+  const section = useExplorerSection(revealed);
+  const { touched, touch: handleTouch } = useTouched();
   const { lines, touch } = useTreeLines();
   const rowTray = useActionTray();
   const treeDrag = useTreeDrag({
@@ -296,7 +300,7 @@ export function SidebarPane({
                 childrenByUri={childrenByUri}
                 onOpenFile={onOpenFile}
                 onOpenDir={onOpenDir}
-                revealUri={revealUri}
+                revealUri={revealed}
                 currentUri={currentUri}
                 onReveal={scrollToRow}
                 rootUri={explorerRootUri}
@@ -431,9 +435,10 @@ export function SidebarPane({
           onAccessibilityAction={onHandleAction}
           hitSlop={{ left: 16 }}
           style={styles.handle}
+          {...handleTouch}
           {...resizer.panHandlers}
         >
-          <View style={styles.handleLine} />
+          <View style={[styles.handleLine, touched && { backgroundColor: tokens.accent }]} />
         </View>
       ) : null}
     </View>

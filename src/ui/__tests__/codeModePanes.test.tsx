@@ -158,12 +158,12 @@ describe('landscape sidebar', () => {
   });
 
   test('any activity icon reopens a collapsed sidebar', () => {
-    const onActivity = jest.fn();
+    const press = jest.fn(() => ({onPress: jest.fn()}));
     const bar = render(
-      <ActivityBar landscape active="explorer" sidebarOpen={false} panelOpen={false} scmCount={0} onActivity={onActivity} onTogglePanel={noop} />,
+      <ActivityBar landscape active="explorer" sidebarOpen={false} panelOpen={false} scmCount={0} press={press} />,
     );
     ReactTestRenderer.act(() => bar.root.findByProps({accessibilityLabel: 'Explorer'}).props.onPress());
-    expect(onActivity).toHaveBeenCalledWith('explorer');
+    expect(press).toHaveBeenCalledWith('explorer');
   });
 
   test('the handle is adjustable; increment and decrement step 5% and clamp at 200 dp', () => {
@@ -222,11 +222,35 @@ describe('landscape sidebar', () => {
 describe('bottom panel', () => {
   const host = {activeTab: 'terminal', onSelectTab: noop, onClose: noop} as unknown as HostProps;
 
+  test('a preview of the closed panel lies over the editor and adds no height; the host stays shut (press US2-AC1, FR-5)', () => {
+    const tree = render(
+      <>
+        <PanelHandle over panHandlers={{} as PanHandlers} onStep={noop} height={200} usableHeight={800} />
+        <PanelArea {...host} tokens={chromeTokens()} panelOpen={false} shownOpen panelHeight={200} hostOpen={false} />
+      </>,
+    );
+    const flat = (id: string) => StyleSheet.flatten(tree.root.findAll(n => typeof n.type === 'string' && n.props.testID === id)[0].props.style);
+    const handle = flat('panel-resize');
+    expect((handle.marginTop as number) + (handle.height as number) + (flat('part-panel').height as number)).toBe(0);
+  });
+
+  test('the resize handle takes the accent colour from finger down until the touch ends (press US3-AC1, AC4)', () => {
+    const tree = render(<PanelHandle panHandlers={{} as PanHandlers} onStep={noop} height={200} usableHeight={800} />);
+    const node = (id: string) => tree.root.findAll(n => typeof n.type === 'string' && n.props.testID === id)[0];
+    const colour = () => StyleSheet.flatten(node('panel-grip').props.style).backgroundColor;
+    for (const end of ['onTouchEnd', 'onTouchCancel']) {
+      ReactTestRenderer.act(() => node('panel-resize').props.onTouchStart());
+      expect(colour()).toBe(chromeTokens().accent);
+      ReactTestRenderer.act(() => node('panel-resize').props[end]());
+      expect(colour()).toBe(chromeTokens().grip);
+    }
+  });
+
   test('closing the panel keeps the hosted terminal mounted, so its session lives', () => {
     mockHostMounts = 0;
     mockHostUnmounts = 0;
     const el = (open: boolean) => (
-      <PanelArea tokens={chromeTokens()} panelOpen={open} panelHeight={200} hostOpen={open} {...host} />
+      <PanelArea {...host} tokens={chromeTokens()} panelOpen={open} shownOpen={open} panelHeight={200} hostOpen={open} />
     );
     const tree = render(el(true));
     ReactTestRenderer.act(() => tree.update(el(false)));

@@ -54,6 +54,7 @@ import {
 } from './ExtensionDetail';
 import { Icon } from './Icon';
 import { useChrome, useStyles, type Chrome } from './shell/useChrome';
+import {usePreviewed} from './shell/PageLayers';
 import { useExtensionFocus } from '../services/extensionFocus';
 import { usePanels } from '../services/panels';
 import { TextInput } from './TextInput';
@@ -121,11 +122,12 @@ export function ExtensionsView(): React.JSX.Element {
   // The palette commands change consent while the view is open.
   useEffect(() => subscribeConsent(() => setConsent(marketplaceConsent())), []);
   // T4: the update check runs only here, when the view opens (or consent was just granted).
+  const previewed = usePreviewed();
   useEffect(() => {
-    if (consent === 'allow') {
+    if (consent === 'allow' && !previewed) {
       checkUpdates(listExtensions()).then(setUpdates, () => {});
     }
-  }, [consent]);
+  }, [consent, previewed]);
 
   /** `current` false: a newer request superseded this one, so it leaves the banner alone. */
   const run = async (progress: string, job: () => Promise<string>, current = () => true) => {
@@ -245,12 +247,12 @@ export function ExtensionsView(): React.JSX.Element {
   const focusId = useExtensionFocus((s) => s.extensionId);
   const waiting = usePanels((s) => s.waiting);
   useEffect(() => {
-    if (focusId) {
+    if (focusId && !previewed) {
       useExtensionFocus.getState().focus(undefined);
       setTab('installed');
       setLocalDetail(null);
     }
-  }, [focusId]);
+  }, [focusId, previewed]);
 
   const installMarket = async (id: string) => {
     if (inFlight.current.has(id)) {

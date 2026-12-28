@@ -28,8 +28,7 @@ const BAR = {
   landscape: false,
   sidebarOpen: true,
   panelOpen: false,
-  onActivity: jest.fn(),
-  onTogglePanel: jest.fn(),
+  press: () => ({}),
 };
 
 test('the selected activity reports accessibilityState.selected; others do not', () => {

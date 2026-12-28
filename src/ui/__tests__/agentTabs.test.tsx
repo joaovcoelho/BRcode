@@ -66,7 +66,7 @@ const labels = (tree: ReactTestRenderer.ReactTestRenderer) =>
 
 test('activity bar keeps VS Code order, with Agent before Extensions and the Panel toggle last', () => {
   const tree = render(
-    <ActivityBar landscape={false} active="explorer" sidebarOpen={false} panelOpen={false} scmCount={0} onActivity={noop} onTogglePanel={noop} />,
+    <ActivityBar landscape={false} active="explorer" sidebarOpen={false} panelOpen={false} scmCount={0} press={() => ({})} />,
   );
   expect(labels(tree)).toEqual(['Explorer', 'Search', 'Source Control', 'Agent', 'Extension Views', 'Extensions', 'Panel']);
 });
@@ -277,12 +277,11 @@ describe('title bar Run button', () => {
         openFile={null}
         debugStopped={debugStopped}
         commands={commands}
-        onFiles={noop}
+        press={() => ({})}
         onPalette={noop}
         onRun={run}
         onContinueDebug={noop}
         onStopDebug={noop}
-        onTerminal={noop}
         onMenu={noop}
       />,
     );
