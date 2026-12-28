@@ -33,6 +33,7 @@ import {
   listExtensions,
   localizeManifest,
   readManifestCommands,
+  readTitleActions,
   registerExtensions,
   setEnablement,
   setVsixRunner,
@@ -516,4 +517,26 @@ test('readManifestCommands localizes titles and skips malformed entries', async 
     {command: 'a.obj', title: 'New Chat'},
   ]);
   expect(await readManifestCommands({...ext, location: `file://${dir}/missing`})).toEqual([]);
+});
+
+test('readManifestCommands works for an extension without package.nls.json, which the device reads as null', async () => {
+  const {posixReadText} = jest.requireMock('../../../specs/NativeBRCoreFS').default;
+  const manifest = JSON.stringify({contributes: {commands: [{command: 'a.tab', title: 'Open in New Tab'}]}});
+  posixReadText.mockImplementationOnce(async () => manifest).mockImplementationOnce(async () => null);
+  const ext = {id: 'p.a', version: '1', name: 'A', enablement: 'enabled' as const, location: 'file:///ext/a'};
+  expect(await readManifestCommands(ext)).toEqual([{command: 'a.tab', title: 'Open in New Tab'}]);
+});
+
+test('readTitleActions pairs editor title buttons with their command titles and conditions', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'brx-title-'));
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({contributes: {
+    commands: [{command: 'a.yes', title: '%yes%'}, {command: 'a.open', title: 'Open'}],
+    menus: {'editor/title': [{command: 'a.yes', when: 'a.pending'}, {command: 'a.open'}, {command: 'a.unknown'}, {submenu: 's'}]},
+  }}));
+  fs.writeFileSync(path.join(dir, 'package.nls.json'), JSON.stringify({yes: 'Accept'}));
+  const ext = {id: 'p.a', version: '1', name: 'A', enablement: 'enabled' as const, location: `file://${dir}`};
+  expect(await readTitleActions(ext)).toEqual([
+    {command: 'a.yes', title: 'Accept', when: 'a.pending'},
+    {command: 'a.open', title: 'Open'},
+  ]);
 });
