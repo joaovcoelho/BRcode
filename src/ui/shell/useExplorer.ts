@@ -73,7 +73,6 @@ export function useExplorer(workspaceUri: string | null, setError: (message: str
       }
       setError(null);
     } catch (err) {
-      setExpanded(entry.uri, false);
       setError(formatFileError(err));
     }
   };

@@ -91,6 +91,17 @@ test('a folder closed again before its new list arrives stays closed', async () 
   expect(useWorkspaceStore.getState().expanded['root/d']).toBeFalsy();
 });
 
+test('a folder read before stays open with its rows when its new list fails', async () => {
+  const h = mount();
+  await h.run(() => h.api().onOpenDir(dir('root/d')));
+  await h.run(() => h.api().onOpenDir(dir('root/d')));
+  jest.mocked(list).mockRejectedValueOnce(new FileError('PERM', 'denied'));
+  await h.run(() => h.api().onOpenDir(dir('root/d')));
+  expect(h.setError).toHaveBeenLastCalledWith('PERM: denied');
+  expect(useWorkspaceStore.getState().expanded['root/d']).toBe(true);
+  expect(h.api().childrenByUri['root/d']).toEqual([file('root/d/a')]);
+});
+
 test('refresh with a new workspace replaces entries', async () => {
   const h = mount();
   await h.run(() => h.api().refresh());
