@@ -9,19 +9,30 @@
 
 import {executeCommand} from '../host/commands';
 import {listWebviewPanels, subscribeExtWebviews, type ExtWebviewDTO} from '../host/extWebviews';
+import {signalOf, type WebviewSignal} from '../host/webviewSignals';
 import {listExtensions, readManifestCommands} from '../host/extensions';
 import type {ViewRow} from './WebviewViewsPane';
 
-export type AgentSession = {key: string; kind: 'panel' | 'view'; id: string; title: string; extensionId: string};
+export type AgentSession = {key: string; kind: 'panel' | 'view'; id: string; title: string; extensionId: string; signal?: WebviewSignal};
 
 const same = (a: string | undefined, b: string) => a?.toLowerCase() === b.toLowerCase();
 
 /** Panels and views of `agentIds` in the order they were opened; `opened` remembers that order between calls. */
-export function agentSessions(agentIds: string[], views: ViewRow[], panels: ExtWebviewDTO[], opened: string[] = []): AgentSession[] {
+export function agentSessions(
+  agentIds: string[],
+  views: ViewRow[],
+  panels: ExtWebviewDTO[],
+  opened: string[] = [],
+  viewPages: ExtWebviewDTO[] = [],
+): AgentSession[] {
+  const signal = (page: ExtWebviewDTO | undefined) => {
+    const said = page?.signal && signalOf(page.signal);
+    return said ? {signal: said} : {};
+  };
   const idOf = (extensionId: string | undefined) => agentIds.find(id => same(extensionId, id));
   const rows: AgentSession[] = [
-    ...views.flatMap(v => (idOf(v.extensionId) ? [{key: `view:${v.viewType}`, kind: 'view' as const, id: v.viewType, title: v.title, extensionId: idOf(v.extensionId)!}] : [])),
-    ...panels.flatMap(p => (idOf(p.extensionId) ? [{key: `panel:${p.handle}`, kind: 'panel' as const, id: p.handle, title: p.title, extensionId: idOf(p.extensionId)!}] : [])),
+    ...views.flatMap(v => (idOf(v.extensionId) ? [{key: `view:${v.viewType}`, kind: 'view' as const, id: v.viewType, title: v.title, extensionId: idOf(v.extensionId)!, ...signal(viewPages.find(p => p.viewType === v.viewType))}] : [])),
+    ...panels.flatMap(p => (idOf(p.extensionId) ? [{key: `panel:${p.handle}`, kind: 'panel' as const, id: p.handle, title: p.title, extensionId: idOf(p.extensionId)!, ...signal(p)}] : [])),
   ];
   const known = opened.filter(key => rows.some(r => r.key === key));
   opened.splice(0, opened.length, ...known, ...rows.map(r => r.key).filter(key => !known.includes(key)));
@@ -33,6 +44,13 @@ export function agentSessions(agentIds: string[], views: ViewRow[], panels: ExtW
     return n > 1 ? {...row, title: `${row.title} ${n}`} : row;
   });
 }
+
+export const SIGNAL_TEXT: Record<WebviewSignal, string> = {waiting: 'Waiting for you', finished: 'Finished', activity: 'New activity'};
+const SIGNAL_ORDER: (WebviewSignal | undefined)[] = ['waiting', 'finished', 'activity', undefined];
+
+/** Those that want the user first; the rest keep the order in which they were opened. */
+export const bySignal = (sessions: AgentSession[]): AgentSession[] =>
+  [...sessions].sort((a, b) => SIGNAL_ORDER.indexOf(a.signal) - SIGNAL_ORDER.indexOf(b.signal));
 
 const OPENS_A_TAB = /\bopen in (?:a )?(?:new )?(?:editor )?tab\b/i;
 const NEW_CONVERSATION = /\bnew\b.*\b(chat|session|conversation|thread|task)\b/i;

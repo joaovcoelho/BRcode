@@ -14,6 +14,8 @@ export type ExtensionRequest = {
   severity?: 'info' | 'warning' | 'error';
   /** The sidecar quick input this request opens, so the sidecar closing it can withdraw the request. */
   cardId?: number;
+  /** A message's own buttons, for a list that answers it in place. */
+  actions?: {title: string; run: () => void}[];
 };
 
 export type Waiting = {id: number; at: number; request: ExtensionRequest; show: (fresh: boolean) => void};
@@ -104,6 +106,21 @@ export function showRequest(id: number, now = Date.now()): void {
       userActed(found.request.extensionId, now);
     }
     found.show(now - found.at < EXPIRES_MS);
+  }
+}
+
+/** Answers a message with one of its buttons, without opening it. */
+export function answerRequest(id: number, action: number): void {
+  const {waiting} = usePanels.getState();
+  const found = waiting.find(w => w.id === id);
+  const chosen = found?.request.actions?.[action];
+  if (found && chosen) {
+    usePanels.setState({waiting: waiting.filter(w => w !== found)});
+    if (found.request.extensionId) {
+      userActed(found.request.extensionId);
+    }
+    chosen.run();
+    found.show(false);
   }
 }
 

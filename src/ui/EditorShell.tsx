@@ -114,7 +114,8 @@ import { agentSessions, type AgentSession } from './agentSessions';
 import { AgentsBar, AgentsEmpty, BackToAgents } from './AgentsWindow';
 import { agentsBack, currentSession, enterAgents, leaveAgents, openedFile, type AgentsMode } from './agentsMode';
 import { useStartSession } from './useStartSession';
-import { disposeExtWebviewPanel } from '../host/extWebviews';
+import { disposeExtWebviewPanel, listOpenViewWebviews } from '../host/extWebviews';
+import { useSessionSignals } from './shell/useSessionSignals';
 import { useSessionLifecycle } from './shell/useSessionLifecycle';
 import { usePanels } from '../services/panels';
 import { useOpenViews } from './shell/useOpenViews';
@@ -321,7 +322,8 @@ export function EditorShell() {
   const [agentsMode, setAgentsMode] = useState<AgentsMode>('closed');
   const agentGroups = useAgentGroups(agentIds);
   const sessionOrder = useRef<string[]>([]);
-  const sessions = agentSessions(agentIds, openViews.views, webviewPanels, sessionOrder.current);
+  const sessions = agentSessions(agentIds, openViews.views, webviewPanels, sessionOrder.current, listOpenViewWebviews());
+  const callingSessions = useSessionSignals(sessions, openViews.activeId, openViews.activeId ? null : extPanelHandle);
   const session = currentSession(sessions, openViews.activeId, extPanelHandle);
   const inAgents = agentsMode === 'session';
   const showSession = (next: AgentSession) => {
@@ -1578,7 +1580,7 @@ export function EditorShell() {
       sidebarOpen={sidebarOpen}
       panelOpen={panelOpen}
       scmCount={scm.changes.length}
-      agentCount={agentWaiting(waitingRequests, agentIds).length}
+      agentCount={agentWaiting(waitingRequests, agentIds).length + callingSessions.length}
       tokens={tokens}
       onActivity={(id) => {
         if (id === activeActivity && sidebarOpen) {

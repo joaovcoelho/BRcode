@@ -10,7 +10,7 @@ import {Pressable} from './Pressable';
 import type {MarketplaceDetail} from '../host/marketplace';
 import {MarkdownView} from './MarkdownView';
 import {ExtensionName} from './ExtensionName';
-import {showRequest, usePanels, type ExtensionRequest} from '../services/panels';
+import {answerRequest, showRequest, usePanels, type ExtensionRequest} from '../services/panels';
 import {useStyles, type Chrome} from './shell/useChrome';
 
 export const UNVERIFIED_LINE = 'Unverified publisher: the registry has not verified who publishes this extension.';
@@ -73,11 +73,14 @@ export function AttentionCard({
   extensionIds = extensionId ? [extensionId] : undefined,
   title = 'Needs your attention',
   testID = 'needs-attention',
+  answerInPlace = false,
 }: {
   extensionId?: string;
   extensionIds?: string[];
   title?: string;
   testID?: string;
+  /** A message shows its own buttons instead of View. */
+  answerInPlace?: boolean;
 }): React.JSX.Element | null {
   const styles = useStyles(makeStyles);
   const waiting = usePanels(s => s.waiting).filter(w => !extensionIds || extensionIds.some(id => hasRequests(id, [w])));
@@ -94,13 +97,27 @@ export function AttentionCard({
             {'\n'}
             {kindLabel(w.request)}: {w.request.reason}
           </Text>
-          <Pressable
-            style={styles.respond}
-            accessibilityRole="button"
-            accessibilityLabel={`${w.request.kind === 'message' ? 'View' : 'Respond to'} ${w.request.extensionName}`}
-            onPress={() => showRequest(w.id)}>
-            <Text style={styles.actionText}>{w.request.kind === 'message' ? 'View' : 'Respond'}</Text>
-          </Pressable>
+          {answerInPlace && w.request.actions ? (
+            w.request.actions.map((action, i) => (
+              <Pressable
+                key={i}
+                testID={`answer-${w.id}-${i}`}
+                style={styles.respond}
+                accessibilityRole="button"
+                accessibilityLabel={`${action.title}, ${w.request.extensionName}`}
+                onPress={() => answerRequest(w.id, i)}>
+                <Text style={styles.actionText}>{action.title}</Text>
+              </Pressable>
+            ))
+          ) : (
+            <Pressable
+              style={styles.respond}
+              accessibilityRole="button"
+              accessibilityLabel={`${w.request.kind === 'message' ? 'View' : 'Respond to'} ${w.request.extensionName}`}
+              onPress={() => showRequest(w.id)}>
+              <Text style={styles.actionText}>{w.request.kind === 'message' ? 'View' : 'Respond'}</Text>
+            </Pressable>
+          )}
         </View>
       ))}
     </View>

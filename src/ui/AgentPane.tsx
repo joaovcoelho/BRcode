@@ -9,14 +9,14 @@ import {StyleSheet, Text, View, type HostInstance} from 'react-native';
 import {Pressable} from './Pressable';
 import {subscribeContext} from '../host/commands';
 import {contributedViews, listExtensions, subscribeExtensions, type RowInfo} from '../host/extensions';
-import {disposeExtWebviewPanel, type ExtWebviewDTO} from '../host/extWebviews';
+import {disposeExtWebviewPanel, listOpenViewWebviews, type ExtWebviewDTO} from '../host/extWebviews';
 import type {FileEntryDTO} from '../host/files';
 import {getMirrorStatus, subscribeMirror} from '../host/mirror';
 import {getWorkspaceIdentity} from '../host/workspace';
 import {useExtensionPrompts} from '../host/quickInput';
 import {usePanels, type Waiting} from '../services/panels';
 import {NO_CUSTOMIZATIONS, readCustomizations, type CustomFile, type Customizations} from './agentCustomizations';
-import {agentSessions, newSessionOf, type AgentSession} from './agentSessions';
+import {SIGNAL_TEXT, agentSessions, bySignal, newSessionOf, type AgentSession} from './agentSessions';
 import {useStartSession} from './useStartSession';
 import {AttentionCard, hasRequests} from './ExtensionDetail';
 import {Icon} from './Icon';
@@ -114,11 +114,11 @@ export function AgentPane(props: Props) {
         accept={isAgent}
         footer={<CustomizationsSection onOpenFile={onOpenFile} />}
         renderHeader={groups => {
-          const sessions = agentSessions(groups.map(g => g.extensionId), openViews, webviewPanels, opened.current);
+          const sessions = agentSessions(groups.map(g => g.extensionId), openViews, webviewPanels, opened.current, listOpenViewWebviews());
           const groupOf = (s: AgentSession) => groups.find(g => g.extensionId === s.extensionId)!;
           // BRcode sees which extension works, not which of its sessions.
           const statusIn = (s: AgentSession) =>
-            sessions.filter(o => o.extensionId === s.extensionId).length === 1 ? statusOf(groupOf(s)) : '';
+            (s.signal && SIGNAL_TEXT[s.signal]) || (sessions.filter(o => o.extensionId === s.extensionId).length === 1 ? statusOf(groupOf(s)) : '');
           return (
             <>
               <Pressable
@@ -130,7 +130,7 @@ export function AgentPane(props: Props) {
                 <Icon name="add" size={z(18)} color={tokens.buttonFg} />
                 <Text style={styles.newSessionText}>New session</Text>
               </Pressable>
-              <AttentionCard extensionIds={groups.map(g => g.extensionId)} title="Needs input" testID="agent-needs-input" />
+              <AttentionCard extensionIds={groups.map(g => g.extensionId)} title="Needs input" testID="agent-needs-input" answerInPlace />
               <View testID="agent-sessions">
                 <Text style={styles.section}>Sessions</Text>
                 {sessions.length || starting ? null : <Text style={styles.empty}>No sessions yet</Text>}
@@ -152,7 +152,7 @@ export function AgentPane(props: Props) {
                     ) : null}
                   </View>
                 ) : null}
-                {sessions.map(s => (
+                {bySignal(sessions).map(s => (
                   <SessionRow
                     key={s.key}
                     session={s}
@@ -211,7 +211,7 @@ export function AgentPane(props: Props) {
       />
       <ActionTray tray={menu} label="Session menu" />
       <CardModal visible={!!closing} onClose={() => setClosing(null)} title="Close this session?" themed>
-        <Text style={styles.confirmText}>{closing ? `${closing.title} is still working or waits for you.` : ''}</Text>
+        <Text style={styles.confirmText}>{closing ? `${closing.title} is working, waits for you, or has something you have not seen.` : ''}</Text>
         <View style={styles.confirmRow}>
           <Pressable testID="close-session-cancel" accessibilityRole="button" accessibilityLabel="Cancel" style={styles.smallButton} onPress={() => setClosing(null)}>
             <Text style={styles.text}>Cancel</Text>
@@ -252,7 +252,7 @@ function SessionRow(props: {session: AgentSession; group: ViewGroup; status: str
           <Text numberOfLines={1} style={styles.name}>
             {session.title}
           </Text>
-          <Text numberOfLines={1} style={styles.muted}>
+          <Text numberOfLines={1} style={session.signal ? styles.signal : styles.muted}>
             {detail}
           </Text>
         </View>
@@ -444,5 +444,6 @@ const makeStyles = ({tokens, z, tap: appTap}: Chrome) => {
     name: {color: tokens.fgDim, fontSize: z(14), fontWeight: '600'},
     muted: {color: tokens.fgMuted, fontSize: z(13)},
     text: {color: tokens.fgDim, fontSize: z(13)},
+    signal: {color: tokens.fg, fontSize: z(13), fontWeight: '600'},
   });
 };
