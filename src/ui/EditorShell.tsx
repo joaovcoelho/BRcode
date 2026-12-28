@@ -21,7 +21,8 @@ import type { FileEntry } from '../services/vscode-types';
 import { documentation } from '../host/agentGuide';
 import { EDITOR_MENU_COMMANDS, executeCommand, listCommands } from '../host/commands';
 import { SHOW_PALETTE_COMMAND_ID } from '../host/workbench';
-import { list, read, resolveOpenUri, type FileEntryDTO } from '../host/files';
+import { FileError, list, read, resolveOpenUri, type FileEntryDTO } from '../host/files';
+import { toAbs } from '../core/files';
 import { syncWorkspace } from '../host/mirror';
 import {
   closeFolder as unpublishFolder,
@@ -85,7 +86,7 @@ import { useExtensionFocus } from '../services/extensionFocus';
 import { ExtensionProgress, ExtensionRequests, QuickInput } from './overlays/QuickInput';
 import type { MonacoHandle } from './MonacoEditor';
 import { nameOf } from './ScmView';
-import { useBarVisible } from './keyboard/controller';
+import { hide as hideKeyboard, useBarVisible } from './keyboard/controller';
 import { ExtraKeysBar } from './keyboard/ExtraKeysBar';
 import { CustomizeKeys } from './keyboard/CustomizeKeys';
 import { MoreSheet } from './keyboard/MoreSheet';
@@ -120,7 +121,7 @@ import { StatusBar } from './shell/StatusBar';
 import { StatusItemsDialog } from './shell/StatusItemsDialog';
 import { useShared } from './shell/styles';
 import { closeAfterConfirm, copyTabPath, revealAncestors } from './shell/tabActions';
-import { dirtyNamesAmong, tabsToClose, type CloseMode } from './shell/tabMenu';
+import { dirtyNamesAmong, isMarkdown, tabsToClose, type CloseMode } from './shell/tabMenu';
 import { TitleBar } from './shell/TitleBar';
 import { useTrayAnchor } from './shell/DropTray';
 import { WorkbenchMenu, type MenuCommands } from './shell/WorkbenchMenu';
@@ -234,6 +235,7 @@ export function EditorShell() {
   const moved = useEditorTabs((s) => s.moved);
   const groupActive = useEditorTabs((s) => s.active);
   const tabsOpened = useEditorTabs((s) => s.opened);
+  const previews = useEditorTabs((s) => s.previews);
   const splitFraction = useEditorTabs((s) => s.fraction);
   // Split editor: selectedUri, dirty and the published editor follow the focused group.
   const [focusedGroup, setFocusedGroup] = useState<GroupId>(0);
@@ -520,6 +522,9 @@ export function EditorShell() {
     // Search, symbols, definitions and extensions name a mirrored file by its file:// uri; tabs, buffers and saves use the workspace uri when SAF has the file.
     const entry = { ...opened, uri: await resolveOpenUri(opened.uri, (uri) => editorTabs().tabs.some((t) => t.uri === uri)) };
     const group = groupArg ?? focusedGroupRef.current;
+    if (line && line > 0) {
+      editorTabs().setPreview(entry.uri, group, false);
+    }
     // Going to a line in the shown file must not reload it: the live buffer holds unsaved text.
     if (line && line > 0 && group === focusedGroupRef.current && entry.uri === activeTextRef.current) {
       withEditor((m) => m.goto(line));
@@ -701,6 +706,52 @@ export function EditorShell() {
   };
   const closeTab = (uri: string, group?: GroupId) => closeTabs([uri], undefined, group);
 
+  const showPreview = (uri: string, group: GroupId, on: boolean) => {
+    if (on) {
+      hideKeyboard();
+    }
+    editorTabs().setPreview(uri, group, on);
+  };
+  const openUriOf = (uri: string) => resolveOpenUri(uri, (known) => editorTabs().tabs.some((t) => t.uri === known));
+  const openPreview = async (opened: { uri: string; name: string }, group: GroupId = focusedGroupRef.current) => {
+    const entry = { ...opened, uri: await openUriOf(opened.uri) };
+    // First, so the source does not show for a moment.
+    showPreview(entry.uri, group, true);
+    await loadFile(entry, undefined, group);
+    if (!editorTabs().tabs.some((t) => t.uri === entry.uri)) {
+      showPreview(entry.uri, group, false);
+    }
+  };
+  const openPreviewLink = async (link: string, group: GroupId) => {
+    const uri = await openUriOf(link);
+    const identity = getWorkspaceIdentity();
+    const path = (identity && relativeToWorkspace(identity, uri)) ?? toAbs(link);
+    const entry = { uri, name: path.split('/').pop() ?? path };
+    try {
+      await read(uri);
+    } catch (err) {
+      setStatus(err instanceof FileError && err.code === 'NOT_FOUND' ? `File not found: ${path}` : formatFileError(err));
+      return;
+    }
+    await (isMarkdown(entry.name) ? openPreview(entry, group) : loadFile(entry, undefined, group));
+  };
+  /** The Markdown file on screen in the focused group, or null when something else is. */
+  const shownMarkdown = () => {
+    const tab = tabs.find((t) => t.uri === selectedUri);
+    const covered = extPanelHandle || openViews.activeId || diffName || activeWebview;
+    return tab && !covered && isMarkdown(tab.name) ? { uri: tab.uri, on: !!previews[focusedGroup][tab.uri] } : null;
+  };
+  const leavePreview = () => {
+    const shown = shownMarkdown();
+    if (!shown?.on) {
+      return false;
+    }
+    showPreview(shown.uri, focusedGroup, false);
+    return true;
+  };
+  const leavePreviewRef = useRef(leavePreview);
+  leavePreviewRef.current = leavePreview;
+
   /** The guide is a page to read, so Back leaves it for the tab that was on screen before. */
   const guide = useRef<{ uri: string; from: string | null } | null>(null);
   const openGuide = async () => {
@@ -708,7 +759,7 @@ export function EditorShell() {
     if (selectedUriRef.current !== uri) {
       guide.current = { uri, from: selectedUriRef.current };
     }
-    await loadFile({ uri, name: GUIDE_NAME });
+    await openPreview({ uri, name: GUIDE_NAME });
   };
   const leaveGuide = () => {
     const opened = guide.current;
@@ -1095,6 +1146,7 @@ export function EditorShell() {
     files,
     editorTabs,
     loadFile,
+    openPreview,
     deleteEverywhere,
     cancelAutoSave: autoSave.cancel,
     setSelectedUri,
@@ -1210,6 +1262,14 @@ export function EditorShell() {
     openSettings: settings.openSettings,
     openLicenses: settings.openLicenses,
     openGuide,
+    previewShown: (on) => {
+      const shown = shownMarkdown();
+      if (shown) {
+        showPreview(shown.uri, focusedGroup, on ?? !shown.on);
+      } else {
+        setStatus('Open a Markdown file first');
+      }
+    },
     openStatusItems: () => setStatusItemsOpen(true),
     openCustomizeKeys: () => setCustomizeOpen(true),
     sidebarOpen,
@@ -1296,7 +1356,7 @@ export function EditorShell() {
           }
           break;
         case 'background':
-          if (leaveGuideRef.current()) {
+          if (leaveGuideRef.current() || leavePreviewRef.current()) {
             exitArmedAt.current = null;
           } else if (isSecondBack(exitArmedAt.current, Date.now(), STATUS_TOAST_MS)) {
             exitArmedAt.current = null;
@@ -1616,6 +1676,7 @@ export function EditorShell() {
           monacoRef={monaco}
           tabs={group0Tabs}
           opened={tabsOpened}
+          preview={{ on: previews, onShow: showPreview, onOpenLink: (uri, group) => void openPreviewLink(uri, group) }}
           splitUi={
             landscape
               ? {

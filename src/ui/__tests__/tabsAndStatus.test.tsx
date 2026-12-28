@@ -40,6 +40,15 @@ jest.mock('../../host/workbench', () => ({SHOW_PALETTE_COMMAND_ID: 'brcode.showP
 jest.mock('../SyncStatus', () => ({SyncStatus: () => null, SyncConflictToast: () => null}));
 jest.mock('../MonacoEditor', () => ({MonacoEditor: () => null}));
 jest.mock('../ExtWebView', () => ({ExtHostWebView: () => null, ExtWebView: () => null}));
+jest.mock('../MarkdownPreview', () => {
+  const {View: Box, Pressable: Button} = jest.requireActual('react-native');
+  return {
+    MarkdownPreview: ({group}: {group: number}) => <Box testID={`page-${group}`} />,
+    PreviewButton: ({on, onPress}: {on: boolean; onPress: () => void}) => (
+      <Button accessibilityLabel={on ? 'Open Source File' : 'Open Preview'} onPress={onPress} />
+    ),
+  };
+});
 jest.mock('../WebviewViewsPane', () => ({OpenViewContent: () => null}));
 jest.mock('../shell/ToastStack', () => ({ToastStack: () => null}));
 jest.mock('../WelcomeEditor', () => ({WelcomeEditor: () => null}));
@@ -154,7 +163,7 @@ describe('tab menu', () => {
     mockConfig['window.zoomLevel'] = level;
     act(() => refreshChrome());
     const tree = render(area());
-    const strip = StyleSheet.flatten(tree.root.findByType(ScrollView).props.style);
+    const strip = StyleSheet.flatten(tree.root.findByProps({testID: 'tab-strip-0'}).props.style);
     expect(strip.maxHeight).toBe(TAB_BAR_HEIGHT);
     const hit = tree.root.findByProps({accessibilityLabel: 'a.ts'});
     expect(StyleSheet.flatten(hit.props.style)).toMatchObject({maxWidth: 162, minHeight: 36});
@@ -289,6 +298,40 @@ describe('tab menu', () => {
       dirtyWidth = 12;
       update(tree, {selectedUri: files[3].uri, dirty: true});
       expect(scrollTo.mock.calls).toEqual([[{x: 162, animated: true}]]);
+    });
+  });
+
+  describe('Markdown preview', () => {
+    const M = {uri: 'brcode-saf:/ws/README.md', name: 'README.md'};
+    const preview = (over: Partial<NonNullable<React.ComponentProps<typeof EditorArea>['preview']>> = {}) => ({
+      on: [{}, {}] as [Record<string, true>, Record<string, true>],
+      onShow: jest.fn(),
+      onOpenLink: jest.fn(),
+      ...over,
+    });
+    const previewed = preview({on: [{[M.uri]: true}, {}]});
+
+    test('only a Markdown file on screen has the button', () => {
+      expect(labels(render(area({preview: preview()})))).not.toContain('Open Preview');
+      const shown = preview();
+      const tree = render(area({tabs: [A, M], selectedUri: M.uri, preview: shown}));
+      press(tree, 'Open Preview');
+      expect(shown.onShow).toHaveBeenCalledWith(M.uri, 0, true);
+      expect(labels(render(area({tabs: [A, M], selectedUri: M.uri, preview: preview(), activeWebview: {} as never})))).not.toContain('Open Preview');
+    });
+
+    test('a previewed tab says so and offers its source, in the bar and in its menu', () => {
+      const tree = render(area({tabs: [M], selectedUri: M.uri, preview: previewed}));
+      expect(labels(tree)).toEqual(expect.arrayContaining(['README.md, preview', 'Open Source File']));
+      expect(tree.root.findAllByProps({testID: 'page-0'}).length).toBeGreaterThan(0);
+      act(() => tree.root.findByProps({accessibilityLabel: 'README.md, preview'}).props.onLongPress({nativeEvent: {pageX: 10}}));
+      act(() => tree.root.findAll(n => n.props.accessibilityLabel === 'Open Source File' && n.props.onPress).at(-1)!.props.onPress());
+      expect(previewed.onShow).toHaveBeenLastCalledWith(M.uri, 0, false);
+    });
+
+    test('the page is there only while its tab is on screen', () => {
+      const tree = render(area({tabs: [A, M], selectedUri: A.uri, preview: previewed}));
+      expect(tree.root.findAllByProps({testID: 'page-0'})).toHaveLength(0);
     });
   });
 

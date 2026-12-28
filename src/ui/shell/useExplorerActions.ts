@@ -16,6 +16,7 @@ import type {GroupId, useEditorTabs} from '../useEditorTabs';
 import type {DeleteRequest, NameKind} from './Dialogs';
 import type {MenuItem} from './DropTray';
 import {copyTabPath} from './tabActions';
+import {isMarkdown} from './tabMenu';
 import {transfer as transferEntry} from './transfer';
 import {isInside, movedUri} from './treeDrag';
 import type {useExplorer} from './useExplorer';
@@ -27,6 +28,7 @@ type Context = {
   files: () => ReturnType<typeof createFileService>;
   editorTabs: typeof useEditorTabs.getState;
   loadFile: (entry: {uri: string; name: string}) => Promise<void>;
+  openPreview: (entry: {uri: string; name: string}) => Promise<void>;
   deleteEverywhere: (uri: string) => void;
   cancelAutoSave: () => void;
   setSelectedUri: (uri: string) => void;
@@ -49,6 +51,7 @@ export function useExplorerActions({
   files,
   editorTabs,
   loadFile,
+  openPreview,
   deleteEverywhere,
   cancelAutoSave,
   setSelectedUri,
@@ -209,6 +212,7 @@ export function useExplorerActions({
       setStatus(`${cut ? 'Cut' : 'Copied'} ${entry.name}: long press a folder to paste`);
     };
     return [
+      ...(entry.type === 'file' && isMarkdown(entry.name) ? [[{ label: 'Open Preview', onPress: () => void openPreview(entry) }]] : []),
       [
         { label: 'New File...', onPress: () => askName('file') },
         { label: 'New Folder...', onPress: () => askName('folder') },

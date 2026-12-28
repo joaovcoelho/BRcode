@@ -53,6 +53,7 @@ function mount(openTabs: string[] = [], selected: string | null = null, second: 
     files: () => fs as never,
     editorTabs: () => tabs as never,
     loadFile: jest.fn(async () => {}),
+    openPreview: jest.fn(async () => {}),
     deleteEverywhere: jest.fn(),
     cancelAutoSave: jest.fn(),
     setSelectedUri: jest.fn(),
@@ -81,6 +82,14 @@ function mount(openTabs: string[] = [], selected: string | null = null, second: 
     run(() => items(entry).find((i) => i.label === label)!.onPress());
   return {ctx, fs, tabs, run, items, press, api: () => api};
 }
+
+test('a Markdown file, and only that, has an Open Preview row', async () => {
+  const h = mount(['root/a.txt', 'root/notes.markdown'], null as never);
+  expect(h.items().map(i => i.label)).not.toContain('Open Preview');
+  expect(h.items(dir('root/docs.md') as never).map(i => i.label)).not.toContain('Open Preview');
+  await h.press('Open Preview', file('root/notes.markdown'));
+  expect(h.ctx.openPreview).toHaveBeenCalledWith(file('root/notes.markdown'));
+});
 
 test('deleting a folder closes every open tab inside it', async () => {
   const h = mount(['root/d/a', 'root/d/sub/b', 'root/c'], 'root/d/a');

@@ -124,6 +124,26 @@ describe('useEditorTabs', () => {
     });
   });
 
+  test('a preview belongs to one group and leaves with its tab', () => {
+    const s = useEditorTabs.getState;
+    const A = {uri: 'saf:/ws/a.md', name: 'a.md'};
+    const B = {uri: 'saf:/ws/b.md', name: 'b.md'};
+    s().restore('ws', null, []);
+    s().open(A);
+    s().open(B);
+    s().moveToGroup(B.uri, 1);
+    s().setPreview(B.uri, 1, true);
+    expect(s().previews).toEqual([{}, {[B.uri]: true}]);
+    s().closeGroup(0);
+    expect(s().previews).toEqual([{[B.uri]: true}, {}]);
+    s().rename(B.uri, {uri: 'saf:/ws/c.md', name: 'c.md'});
+    expect(s().previews[0]).toEqual({'saf:/ws/c.md': true});
+    s().close('saf:/ws/c.md');
+    s().open({uri: 'saf:/ws/c.md', name: 'c.md'});
+    expect(s().previews).toEqual([{}, {}]);
+    s().reset();
+  });
+
   describe('Keep Open', () => {
     beforeEach(() => {
       tabs().restore('ws1', null, []);

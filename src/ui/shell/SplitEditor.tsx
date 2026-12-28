@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-import { useRef } from 'react';
+import { useRef, type ReactNode } from 'react';
 import {
   PanResponder,
   ScrollView,
@@ -134,10 +134,13 @@ type StripProps = {
   focused: boolean;
   pinned: Record<string, true>;
   isDirty: (uri: string) => boolean;
+  isPreviewed: (uri: string) => boolean;
   onOpen: (tab: Tab) => void;
   onClose: (tab: Tab, dirty: boolean) => void;
   onMenu: (tab: Tab, node: HostInstance | null) => void;
   onCloseGroup: () => void;
+  /** The Preview button, when the shown tab has one. */
+  end?: ReactNode;
 };
 
 /** Group 1's tab strip: file tabs only, with the same open, close and long-press menu as group 0's. */
@@ -152,10 +155,12 @@ export function SecondStrip({
   focused,
   pinned,
   isDirty,
+  isPreviewed,
   onOpen,
   onClose,
   onMenu,
   onCloseGroup,
+  end,
 }: StripProps) {
   const refs = useRef<Record<string, HostInstance | null>>({});
   const strip = useTabInSight(activeUri, opened, (uri) => refs.current[uri]);
@@ -184,7 +189,7 @@ export function SecondStrip({
               <Pressable
                 onPress={() => onOpen(tab)}
                 onLongPress={() => onMenu(tab, refs.current[tab.uri] ?? null)}
-                accessibilityLabel={dirty ? `${tab.name}, unsaved` : tab.name}
+                accessibilityLabel={`${tab.name}${isPreviewed(tab.uri) ? ', preview' : ''}${dirty ? ', unsaved' : ''}`}
                 accessibilityActions={[{ name: 'tabMenu', label: 'Tab menu' }]}
                 onAccessibilityAction={() => onMenu(tab, refs.current[tab.uri] ?? null)}
                 style={styles.tabHit}
@@ -202,6 +207,7 @@ export function SecondStrip({
           );
         })}
       </ScrollView>
+      {end}
       <CloseGroupButton group={1} onPress={onCloseGroup} />
     </View>
   );

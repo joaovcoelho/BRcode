@@ -4,9 +4,13 @@
  * See LICENSE file in the project root for details.
  */
 
+import {languageOf} from '../languageOf';
+
 export type TabKind = 'file' | 'untitled' | 'other';
 export type CloseMode = 'others' | 'right';
 type TabRef = {uri: string; name: string};
+
+export const isMarkdown = (name: string): boolean => languageOf(name) === 'markdown';
 
 export const tabKind = (uri: string): TabKind => (uri.startsWith('untitled:') ? 'untitled' : 'file');
 
@@ -14,13 +18,13 @@ const CLOSE_SET = ['Close', 'Close Others', 'Close to the Right', 'Keep Open'];
 
 /**
  * Menu rows per tab kind. Diff, panel and view tabs only close; an untitled file has no path to copy or reveal.
- * `code` (landscape code mode, where the editor can split) adds Split Editor to file tabs.
+ * `code` (landscape code mode, where the editor can split) adds Split Editor to file tabs; `preview` is the row of a Markdown tab.
  */
-export function tabMenuItems(kind: TabKind, code = false): string[] {
+export function tabMenuItems(kind: TabKind, code = false, preview?: 'Open Preview' | 'Open Source File'): string[] {
   if (kind === 'other') {
     return ['Close'];
   }
-  const rows = code ? [...CLOSE_SET, 'Split Editor'] : CLOSE_SET;
+  const rows = [...CLOSE_SET, ...(code ? ['Split Editor'] : []), ...(preview ? [preview] : [])];
   return kind === 'untitled' ? rows : [...rows, 'Copy Path', 'Reveal in Explorer'];
 }
 

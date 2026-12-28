@@ -103,6 +103,12 @@ describe('tab menu items per kind', () => {
     ]);
   });
 
+  test('a Markdown tab has the row that turns its preview over', () => {
+    expect(tabMenuItems('file', false, 'Open Preview')).toContain('Open Preview');
+    expect(tabMenuItems('untitled', false, 'Open Source File')).toContain('Open Source File');
+    expect(tabMenuItems('other', false, 'Open Preview')).toEqual(['Close']);
+  });
+
   test('diff, panel and view tabs only close', () => {
     expect(tabMenuItems('other')).toEqual(['Close']);
     expect(tabMenuItems('other', true)).toEqual(['Close']);

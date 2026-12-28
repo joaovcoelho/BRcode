@@ -112,6 +112,8 @@ type Context = {
   openSettings: (query?: string) => void;
   openLicenses: () => void;
   openGuide: () => Promise<void>;
+  /** Undefined turns the shown Markdown file's preview over. */
+  previewShown: (on?: boolean) => void;
   openStatusItems: () => void;
   openCustomizeKeys: () => void;
   fileAction: (kind: 'rename' | 'copy' | 'delete') => void;
@@ -431,6 +433,8 @@ export function useWorkbenchCommands(ctx: Context) {
       ctx.openLicenses();
     } else if (id === DOCUMENTATION_COMMAND_ID) {
       return ctx.openGuide();
+    } else if (id === 'markdown.showPreview' || id === 'markdown.showSource' || id === 'markdown.togglePreview') {
+      ctx.previewShown(id === 'markdown.togglePreview' ? undefined : id === 'markdown.showPreview');
     }
   };
   useKeyboardVisibility();

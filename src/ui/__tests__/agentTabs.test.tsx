@@ -25,6 +25,7 @@ jest.mock('../MonacoEditor', () => ({
   },
 }));
 jest.mock('../ExtWebView', () => ({ExtHostWebView: () => null, ExtWebView: () => null}));
+jest.mock('../MarkdownPreview', () => ({MarkdownPreview: () => null, PreviewButton: () => null}));
 const mockMounts: string[] = [];
 let mockMountCount = 0;
 jest.mock('../WebviewViewsPane', () => ({

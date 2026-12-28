@@ -21,6 +21,7 @@ const LANG:Record<string, string> = {
   tsx: 'typescript',
   json: 'json',
   md: 'markdown',
+  markdown: 'markdown',
   rs: 'rust',
   go: 'go',
   kt: 'kotlin',
