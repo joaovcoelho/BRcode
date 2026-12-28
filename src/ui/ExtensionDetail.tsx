@@ -172,12 +172,12 @@ export function ExtensionDetail(props: {
         testID="extension-detail-action"
         style={[styles.action, busy ? styles.busy : null]}
         accessibilityRole="button"
-        accessibilityLabel={`${action} ${d.id}`}
+        accessibilityLabel={`${busy ? 'Installing' : action} ${d.id}`}
         disabled={busy}
         accessibilityState={{disabled: busy}}
         onPress={action === 'Uninstall' ? props.onUninstall : props.onInstall}>
         <Text style={styles.actionText}>
-          {action !== 'Uninstall' && d.size ? `${action} (${formatSize(d.size)})` : action}
+          {busy ? 'Installing' : action !== 'Uninstall' && d.size ? `${action} (${formatSize(d.size)})` : action}
         </Text>
       </Pressable>
       <Markdown text={d.readme} />

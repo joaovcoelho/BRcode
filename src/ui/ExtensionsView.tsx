@@ -30,7 +30,6 @@ import {
   checkUpdates,
   DEFAULT_REGISTRY,
   getMarketplaceDetail,
-  installFromMarketplace,
   marketplaceConsent,
   registryUrl,
   searchMarketplace,
@@ -56,6 +55,8 @@ import { Icon } from './Icon';
 import { useChrome, useStyles, type Chrome } from './shell/useChrome';
 import {usePreviewed} from './shell/PageLayers';
 import { useExtensionFocus } from '../services/extensionFocus';
+import { installInLane, isInstalling, useExtensionInstalls } from '../services/extensionInstalls';
+import { InstallLanes } from './InstallLanes';
 import { usePanels } from '../services/panels';
 import { TextInput } from './TextInput';
 
@@ -63,8 +64,7 @@ import { TextInput } from './TextInput';
 export const OPEN_VSX_ABOUT =
   'Open VSX is a vendor-neutral open-source alternative to the Visual Studio Marketplace. It provides a server application that manages VS Code extensions in a database, a web application similar to the VS Code Marketplace...';
 
-/** `fraction` (0..1) draws a thin bar under a progress banner (marketplace downloads). */
-type Banner = { kind: 'progress' | 'error' | 'info'; text: string; fraction?: number } | null;
+type Banner = { kind: 'progress' | 'error' | 'info'; text: string } | null;
 
 /** The install-time warning for an extension with a `main` (TERMS.md section 4), plus a line for an unverified publisher. */
 export function confirmCode(ext: ExtensionDTO, verified = true): Promise<boolean> {
@@ -102,9 +102,7 @@ export function ExtensionsView(): React.JSX.Element {
   // An append (next page) in flight; a replacement (search, sort) always runs and wins via `seq`.
   const loading = useRef(false);
   const seq = useRef(0);
-  // Marketplace installs/updates in flight: a second tap on the same id is ignored.
-  const inFlight = useRef(new Set<string>());
-  const [busyIds, setBusyIds] = useState<string[]>([]);
+  const lanes = useExtensionInstalls((s) => s.lanes);
   const [detail, setDetail] = useState<MarketplaceDetail | null>(null);
   const [localDetail, setLocalDetail] = useState<MarketplaceDetail | null>(null);
   // Anchored popups (sort menu, Open VSX balloon): anchor box in rootRef coordinates.
@@ -254,21 +252,13 @@ export function ExtensionsView(): React.JSX.Element {
     }
   }, [focusId, previewed]);
 
-  const installMarket = async (id: string) => {
-    if (inFlight.current.has(id)) {
-      return;
-    }
-    inFlight.current.add(id);
-    setBusyIds([...inFlight.current]);
-    await run(`Downloading ${id}`, async () => {
-      const ext = await installFromMarketplace(id, confirmCode, (text, fraction) =>
-        setBanner({ kind: 'progress', text, fraction }),
-      );
+  const installedOf = (id: string) =>
+    extensions.find((e) => e.id.toLowerCase() === id.toLowerCase());
+
+  const installMarket = async (id: string, name: string) => {
+    if (await installInLane({ id, name, updating: !!installedOf(id) }, confirmCode)) {
       setUpdates(({ [id]: _done, ...rest }) => rest);
-      return `Installed ${ext.name} ${ext.version}`;
-    });
-    inFlight.current.delete(id);
-    setBusyIds([...inFlight.current]);
+    }
   };
 
   const uninstall = (ext: ExtensionDTO) =>
@@ -333,18 +323,15 @@ export function ExtensionsView(): React.JSX.Element {
     </Pressable>
   );
 
-  const installedOf = (id: string) =>
-    extensions.find((e) => e.id.toLowerCase() === id.toLowerCase());
-
   const detailView = (d: MarketplaceDetail, local: boolean, close: () => void) => (
     <ExtensionDetail
       detail={d}
       local={local}
       installedVersion={installedOf(d.id)?.version}
       updateTo={updates[installedOf(d.id)?.id ?? '']}
-      busy={busyIds.includes(d.id)}
+      busy={isInstalling(lanes, d.id)}
       onBack={close}
-      onInstall={() => installMarket(d.id)}
+      onInstall={() => installMarket(d.id, installedOf(d.id)?.name ?? d.name)}
       onUninstall={() => {
         uninstall(installedOf(d.id)!);
         if (local) {
@@ -395,11 +382,6 @@ export function ExtensionsView(): React.JSX.Element {
             >
               {banner.text}
             </Text>
-            {banner.kind === 'progress' && banner.fraction !== undefined ? (
-              <View style={styles.track}>
-                <View style={[styles.fill, { width: `${Math.round(banner.fraction * 100)}%` }]} />
-              </View>
-            ) : null}
           </View>
         ) : null}
         {tab === 'marketplace' && consent !== 'deny' ? (
@@ -575,17 +557,18 @@ export function ExtensionsView(): React.JSX.Element {
               <InstalledRow
                 key={ext.id}
                 ext={ext}
-                updateTo={updates[ext.id]}
-                busy={busyIds.includes(ext.id)}
+                updateTo={updates[ext.id] === ext.version ? undefined : updates[ext.id]}
+                busy={isInstalling(lanes, ext.id)}
                 attention={hasRequests(ext.id, waiting)}
                 onOpen={() => openInstalled(ext)}
-                onUpdate={() => installMarket(ext.id)}
+                onUpdate={() => installMarket(ext.id, ext.name)}
                 onMore={(anchor) => openPopup('ext', anchor, ext.id)}
               />
             ))}
           </View>
         )}
       </ScrollView>
+      <InstallLanes pageHeight={rootHeight} />
       {popup ? (
         <Pressable
           feedback={false}
@@ -757,17 +740,17 @@ function InstalledRow(props: {
           </View>
         </View>
       </Pressable>
-      {updateTo ? (
+      {updateTo || busy ? (
         <Pressable
           hitSlop={SLOP}
-          style={styles.pill}
+          style={[styles.pill, busy && styles.pillBusy]}
           accessibilityRole="button"
-          accessibilityLabel={`Update ${ext.id} to ${updateTo}`}
+          accessibilityLabel={busy ? `Installing ${ext.id}` : `Update ${ext.id} to ${updateTo}`}
           disabled={busy}
           accessibilityState={{ disabled: busy }}
           onPress={props.onUpdate}
         >
-          <Text style={styles.pillText}>Update</Text>
+          <Text style={styles.pillText}>{busy ? 'Installing' : 'Update'}</Text>
         </Pressable>
       ) : null}
       <Pressable
@@ -797,8 +780,6 @@ const makeStyles = ({ tokens, z, tap }: Chrome) =>
     bannerOnAccent: { color: tokens.buttonFg },
     progress: { backgroundColor: tokens.primaryBg },
     error: { backgroundColor: tokens.errorBg },
-    track: { height: 4, marginTop: z(8), borderRadius: 2, backgroundColor: tokens.scrim },
-    fill: { height: 4, borderRadius: 2, backgroundColor: tokens.buttonFg },
     item: {
       paddingVertical: z(8),
       borderBottomWidth: StyleSheet.hairlineWidth,
@@ -899,6 +880,7 @@ const makeStyles = ({ tokens, z, tap }: Chrome) =>
       backgroundColor: tokens.badgeBg,
       borderRadius: z(14),
     },
+    pillBusy: { opacity: 0.5 },
     pillText: { color: tokens.badgeFg, fontSize: z(13) },
   });
 
