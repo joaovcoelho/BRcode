@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-import { useMemo, useRef, useState, type RefObject } from 'react';
+import { useMemo, useRef, useState, type RefObject, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, Text, View, type HostInstance } from 'react-native';
 import { Pressable } from '../Pressable';
 import type { ChromeTokens } from '../../host/themes';
@@ -86,6 +86,8 @@ type Props = {
   onFocusGroup?: (group: GroupId) => void;
   onReady: () => void;
   onOpenConflict: (entry: { uri: string; name: string }) => void;
+  /** The Agents Window: no tab strip; `empty` covers the area when no session is open. */
+  agents?: { empty: ReactNode | null };
 };
 
 export function EditorArea({
@@ -134,11 +136,12 @@ export function EditorArea({
   onFocusGroup,
   onReady,
   onOpenConflict,
+  agents,
 }: Props) {
   const menu = useActionTray();
   const retained = webviewPanels.filter((p) => p.retain);
   const shownPanel = activeViewId ? null : extPanelHandle;
-  const covered = !!activeViewId || retained.some((p) => p.handle === shownPanel);
+  const covered = !!agents?.empty || !!activeViewId || retained.some((p) => p.handle === shownPanel);
   const { z, zb, tap } = useChrome();
   const shared = useShared();
   const styles = useMemo(() => makeStyles(tokens, z, zb, tap), [tokens, z, zb, tap]);
@@ -178,7 +181,7 @@ export function EditorArea({
   };
   return (
     <View testID="part-editor" style={styles.editorCol} onLayout={(e) => setAreaWidth(e.nativeEvent.layout.width)}>
-      {tabs.length || diffName || webviewPanels.length || openViews.length ? (
+      {!agents && (tabs.length || diffName || webviewPanels.length || openViews.length) ? (
         <ScrollView
           horizontal
           testID="tab-strip-0"
@@ -333,6 +336,7 @@ export function EditorArea({
             <ExtHostWebView handle={p.handle} />
           </View>
         ))}
+        {agents?.empty ? <View style={styles.viewShown}>{agents.empty}</View> : null}
         <View
           testID="editor-main"
           style={covered ? styles.viewHidden : styles.viewShown}

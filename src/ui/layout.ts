@@ -192,7 +192,7 @@ export function dismissSidebarAfterPick(
   return orientation === 'portrait' ? false : sidebarOpen;
 }
 
-export type BackTarget = 'overlay' | 'drawer' | 'diff' | 'panel' | 'background';
+export type BackTarget = 'overlay' | 'drawer' | 'diff' | 'panel' | 'agents' | 'background';
 
 /**
  * Hardware Back closes the topmost layer; with none open it is the exit gesture (see isSecondBack).
@@ -203,12 +203,17 @@ export function backTarget(open: {
   drawer: boolean;
   diff: boolean;
   panel: boolean;
+  /** The Agents Window is open, or shows a file it opened. */
+  agents?: boolean;
 }): BackTarget {
   if (open.overlay) {
     return 'overlay';
   }
   if (open.drawer) {
     return 'drawer';
+  }
+  if (open.agents) {
+    return open.panel ? 'panel' : 'agents';
   }
   if (open.diff) {
     return 'diff';

@@ -7,9 +7,8 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {StyleSheet, Text, View, type HostInstance} from 'react-native';
 import {Pressable} from './Pressable';
-import {evaluateWhen} from '../core/when';
-import {executeCommand, getContext, subscribeContext} from '../host/commands';
-import {contributedViews, subscribeExtensions, type RowInfo} from '../host/extensions';
+import {subscribeContext} from '../host/commands';
+import {contributedViews, listExtensions, subscribeExtensions, type RowInfo} from '../host/extensions';
 import {disposeExtWebviewPanel, type ExtWebviewDTO} from '../host/extWebviews';
 import type {FileEntryDTO} from '../host/files';
 import {getMirrorStatus, subscribeMirror} from '../host/mirror';
@@ -17,12 +16,13 @@ import {getWorkspaceIdentity} from '../host/workspace';
 import {useExtensionPrompts} from '../host/quickInput';
 import {usePanels, type Waiting} from '../services/panels';
 import {NO_CUSTOMIZATIONS, readCustomizations, type CustomFile, type Customizations} from './agentCustomizations';
-import {agentSessions, newSessionOf, openSessionTab, type AgentSession} from './agentSessions';
+import {agentSessions, newSessionOf, type AgentSession} from './agentSessions';
+import {useStartSession} from './useStartSession';
 import {AttentionCard, hasRequests} from './ExtensionDetail';
 import {Icon} from './Icon';
 import {CardModal} from './overlays/CardModal';
 import {ActionTray, useActionTray} from './shell/DropTray';
-import {ExtensionIcon, ExtensionViewGroups, useExtensionInfos, type ViewGroup, type ViewRow} from './WebviewViewsPane';
+import {ExtensionIcon, ExtensionViewGroups, readRows, useExtensionInfos, visibleViews, type ViewGroup, type ViewRow} from './WebviewViewsPane';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
 import {box} from './shell/box';
 
@@ -43,14 +43,6 @@ export function useAgentExtensionIds(): string[] {
   return ids.filter(id => isAgent(infos[id]));
 }
 
-/** The views VS Code would show now: those whose condition holds. Same names get their place added. */
-export function visibleViews(views: ViewRow[]): ViewRow[] {
-  const shown = views.filter(v => evaluateWhen(v.when, getContext));
-  return shown.map(v => (shown.some(o => o !== v && o.title === v.title) ? {...v, title: [v.title, v.location].filter(Boolean).join(' - ')} : v));
-}
-
-type Starting = {group: ViewGroup; failed: boolean};
-
 type Props = {
   onOpen: (view: ViewRow) => void;
   onShowExtensions: () => void;
@@ -66,6 +58,19 @@ type Props = {
   onOpenFile: (entry: FileEntryDTO) => void;
 };
 
+/** The installed agents with their views, for screens outside the drawer. */
+export function useAgentGroups(ids: string[]): ViewGroup[] {
+  const infos = useExtensionInfos(ids);
+  const names = listExtensions();
+  const views = readRows();
+  return ids.map(id => ({
+    extensionId: id,
+    name: names.find(e => e.id === id)?.name || id,
+    info: infos[id],
+    views: views.filter(v => v.extensionId === id),
+  }));
+}
+
 /** The Agent drawer: new session, requests, open sessions, one row per AI or Chat extension, customizations. */
 export function AgentPane(props: Props) {
   const {onOpen, onShowExtensions, openViews, activeViewId, onSelectView, onCloseView, webviewPanels, extPanelHandle, onSelectPanel, onOpenFile} = props;
@@ -75,7 +80,7 @@ export function AgentPane(props: Props) {
   const waiting = usePanels(s => s.waiting);
   const progress = useExtensionPrompts(s => s.progress);
   const [picking, setPicking] = useState(false);
-  const [starting, setStarting] = useState<Starting | null>(null);
+  const {starting, start: startSession} = useStartSession(onOpen, onSelectPanel);
   const [closing, setClosing] = useState<AgentSession | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [, bump] = useState(0);
@@ -88,24 +93,9 @@ export function AgentPane(props: Props) {
   };
   const statusOf = (g: ViewGroup) => (hasRequests(g.extensionId, waiting) ? 'Needs input' : isWorking(g) ? 'Working' : '');
 
-  const start = async (g: ViewGroup) => {
+  const start = (g: ViewGroup) => {
     setPicking(false);
-    setStarting(null);
-    const {command, opensTab} = await newSessionOf(g.extensionId);
-    if (opensTab && command) {
-      setStarting({group: g, failed: false});
-      const handle = await openSessionTab(g.extensionId, command);
-      setStarting(handle ? null : {group: g, failed: true});
-      if (handle) {
-        onSelectPanel(handle);
-      }
-      return;
-    }
-    // The view opens first, so a command that never settles cannot keep it closed.
-    onOpen(visibleViews(g.views)[0] ?? g.views[0]);
-    if (command) {
-      executeCommand(command).catch(() => {});
-    }
+    void startSession(g);
   };
   const close = (s: AgentSession) => {
     setClosing(null);
@@ -136,7 +126,7 @@ export function AgentPane(props: Props) {
                 accessibilityRole="button"
                 accessibilityLabel="New session"
                 style={styles.newSession}
-                onPress={() => (groups.length === 1 ? void start(groups[0]) : setPicking(true))}>
+                onPress={() => (groups.length === 1 ? start(groups[0]) : setPicking(true))}>
                 <Icon name="add" size={z(18)} color={tokens.buttonFg} />
                 <Text style={styles.newSessionText}>New session</Text>
               </Pressable>
@@ -156,7 +146,7 @@ export function AgentPane(props: Props) {
                         accessibilityRole="button"
                         accessibilityLabel={`Retry ${starting.group.name}`}
                         style={styles.smallButton}
-                        onPress={() => void start(starting.group)}>
+                        onPress={() => start(starting.group)}>
                         <Text style={styles.text}>Retry</Text>
                       </Pressable>
                     ) : null}
@@ -177,16 +167,7 @@ export function AgentPane(props: Props) {
                 ))}
               </View>
               <Text style={styles.section}>Agents</Text>
-              <CardModal visible={picking} onClose={() => setPicking(false)} title="New session" themed>
-                {groups.map(g => (
-                  <NewSessionChoice
-                    key={g.extensionId}
-                    group={g}
-                    replaces={sessions.some(s => s.extensionId === g.extensionId && s.kind === 'view')}
-                    onPress={() => void start(g)}
-                  />
-                ))}
-              </CardModal>
+              <NewSessionPicker visible={picking} groups={groups} sessions={sessions} onClose={() => setPicking(false)} onPick={start} />
             </>
           );
         }}
@@ -287,6 +268,29 @@ function SessionRow(props: {session: AgentSession; group: ViewGroup; status: str
         </Pressable>
       </View>
     </View>
+  );
+}
+
+/** The New session list: every agent by its full name. */
+export function NewSessionPicker(props: {
+  visible: boolean;
+  groups: ViewGroup[];
+  sessions: AgentSession[];
+  onClose: () => void;
+  onPick: (group: ViewGroup) => void;
+}) {
+  const {visible, groups, sessions, onClose, onPick} = props;
+  return (
+    <CardModal visible={visible} onClose={onClose} title="New session" themed>
+      {groups.map(g => (
+        <NewSessionChoice
+          key={g.extensionId}
+          group={g}
+          replaces={sessions.some(s => s.extensionId === g.extensionId && s.kind === 'view')}
+          onPress={() => onPick(g)}
+        />
+      ))}
+    </CardModal>
   );
 }
 

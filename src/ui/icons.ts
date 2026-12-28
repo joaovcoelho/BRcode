@@ -46,6 +46,8 @@ export const CODICON = {
   check: 0xeab2,
   info: 0xea74,
   'arrow-down': 0xea9a,
+  'arrow-left': 0xea9b,
+  'multiple-windows': 0xeb23,
   'arrow-up': 0xeaa1,
   'settings-gear': 0xeb51,
   trash: 0xea81,
