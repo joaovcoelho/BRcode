@@ -62,6 +62,7 @@ import {
   formatFileError,
   freeName,
   listExplorerRoot,
+  sameEntries,
 } from './explorer';
 import { isInside, movedUri } from './shell/treeDrag';
 import { ActivityBar } from './ActivityBar';
@@ -738,12 +739,20 @@ export function EditorShell() {
       setExpanded(entry.uri, false);
       return;
     }
+    // As VS Code, a folder that was read before opens from memory; its list is refreshed behind it.
+    const known = Boolean(childrenByUri[entry.uri]);
+    if (known) {
+      setExpanded(entry.uri, true);
+    }
     try {
       const kids = await list(entry.uri);
-      setChildrenByUri((prev) => ({ ...prev, [entry.uri]: kids }));
-      setExpanded(entry.uri, true);
+      setChildrenByUri((prev) => (sameEntries(prev[entry.uri], kids) ? prev : { ...prev, [entry.uri]: kids }));
+      if (!known) {
+        setExpanded(entry.uri, true);
+      }
       setError(null);
     } catch (err) {
+      setExpanded(entry.uri, false);
       setError(formatFileError(err));
     }
   };
