@@ -333,13 +333,13 @@ describe('tree views', () => {
   test('tapping a collapsible row loads its children once, tapping again collapses it', async () => {
     answer();
     await openTree();
-    expect(find('tree-row-r1')[0].props.accessibilityState).toEqual({expanded: false});
+    expect(find('tree-row-r1')[0].props.accessibilityState).toMatchObject({expanded: false});
     await ReactTestRenderer.act(async () => {
       find('tree-row-r1')[0].props.onPress();
     });
     expect(invokeMainThread).toHaveBeenCalledWith('treeChildren', {viewId: 'm.tree', handle: 'r1'});
     expect(find('tree-row-c1').length).toBeGreaterThan(0);
-    expect(find('tree-row-r1')[0].props.accessibilityState).toEqual({expanded: true});
+    expect(find('tree-row-r1')[0].props.accessibilityState).toMatchObject({expanded: true});
     await ReactTestRenderer.act(async () => {
       find('tree-row-r1')[0].props.onPress();
     });

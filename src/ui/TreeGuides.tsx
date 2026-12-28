@@ -4,22 +4,51 @@
  * See LICENSE file in the project root for details.
  */
 
+import {useEffect, useState} from 'react';
 import {StyleSheet, View} from 'react-native';
+import {getConfiguration, onConfigurationChange} from '../host/configuration';
 import {useChrome} from './shell/useChrome';
 
-/**
- * Tree lines of one row: a rail at each `rails` x (an ancestor level with more rows below), and the L connector
- * at `x` to this row: down the whole row (├), or to its middle for the `last` row (└), then across to `tickEnd`
- * (the row's chevron, or its icon when it has none).
- */
-export function TreeGuides({rails, x, tickEnd, last}: {rails: number[]; x: number; tickEnd: number; last: boolean}) {
+const INDENT_GUIDES_SETTING = 'workbench.tree.renderIndentGuides';
+
+/** Touch has no hover, so `onHover` draws like `always`; only `none` hides the guides. */
+export function guidesVisible(setting: unknown): boolean {
+  return setting !== 'none';
+}
+
+function readVisible(): boolean {
+  try {
+    return guidesVisible(getConfiguration(INDENT_GUIDES_SETTING));
+  } catch {
+    return true;
+  }
+}
+
+export function useGuidesVisible(): boolean {
+  const [visible, setVisible] = useState(readVisible);
+  useEffect(() => onConfigurationChange(() => setVisible(readVisible())), []);
+  return visible;
+}
+
+/** VS Code's tree lines of one row: one per folder in `path` (its ancestors, outermost first), bright for `active`. */
+export function IndentGuides({path, active}: {path: string[]; active: string | null}) {
+  const {tokens, z} = useChrome();
+  return guideXs(path.length, z).map((left, level) => (
+    <View
+      key={path[level]}
+      testID="indent-guide"
+      pointerEvents="none"
+      style={[styles.rail, styles.thin, {left, backgroundColor: tokens.guide, opacity: path[level] === active ? 1 : INACTIVE_OPACITY}]}
+    />
+  ));
+}
+
+/** The menu's L connector at `x`: down the whole row (├), or to its middle for the `last` row (└), then across to `tickEnd`. */
+export function MenuConnector({x, tickEnd, last}: {x: number; tickEnd: number; last: boolean}) {
   const {tokens} = useChrome();
   const color = {backgroundColor: tokens.guide};
   return (
     <>
-      {rails.map(rail => (
-        <View key={rail} testID="indent-guide" pointerEvents="none" style={[styles.rail, color, {left: rail}]} />
-      ))}
       <View testID="indent-guide" pointerEvents="none" style={[styles.rail, color, {left: x}, last && styles.half]} />
       <View testID="guide-tick" pointerEvents="none" style={[styles.tick, color, {left: x, width: Math.max(0, tickEnd - x)}]} />
     </>
@@ -30,8 +59,9 @@ export const CHEVRON_SIZE = 16;
 
 const identity = (px: number) => px;
 
-// Wider than VS Code's 8 px so the L connector to each child shows on a phone.
-const INDENT = 16;
+// VS Code's TreeRenderer.DefaultIndent and the transparency of tree.inactiveIndentGuidesStroke.
+const INDENT = 8;
+const INACTIVE_OPACITY = 0.4;
 
 export function treePad(depth: number, z: (px: number) => number = identity): number {
   return z(12 + depth * INDENT);
@@ -42,11 +72,11 @@ export function guideXs(depth: number, z: (px: number) => number = identity): nu
   return Array.from({length: depth}, (_, level) => treePad(level, z) + z(CHEVRON_SIZE) / 2);
 }
 
-// 2 dp: 1 dp read as too faint on a phone.
 export const GUIDE_WIDTH = 2;
 
 const styles = StyleSheet.create({
   rail: {position: 'absolute', top: 0, bottom: 0, width: GUIDE_WIDTH},
+  thin: {width: 1},
   half: {bottom: '50%'},
   tick: {position: 'absolute', top: '50%', height: GUIDE_WIDTH, marginTop: -GUIDE_WIDTH / 2},
 });

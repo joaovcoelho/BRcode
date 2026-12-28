@@ -84,6 +84,7 @@ function sidebar(landscape: boolean, sidebarOpen: boolean, onClose = noop) {
       onSelectView={noop}
       onShowExtensions={noop}
       revealUri={null}
+      currentUri={null}
       onRevealed={noop}
       onStatus={noop}
     />

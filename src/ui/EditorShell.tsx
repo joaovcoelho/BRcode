@@ -1402,6 +1402,13 @@ export function EditorShell() {
   }, [orientation]);
   useEffect(() => watchEditorTabs(), []);
   useEffect(() => publishEditor({ uri: activeTextUri }, true), [activeTextUri]);
+  // The Explorer's current row: the latest of the file that came on screen and the row tapped.
+  const [currentUri, setCurrentUri] = useState(activeTextUri);
+  useEffect(() => {
+    if (activeTextUri) {
+      setCurrentUri(activeTextUri);
+    }
+  }, [activeTextUri]);
   useEffect(() => {
     if (activeTextUri) {
       publishDirty(activeTextUri, dirty);
@@ -1526,6 +1533,7 @@ export function EditorShell() {
       breakLines={breakLines}
       revealUri={revealUri}
       onRevealed={() => setRevealUri(null)}
+      currentUri={currentUri}
       onNew={(kind) => {
         setNameKind(kind);
         setNameValue('');
@@ -1536,8 +1544,14 @@ export function EditorShell() {
       onMove={(entry, dir) => void transfer(entry, dir, true)}
       onCollapse={() => collapseExpanded()}
       onClose={() => setSidebarOpen(false)}
-      onOpenFile={onOpenFile}
-      onOpenDir={(entry) => void onOpenDir(entry)}
+      onOpenFile={(entry) => {
+        setCurrentUri(entry.uri);
+        onOpenFile(entry);
+      }}
+      onOpenDir={(entry) => {
+        setCurrentUri(entry.uri);
+        void onOpenDir(entry);
+      }}
       onOpenDiff={(change) => void openDiff(change)}
       onOpenView={(view) => {
         setExtPanelHandle(null);

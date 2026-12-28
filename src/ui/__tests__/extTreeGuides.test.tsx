@@ -4,11 +4,13 @@
  * See LICENSE file in the project root for details.
  */
 
+import {StyleSheet} from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import {ExtTreeView} from '../ExtTreeView';
 
+let mockSetting: string | undefined;
 jest.mock('../../host/configuration', () => ({
-  getConfiguration: () => undefined,
+  getConfiguration: (key: string) => (key === 'workbench.tree.renderIndentGuides' ? mockSetting : undefined),
   onConfigurationChange: () => () => {},
 }));
 jest.mock('../../../specs/NativeBRCoreFS', () => ({__esModule: true, default: {}}));
@@ -30,16 +32,45 @@ const guidesIn = (tree: ReactTestRenderer.ReactTestRenderer, handle: string, tes
     .findAll(n => n.props.testID === `tree-row-${handle}` && typeof n.type === 'string')[0]
     .findAll(n => typeof n.type === 'string' && n.props.testID === testID);
 
-test('a nested extension tree row draws its L connector and the parent rail; a top-level row draws none', async () => {
+const line = (tree: ReactTestRenderer.ReactTestRenderer, handle: string) =>
+  guidesIn(tree, handle, 'indent-guide').map(n => StyleSheet.flatten(n.props.style));
+
+async function openGroup() {
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(<ExtTreeView viewId="deps" fallbackTitle="Deps" onBack={() => {}} />);
   });
-  await ReactTestRenderer.act(async () => {
-    tree.root.findAll(n => n.props.testID === 'tree-row-pkg' && typeof n.props.onPress === 'function')[0].props.onPress();
-  });
-  expect(guidesIn(tree, 'pkg', 'guide-tick')).toHaveLength(0);
-  expect(guidesIn(tree, 'a', 'guide-tick')).toHaveLength(1);
-  expect(guidesIn(tree, 'a', 'indent-guide')).toHaveLength(1);
-  expect(guidesIn(tree, 'b', 'guide-tick')).toHaveLength(1);
+  const tap = (handle: string) =>
+    ReactTestRenderer.act(async () => {
+      tree.root.findAll(n => n.props.testID === `tree-row-${handle}` && typeof n.props.onPress === 'function')[0].props.onPress();
+    });
+  await tap('pkg');
+  return {tree, tap};
+}
+
+afterEach(() => {
+  mockSetting = undefined;
+});
+
+test('US1-AC3: every row of an open group has one full height line, and none has a horizontal stroke', async () => {
+  const {tree} = await openGroup();
+  for (const handle of ['a', 'b']) {
+    expect(line(tree, handle)).toEqual([expect.objectContaining({top: 0, bottom: 0, width: 1})]);
+  }
+  expect(line(tree, 'pkg')).toEqual([]);
+  expect(tree.root.findAll(n => n.props.testID === 'guide-tick')).toEqual([]);
+});
+
+test('the group of the row tapped last has the bright line, and a top-level row leaves none bright', async () => {
+  const {tree, tap} = await openGroup();
+  await tap('b');
+  expect(line(tree, 'a')[0].opacity).toBe(1);
+  await tap('other');
+  expect(line(tree, 'a')[0].opacity).toBe(0.4);
+});
+
+test('FR-3: "none" hides the lines of extension trees too', async () => {
+  mockSetting = 'none';
+  const {tree} = await openGroup();
+  expect(line(tree, 'a')).toEqual([]);
 });
