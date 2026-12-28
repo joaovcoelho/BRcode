@@ -178,7 +178,7 @@ export function EditorArea({
     shownExtDiff?.id ??
     (diffName ? 'diff' : activeViewId ? `view:${activeViewId}` : extPanelHandle ? `panel:${extPanelHandle}` : activeUri0);
   const strip = useTabInSight(shownTab, opened?.[0], (key) => tabRefs.current[key]);
-  const fileShown = !activeViewId && !extPanelHandle && !diffName && !activeWebview;
+  const fileShown = !agents && !activeViewId && !extPanelHandle && !diffName && !activeWebview;
   const markdownTab = (group: GroupId): Tab | undefined => {
     const uri = group === 0 ? activeUri0 : splitUi?.active[1];
     const tab = fileShown ? (group === 0 ? tabs : splitUi?.tabs1)?.find((t) => t.uri === uri) : undefined;

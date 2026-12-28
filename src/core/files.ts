@@ -368,7 +368,7 @@ export class FileService implements IFileService {
       if (reason.includes('OVERSIZE')) {
         throw new FileError('OVERSIZE', message, uri);
       }
-      throw new FileError('IO', message, uri);
+      throw new FileError(reason.includes('ENOENT') ? 'NOT_FOUND' : 'IO', message, uri);
     }
   }
 

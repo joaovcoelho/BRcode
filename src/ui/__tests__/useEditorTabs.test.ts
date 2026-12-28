@@ -136,6 +136,11 @@ describe('useEditorTabs', () => {
     expect(s().previews).toEqual([{}, {[B.uri]: true}]);
     s().closeGroup(0);
     expect(s().previews).toEqual([{[B.uri]: true}, {}]);
+    s().moveToGroup(B.uri, 1);
+    expect(s().previews).toEqual([{}, {[B.uri]: true}]);
+    s().closeGroup(1);
+    expect(s().previews).toEqual([{}, {}]);
+    s().setPreview(B.uri, 0, true);
     s().rename(B.uri, {uri: 'saf:/ws/c.md', name: 'c.md'});
     expect(s().previews[0]).toEqual({'saf:/ws/c.md': true});
     s().close('saf:/ws/c.md');

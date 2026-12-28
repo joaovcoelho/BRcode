@@ -56,9 +56,10 @@ function frontMatterTable(yaml: string): HTMLElement {
   return table;
 }
 
+/** The decoded path; none for an escaped separator, which the check and the loader could read differently. */
 const pathOf = (uri: string) => {
   try {
-    return URI.parse(uri).path;
+    return /%2f|%5c/i.test(uri) ? '' : URI.parse(uri).path;
   } catch {
     return '';
   }

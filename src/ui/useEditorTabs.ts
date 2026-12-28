@@ -242,7 +242,10 @@ export const useEditorTabs = create<EditorTabsState>((set, get) => ({
       const moved =
         to === 1 ? (leaves ? {...s.moved, [uri]: true as const} : s.moved) : without(s.moved, uri);
       const active: [string | null, string | null] = to === 1 ? [s.active[0], uri] : [uri, s.active[1]];
-      return settle({...s, second, moved, active});
+      // The tab keeps its mode in the group it moves to.
+      const kept = leaves ? without(s.previews[from], uri) : s.previews[from];
+      const gained = s.previews[from][uri] ? {...s.previews[to], [uri]: true as const} : s.previews[to];
+      return settle({...s, second, moved, active, previews: to === 1 ? [kept, gained] : [gained, kept]});
     }),
   dropFromGroup: (uri, group) => {
     const s = get();
@@ -251,10 +254,11 @@ export const useEditorTabs = create<EditorTabsState>((set, get) => ({
       get().close(uri);
       return false;
     }
+    const left = without(s.previews[group], uri);
     set({
       ...(group === 1
-        ? settle({...s, second: s.second.filter(u => u !== uri)})
-        : settle({...s, moved: {...s.moved, [uri]: true as const}})),
+        ? settle({...s, second: s.second.filter(u => u !== uri), previews: [s.previews[0], left]})
+        : settle({...s, moved: {...s.moved, [uri]: true as const}, previews: [left, s.previews[1]]})),
     });
     return true;
   },
