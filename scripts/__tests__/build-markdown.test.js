@@ -19,7 +19,10 @@ if (!HAVE_VENDOR && process.env.BRCODE_REQUIRE_EH === '1') {
 (HAVE_VENDOR ? test : test.skip)('the renderer bundle is built and exposes brcodeRender', () => {
   const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'brmd-')), 'renderer.js');
   build(out);
-  expect(fs.readFileSync(out, 'utf8')).toContain('brcodeRender');
+  const script = fs.readFileSync(out, 'utf8');
+  expect(script).toContain('brcodeRender');
+  expect(script).toContain('brcodePreview');
+  expect(script).not.toContain('length>1e5');
   const css = fs.readFileSync(path.join(path.dirname(out), 'renderer.css'), 'utf8');
   expect(css).toContain('.hljs-emphasis');
   // VS Code's webview default styles come first, so markdown.css can rely on them.

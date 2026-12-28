@@ -27,8 +27,6 @@ page.brcodeRender = text => {
 };
 
 const FRONT_MATTER = /^---[ \t]*\r?\n([\s\S]*?\r?\n)?---[ \t]*(?:\r?\n|$)/;
-/** Where VS Code's renderer cuts a text. */
-const MAX_CHARS = 100_000;
 
 const create = (tag: string, ...content: (Node | string)[]) => {
   const el = document.createElement(tag);
@@ -105,6 +103,5 @@ page.brcodePreview = (text, file, root) => {
   document.body.replaceChildren(
     ...(matter?.[1] ? [frontMatterTable(matter[1])] : []),
     element,
-    ...(body.length > MAX_CHARS ? [create('p', 'This file is long. Only its first 100,000 characters are shown.')] : []),
   );
 };

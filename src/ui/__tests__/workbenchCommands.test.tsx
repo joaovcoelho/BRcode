@@ -23,6 +23,9 @@ jest.mock('../../host/commands', () => ({
     {id: 'editor.action.quickOutline', title: 'Go to Symbol in Editor'},
     {id: 'workbench.action.showAllSymbols', title: 'Go to Symbol in Workspace'},
     {id: 'workbench.action.openSettings', title: 'Open Settings'},
+    {id: 'markdown.showPreview', title: 'Markdown: Open Preview'},
+    {id: 'markdown.showSource', title: 'Markdown: Open Source File'},
+    {id: 'markdown.togglePreview', title: 'Markdown: Toggle Preview'},
   ],
 }));
 jest.mock('../../host/app', () => ({clipboard: jest.fn()}));
@@ -53,6 +56,7 @@ jest.mock('../codeActions', () => ({}));
 jest.mock('../panelHost', () => ({}));
 jest.mock('../shell/useWorkbenchFeeds', () => ({}));
 
+import {commandIdForKey} from '../../host/keybindings';
 import {useWorkbenchCommands} from '../shell/useWorkbenchCommands';
 
 test.each(['brcode.showPalette', 'workbench.action.showCommands'])('%s opens the empty command palette: the menus, the editor hold menu and Ctrl+Shift+P', async id => {
@@ -141,6 +145,21 @@ test('menu bar commands: a view opens its sidebar, zoom steps window.zoomLevel, 
   mockConfig['files.autoSave'] = 'off';
   await mockHandlers['workbench.action.toggleAutoSave']();
   expect(mockUpdate).toHaveBeenLastCalledWith('files.autoSave', 'afterDelay', 'user');
+});
+
+test('the Markdown commands turn the preview on, off and over; Ctrl+Shift+V turns it over', async () => {
+  const previewShown = jest.fn();
+  function Probe() {
+    useWorkbenchCommands({monaco: {current: null}, previewShown} as unknown as Parameters<typeof useWorkbenchCommands>[0]);
+    return null;
+  }
+  ReactTestRenderer.act(() => {
+    ReactTestRenderer.create(<Probe />);
+  });
+  await mockHandlers['markdown.showPreview']();
+  await mockHandlers['markdown.showSource']();
+  await mockHandlers[commandIdForKey('ctrl+shift+v')!]();
+  expect(previewShown.mock.calls).toEqual([[true], [false], [undefined]]);
 });
 
 test('openSettings passes its first string argument as the search query, like VS Code', async () => {

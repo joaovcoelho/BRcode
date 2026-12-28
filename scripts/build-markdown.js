@@ -16,6 +16,8 @@ const {loadEsbuild} = require('./eh-deps');
 const ROOT = path.resolve(__dirname, '..');
 const DEFAULT_OUT = path.join(ROOT, 'android/app/src/main/assets/markdown/renderer.js');
 
+const TEXT_LIMIT = 'length>1e5';
+
 // The base styles VS Code's webview host puts in every webview (colour, font, links, code); markdown.css relies on them.
 function webviewDefaultStyles() {
   const html = fs.readFileSync(path.join(ROOT, 'vendor/vscode/src/vs/workbench/contrib/webview/browser/pre/index.html'), 'utf8');
@@ -39,6 +41,13 @@ function build(outfile = DEFAULT_OUT) {
     logLevel: 'warning',
     tsconfigRaw: {compilerOptions: {experimentalDecorators: true, useDefineForClassFields: false}},
   });
+  // VS Code cuts a text at 100,000 characters to keep its window alive; here the page draws in its own process
+  // and a changelog is often longer. 2 MiB is the largest file BRcode opens.
+  const script = fs.readFileSync(outfile, 'utf8');
+  if (script.split(TEXT_LIMIT).length !== 2) {
+    throw new Error('[build-markdown] the text limit of markdownRenderer.ts changed: read preprocessMarkdownString again');
+  }
+  fs.writeFileSync(outfile, script.replace(TEXT_LIMIT, 'length>2097152'));
   const media = path.join(ROOT, 'vendor', 'vscode', 'extensions', 'markdown-language-features', 'media');
   const css = ['markdown.css', 'highlight.css'].map(f => fs.readFileSync(path.join(media, f), 'utf8')).join('\n');
   fs.writeFileSync(path.join(path.dirname(outfile), 'renderer.css'), `${webviewDefaultStyles()}\n${css}`);
