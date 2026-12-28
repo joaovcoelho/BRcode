@@ -70,7 +70,7 @@ export function PanelArea({ tokens, panelOpen, panelHeight, hostOpen, ...host }:
   return (
     <View
       testID="part-panel"
-      style={[styles.panel, panelSize, {backgroundColor: tokens.bg}]}
+      style={[styles.panel, panelSize, {backgroundColor: tokens.panel}]}
       pointerEvents={panelOpen ? 'auto' : 'none'}
     >
       <PanelHost open={hostOpen} {...host} />
@@ -81,7 +81,7 @@ export function PanelArea({ tokens, panelOpen, panelHeight, hostOpen, ...host }:
 const makeStyles = ({ tokens }: Chrome) =>
   StyleSheet.create({
     panel: {
-      backgroundColor: tokens.bg,
+      backgroundColor: tokens.panel,
       overflow: 'hidden',
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: tokens.border,

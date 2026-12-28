@@ -3,6 +3,7 @@
     "bg": "editor.background",
     "accent": ["contrastActiveBorder", "button.background"],
     "sidebar": "sideBar.background",
+    "panel": "panel.background",
     "activity": "activityBar.background",
     "activityFg": "activityBar.foreground",
     "activityMuted": "activityBar.inactiveForeground",

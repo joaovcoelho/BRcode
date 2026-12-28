@@ -11,6 +11,7 @@
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
+const {Buffer} = require('buffer');
 
 const ROOT = path.resolve(__dirname, '..');
 const EXTENSIONS = path.join(ROOT, 'vendor', 'vscode', 'extensions');
@@ -30,12 +31,12 @@ function languages() {
 function buildFileIcons(seti = readJson('theme-seti/icons/vs-seti-icon-theme.json')) {
   const {iconDefinitions, light} = seti;
   const icons = {};
-  const use = (id, lightId) => {
+  const keep = (id, lightId) => {
     const [dark, bright] = [iconDefinitions[id], iconDefinitions[lightId ?? id]];
     icons[id] = [parseInt(dark.fontCharacter.slice(1), 16), dark.fontColor, bright.fontColor];
     return id;
   };
-  const table = kind => Object.fromEntries(Object.entries(seti[kind]).map(([name, id]) => [name.toLowerCase(), use(id, light[kind][name])]));
+  const table = kind => Object.fromEntries(Object.entries(seti[kind]).map(([name, id]) => [name.toLowerCase(), keep(id, light[kind][name])]));
 
   const byLanguage = table('languageIds');
   const claimed = {names: {}, exts: {}, patterns: {}};
@@ -48,7 +49,7 @@ function buildFileIcons(seti = readJson('theme-seti/icons/vs-seti-icon-theme.jso
   }
   return {
     icons,
-    file: use(seti.file, light.file),
+    file: keep(seti.file, light.file),
     names: table('fileNames'),
     exts: table('fileExtensions'),
     // JSON drops a language without an icon: its files get the default one.

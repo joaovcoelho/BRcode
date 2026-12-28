@@ -27,8 +27,9 @@ export function FileIcon({name, bar}: {name: string; bar?: boolean}) {
   );
 }
 
-// Seti draws small inside its square: VS Code sets the font at 150% of the text, here 16 sp.
-const GLYPH = 24;
+// Seti draws small inside its square, so VS Code sets it at 150% of its 13 px rows. Rows here have larger text for
+// touch, but the arrow's column is VS Code's, and a larger icon would touch the line.
+const GLYPH = 20;
 
 const styles = StyleSheet.create({
   box: {alignItems: 'center', justifyContent: 'center'},
