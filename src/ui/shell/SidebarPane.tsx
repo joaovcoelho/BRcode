@@ -336,6 +336,7 @@ export function SidebarPane({
             onChangeText={search.onQuery}
             onSubmitEditing={search.onRun}
             placeholder="Search"
+            accessibilityLabel="Search in files"
             placeholderTextColor={tokens.placeholder}
             style={shared.input}
           />

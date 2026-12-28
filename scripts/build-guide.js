@@ -25,7 +25,7 @@ const BLOCK = /^<!-- (full|play) -->\n([\s\S]*?)^<!-- \/\1 -->\n/gm;
 /** The text of one edition. The app fills in {{version}}. */
 function skillText(source, edition) {
   const text = source.replace(BLOCK, (_, only, body) => (only === edition ? body : '')).replaceAll('{{edition}}', EDITIONS[edition]);
-  return `---\nname: brcode\ndescription: ${DESCRIPTION}\n---\n\n${text}`;
+  return `---\nname: brcode\ndescription: ${JSON.stringify(DESCRIPTION)}\n---\n\n${text}`;
 }
 
 const buildGuide = source => ({full: skillText(source, 'full'), play: skillText(source, 'play')});

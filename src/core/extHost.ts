@@ -101,7 +101,10 @@ const LANG_METHODS = new Set([
   'provideWorkspaceSymbols',
 ]);
 
-const RPC_METHODS = new Set([
+/** Every request the app may send. A name that is not here never leaves the app. */
+export const RPC_METHODS = new Set([
+  'agentGuide',
+  'homeSkills',
   ...LANG_METHODS,
   'debugLaunch',
   'executeContributedCommand',
@@ -127,6 +130,8 @@ const RPC_METHODS = new Set([
 const RPC_TIMEOUT_MS = 2000;
 /** A rename or code action waits for the provider and then for the edits to land in the open buffers and on disk. */
 const RENAME_TIMEOUT_MS = 20000;
+/** Asked while the extensions of a new host still start, which keeps it busy. */
+const GUIDE_TIMEOUT_MS = 20000;
 /** Resolving a view (webview or tree) may activate its extension first (onView:<id>). */
 const RESOLVE_VIEW_TIMEOUT_MS = 30000;
 /** Spawn to Initialized, counted after the KTD25 extraction. Measured on the API 34 emulator: see U6 receipt. */
@@ -574,7 +579,7 @@ class ExtHostSupervisor implements IExtHostService {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         resolve(rpcClosed(name));
-      }, name === 'resolveWebviewView' || name === 'treeChildren' ? RESOLVE_VIEW_TIMEOUT_MS : name === 'provideRenameEdits' || name === 'applyCodeAction' || name === 'runCodeLens' || name === 'runInlineCompletion' ? RENAME_TIMEOUT_MS : RPC_TIMEOUT_MS);
+      }, name === 'resolveWebviewView' || name === 'treeChildren' ? RESOLVE_VIEW_TIMEOUT_MS : name === 'provideRenameEdits' || name === 'applyCodeAction' || name === 'runCodeLens' || name === 'runInlineCompletion' ? RENAME_TIMEOUT_MS : name === 'agentGuide' ? GUIDE_TIMEOUT_MS : RPC_TIMEOUT_MS);
       this.pending.set(id, {
         resolve: value => {
           clearTimeout(timer);

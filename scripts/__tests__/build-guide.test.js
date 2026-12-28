@@ -30,7 +30,8 @@ test('each edition states itself and only its own limits (US1-AC7)', () => {
 test('the skill is short, and its description fits what every agent reads', () => {
   expect(built.full.split('\n').length).toBeLessThanOrEqual(200);
   expect(DESCRIPTION.length).toBeLessThanOrEqual(1024);
-  expect(DESCRIPTION).not.toContain(': '.repeat(2));
+  // Quoted: a colon in a plain YAML value makes a strict reader refuse the skill.
+  expect(JSON.parse(/^description: (.+)$/m.exec(built.full)[1])).toBe(DESCRIPTION);
 });
 
 test('no person, address or device is named', () => {

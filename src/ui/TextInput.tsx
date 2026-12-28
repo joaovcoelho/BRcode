@@ -12,6 +12,8 @@ export const TextInput = forwardRef<TextInputInstance, TextInputProps>(function 
   return (
     <RNTextInput
       ref={ref}
+      // Android reads a hint only while the field is empty.
+      accessibilityLabel={props.placeholder}
       autoCapitalize="none"
       autoCorrect={false}
       autoComplete="off"

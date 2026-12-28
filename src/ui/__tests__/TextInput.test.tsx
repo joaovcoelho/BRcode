@@ -23,6 +23,11 @@ test('no keyboard changes what is typed in a field', () => {
   expect(propsOf(<TextInput secureTextEntry />).keyboardType).toBeUndefined();
 });
 
+test('a field is spoken by its label, or by its hint when it has none', () => {
+  expect(propsOf(<TextInput placeholder="Message" />).accessibilityLabel).toBe('Message');
+  expect(propsOf(<TextInput placeholder="echo hi" accessibilityLabel="Terminal command" />).accessibilityLabel).toBe('Terminal command');
+});
+
 test('every field of the app is that field', () => {
   const root = path.resolve(__dirname, '..');
   const walk = (dir: string): string[] =>

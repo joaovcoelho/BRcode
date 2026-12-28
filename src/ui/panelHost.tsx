@@ -165,6 +165,7 @@ function PanelPage(props: Props & {tab: PanelTabId}) {
                 testID="term-input"
                 style={styles.termInput}
                 placeholder="echo hi"
+                accessibilityLabel="Terminal command"
                 placeholderTextColor={tokens.placeholder}
               />
               <Pressable

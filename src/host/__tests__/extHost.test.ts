@@ -4,10 +4,12 @@
  * See LICENSE file in the project root for details.
  */
 
+import fs from 'fs';
+import path from 'path';
 import { bootServices, disposeServices } from '../../core';
 import { listCommands, registerCommands } from '../../core/commands';
 import { registerConfiguration } from '../../core/configuration';
-import { IExtHostService, START_TIMEOUT_MS, registerExtHost } from '../../core/extHost';
+import { IExtHostService, RPC_METHODS, START_TIMEOUT_MS, registerExtHost } from '../../core/extHost';
 import { getServices } from '../../core/instantiation';
 import { storageSet } from '../configuration';
 import {
@@ -193,6 +195,16 @@ describe('G-EH', () => {
     for (const name of ['provideInlineCompletions', 'runInlineCompletion', 'releaseInlineCompletions', 'provideDocumentSemanticTokens']) {
       await invokeMainThread(name, {uri: 'file:///a.ts'});
     }
+  });
+
+  test('every request that the app sends is on the list; one that is not would fail without a trace', () => {
+    const root = path.resolve(__dirname, '../..');
+    const files = ['host', 'ui', 'core', 'services'].flatMap(dir =>
+      (fs.readdirSync(path.join(root, dir), { recursive: true }) as string[]).filter(f => /\.tsx?$/.test(f) && !f.includes('__tests__')).map(f => path.join(root, dir, f)),
+    );
+    const sent = files.flatMap(f => [...fs.readFileSync(f, 'utf8').matchAll(/invokeMainThread\(\s*'(\w+)'/g)].map(m => m[1]));
+    expect(sent.length).toBeGreaterThan(10);
+    expect([...new Set(sent)].filter(name => !RPC_METHODS.has(name))).toEqual([]);
   });
 
   test('invokeMainThread MainThreadDebugService rejects NotImplemented', async () => {
