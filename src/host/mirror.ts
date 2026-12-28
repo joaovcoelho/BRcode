@@ -163,6 +163,18 @@ export function syncFile(path: string): Promise<SyncReport> {
   });
 }
 
+/** Open path: takes in what another app wrote since the last sync, and only that. The first save then has a common start. */
+export function adoptFile(path: string): Promise<SyncReport> {
+  return run('path', async r => {
+    const [s, p] = await Promise.all([
+      r.fs.stat(r.roots.saf, path),
+      r.fs.stat(r.roots.posix, path),
+    ]);
+    const action = await decide(r, {path, s, p});
+    return action.kind === 'record' || (action.kind === 'copy' && action.from === 'saf') ? [{path, s, p}] : [];
+  });
+}
+
 /** Stat of a workspace-relative path on the source side (the SAF tree when mirrored). */
 export function statSource(path: string): Promise<MirrorStat | null> {
   const identity = requireIdentity();
@@ -215,7 +227,9 @@ function run(
         }
       });
       if (done) {
-        await fs.writeTextAtomic(manifestPath, JSON.stringify({version: 1, entries: r.next}));
+        if (steps.length) {
+          await fs.writeTextAtomic(manifestPath, JSON.stringify({version: 1, entries: r.next}));
+        }
       } else {
         // Partially mirrored: never report "Synced", and a cancelled save stays dirty.
         report.aborted = 'Sync cancelled';

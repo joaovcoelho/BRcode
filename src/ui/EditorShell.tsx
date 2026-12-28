@@ -30,7 +30,7 @@ import {
   resumeFolder,
   toFileUri,
 } from '../host/workspace';
-import { isUntitled, openUntitled, saveActive } from '../host/workingCopy';
+import { isUntitled, openUntitled, saveActive, syncOpened } from '../host/workingCopy';
 import { contributedLanguage, customEditorPatterns } from '../host/extensions';
 import {
   createWebview,
@@ -537,6 +537,7 @@ export function EditorShell() {
       const loaded = buffered ?? (isSettings ? { text: readUserSettings() } : await read(entry.uri));
       if (!buffered && !isSettings) {
         void baseStat(entry.uri).then((base) => editorTabs().setBase(entry.uri, base));
+        void syncOpened(entry.uri).catch(() => {}); // a failed sync shows in SyncStatus
       }
       const nextLang = contributedLanguage(entry.name) ?? languageOf(entry.name);
       if (matchesCustomEditor(entry.name, customEditorPatterns())) {
@@ -752,6 +753,9 @@ export function EditorShell() {
       withEditor((m) =>
         m.load(loaded.text, contributedLanguage(tab.name) ?? languageOf(tab.name), { uri: tab.uri, dirty: !!buffered }, group, false),
       );
+      if (!buffered) {
+        void syncOpened(tab.uri).catch(() => {});
+      }
       editorTabs().open(tab, group);
     } catch (err) {
       setError(formatFileError(err));

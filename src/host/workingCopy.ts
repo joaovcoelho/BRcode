@@ -8,7 +8,7 @@ import { getServices } from '../core';
 import { IWorkingCopyService, type UntitledBuffer } from '../core/workingCopy';
 import { isUserSettingsUri, writeUserSettings } from './configuration';
 import { write } from './files';
-import { syncFile } from './mirror';
+import { adoptFile, syncFile } from './mirror';
 import { getWorkspaceIdentity, relativeToWorkspace, toFileUri } from './workspace';
 import { useWorkspaceStore } from '../services/workspaceStore';
 
@@ -33,6 +33,15 @@ export function isDirty(uri?: string): boolean {
 
 export function openUntitled(): UntitledBuffer {
   return getServices().get(IWorkingCopyService).openUntitled();
+}
+
+/** Call after a file is read into the editor: without it the first save of a file another app wrote is a conflict. */
+export async function syncOpened(uri: string): Promise<void> {
+  const identity = getWorkspaceIdentity();
+  const rel = identity?.policy === 'mirror' && identity.safTreeUri ? relativeToWorkspace(identity, uri) : null;
+  if (rel !== null) {
+    await adoptFile(rel);
+  }
 }
 
 export async function saveActive(req: { uri: string; text: string }): Promise<SaveActiveResult> {
