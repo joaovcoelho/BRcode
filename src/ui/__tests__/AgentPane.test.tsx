@@ -57,6 +57,7 @@ jest.mock('../../host/extWebviews', () => ({
   resolveWebviewView: jest.fn(),
   subscribeExtWebviews: jest.fn(() => () => {}),
   listWebviewPanels: jest.fn(() => []),
+  listOpenViewWebviews: jest.fn(() => []),
   disposeExtWebviewPanel: jest.fn(),
   reportViewVisible: jest.fn(),
 }));
@@ -66,7 +67,8 @@ import {setContext} from '../../core/commands';
 import {executeCommand} from '../../host/commands';
 import {disposeExtWebviewPanel, listWebviewPanels, subscribeExtWebviews, type ExtWebviewDTO} from '../../host/extWebviews';
 import {useExtensionPrompts} from '../../host/quickInput';
-import {usePanels} from '../../services/panels';
+import {showMessage} from '../../host/messages';
+import {cancelRequests, usePanels} from '../../services/panels';
 
 const {contributedViews, readManifestCommands} = jest.requireMock('../../host/extensions');
 const files = jest.requireMock('../../host/files');
@@ -341,6 +343,53 @@ test('Working shows on the session only when the agent has exactly one', async (
   await render([AI_VIEW], [panel('p1', 'Two')]);
   expect(labelled('agent-session-ai.chat').accessibilityLabel).toBe('Chat, AI Helper');
   expect(texts('agent-row-pub.ai')).toContain('Working');
+});
+
+const rowLabels = () => [
+  ...new Set(
+    find('agent-sessions')[0]
+      .findAll(n => /^agent-session-(?!more)/.test(n.props.testID ?? '') && n.props.accessibilityLabel)
+      .map(n => n.props.accessibilityLabel),
+  ),
+];
+
+test('US3-AC2, AC6, AC8: waiting comes first, then finished, then other news; a silent session gets no word', async () => {
+  const icon = (name: string) => ({restIcon: '/x/logo.svg', icon: `/x/${name}.svg`});
+  await render([], [
+    panel('p1', 'Quiet'),
+    {...panel('p2', 'New look'), signal: icon('logo-blue')},
+    {...panel('p3', 'Write tests'), signal: icon('logo-done')},
+    {...panel('p4', 'Fix login'), signal: icon('logo-pending')},
+  ]);
+  expect(rowLabels()).toEqual([
+    'Fix login, AI Helper, Waiting for you',
+    'Write tests, AI Helper, Finished',
+    'New look, AI Helper, New activity',
+    'Quiet, AI Helper',
+  ]);
+});
+
+const cardShown = () => find('agent-needs-input').some(n => typeof n.type === 'string');
+
+test('US3-AC4: a message is answered from the list with its own button, and the extension gets the choice', async () => {
+  usePanels.setState({direct: {until: 0}});
+  const answer = showMessage({extensionId: 'pub.ai', extensionName: 'AI Helper', severity: 1, message: 'Allow this agent to use the network?', items: [{title: 'Allow', handle: 7}, {title: 'Deny', handle: 8}]}, jest.fn());
+  await render();
+  const id = usePanels.getState().waiting[0].id;
+  expect(texts('agent-needs-input')).toEqual(expect.arrayContaining(['Allow', 'Deny']));
+  await press(`answer-${id}-0`);
+  await expect(answer).resolves.toBe(7);
+  expect(usePanels.getState().waiting).toHaveLength(0);
+  expect(cardShown()).toBe(false);
+});
+
+test('US3-AC7: a withdrawn message takes its card away', async () => {
+  usePanels.setState({waiting: [request(1, 'pub.ai', 'AI Helper')]});
+  await render();
+  expect(cardShown()).toBe(true);
+  await ReactTestRenderer.act(async () => cancelRequests(() => true));
+  expect(cardShown()).toBe(false);
+  expect(agentWaiting(usePanels.getState().waiting, ['pub.ai'])).toHaveLength(0);
 });
 
 test('with no session the list says so', async () => {

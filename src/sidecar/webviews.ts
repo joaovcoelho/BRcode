@@ -58,7 +58,8 @@ export function webviewHandlers(emit: (msg: Json) => void): MainThreadHandlers {
     'MainThreadWebviewViews.$setWebviewViewDescription': (handle: string, description?: string) =>
       emit({type: 'webviewViewDescription', handle, description}),
     'MainThreadWebviewViews.$show': (handle: string, preserveFocus: boolean) => emit({type: 'webviewViewShow', handle, preserveFocus}),
-    // $setWebviewViewBadge and MainThreadWebviewPanels.$setIconPath fall through to the "not supported" log.
+    'MainThreadWebviewViews.$setWebviewViewBadge': (handle, badge) => emit({type: 'webviewBadge', handle, badge: badge?.value}),
+    'MainThreadWebviewPanels.$setIconPath': (handle, icon) => emit({type: 'webviewIcon', handle, icon: icon && ('id' in icon ? icon.id : icon.dark.path)}),
     'MainThreadWebviewPanels.$createWebviewPanel': (
       ext: {id?: unknown},
       handle: string,

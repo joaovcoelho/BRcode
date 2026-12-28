@@ -13,6 +13,7 @@ import {getPublishedIdentity} from '../core/workspace';
 import {invokeMainThread} from './extHost';
 import {listExtensions} from './extensions';
 import {rewriteWebviewHtml} from './webview';
+import type {SignalState} from './webviewSignals';
 
 export type WebviewViewProviderDTO = {viewType: string; extensionId: string};
 export type ExtWebviewDTO = {
@@ -27,6 +28,7 @@ export type ExtWebviewDTO = {
   retain?: boolean;
   /** Grows each time the extension asks for the panel to be shown. */
   reveals?: number;
+  signal?: SignalState;
 };
 
 const trimmed = (path: string) => path.replace(/\/+$/, '');
@@ -137,6 +139,22 @@ export function handleWebviewEvent(event: {type: string; [key: string]: unknown}
       queued.delete(handle);
       notify();
       break;
+    case 'webviewIcon':
+    case 'webviewBadge': {
+      const row = webviews.get(handle);
+      if (row) {
+        const icon = typeof event.icon === 'string' ? event.icon : undefined;
+        row.signal =
+          event.type === 'webviewBadge'
+            ? {...row.signal, badge: typeof event.badge === 'number' ? event.badge : undefined}
+            : {...row.signal, icon, restIcon: row.signal?.restIcon ?? icon};
+        if (handle === onScreen) {
+          markSeen(row);
+        }
+        notify();
+      }
+      break;
+    }
     case 'webviewPanelReveal': {
       const row = webviews.get(handle);
       if (row && (event.showOptions as {preserveFocus?: boolean} | undefined)?.preserveFocus !== true) {
@@ -153,6 +171,10 @@ export function handleWebviewEvent(event: {type: string; [key: string]: unknown}
 
 export function listWebviewViewProviders(): WebviewViewProviderDTO[] {
   return [...providers.values()].map(row => ({...row})).sort((a, b) => a.viewType.localeCompare(b.viewType));
+}
+
+export function listOpenViewWebviews(): ExtWebviewDTO[] {
+  return [...webviews.values()].filter(row => row.kind === 'view').map(row => ({...row}));
 }
 
 export function listWebviewPanels(): ExtWebviewDTO[] {
@@ -206,6 +228,22 @@ export function postToExtWebview(handle: string, message: unknown): Promise<unkn
     userActed(extensionId);
   }
   return invokeMainThread('postMessageToWebview', {handle, message});
+}
+
+let onScreen: string | null = null;
+
+function markSeen(row: ExtWebviewDTO): void {
+  row.signal = {...row.signal, seenIcon: row.signal?.icon, seenBadge: row.signal?.badge};
+}
+
+/** The page the user looks at: what its icon and badge said until now is no longer news. */
+export function setWebviewOnScreen(handle: string | null): void {
+  onScreen = handle;
+  const row = handle === null ? undefined : webviews.get(handle);
+  if (row?.signal) {
+    markSeen(row);
+    notify();
+  }
 }
 
 /** Tells the extensions which of their panels is on screen, as VS Code does on every tab switch. */
