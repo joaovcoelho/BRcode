@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useDeferredValue, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Image,
@@ -308,6 +308,8 @@ export function ExtensionsView(): React.JSX.Element {
   });
 
   const needle = filter.trim().toLowerCase();
+  // The heading shows in the first frame after a press; the rows take several times as long to draw.
+  const drawRows = useDeferredValue(true, false);
   const visible = extensions.filter(
     (e) => e.name.toLowerCase().includes(needle) || e.id.toLowerCase().includes(needle),
   );
@@ -569,7 +571,7 @@ export function ExtensionsView(): React.JSX.Element {
                 {extensions.length === 0 ? 'No extensions' : 'No matching extensions'}
               </Text>
             ) : null}
-            {visible.map((ext) => (
+            {(drawRows ? visible : []).map((ext) => (
               <InstalledRow
                 key={ext.id}
                 ext={ext}
