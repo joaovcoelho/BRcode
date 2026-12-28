@@ -35,7 +35,8 @@ class TermBridge(
   private val sink: OutputStream,
 ) : TerminalSessionClient {
   private val app = context.applicationContext
-  @Volatile var view: TerminalView? = null
+  /** Main thread. React Native can drop an unused view long after its successor attached, so one slot is not enough. */
+  val views = mutableSetOf<TerminalView>()
   val session = TerminalSession("", "", arrayOf(), arrayOf(), TRANSCRIPT_ROWS, this)
 
   init {
@@ -95,7 +96,7 @@ class TermBridge(
   }
 
   override fun onTextChanged(changedSession: TerminalSession) {
-    view?.onScreenUpdated()
+    views.forEach { it.onScreenUpdated() }
     if (describeScreen) {
       main.removeCallbacks(describeNow)
       main.postDelayed(describeNow, DESCRIBE_DELAY_MS)
@@ -109,7 +110,8 @@ class TermBridge(
   var describeScreen = false
   private val main = Handler(Looper.getMainLooper())
   val describeNow = Runnable {
-    view?.contentDescription = session.mEmulator?.screen?.transcriptText?.takeLast(DESCRIBE_CHARS)
+    val text = session.mEmulator?.screen?.transcriptText?.takeLast(DESCRIBE_CHARS)
+    views.forEach { it.contentDescription = text }
   }
 
   // The emulator copied the global scheme when it was built above.
@@ -121,7 +123,7 @@ class TermBridge(
     if (palette != shown) {
       shown = palette
       session.mEmulator.mColors.reset()
-      view?.invalidate()
+      views.forEach { it.invalidate() }
     }
   }
 
@@ -143,7 +145,7 @@ class TermBridge(
   override fun onBell(session: TerminalSession) {}
 
   override fun onColorsChanged(session: TerminalSession) {
-    view?.invalidate()
+    views.forEach { it.invalidate() }
   }
 
   override fun onTerminalCursorStateChange(state: Boolean) {}

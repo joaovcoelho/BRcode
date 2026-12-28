@@ -90,12 +90,12 @@ class BRTerminalViewManager :
 
   override fun setSessionId(view: TerminalView, value: String?) {
     val client = client(view)
-    client.bridge?.view = null
+    client.bridge?.views?.remove(view)
     val session = value?.let { NativeBRCorePtyModule.sessions[it] }
     val bridge = session?.attach(view.context)
     client.bridge = bridge
     if (bridge != null) {
-      bridge.view = view
+      bridge.views.add(view)
       bridge.describeScreen = BuildConfig.DEBUG
       client.palette?.let(bridge::usePalette)
       view.attachSession(bridge.session)
@@ -200,7 +200,7 @@ class BRTerminalViewManager :
 
   override fun onDropViewInstance(view: TerminalView) {
     hideKeyboard(view)
-    clients.remove(view)?.bridge?.view = null
+    clients.remove(view)?.bridge?.views?.remove(view)
     super.onDropViewInstance(view)
   }
 
