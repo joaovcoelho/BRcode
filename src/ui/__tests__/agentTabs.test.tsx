@@ -96,6 +96,7 @@ describe('open view list', () => {
 });
 
 const onCloseView = jest.fn();
+const onClosePanel = jest.fn();
 const onSelectView = jest.fn();
 const area = (overrides: Partial<React.ComponentProps<typeof EditorArea>> = {}) => (
   <SafeAreaProvider initialMetrics={METRICS}>
@@ -119,6 +120,7 @@ const area = (overrides: Partial<React.ComponentProps<typeof EditorArea>> = {}) 
       saveArmed={false}
       onSelectView={onSelectView}
       onCloseView={onCloseView}
+      onClosePanel={onClosePanel}
       onDismissToast={noop}
       onCloseDiff={noop}
       onSelectPanel={noop}
@@ -172,6 +174,12 @@ describe('comparisons', () => {
     ReactTestRenderer.act(() => behind.root.findByProps({accessibilityLabel: `Close ${PROPOSED.title}`}).props.onPress());
     expect(onClose).toHaveBeenCalledWith('d1');
   });
+});
+
+test("a session's tab asks the shell to close it, so the shell can ask the user", () => {
+  const tree = mount(area({webviewPanels: [{handle: 'p1', title: 'Fix login'}] as never}));
+  ReactTestRenderer.act(() => tree.root.findByProps({accessibilityLabel: 'Close Fix login'}).props.onPress());
+  expect(onClosePanel).toHaveBeenCalledWith('p1');
 });
 
 describe('view tabs in the tab strip', () => {

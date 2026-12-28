@@ -10,7 +10,6 @@ import { Pressable } from '../Pressable';
 import type { ChromeTokens } from '../../host/themes';
 import type { ExtDiff } from '../../host/extDiffs';
 import type { ExtWebviewDTO } from '../../host/extWebviews';
-import { disposeExtWebviewPanel } from '../../host/extWebviews';
 import type { HotExitDirty } from '../../host/hotExit';
 import { completeItems } from '../../host/languageFeatures';
 import type { WebviewDTO } from '../../host/webview';
@@ -67,6 +66,7 @@ type Props = {
   onSelectPanel: (handle: string | null) => void;
   onSelectView: (viewType: string) => void;
   onCloseView: (viewType: string) => void;
+  onClosePanel: (handle: string) => void;
   /** Code mode only: the second group, its drag handle and the Split Editor menu row. */
   splitUi?: SplitUi;
   onOpenTab: (tab: Tab, group?: GroupId) => void;
@@ -119,6 +119,7 @@ export function EditorArea({
   onSelectPanel,
   onSelectView,
   onCloseView,
+  onClosePanel,
   splitUi,
   onOpenTab,
   onCloseTab,
@@ -235,14 +236,14 @@ export function EditorArea({
               <Pressable
                 onPress={() => onSelectPanel(p.handle)}
                 style={styles.tabHit}
-                {...menuProps(`panel:${p.handle}`, closeOnly(() => disposeExtWebviewPanel(p.handle)))}
+                {...menuProps(`panel:${p.handle}`, closeOnly(() => onClosePanel(p.handle)))}
               >
                 <Text style={styles.tabLabel} numberOfLines={1}>
                   {middleEllipsis(p.title)}
                 </Text>
               </Pressable>
               <Pressable
-                onPress={() => disposeExtWebviewPanel(p.handle)}
+                onPress={() => onClosePanel(p.handle)}
                 accessibilityLabel={`Close ${p.title}`}
                 style={styles.tabClose}
               >

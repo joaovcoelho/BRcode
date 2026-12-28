@@ -110,12 +110,12 @@ import {
 } from './shell/Dialogs';
 import { PanelArea, PanelHandle, stepPanelHeight } from './shell/PanelArea';
 import { SidebarPane } from './shell/SidebarPane';
-import { agentWaiting, useAgentExtensionIds, useAgentGroups } from './AgentPane';
+import { agentWaiting, useAgentExtensionIds, useAgentGroups, useSessionStatus } from './AgentPane';
 import { agentSessions, closeSession, type AgentSession } from './agentSessions';
 import { AgentsBar, AgentsEmpty, BackToAgents } from './AgentsWindow';
 import { agentsBack, currentSession, enterAgents, leaveAgents, openedFile, type AgentsMode } from './agentsMode';
 import { useStartSession } from './useStartSession';
-import { listOpenViewWebviews } from '../host/extWebviews';
+import { disposeExtWebviewPanel, listOpenViewWebviews } from '../host/extWebviews';
 import { useSessionSignals } from './shell/useSessionSignals';
 import { useExtensionDiffs } from './shell/useExtensionDiffs';
 import { useSessionLifecycle } from './shell/useSessionLifecycle';
@@ -332,6 +332,15 @@ export function EditorShell() {
   if (openViews.activeId || extPanelHandle) {
     lastSeen.current = session?.key;
   }
+  const { statusIn, requestClose, question: closeQuestion } = useSessionStatus((gone) => closeSession(gone, openViews.close));
+  const closeTabSession = (key: string, close: () => void) => {
+    const closing = sessions.find((s) => s.key === key);
+    if (closing) {
+      requestClose(closing, statusIn(closing, sessions, agentGroups));
+    } else {
+      close();
+    }
+  };
   const inAgents = agentsMode === 'session';
   const showSession = (next: AgentSession) => {
     setExtPanelHandle(next.kind === 'panel' ? next.id : null);
@@ -1811,7 +1820,8 @@ export function EditorShell() {
             setExtPanelHandle(null);
             openViews.select(viewType);
           }}
-          onCloseView={openViews.close}
+          onCloseView={(viewType) => closeTabSession(`view:${viewType}`, () => openViews.close(viewType))}
+          onClosePanel={(handle) => closeTabSession(`panel:${handle}`, () => disposeExtWebviewPanel(handle))}
           onOpenTab={(tab, group) => void loadFile(tab, undefined, group)}
           onCloseTab={(uri, isDirty, group = focusedGroupRef.current) =>
             // A file open in both groups only leaves this one: nothing is lost.
@@ -1956,6 +1966,7 @@ export function EditorShell() {
       ) : (
         mainColumn
       )}
+      {closeQuestion}
       <WorkbenchMenu anchor={menuTray.anchor} onClose={menuTray.close} commands={menuCommands} />
 
       <Palette
