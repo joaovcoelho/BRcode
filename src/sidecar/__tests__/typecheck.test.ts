@@ -24,6 +24,7 @@ export const fine: MainThreadHandlers = {'MainThreadTreeViews.$setTitle': (id: s
 `;
 
 (HAVE_VENDOR ? test : test.skip)('protocol changes fail the sidecar typecheck, errors inside the vendor do not', () => {
+  fs.mkdirSync(path.join(ROOT, 'build'), {recursive: true});
   const dir = fs.mkdtempSync(path.join(ROOT, 'build', 'typecheck-'));
   try {
     fs.writeFileSync(path.join(dir, 'cases.ts'), CASES);
