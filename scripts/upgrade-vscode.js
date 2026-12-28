@@ -145,10 +145,11 @@ function main(tag) {
 
   const node = process.execPath;
   const checks = [
+    check('theme colours', node, ['scripts/build-themes.js']),
     check('sidecar typecheck', node, ['scripts/typecheck-sidecar.js']),
     check('extension host build', node, ['scripts/build-eh.js']),
     check('markdown renderer build', node, ['scripts/build-markdown.js', '--out', path.join(ROOT, 'build/upgrade-markdown/renderer.js')]),
-    check('sidecar and script tests', node, [require.resolve('jest/bin/jest'), '--silent', 'src/sidecar', 'scripts'], {BRCODE_REQUIRE_EH: '1'}),
+    check('sidecar, theme and script tests', node, [require.resolve('jest/bin/jest'), '--silent', 'src/sidecar', 'src/host/__tests__/themes', 'scripts'], {BRCODE_REQUIRE_EH: '1'}),
   ];
   const section = (title, lines) => console.log(`\n## ${title} (${lines.length})\n${lines.map(l => `- ${l}`).join('\n')}`);
   console.log(`\n# VS Code ${tag}`);

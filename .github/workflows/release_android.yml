@@ -89,6 +89,9 @@ jobs:
       - name: Bundle extension host
         run: node scripts/build-eh.js --android
 
+      - name: Check that the theme colours are VS Code's
+        run: node scripts/build-themes.js --check
+
       - name: Bundle markdown renderer
         run: node scripts/build-markdown.js
 
