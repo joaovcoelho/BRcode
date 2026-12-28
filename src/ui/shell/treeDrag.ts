@@ -122,6 +122,21 @@ export function useTreeDrag({
     target,
   };
 
+  /** Points the drag at what is under the finger. */
+  const aim = (e: GestureResponderEvent) => {
+    const h = held.current;
+    if (!h) {
+      return;
+    }
+    const {pageX, pageY} = e.nativeEvent;
+    ghost.setValue({x: pageX - origin.current.x, y: pageY - origin.current.y});
+    const t = dropTarget(h.rects, pageX, pageY, origin.current, h.entry, rootUri);
+    h.dir = t?.dir ?? null;
+    setTarget(t?.row ?? null);
+    setOverRoot(t?.dir === rootUri);
+    setBlocked(!t);
+  };
+
   const responder: GestureResponderHandlers = {
     onMoveShouldSetResponderCapture: e => {
       const h = held.current;
@@ -133,21 +148,11 @@ export function useTreeDrag({
       return h.dragging;
     },
     onResponderGrant: () => setDragging(held.current?.entry ?? null),
-    onResponderMove: e => {
-      const h = held.current;
-      if (!h) {
-        return;
-      }
-      const {pageX, pageY} = e.nativeEvent;
-      ghost.setValue({x: pageX - origin.current.x, y: pageY - origin.current.y});
-      const t = dropTarget(h.rects, pageX, pageY, origin.current, h.entry, rootUri);
-      h.dir = t?.dir ?? null;
-      setTarget(t?.row ?? null);
-      setOverRoot(t?.dir === rootUri);
-      setBlocked(!t);
-    },
+    onResponderMove: aim,
     onResponderTerminationRequest: () => false,
-    onResponderRelease: () => {
+    onResponderRelease: e => {
+      // Android predicts moves, so the last one can lie past the point where the finger lifts.
+      aim(e);
       const h = held.current;
       drop();
       if (!h) {
