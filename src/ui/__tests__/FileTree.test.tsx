@@ -4,6 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
+import {Profiler} from 'react';
 import {StyleSheet} from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import type {FileEntryDTO} from '../../host/files';
@@ -244,6 +245,20 @@ describe('tree lines and the current row', () => {
     ReactTestRenderer.act(() => t.update(el(README.uri)));
     expect(currentRows(t)).toEqual([['README.md', true]]);
     expect(drawn).toHaveBeenCalledTimes(2);
+  });
+
+  test('a folder with 300 files shows its first rows at once and the rest right after', () => {
+    const drawn = jest.requireMock('../Icon').Icon as jest.Mock;
+    drawn.mockClear();
+    const drawnAtCommit: number[] = [];
+    const files = Array.from({length: 300}, (_, i) => at(`src/file-${i}.ts`));
+    const t = render(
+      <Profiler id="tree" onRender={() => drawnAtCommit.push(drawn.mock.calls.length)}>
+        <FileTree entries={[SRC]} expanded={{[SRC.uri]: true}} childrenByUri={{[SRC.uri]: files}} onOpenFile={jest.fn()} onOpenDir={jest.fn()} />
+      </Profiler>,
+    );
+    expect(drawnAtCommit).toEqual([41, 301]);
+    expect(row(t, 'file-299.ts')).toBeDefined();
   });
 
   test('a row calls the handlers of the last render', () => {

@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-import {memo, useRef} from 'react';
+import {memo, useDeferredValue, useRef} from 'react';
 import {StyleSheet, Text, View, type GestureResponderEvent, type HostInstance} from 'react-native';
 import {Pressable} from './Pressable';
 import type {FileEntryDTO} from '../host/files';
@@ -66,13 +66,17 @@ export function FileTree(props: Props) {
   return <TreeLevel {...props} parentUri={props.rootUri ?? ''} depth={0} guides={useGuidesVisible()} active={active} latest={latest} />;
 }
 
+/** More rows than any screen shows: a long folder opens with these, and the rest follow right after. */
+const FIRST_ROWS = 40;
+
 type LevelProps = Rows & Pick<Props, 'revealUri' | 'currentUri' | 'onLongPress' | 'drag'> & {parentUri: string; depth: number; guides: boolean; active: string | null; latest: Latest};
 
 function TreeLevel({entries, parentUri, depth, ...tree}: LevelProps) {
   const {expanded, childrenByUri, revealUri, currentUri, onLongPress, drag, guides, active, latest} = tree;
+  const shown = useDeferredValue(entries, entries.length > FIRST_ROWS ? entries.slice(0, FIRST_ROWS) : entries);
   return (
     <View>
-      {entries.map(entry => {
+      {shown.map(entry => {
         const open = Boolean(expanded[entry.uri]);
         return (
           <View key={entry.uri}>
@@ -115,7 +119,7 @@ type RowProps = {
 };
 
 /** Memoised: a tap in a folder with hundreds of files redraws only the rows that change. */
-const Row = memo(function Row({entry, parentUri, depth, open, current, reveal, held, draggable, lifted, target, latest}: RowProps) {
+const Row = memo(function TreeRow({entry, parentUri, depth, open, current, reveal, held, draggable, lifted, target, latest}: RowProps) {
   const {z} = useChrome();
   const styles = useStyles(makeStyles);
   const folder = entry.type === 'directory';
