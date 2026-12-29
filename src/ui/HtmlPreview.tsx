@@ -43,9 +43,9 @@ export function pageOf(uri: string): AllowedPage | null {
   if (!identity) {
     return null;
   }
-  const root = posixRootPath(identity);
+  const folder = posixRootPath(identity);
   const abs = toAbs(toFileUri(uri));
-  return abs.startsWith(`${root}/`) ? {root, project: identity.folders[0]?.name ?? '', file: abs.slice(root.length + 1)} : null;
+  return abs.startsWith(`${folder}/`) ? {root: identity.posixRoot, project: identity.folders[0]?.name ?? '', file: abs.slice(folder.length + 1)} : null;
 }
 
 /** The address of a page without scripts, kept while its tab is open: the scroll place belongs to it. */
@@ -137,6 +137,7 @@ function Page(props: {
   onStuck: () => void;
 }) {
   const {host, page, text, scripts} = props;
+  const folder = posixRootPath({posixRoot: page.root});
   const web = useRef<{reload: () => void; requestFocus?: () => void} | null>(null);
   const [registered, setRegistered] = useState(false);
   // A web page has its own colours, white when it sets none: it stays hidden until it draws, so nothing flashes.
@@ -147,7 +148,7 @@ function Page(props: {
 
   useEffect(() => {
     const load = () => {
-      NativeBRCoreApp.registerPage(host, page.root, page.file, text, scripts);
+      NativeBRCoreApp.registerPage(host, folder, page.file, text, scripts);
       if (shownText.current === null) {
         setRegistered(true);
       } else {
@@ -164,7 +165,7 @@ function Page(props: {
     }
     const timer = setTimeout(load, TYPING_MS);
     return () => clearTimeout(timer);
-  }, [host, page.root, page.file, text, scripts]);
+  }, [host, folder, page.file, text, scripts]);
 
   useEffect(() => {
     let was: string[] = [];
@@ -188,7 +189,7 @@ function Page(props: {
 
   useEffect(() => {
     if (!scripts && hasScripts(text)) {
-      console.warn(`BRcode: scripts are off in ${page.file}. The user can allow them in BRcode: tap "Allow..." above the page.`);
+      console.warn(`BRcode: scripts are off in ${page.file}. The user can allow them in BRcode: tap "${BAR[pageScripts(page.root, page.file)][1]}" above the page.`);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per page, not per letter
   }, [scripts]);
@@ -196,7 +197,7 @@ function Page(props: {
   const follow = (url: string) => {
     if (url.startsWith(`https://${host}/`)) {
       try {
-        props.onOpenLink(asFileUri(page.root + decodeURIComponent(url.slice(`https://${host}`.length).split(/[?#]/)[0])));
+        props.onOpenLink(asFileUri(folder + decodeURIComponent(url.slice(`https://${host}`.length).split(/[?#]/)[0])));
       } catch {
         // not an address of a file
       }

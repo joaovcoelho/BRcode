@@ -35,7 +35,7 @@ const mockRead = jest.fn();
 jest.mock('../../host/files', () => ({read: (uri: string) => mockRead(uri)}));
 jest.mock('../../host/workspace', () => ({
   toFileUri: (uri: string) => uri.replace('saf:/ws', 'file:///data/ws'),
-  getWorkspaceIdentity: () => ({posixRoot: '/data/ws', folders: [{name: 'project'}]}),
+  getWorkspaceIdentity: () => ({posixRoot: 'file:///data/ws', folders: [{name: 'project'}]}),
 }));
 let mounted: ReactTestRenderer.ReactTestRenderer[] = [];
 let mockTrusted = true;
@@ -43,7 +43,7 @@ const mockTrust = jest.fn(async (_on: boolean) => {
   mockTrusted = true;
 });
 jest.mock('../../host/extHost', () => ({
-  isWorkspaceTrusted: () => mockTrusted,
+  isWorkspaceTrusted: (root: string) => mockTrusted && root === 'file:///data/ws',
   setWorkspaceTrust: (on: boolean) => mockTrust(on),
   onExtHostStatus: () => () => {},
 }));

@@ -15,6 +15,7 @@ const KEY = 'html.scripts';
 /** Per folder: its name and, per file, the random address its page has. A revoked page never gets its address back. */
 type Folders = Record<string, {name: string; files: Record<string, string>}>;
 export type PageScripts = 'allowed' | 'off' | 'restricted';
+/** `root` is the folder as its trust is stored: WorkspaceIdentity.posixRoot. */
 export type AllowedPage = {root: string; project: string; file: string};
 
 const listeners = new Set<() => void>();
@@ -61,7 +62,8 @@ export function allowPageScripts({root, project, file}: AllowedPage): Promise<vo
 
 export function revokePageScripts({root, file}: Pick<AllowedPage, 'root' | 'file'>): Promise<void> {
   const {[root]: folder, ...others} = folders();
-  const {[file]: _gone, ...files} = folder?.files ?? {};
+  const files = {...folder?.files};
+  delete files[file];
   return save(Object.keys(files).length ? {...others, [root]: {...folder, files}} : others);
 }
 
