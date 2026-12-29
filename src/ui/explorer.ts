@@ -5,7 +5,8 @@
  */
 
 import {FileError, create, list, mkdir, type FileEntryDTO} from '../host/files';
-import {getWorkspaceIdentity, type WorkspaceIdentity} from '../host/workspace';
+import {filesExcluded} from '../core/search';
+import {getWorkspaceIdentity, relativeToWorkspace, type WorkspaceIdentity} from '../host/workspace';
 
 export const EXPLORER_HEADER = {
   newFile: 'explorer-new-file',
@@ -24,6 +25,13 @@ export function explorerRootUri(identity: WorkspaceIdentity): string {
   return identity.safTreeUri ?? identity.folders[0]?.uri ?? identity.posixRoot;
 }
 
+/** A folder's rows, without what files.exclude hides (VS Code: .git and others). */
+export async function listShown(dirUri: string): Promise<FileEntryDTO[]> {
+  const identity = getWorkspaceIdentity();
+  const excluded = filesExcluded();
+  return (await list(dirUri)).filter(e => !identity || !excluded(relativeToWorkspace(identity, e.uri) ?? e.name));
+}
+
 export function listExplorerRoot(
   identity?: WorkspaceIdentity | null,
 ): Promise<FileEntryDTO[]> {
@@ -31,7 +39,7 @@ export function listExplorerRoot(
   if (!id) {
     return Promise.reject(new FileError('PERM', 'no workspace'));
   }
-  return list(explorerRootUri(id));
+  return listShown(explorerRootUri(id));
 }
 
 /** True when a new listing shows the same rows in the same order, so the tree can keep the ones it has. */

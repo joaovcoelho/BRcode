@@ -5,6 +5,7 @@
  */
 
 import {bootServices, disposeServices} from '../../core';
+import {registerConfiguration} from '../../core/configuration';
 import {FileError, memoryPosix, registerFiles} from '../../core/files';
 import {registerWorkspace} from '../../core/workspace';
 import {read} from '../../host/files';
@@ -67,6 +68,7 @@ describe('explorer C-FILE', () => {
     disposeServices();
     bootServices();
     registerWorkspace();
+    registerConfiguration();
     registerFiles({saf: fakeSaf(), posix: memoryPosix(POSIX)});
   });
 

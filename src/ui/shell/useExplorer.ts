@@ -5,11 +5,11 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { list, type FileEntryDTO } from '../../host/files';
+import type { FileEntryDTO } from '../../host/files';
 import { getMirrorStatus, subscribeMirror } from '../../host/mirror';
 import { getWorkspaceIdentity } from '../../host/workspace';
 import { useWorkspaceStore } from '../../services/workspaceStore';
-import { explorerRootUri, formatFileError, listExplorerRoot, sameEntries } from '../explorer';
+import { explorerRootUri, formatFileError, listExplorerRoot, listShown, sameEntries } from '../explorer';
 
 /** Explorer tree state: root entries, loaded folders, reveal target and the folder new items go into. */
 export function useExplorer(workspaceUri: string | null, setError: (message: string | null) => void) {
@@ -31,7 +31,7 @@ export function useExplorer(workspaceUri: string | null, setError: (message: str
     const expandedNow = useWorkspaceStore.getState().expanded;
     const open = Object.keys(expandedNow).filter((uri) => expandedNow[uri]);
     const lists = await Promise.all(
-      open.map((uri) => list(uri).then((kids) => [uri, kids] as const, () => null)),
+      open.map((uri) => listShown(uri).then((kids) => [uri, kids] as const, () => null)),
     );
     setChildrenByUri((prev) => {
       const next = { ...prev };
@@ -66,7 +66,7 @@ export function useExplorer(workspaceUri: string | null, setError: (message: str
       setExpanded(entry.uri, true);
     }
     try {
-      const kids = await list(entry.uri);
+      const kids = await listShown(entry.uri);
       setChildrenByUri((prev) => (sameEntries(prev[entry.uri], kids) ? prev : { ...prev, [entry.uri]: kids }));
       if (!known) {
         setExpanded(entry.uri, true);

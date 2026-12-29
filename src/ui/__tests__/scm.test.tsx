@@ -74,3 +74,56 @@ test('a commit message survives closing the view', async () => {
   expect(second.root.findByProps({testID: 'scm-message'}).props.value).toBe('wip: parser');
   await ReactTestRenderer.act(async () => second.root.findByProps({testID: 'scm-message'}).props.onChangeText(''));
 });
+
+async function typeMessage(tree: ReactTestRenderer.ReactTestRenderer, text: string) {
+  await ReactTestRenderer.act(async () => tree.root.findByProps({testID: 'scm-message'}).props.onChangeText(text));
+}
+
+async function pressCommit(tree: ReactTestRenderer.ReactTestRenderer) {
+  await ReactTestRenderer.act(async () => tree.root.findByProps({testID: 'scm-commit'}).props.onPress());
+}
+
+function answer(alert: jest.SpyInstance, text: string) {
+  const buttons = alert.mock.calls[0][2] as Array<{text: string; onPress: () => void}>;
+  return ReactTestRenderer.act(async () => buttons.find(b => b.text === text)!.onPress());
+}
+
+test('Commit with nothing staged asks, then stages all changes and commits', async () => {
+  jest.clearAllMocks();
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const tree = await render(base);
+  await typeMessage(tree, 'feat: x');
+  expect(tree.root.findByProps({testID: 'scm-commit'}).props.disabled).toBe(false);
+  await pressCommit(tree);
+  expect(alert.mock.calls[0][0]).toBe('No staged changes');
+  await answer(alert, 'Stage All & Commit');
+  expect(host.stage).toHaveBeenCalledWith([FOO]);
+  expect(host.commit).toHaveBeenCalledWith('feat: x');
+  expect(host.stage.mock.invocationCallOrder[0]).toBeLessThan(host.commit.mock.invocationCallOrder[0]);
+  alert.mockRestore();
+});
+
+test('Commit with nothing staged: Cancel changes nothing and keeps the message', async () => {
+  jest.clearAllMocks();
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const tree = await render(base);
+  await typeMessage(tree, 'feat: x');
+  await pressCommit(tree);
+  await answer(alert, 'Cancel');
+  expect(host.stage).not.toHaveBeenCalled();
+  expect(host.commit).not.toHaveBeenCalled();
+  expect(tree.root.findByProps({testID: 'scm-message'}).props.value).toBe('feat: x');
+  alert.mockRestore();
+});
+
+test('Commit with a staged file asks nothing', async () => {
+  jest.clearAllMocks();
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const tree = await render({...base, changes: [{...FOO, staged: true}]});
+  await typeMessage(tree, 'feat: x');
+  await pressCommit(tree);
+  expect(alert).not.toHaveBeenCalled();
+  expect(host.stage).not.toHaveBeenCalled();
+  expect(host.commit).toHaveBeenCalledWith('feat: x');
+  alert.mockRestore();
+});

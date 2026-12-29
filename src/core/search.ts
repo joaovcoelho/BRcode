@@ -52,7 +52,7 @@ export class SearchService implements ISearchService {
       identity.posixRoot,
       query,
       cap,
-      createExcludeMatcher(excludeSettings()),
+      searchExcluded(),
     );
   }
 }
@@ -70,6 +70,11 @@ function settingLayers(section: string): {[glob: string]: Json} {
   }
   return merged;
 }
+
+/** The paths files.exclude hides: from the Explorer. */
+export const filesExcluded = (): ((relPath: string) => boolean) => createExcludeMatcher(settingLayers('files.exclude'));
+/** What search and Go to File leave out. */
+export const searchExcluded = (): ((relPath: string) => boolean) => createExcludeMatcher(excludeSettings());
 
 /** search.exclude inherits files.exclude, as in VS Code; each layer merges per key, so a flat dotted user key keeps the defaults. */
 function excludeSettings(): {[glob: string]: Json} {

@@ -5,6 +5,7 @@
  */
 
 import type {ChildEntry, CommandResult} from '../../specs/NativeBRCoreFS';
+import {searchExcluded} from '../core/search';
 import type {FileEntry} from './vscode-types';
 
 export const MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -91,6 +92,8 @@ export class AndroidFileService {
     dirUri: string,
     depth = 0,
     acc: Array<FileEntry> = [],
+    excluded = searchExcluded(),
+    dirPath = '',
   ): Promise<Array<FileEntry>> {
     if (depth > MAX_WALK_DEPTH || acc.length >= MAX_WALK_FILES) {
       return acc;
@@ -100,10 +103,14 @@ export class AndroidFileService {
       if (acc.length >= MAX_WALK_FILES) {
         break;
       }
+      const path = dirPath + kid.name;
+      if (excluded(path)) {
+        continue;
+      }
       if (kid.type === 'file') {
         acc.push(kid);
       } else {
-        await this.walkFiles(treeUri, kid.uri, depth + 1, acc);
+        await this.walkFiles(treeUri, kid.uri, depth + 1, acc, excluded, `${path}/`);
       }
     }
     return acc;

@@ -33,7 +33,7 @@ beforeEach(() => {
 test('full flavor picks v0.95-FULL with its assets; tooling and drafts are ignored', async () => {
   feed(200);
   const result = await checkForUpdates({manual: false});
-  expect(result).toMatchObject({kind: 'available', update: {version: '0.95', current: '0.94.0', flavor: 'FULL'}});
+  expect(result).toMatchObject({kind: 'available', update: {version: '0.95', current: '0.94.1', flavor: 'FULL'}});
   expect(useUpdateStore.getState().result).toBe(result);
   const update = (result as {update: {asset: {url: string}}}).update;
   expect(update.asset.url).toMatch(/BRcode-v0\.95-FULL-arm64-v8a\.apk$/);
@@ -44,7 +44,7 @@ test('play flavor picks v0.95-PLAY', () => {
 });
 
 test('same version is up to date; automatic check stays silent', async () => {
-  feed(200, [{tag_name: 'v0.94.0-FULL', draft: false, prerelease: false, body: '', assets: []}]);
+  feed(200, [{tag_name: 'v0.94.1-FULL', draft: false, prerelease: false, body: '', assets: []}]);
   await expect(checkForUpdates({manual: false})).resolves.toEqual({kind: 'current'});
   expect(useUpdateStore.getState().result).toBeNull();
   await checkForUpdates({manual: true});

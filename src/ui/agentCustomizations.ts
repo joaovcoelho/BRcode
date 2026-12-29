@@ -7,7 +7,7 @@
 import {homeSkills} from '../host/agentGuide';
 import {list, read, type FileEntryDTO} from '../host/files';
 import {getWorkspaceIdentity} from '../host/workspace';
-import {listExplorerRoot} from './explorer';
+import {explorerRootUri} from './explorer';
 
 /** `skill`: its name, and VS Code's group for where it is: this folder, or the home folder that every project shares. */
 export type CustomFile = FileEntryDTO & {label: string; skill?: {name: string; group: 'Workspace' | 'User'}};
@@ -57,7 +57,7 @@ export async function readCustomizations(): Promise<Customizations> {
             const dir = siblings.find(e => e.name === path.slice(cut + 1) && e.type === 'directory');
             return dir ? labelled(path, await list(dir.uri).catch(() => [])) : [];
           })
-        : listExplorerRoot(identity).then(root => labelled('', root), () => []);
+        : list(explorerRootUri(identity)).then(root => labelled('', root), () => []);
       cache.set(path, found);
     }
     return found;
