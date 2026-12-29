@@ -43,6 +43,7 @@ Read this before you install software, start services or debug an error that loo
 ## Show a result to the user
 
 - `brcode preview <file.html>` opens an HTML file of the opened folder as a page, in a tab of BRcode. Use it for a dashboard or a report. If the command is not found, ask the user to open the file and tap "Preview".
+- The command is for programs and agents. The user does not need it: the "Preview" button of an HTML file does the same.
 - The scripts of a page are off until the user allows that file. Only the user can do this, with "Allow..." above the page. They are asked once for each file, and can take it back in Settings, "HTML Preview". Do not look for a way around it: tell the user what the page does and what to tap.
 - The answer of `brcode preview`: exit code 0, the page is open and complete. 3, it is open and its scripts are off: the message says what the user must tap. 1, it is not open: the message says why.
 - A page with no script needs no permission. Prefer plain HTML with CSS or an inline SVG chart when that is enough.

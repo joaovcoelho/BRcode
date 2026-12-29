@@ -23,6 +23,31 @@ For a deep dive into the engineering decisions and architecture:
 
 ---
 
+## Previews
+
+Pictures open as pictures. For Markdown and HTML, tap **Preview** to see the page. **Source** shows the text of a page or of an SVG.
+
+| File | What you see |
+|---|---|
+| Markdown | The formatted page |
+| HTML | The page, with its styles and pictures from the opened folder |
+| SVG, PNG, JPEG, GIF, WebP, BMP, ICO, AVIF | The picture, with zoom |
+
+**Scripts of an HTML page are off** until you tap "Allow..." for that file. An allowed page can read the files of the opened folder and send them to the internet, so allow only pages you trust: you are responsible for what they do. The permission stays when the file changes. Take it back above the page, or in Settings under "HTML Preview".
+
+**For agents and scripts:** `brcode preview <file.html>` opens the page in BRcode from a terminal. It cannot give the permission.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | The page is open and complete |
+| 3 | The page is open and its scripts are off; the message says what the user must tap |
+| 1 | The page is not open; the message says why |
+| 2 | No file was named |
+
+What else agents should know about the phone is in the [agents' guide](./docs/guide/GUIDE.md), which BRcode installs for them and shows under Help > Documentation.
+
+---
+
 ## Technical Architecture
 BRcode utilizes a **Headless Core Architecture** to overcome the limitations of mobile environments, decoupling the VS Code logic from Electron.
 
