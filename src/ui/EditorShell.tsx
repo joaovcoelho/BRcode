@@ -293,8 +293,10 @@ export function EditorShell() {
   const [deviceCheckOpen, setDeviceCheckOpen] = useState(false);
   const [launchCardsDone, setLaunchCardsDone] = useState(() => !deviceCheckWillAutoOpen());
   useEffect(() => {
-    void checkForUpdates({manual: false});
-  }, []);
+    if (bootDone) {
+      void checkForUpdates({manual: false});
+    }
+  }, [bootDone]);
   // The comparison over the buffer editor: a transient "<file> (Diff)" tab that Back closes, or (with an id) an extension's.
   const [diff, setDiff] = useState<{ name: string; id?: string; show: (m: MonacoHandle) => void } | null>(null);
   const diffRef = useRef(diff);
