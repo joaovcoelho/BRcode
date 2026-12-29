@@ -4,6 +4,9 @@
  * See LICENSE file in the project root for details.
  */
 
+jest.mock('../../core/search', () => ({searchExcluded: jest.fn(() => () => false)}));
+
+import {searchExcluded} from '../../core/search';
 import {AndroidFileService, FileAccessError, MAX_FILE_BYTES} from '../AndroidFileService';
 import type {NativeFS} from '../AndroidFileService';
 
@@ -185,6 +188,18 @@ describe('AndroidFileService', () => {
     );
     const files = await service.walkFiles('content://tree', 'content://tree');
     expect(files.map(f => f.name)).toEqual(['app.ts', 'a.md']);
+  });
+
+  test('walkFiles leaves out what search excludes, a folder with everything in it', async () => {
+    jest.mocked(searchExcluded).mockReturnValueOnce(path => path === 'src/.git');
+    const listChildren = jest.fn(async (_tree: string, dir: string) => dir === 'content://tree'
+      ? [{name: 'src', uri: 'content://src', isDirectory: true}]
+      : dir === 'content://src'
+        ? [{name: '.git', uri: 'content://git', isDirectory: true}, {name: 'a.ts', uri: 'content://a', isDirectory: false}]
+        : [{name: 'HEAD', uri: 'content://head', isDirectory: false}]);
+    const service = new AndroidFileService(fakeNative({listChildren}));
+    expect((await service.walkFiles('content://tree', 'content://tree')).map(e => e.name)).toEqual(['a.ts']);
+    expect(listChildren).not.toHaveBeenCalledWith('content://tree', 'content://git');
   });
 
   test('walkFiles stops at the file cap', async () => {

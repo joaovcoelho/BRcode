@@ -17,7 +17,8 @@ jest.mock('../../host/files', () => ({
   list: jest.fn(),
 }));
 jest.mock('../../host/mirror', () => ({getMirrorStatus: () => ({}), subscribeMirror: () => () => {}}));
-jest.mock('../../host/workspace', () => ({getWorkspaceIdentity: jest.fn()}));
+jest.mock('../../host/workspace', () => ({getWorkspaceIdentity: jest.fn(), relativeToWorkspace: (_id: unknown, uri: string) => uri.replace('root/', '')}));
+jest.mock('../../core/search', () => ({filesExcluded: () => (path: string) => /(^|\/)\.git$/.test(path)}));
 
 import {FileError, list} from '../../host/files';
 import {getWorkspaceIdentity} from '../../host/workspace';
@@ -62,6 +63,15 @@ test('reloadTree keeps expanded folders expanded and reloads them', async () => 
   await h.run(() => h.api().reloadTree());
   expect(useWorkspaceStore.getState().expanded['root/d']).toBe(true);
   expect(h.api().childrenByUri['root/d']).toEqual([file('root/d/b')]);
+});
+
+test('what files.exclude hides is not in the tree', async () => {
+  disk = {root: [dir('root/.git'), dir('root/d')], 'root/d': [dir('root/d/.git'), file('root/d/a')]};
+  const h = mount();
+  await h.run(() => h.api().refresh());
+  await h.run(() => h.api().onOpenDir(dir('root/d')));
+  expect(h.api().entries).toEqual([dir('root/d')]);
+  expect(h.api().childrenByUri['root/d']).toEqual([file('root/d/a')]);
 });
 
 test('a folder read before opens before its new list arrives, then shows that list', async () => {

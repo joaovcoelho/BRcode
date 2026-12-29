@@ -389,6 +389,7 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     subheader: {color: tokens.fg, fontWeight: '600', fontSize: z(14)},
     itemText: {flex: 1},
     header: {
+      color: tokens.fg,
       fontWeight: '700',
       fontSize: z(16),
       marginTop: z(20),
@@ -421,6 +422,6 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
       borderColor: tokens.fieldBorder,
       backgroundColor: tokens.inputBg,
     },
-    strip: {flexDirection: 'row', gap: z(4), marginRight: z(12)},
+    strip: {flexDirection: 'row', flexWrap: 'wrap', gap: z(4), marginRight: z(12)},
     preview: {color: tokens.fgSoft, fontFamily: 'monospace', fontSize: z(12), minWidth: z(32), textAlign: 'center'},
   });

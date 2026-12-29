@@ -23,9 +23,6 @@ import {useWorkspaceStore} from '../services/workspaceStore';
 
 export type Tab = HotExitTab;
 
-// Same test as host/workingCopy isUntitled, which would pull TurboModules into this store.
-const isUntitled = (uri: string) => uri.startsWith('untitled:');
-
 export type GroupId = 0 | 1;
 export const MIN_SPLIT_FRACTION = 0.1;
 
@@ -390,20 +387,24 @@ export const useEditorTabs = create<EditorTabsState>((set, get) => ({
   reset: () => set(EMPTY),
 }));
 
+/** Untitled names start over in every process: one that a restored tab holds is skipped. */
+export function newUntitled(next: () => Tab): Tab {
+  const open = useEditorTabs.getState().tabs;
+  let buf = next();
+  while (open.some(t => t.uri === buf.uri)) {
+    buf = next();
+  }
+  return buf;
+}
+
 function persist(): void {
   const {sessionId, tabs, dirty} = useEditorTabs.getState();
   if (!sessionId) {
     return;
   }
-  // ponytail: untitled buffers are not persisted (their names are reissued per process); persist when untitled numbering survives restarts.
-  const active = useWorkspaceStore.getState().selectedUri;
   scheduleHotExit(
     sessionId,
-    {
-      tabs: tabs.filter(t => !isUntitled(t.uri)),
-      activeUri: active && !isUntitled(active) ? active : null,
-      dirty: Object.fromEntries(Object.entries(dirty).filter(([uri]) => !isUntitled(uri))),
-    },
+    {tabs, activeUri: useWorkspaceStore.getState().selectedUri, dirty},
     // Android pauses JS timers in the background: write now.
     AppState.currentState !== 'active',
   );

@@ -26,6 +26,7 @@ import {
   EXTRA_KEYS_HEIGHT,
   ICON_FONT_SIZE,
   PANEL_MAX_FRACTION,
+  ACTIVITY_BAR_SIZE,
   WORKBENCH_CHROME_HEIGHT,
   PANEL_MIN_HEIGHT,
   PART_IDS,
@@ -211,6 +212,13 @@ describe('layout', () => {
     expect(640 - 280 - WORKBENCH_CHROME_HEIGHT - EXTRA_KEYS_HEIGHT).toBeLessThan(EDITOR_MIN_HEIGHT);
     // No room at all: the panel collapses rather than eat the editor.
     expect(clampPanelHeight(400, 500, 300)).toBe(0);
+    // A tablet on its side: too low for both, so the one in use stays.
+    expect(clampPanelHeight(400, 750, 340)).toBeLessThan(PANEL_MIN_HEIGHT);
+    expect(clampPanelHeight(400, 750, 340, true)).toBeGreaterThanOrEqual(PANEL_MIN_HEIGHT);
+    // The activity bar at the side takes no height.
+    expect(clampPanelHeight(400, 750, 430, true, WORKBENCH_CHROME_HEIGHT - ACTIVITY_BAR_SIZE)).toBe(clampPanelHeight(400, 750, 430, true) + ACTIVITY_BAR_SIZE);
+    // Room for both: typing in the panel does not take the editor's.
+    expect(clampPanelHeight(400, 866, 300, true)).toBe(clampPanelHeight(400, 866, 300));
     // Room to spare: the default height is kept.
     expect(clampPanelHeight(DEFAULT_PANEL_HEIGHT, 866, 300)).toBe(DEFAULT_PANEL_HEIGHT);
     // Keyboard hidden: the plain clamp applies.

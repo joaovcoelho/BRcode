@@ -4,7 +4,8 @@
  * See LICENSE file in the project root for details.
  */
 
-// Resolves VS Code's built-in themes with VS Code's own theme code and writes src/host/generated/themes.json.
+// Resolves VS Code's built-in themes with VS Code's own theme code and writes src/host/generated/themes.json,
+// and writes the colour registry's defaults to colorDefaults.json: the sidecar resolves extension themes with them.
 // usage: node scripts/build-themes.js [--check]   (--check only compares)
 
 const fs = require('fs');
@@ -15,6 +16,7 @@ const {loadEsbuild} = require('./eh-deps');
 const ROOT = path.resolve(__dirname, '..');
 const VENDOR = fs.realpathSync(path.join(ROOT, 'vendor', 'vscode'));
 const OUT = path.join(ROOT, 'src', 'host', 'generated', 'themes.json');
+const DEFAULTS_OUT = path.join(path.dirname(OUT), 'colorDefaults.json');
 const USED = path.join(ROOT, 'src', 'host', 'themeColors.json');
 const DEFAULTS = 'extensions/theme-defaults';
 
@@ -106,7 +108,7 @@ function usedColors({tokens, ...lists}) {
   return [...new Set([...Object.values(tokens), ...Object.values(lists).flat(1)].flatMap(use => (use.color ? [...use.color, use.over] : use)))];
 }
 
-async function buildThemes(read = readVendor) {
+async function buildAll(read = readVendor) {
   const vs = await loadThemeCode(read);
   const registry = vs.getColorRegistry();
   vs.registerColors();
@@ -138,21 +140,36 @@ async function buildThemes(read = readVendor) {
   const {COLOR_THEME_DARK: dark, COLOR_THEME_LIGHT: light} = vs.ThemeSettingDefaults;
   const service = read('src/vs/workbench/services/themes/common/workbenchThemeService.ts');
   const renamed = Object.fromEntries([...service.matchAll(/case '([^']+)':/g)].map(m => [m[1], vs.migrateThemeSettingsId(m[1])]).filter(([from, to]) => to !== from && themes[to]));
-  return {defaults: {dark, light}, renamed, themes};
+  // A Color is kept as its {r, g, b, a}; a reference or a transform is plain data already.
+  const colorDefaults = Object.fromEntries(
+    registry
+      .getColors()
+      .map(({id, defaults}) => [id, defaults])
+      .sort(([a], [b]) => (a < b ? -1 : 1)),
+  );
+  return {built: {defaults: {dark, light}, renamed, themes}, colorDefaults: JSON.stringify(colorDefaults, (_, value) => (value instanceof vs.Color ? value.rgba : value)) + '\n'};
 }
+
+const buildThemes = async read => (await buildAll(read)).built;
 
 const serialize = built => `${JSON.stringify(built, null, 1)}\n`;
 
 async function main() {
+  const {built, colorDefaults} = await buildAll();
+  const files = [[OUT, serialize(built)], [DEFAULTS_OUT, colorDefaults]];
   if (process.argv.includes('--check')) {
-    if (serialize(await buildThemes()) !== fs.readFileSync(OUT, 'utf8')) {
-      throw new Error('build-themes: src/host/generated/themes.json is not what VS Code gives. Run node scripts/build-themes.js.');
+    for (const [file, text] of files) {
+      if (text !== fs.readFileSync(file, 'utf8')) {
+        throw new Error(`build-themes: ${path.relative(ROOT, file)} is not what VS Code gives. Run node scripts/build-themes.js.`);
+      }
     }
     return;
   }
   fs.mkdirSync(path.dirname(OUT), {recursive: true});
-  fs.writeFileSync(OUT, serialize(await buildThemes()));
-  console.log(`wrote ${path.relative(ROOT, OUT)}`);
+  for (const [file, text] of files) {
+    fs.writeFileSync(file, text);
+    console.log(`wrote ${path.relative(ROOT, file)}`);
+  }
 }
 
 if (require.main === module) {
@@ -162,4 +179,4 @@ if (require.main === module) {
   }).finally(() => process.exit());
 }
 
-module.exports = {OUT, buildThemes, readVendor, serialize, main};
+module.exports = {OUT, DEFAULTS_OUT, buildAll, buildThemes, readVendor, serialize, main};

@@ -54,7 +54,7 @@ test('Problems tap intent is goto(line) of the same MarkerDTO as diagnostics', (
   expect({type: 'goto', line: FIXTURE.line}).toEqual({type: 'goto', line: 3});
 });
 
-test('each native session gets its own terminal view', async () => {
+test('one native terminal view follows the tabs, so a switch keeps the focus and the keyboard', async () => {
   const metrics = {frame: {x: 0, y: 0, width: 400, height: 800}, insets: {top: 0, left: 0, right: 0, bottom: 0}};
   const panel = (termNativeId: string) =>
     createElement(SafeAreaProvider, {initialMetrics: metrics}, createElement(PanelHost, {
@@ -72,6 +72,7 @@ test('each native session gets its own terminal view', async () => {
     tree = ReactTestRenderer.create(panel('a'));
   });
   await ReactTestRenderer.act(async () => tree.update(panel('b')));
-  expect(mockMounted).toEqual(['a', 'b']);
+  expect(mockMounted).toEqual(['a']);
+  expect(tree.root.findAll(node => node.props.nativeSessionId === 'b')).not.toHaveLength(0);
   await ReactTestRenderer.act(async () => tree.unmount());
 });

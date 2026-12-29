@@ -87,7 +87,8 @@ export function isStale(d: HotExitDirty, now: FileBase | null): boolean {
 }
 
 export async function staleUris(dirty: Record<string, HotExitDirty>): Promise<string[]> {
-  const uris = Object.keys(dirty);
+  // An untitled buffer has no file that could have changed.
+  const uris = Object.keys(dirty).filter(uri => !uri.startsWith('untitled:'));
   const stats = await Promise.all(uris.map(baseStat));
   return uris.filter((uri, i) => isStale(dirty[uri], stats[i]));
 }

@@ -238,6 +238,8 @@ class BRTerminalViewManager :
       if (!view.isFocusable) {
         return
       }
+      // Termux ignores a tap on a shell that has not drawn yet, so the view may not have the focus.
+      view.requestFocus()
       UIManagerHelper.getEventDispatcherForReactTag(view.context as ThemedReactContext, view.id)
         ?.dispatchEvent(OpenKeyboardEvent(UIManagerHelper.getSurfaceId(view), view.id))
     }

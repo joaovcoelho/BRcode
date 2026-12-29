@@ -68,6 +68,8 @@ import { ScriptQuestion } from './HtmlPreview';
 import { isPicture, type PictureInfo } from './ImagePreview';
 import { GUIDE_NAME, languageOf } from './languageOf';
 import {
+  ACTIVITY_BAR_SIZE,
+  WORKBENCH_CHROME_HEIGHT,
   DEFAULT_PANEL_FRACTION,
   DEFAULT_PANEL_HEIGHT,
   type ActivityId,
@@ -90,12 +92,12 @@ import { useExtensionFocus } from '../services/extensionFocus';
 import { ExtensionProgress, ExtensionRequests, QuickInput } from './overlays/QuickInput';
 import type { MonacoHandle } from './MonacoEditor';
 import { nameOf } from './ScmView';
-import { hide as hideKeyboard, useBarVisible } from './keyboard/controller';
+import { hide as hideKeyboard, useBarVisible, useKeyboardState } from './keyboard/controller';
 import { ExtraKeysBar } from './keyboard/ExtraKeysBar';
 import { CustomizeKeys } from './keyboard/CustomizeKeys';
 import { MoreSheet } from './keyboard/MoreSheet';
 import { HintLayer } from './overlays/HintLayer';
-import { groupUris, isSplit, useEditorTabs, useHotExit, type GroupId, type Tab } from './useEditorTabs';
+import { groupUris, isSplit, useEditorTabs, newUntitled, useHotExit, type GroupId, type Tab } from './useEditorTabs';
 import { EditorArea } from './shell/EditorArea';
 import {
   CodeActionsDialog,
@@ -192,12 +194,15 @@ export function EditorShell() {
   const usableHeight = height - insets.top - insets.bottom;
   // With the keyboard up clampPanelHeight already reserves the bar.
   const barRoom = useBarVisible() && !keyboard ? EXTRA_KEYS_HEIGHT : 0;
+  const typingIn = useKeyboardState().surface;
   // ponytail: dragged height lives in state only; persist it in user settings if people ask.
   const [panelPx, setPanelPx] = useState<number | null>(null);
   const panelHeight = clampPanelHeight(
     panelPx ?? Math.round(usableHeight * DEFAULT_PANEL_FRACTION),
     usableHeight - barRoom,
     keyboard,
+    typingIn === 'terminal',
+    orientation === 'landscape' ? WORKBENCH_CHROME_HEIGHT - ACTIVITY_BAR_SIZE : WORKBENCH_CHROME_HEIGHT,
   );
   const menuTray = useTrayAnchor();
   const menuOpen = !!menuTray.anchor;
@@ -528,6 +533,14 @@ export function EditorShell() {
 
   restoreRef.current = restoreSession;
 
+  /** The text of a tab without unsaved edits. An untitled one has no file: it is empty. */
+  const savedText = async (uri: string): Promise<{ text: string }> => {
+    if (isUntitled(uri)) {
+      return { text: '' };
+    }
+    return isUserSettingsUri(uri) ? { text: readUserSettings() } : read(uri);
+  };
+
   /** An SVG opens as a picture; from then on its tab keeps the view the user chose. */
   const svgsSeen = useRef(new Set<string>());
   const loadFile = async (opened: { uri: string; name: string }, line?: number, groupArg?: GroupId) => {
@@ -570,9 +583,8 @@ export function EditorShell() {
     }
     try {
       const buffered = editorTabs().dirty[entry.uri];
-      const isSettings = isUserSettingsUri(entry.uri);
-      const loaded = buffered ?? (isSettings ? { text: readUserSettings() } : await read(entry.uri));
-      if (!buffered && !isSettings) {
+      const loaded = buffered ?? (await savedText(entry.uri));
+      if (!buffered && !isUntitled(entry.uri) && !isUserSettingsUri(entry.uri)) {
         void baseStat(entry.uri).then((base) => editorTabs().setBase(entry.uri, base));
         void syncOpened(entry.uri).catch(() => {}); // a failed sync shows in SyncStatus
       }
@@ -882,11 +894,11 @@ export function EditorShell() {
     }
     try {
       const buffered = editorTabs().dirty[tab.uri];
-      const loaded = buffered ?? (isUserSettingsUri(tab.uri) ? { text: readUserSettings() } : await read(tab.uri));
+      const loaded = buffered ?? (await savedText(tab.uri));
       withEditor((m) =>
         m.load(loaded.text, contributedLanguage(tab.name) ?? languageOf(tab.name), { uri: tab.uri, dirty: !!buffered }, group, false),
       );
-      if (!buffered) {
+      if (!buffered && !isUntitled(tab.uri)) {
         void syncOpened(tab.uri).catch(() => {});
       }
       editorTabs().open(tab, group);
@@ -1089,7 +1101,7 @@ export function EditorShell() {
   };
 
   const onNewUntitled = () => {
-    const buf = openUntitled();
+    const buf = newUntitled(openUntitled);
     setDiff(null); // the page drops its diff on the next load
     withEditor((m) => m.load('', languageOf(buf.name), { uri: buf.uri, dirty: false }));
     setSelectedUri(buf.uri);

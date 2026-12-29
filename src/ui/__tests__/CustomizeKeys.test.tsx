@@ -6,6 +6,7 @@
 
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
+import {StyleSheet} from 'react-native';
 
 let mockLayout: unknown;
 const mockUpdate = jest.fn(async (..._args: unknown[]) => {});
@@ -155,6 +156,15 @@ test('a failed write stays open and shows the reason', async () => {
   await press('Save');
   expect(onClose).not.toHaveBeenCalled();
   expect(text()).toContain('disk full');
+});
+
+test('the screen title has the same text colour as the search field', async () => {
+  open();
+  await press('Add key to Top row');
+  const title = tree.root.findAll(n => n.props.children === 'Customize Extra Keys')[0];
+  const color = StyleSheet.flatten(title.props.style).color;
+  expect(color).toBeDefined();
+  expect(color).toBe(StyleSheet.flatten(find('Search keys')[0].props.style).color);
 });
 
 test('Edit in settings.json closes the screen and opens the file', async () => {

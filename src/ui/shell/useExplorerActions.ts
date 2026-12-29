@@ -10,7 +10,7 @@ import {list, mkdir, type FileEntryDTO} from '../../host/files';
 import {getWorkspaceIdentity, relativeToWorkspace} from '../../host/workspace';
 import type {createFileService} from '../../services/HeadlessHost';
 import {useWorkspaceStore} from '../../services/workspaceStore';
-import {createNamed, explorerRootUri} from '../explorer';
+import {createNamed, explorerRootUri, listShown} from '../explorer';
 import {languageOf} from '../languageOf';
 import type {GroupId, useEditorTabs} from '../useEditorTabs';
 import type {DeleteRequest, NameKind} from './Dialogs';
@@ -261,7 +261,7 @@ export function useExplorerActions({
         await refresh(workspaceUri);
         return;
       }
-      const kids = await list(dir);
+      const kids = await listShown(dir);
       setChildrenByUri((prev) => ({...prev, [dir]: kids}));
       setExpanded(dir, true);
     };

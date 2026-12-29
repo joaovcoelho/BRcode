@@ -138,9 +138,10 @@ self.MonacoEnvironment = {
 require.config({ paths: { vs: 'file:///android_asset/monaco/vs' } });
 require(['vs/editor/editor.main'], function () {
   var theme = window.brcodeTheme;
-  // VS Code's colours over Monaco's own syntax colours. One name for every theme: Monaco redraws when it is defined again.
+  // VS Code's colours, and Monaco's own syntax colours for a built-in theme. One name for every theme: Monaco redraws when it is defined again.
   function defineTheme() {
-    monaco.editor.defineTheme('brcode', { base: theme.base, inherit: true, rules: [], colors: theme.colors });
+    // A theme with its own syntax colours takes nothing from Monaco's: what it does not colour is the editor foreground.
+    monaco.editor.defineTheme('brcode', { base: theme.base, inherit: !theme.rules, rules: theme.rules || [], colors: theme.colors });
   }
   defineTheme();
   var editorTheme = 'brcode';
@@ -1072,6 +1073,15 @@ require(['vs/editor/editor.main'], function () {
     document.getElementById('ed1').style.display = display;
     groups.forEach(function (g) { if (g && g.shown) { g.editor.layout(); } });
   }
+  function revealCaret(g) {
+    g.editor.layout();
+    var caret = g.editor.getPosition();
+    if (caret) { g.editor.revealPositionInCenterIfOutsideViewport(caret); }
+  }
+  // The app asks for the caret when it resizes the web view; the page itself gets its new size later.
+  window.addEventListener('resize', function () {
+    groups.forEach(function (g) { if (g && g.shown && document.activeElement === g.input) { revealCaret(g); } });
+  });
   function onHost(raw) {
     var msg;
     try {
@@ -1150,9 +1160,7 @@ require(['vs/editor/editor.main'], function () {
       delete pendingFeatures[msg.requestId];
       if (featureAnswer) { featureAnswer(msg.result); }
     } else if (msg.type === 'revealCaret') {
-      editor.layout();
-      var caret = editor.getPosition();
-      if (caret) { editor.revealPositionInCenterIfOutsideViewport(caret); }
+      revealCaret(g);
       if (selecting === g) { postMenu(g); }
     } else if (msg.type === 'getSelectionText') {
       var selection = editor.getSelection();

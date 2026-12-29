@@ -6,8 +6,11 @@
 
 import {toWorkspaceUri} from '../../core/files';
 import {setPublishedIdentity, type WorkspaceIdentity} from '../../core/workspace';
-import {isStale} from '../../host/hotExit';
-import {groupUris, isSplit, MIN_SPLIT_FRACTION, useEditorTabs} from '../useEditorTabs';
+import {createElement} from 'react';
+import {act, create} from 'react-test-renderer';
+import {flushHotExit, isStale, loadHotExit, registerHotExit, staleUris} from '../../host/hotExit';
+import {useWorkspaceStore} from '../../services/workspaceStore';
+import {groupUris, isSplit, MIN_SPLIT_FRACTION, newUntitled, useEditorTabs, useHotExit} from '../useEditorTabs';
 
 const A = 'content://tree/demo/document/a.ts';
 const B = 'content://tree/demo/document/b.ts';
@@ -460,5 +463,64 @@ describe('useEditorTabs', () => {
       expect(tabs().dirty).toEqual({[WS]: dirty('same')});
       expect(tabs().stale).toEqual({});
     });
+  });
+});
+
+describe('hot exit of untitled files', () => {
+  const U = {uri: 'untitled:Untitled-1', name: 'Untitled-1'};
+  const EMPTY_U = {uri: 'untitled:Untitled-2', name: 'Untitled-2'};
+
+  beforeEach(() => tabs().reset());
+  afterEach(() => registerHotExit());
+
+  test('text, tabs and the active tab survive the app dying, not stale, until closed or saved', async () => {
+    const files = new Map<string, string>();
+    registerHotExit({
+      dir: '/hot-exit',
+      read: async path => files.get(path) ?? null,
+      write: async (path, text) => {
+        files.set(path, text);
+      },
+      stat: async () => null,
+    });
+    const Probe = () => {
+      useHotExit();
+      return null;
+    };
+    let root!: ReturnType<typeof create>;
+    act(() => {
+      root = create(createElement(Probe));
+    });
+    act(() => {
+      tabs().restore('ws1', null, []);
+      tabs().open(U);
+      tabs().open(EMPTY_U);
+      useWorkspaceStore.getState().setSelectedUri(U.uri);
+      tabs().setText(U.uri, 'typed');
+    });
+    await flushHotExit();
+    const saved = await loadHotExit('ws1');
+    expect(saved?.tabs).toEqual([U, EMPTY_U]);
+    expect(saved?.activeUri).toBe(U.uri);
+    expect(saved?.dirty[U.uri].text).toBe('typed');
+    expect(await staleUris(saved!.dirty)).toEqual([]);
+
+    // Closed with "don't save", or saved under a name: neither comes back.
+    act(() => {
+      tabs().close(U.uri);
+      tabs().rename(EMPTY_U.uri, {uri: A, name: 'a.ts'});
+    });
+    await flushHotExit();
+    const after = await loadHotExit('ws1');
+    expect(after?.tabs).toEqual([{uri: A, name: 'a.ts'}]);
+    expect(after?.dirty).toEqual({});
+    act(() => root.unmount());
+  });
+
+  test('a new untitled file skips the names of the restored tabs', () => {
+    tabs().restore('ws1', {tabs: [U, EMPTY_U], activeUri: null, dirty: {}}, []);
+    let seq = 0;
+    const next = () => ({uri: `untitled:Untitled-${++seq}`, name: `Untitled-${seq}`});
+    expect(newUntitled(next).name).toBe('Untitled-3');
   });
 });

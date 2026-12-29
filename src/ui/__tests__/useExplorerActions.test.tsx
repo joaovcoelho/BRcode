@@ -13,6 +13,7 @@ jest.mock('../../host/files', () => ({
   mkdir: jest.fn(),
   create: jest.fn(),
 }));
+jest.mock('../../core/search', () => ({filesExcluded: () => () => false}));
 jest.mock('../../host/mirror', () => ({getMirrorStatus: () => ({}), subscribeMirror: () => () => {}}));
 jest.mock('../../host/workspace', () => ({
   getWorkspaceIdentity: jest.fn(),

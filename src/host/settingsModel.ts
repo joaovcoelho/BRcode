@@ -6,7 +6,7 @@
 
 import {getConfiguration, storageGet, storageSet, updateConfiguration, type Json} from './configuration';
 import {invokeMainThread} from './extHost';
-import {COLOR_THEME_IDS, DEFAULT_COLOR_THEME} from './themes';
+import {COLOR_THEME_IDS, DEFAULT_COLOR_THEME, extensionThemeList, themeOf} from './themes';
 
 /** One setting as the sidecar describes it (src/sidecar/settingsModel.ts): VS Code's schema subset. */
 export type SettingDef = {
@@ -40,10 +40,18 @@ const CACHE_KEY = 'settings.model';
 // shortcut: without the two old Visual Studio themes and high contrast, until high contrast has its outlines.
 export const OFFERED_THEMES = COLOR_THEME_IDS.filter(id => !/Visual Studio|High Contrast/.test(id));
 
+/** The ids of the Color Theme list: the built-in ones, then those of the installed extensions. */
+export const offeredThemes = () => [...OFFERED_THEMES, ...extensionThemeList().map(theme => theme.id)];
+
+function themeSetting(): Partial<SettingDef> {
+  const added = extensionThemeList();
+  const labels = added.length ? {enumItemLabels: [...OFFERED_THEMES.map(id => themeOf(id).label), ...added.map(theme => theme.label)]} : {};
+  return {default: DEFAULT_COLOR_THEME, enum: offeredThemes(), ...labels};
+}
+
 // The ranges the app keeps (src/ui/shell/useChrome.ts) and the labels of the old page.
 const APP_SCHEMA: {[key: string]: Partial<SettingDef>} = {
   'editor.fontSize': {minimum: 6, maximum: 40},
-  'workbench.colorTheme': {default: DEFAULT_COLOR_THEME, enum: OFFERED_THEMES},
   'window.zoomLevel': {minimum: -3, maximum: 5},
   'brcode.keyboard.openOn': {title: 'Open keyboard with'},
   'brcode.extraKeys.background': {title: 'Extra keys: Background colour (#rrggbb)'},
@@ -83,7 +91,12 @@ function fallbackModel(): SettingsModel {
 function decorate(model: SettingsModel): SettingsModel {
   return {
     toc: model.toc,
-    settings: model.settings.map(def => ({...def, title: def.title.replace(/^Brcode\b/, 'BRcode'), ...APP_SCHEMA[def.key]})),
+    settings: model.settings.map(def => ({
+      ...def,
+      title: def.title.replace(/^Brcode\b/, 'BRcode'),
+      ...APP_SCHEMA[def.key],
+      ...(def.key === 'workbench.colorTheme' && themeSetting()),
+    })),
   };
 }
 

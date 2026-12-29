@@ -48,6 +48,21 @@ export function confirmDiscard(names: string[]): Promise<boolean> {
   );
 }
 
+/** Resolves true only on Stage All & Commit; Cancel or dismiss resolve false. */
+export function confirmStageAll(): Promise<boolean> {
+  return new Promise(resolve =>
+    Alert.alert(
+      'No staged changes',
+      'There are no staged changes to commit. Stage all your changes and commit them?',
+      [
+        {text: 'Cancel', style: 'cancel', onPress: () => resolve(false)},
+        {text: 'Stage All & Commit', onPress: () => resolve(true)},
+      ],
+      {cancelable: true, onDismiss: () => resolve(false)},
+    ),
+  );
+}
+
 // Unsent commit messages by repository folder, for the life of the app.
 const drafts = new Map<string, string>();
 
@@ -107,10 +122,17 @@ export function ScmView({
   };
 
   const onCommit = async () => {
+    const hasStaged = scm.changes.some(c => c.staged);
+    if (!hasStaged && !(await confirmStageAll())) {
+      return;
+    }
     const ok = await run(async () => {
       if (needsIdentity) {
         await setIdentity(name, email);
         setNeedsIdentity(false);
+      }
+      if (!hasStaged) {
+        await stage(scm.changes.filter(c => !c.staged));
       }
       await commit(message);
     });
@@ -154,6 +176,7 @@ export function ScmView({
 
   const staged = scm.changes.filter(c => c.staged);
   const unstaged = scm.changes.filter(c => !c.staged);
+  const commitOff = busy || !message.trim() || scm.changes.length === 0;
   const row = (change: ScmChangeDTO, actions: Array<[IconName, string, () => Promise<unknown>]>) => (
     <View key={`${change.staged}:${change.uri}`} style={styles.row}>
       <Pressable
@@ -234,8 +257,8 @@ export function ScmView({
       <Pressable
         testID="scm-commit"
         onPress={() => void onCommit()}
-        disabled={busy || !message.trim() || staged.length === 0}
-        style={[styles.primary, (busy || !message.trim() || staged.length === 0) && styles.disabled]}
+        disabled={commitOff}
+        style={[styles.primary, commitOff && styles.disabled]}
         accessibilityRole="button"
         accessibilityLabel="Commit"
       >

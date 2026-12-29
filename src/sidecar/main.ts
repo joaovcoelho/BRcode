@@ -84,6 +84,7 @@ import {applyTerminalEnv, clearTerminalEnv, terminalEnvHandlers} from './termina
 import {isTreeViewRequest, treeViewHandlers, treeViewRequest} from './treeViews.js';
 import {statusBarHandlers} from './statusBar.js';
 import {createTerminals} from './terminals.js';
+import {extensionThemes} from './themes.js';
 import {isWebviewRequest, webviewHandlers, webviewRequest} from './webviews.js';
 
 export type StartDTO = {
@@ -283,6 +284,7 @@ function start(dto: StartDTO): void {
           extensions: runnable.length,
           restricted: restricted.length,
         });
+        sendThemes();
       }
     });
     server.close(); // one host per sidecar
@@ -372,6 +374,7 @@ async function applyDelta(msg: {disabledExtensionIds?: unknown}): Promise<void> 
   const toAdd = runnable.filter(e => !before.has(idOf(e)));
   const toRemove = running.filter(e => !after.has(idOf(e)));
   running = runnable;
+  sendThemes();
   if (!toAdd.length && !toRemove.length) {
     return;
   }
@@ -403,6 +406,17 @@ async function applyDelta(msg: {disabledExtensionIds?: unknown}): Promise<void> 
       await service.$activate(ext.identifier as never, {startup: false, extensionId: ext.identifier as never, activationEvent});
     }
   }
+}
+
+let themesSent: Promise<unknown> = Promise.resolve();
+
+/** The app draws the themes, so it gets them resolved: after each start and each change of the extensions, in order. */
+function sendThemes(): void {
+  // A theme is data: a folder that is not trusted keeps the themes of the extensions it does not run.
+  const {runnable} = scanExtensions({...current!, trusted: true});
+  themesSent = themesSent
+    .then(async () => hostRequest('extensionThemes', await extensionThemes(runnable, log), 60_000))
+    .catch(err => log(`themes: ${err instanceof Error ? err.message : String(err)}`));
 }
 
 /** A provider's WorkspaceEdit DTO (a rename or code action) goes through the same service as workspace.applyEdit. */
