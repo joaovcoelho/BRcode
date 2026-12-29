@@ -10,7 +10,7 @@ import ReactTestRenderer from 'react-test-renderer';
 const injected: string[] = [];
 let webProps: {
   onMessage: (e: {nativeEvent: {data: string}}) => void;
-  onLayout?: () => void;
+  onLayout?: (e?: {currentTarget?: {measureInWindow?: (cb: (x: number, y: number) => void) => void}}) => void;
 } | null = null;
 
 jest.mock('react-native-webview', () => {
@@ -24,10 +24,18 @@ jest.mock('react-native-webview', () => {
   };
 });
 
+const mockKeyboard: Record<string, () => void> = {};
 jest.mock('react-native/Libraries/Components/Keyboard/Keyboard', () => ({
   __esModule: true,
-  default: {addListener: () => ({remove: () => {}})},
+  default: {
+    addListener: (event: string, listener: () => void) => {
+      mockKeyboard[event] = listener;
+      return {remove: () => {}};
+    },
+  },
 }));
+const mockNative = {showKeyboard: jest.fn(), clipboard: jest.fn(), haptic: jest.fn()};
+jest.mock('../../../specs/NativeBRCoreApp', () => ({__esModule: true, default: mockNative}));
 
 let mockTheme: string | undefined;
 jest.mock('../../host/configuration', () => ({
@@ -40,13 +48,16 @@ jest.mock('../../host/configuration', () => ({
   },
 }));
 
+import * as controller from '../keyboard/controller';
+import {getKeyboardState, show} from '../keyboard/controller';
 import {MonacoEditor, type MonacoHandle} from '../MonacoEditor';
+import {editorTheme} from '../../host/themes';
 import {refreshChrome} from '../shell/useChrome';
 
 test('a load sent to a freshly mounted editor (after the welcome state) arrives once the page is ready', async () => {
   const ref = React.createRef<MonacoHandle>();
   await ReactTestRenderer.act(() => {
-    ReactTestRenderer.create(<MonacoEditor ref={ref} saveArmed={false} />);
+    ReactTestRenderer.create(<MonacoEditor ref={ref} />);
   });
   ref.current?.load('const a = 1;\n', 'typescript', {uri: 'content://a.ts', dirty: false});
   expect(injected).toHaveLength(0);
@@ -54,44 +65,41 @@ test('a load sent to a freshly mounted editor (after the welcome state) arrives 
     webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'ready'})}});
   });
   expect(injected).toHaveLength(2);
-  expect(injected[0]).toContain(JSON.stringify(JSON.stringify({type: 'theme', theme: 'vs-dark'})));
+  expect(injected[0]).toContain(JSON.stringify(JSON.stringify({type: 'theme', theme: editorTheme('Dark 2026')})));
   expect(injected[1]).toContain('const a = 1;');
   expect(injected[1]).toContain('content://a.ts');
 });
 
 test('the page gets the resolved theme on mount and whenever it changes', async () => {
   const themeMessages = () => injected.filter(s => s.includes('theme'));
-  mockTheme = 'Default Light Modern';
+  mockTheme = 'Light 2026';
   ReactTestRenderer.act(() => refreshChrome());
   injected.length = 0;
   await ReactTestRenderer.act(() => {
-    ReactTestRenderer.create(<MonacoEditor saveArmed={false} />);
+    ReactTestRenderer.create(<MonacoEditor />);
   });
   await ReactTestRenderer.act(() => {
     webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'ready'})}});
   });
-  expect(themeMessages().at(-1)).toContain(JSON.stringify(JSON.stringify({type: 'theme', theme: 'vs'})));
-  mockTheme = 'Default Dark Modern';
+  expect(themeMessages().at(-1)).toContain(JSON.stringify(JSON.stringify({type: 'theme', theme: editorTheme('Light 2026')})));
+  mockTheme = 'Dark 2026';
   await ReactTestRenderer.act(() => refreshChrome());
-  expect(themeMessages().at(-1)).toContain(JSON.stringify(JSON.stringify({type: 'theme', theme: 'vs-dark'})));
+  expect(themeMessages().at(-1)).toContain(JSON.stringify(JSON.stringify({type: 'theme', theme: editorTheme('Dark 2026')})));
   mockTheme = undefined;
   ReactTestRenderer.act(() => refreshChrome());
 });
 
-test('the light theme reaches the page before it loads', async () => {
-  const before = () => (webProps as unknown as {injectedJavaScriptBeforeContentLoaded: string}).injectedJavaScriptBeforeContentLoaded;
-  mockTheme = 'Default Light Modern';
+test("the page's address carries the theme it starts with, and a new theme does not load the page again", async () => {
+  const address = () => (webProps as unknown as {source: {uri: string}}).source.uri;
+  mockTheme = 'Light 2026';
   ReactTestRenderer.act(() => refreshChrome());
   await ReactTestRenderer.act(() => {
-    ReactTestRenderer.create(<MonacoEditor saveArmed={false} />);
+    ReactTestRenderer.create(<MonacoEditor />);
   });
-  expect(before()).toBe('window.brcodeTheme="vs";true;');
-  mockTheme = 'Default Dark Modern';
-  ReactTestRenderer.act(() => refreshChrome());
-  await ReactTestRenderer.act(() => {
-    ReactTestRenderer.create(<MonacoEditor saveArmed={false} />);
-  });
-  expect(before()).toBe('window.brcodeTheme="vs-dark";true;');
+  expect(address()).toBe('file:///android_asset/monaco/index.html#vs,ffffff');
+  mockTheme = 'Dark 2026';
+  await ReactTestRenderer.act(() => refreshChrome());
+  expect(address()).toBe('file:///android_asset/monaco/index.html#vs,ffffff');
   mockTheme = undefined;
   ReactTestRenderer.act(() => refreshChrome());
 });
@@ -99,7 +107,7 @@ test('the light theme reaches the page before it loads', async () => {
 test('each WebView resize (keyboard inset, panel clamp) asks the page to reveal the caret (KTD14)', async () => {
   injected.length = 0;
   await ReactTestRenderer.act(() => {
-    ReactTestRenderer.create(<MonacoEditor saveArmed={false} />);
+    ReactTestRenderer.create(<MonacoEditor />);
   });
   await ReactTestRenderer.act(() => {
     webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'ready'})}});
@@ -112,7 +120,7 @@ test('key() sends the additive C-EDITOR key message (U7)', async () => {
   injected.length = 0;
   const ref = React.createRef<MonacoHandle>();
   await ReactTestRenderer.act(() => {
-    ReactTestRenderer.create(<MonacoEditor ref={ref} saveArmed={false} />);
+    ReactTestRenderer.create(<MonacoEditor ref={ref} />);
   });
   await ReactTestRenderer.act(() => {
     webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'ready'})}});
@@ -124,7 +132,7 @@ test('key() sends the additive C-EDITOR key message (U7)', async () => {
 test('a page feature request is answered with the host result, and provider changes reach the page', async () => {
   injected.length = 0;
   await ReactTestRenderer.act(() => {
-    ReactTestRenderer.create(<MonacoEditor saveArmed={false} />);
+    ReactTestRenderer.create(<MonacoEditor />);
   });
   await ReactTestRenderer.act(() => {
     webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'ready'})}});
@@ -147,7 +155,7 @@ test('decoration changes reach the page, and a page that becomes ready gets the 
   const {setDecorations} = require('../../host/languageFeatures') as typeof import('../../host/languageFeatures');
   const items = [{key: 'k', options: {}, ranges: [{range: {startLine: 1, startColumn: 1, endLine: 1, endColumn: 2}}]}];
   await ReactTestRenderer.act(() => {
-    ReactTestRenderer.create(<MonacoEditor saveArmed={false} />);
+    ReactTestRenderer.create(<MonacoEditor />);
   });
   await ReactTestRenderer.act(() => {
     webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'ready'})}});
@@ -158,7 +166,7 @@ test('decoration changes reach the page, and a page that becomes ready gets the 
   expect(injected.at(-1)).toContain(JSON.stringify(JSON.stringify({type: 'decorations', items})));
   injected.length = 0;
   await ReactTestRenderer.act(() => {
-    ReactTestRenderer.create(<MonacoEditor saveArmed={false} />);
+    ReactTestRenderer.create(<MonacoEditor />);
   });
   await ReactTestRenderer.act(() => {
     webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'ready'})}});
@@ -172,7 +180,7 @@ test('decoration changes reach the page, and a page that becomes ready gets the 
 test('editor text focus changes from the page reach onFocusChange', async () => {
   const onFocusChange = jest.fn();
   await ReactTestRenderer.act(() => {
-    ReactTestRenderer.create(<MonacoEditor saveArmed={false} onFocusChange={onFocusChange} />);
+    ReactTestRenderer.create(<MonacoEditor onFocusChange={onFocusChange} />);
   });
   await ReactTestRenderer.act(() => {
     webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'focus', focused: true})}});
@@ -186,16 +194,38 @@ const ready = () =>
     webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'ready'})}});
   });
 
+test('hiding the keyboard keeps the editor surface; show() posts allowed and waits for the page to show it', async () => {
+  await ReactTestRenderer.act(() => {
+    ReactTestRenderer.create(<MonacoEditor />);
+  });
+  await ready();
+  await ReactTestRenderer.act(() => {
+    webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'focus', focused: true})}});
+  });
+  const sent = (allowed: boolean) => JSON.stringify(JSON.stringify({type: 'keyboard', allowed}));
+  injected.length = 0;
+  await ReactTestRenderer.act(() => mockKeyboard.keyboardDidHide());
+  expect(injected.at(-1)).toContain(sent(false));
+  expect(getKeyboardState().surface).toBe('editor');
+  show();
+  expect(injected.at(-1)).toContain(sent(true));
+  expect(mockNative.showKeyboard).not.toHaveBeenCalled();
+  await ReactTestRenderer.act(() => {
+    webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'keyboardAllowed'})}});
+  });
+  expect(mockNative.showKeyboard).toHaveBeenCalledTimes(1);
+});
+
 test('onReady fires once per ready transition, not on every re-render (#26)', async () => {
   const calls: number[] = [];
   let root: ReactTestRenderer.ReactTestRenderer | undefined;
   await ReactTestRenderer.act(() => {
-    root = ReactTestRenderer.create(<MonacoEditor saveArmed={false} onReady={() => calls.push(1)} />);
+    root = ReactTestRenderer.create(<MonacoEditor onReady={() => calls.push(1)} />);
   });
   await ready();
   for (let i = 0; i < 3; i++) {
     await ReactTestRenderer.act(() => {
-      root?.update(<MonacoEditor saveArmed={false} onReady={() => calls.push(1)} />);
+      root?.update(<MonacoEditor onReady={() => calls.push(1)} />);
     });
   }
   expect(calls).toHaveLength(1);
@@ -205,7 +235,7 @@ test('the save reply carries uri + versionId to onText and saved() echoes them (
   const onText = jest.fn();
   const ref = React.createRef<MonacoHandle>();
   await ReactTestRenderer.act(() => {
-    ReactTestRenderer.create(<MonacoEditor ref={ref} saveArmed onText={onText} />);
+    ReactTestRenderer.create(<MonacoEditor ref={ref} onText={onText} />);
   });
   await ready();
   webProps?.onMessage({
@@ -221,7 +251,7 @@ test('the save reply carries uri + versionId to onText and saved() echoes them (
 test('bufferUri() tells the page the buffer was renamed so streaming continues (#25)', async () => {
   const ref = React.createRef<MonacoHandle>();
   await ReactTestRenderer.act(() => {
-    ReactTestRenderer.create(<MonacoEditor ref={ref} saveArmed={false} />);
+    ReactTestRenderer.create(<MonacoEditor ref={ref} />);
   });
   await ready();
   ref.current?.bufferUri('content://b.ts');
@@ -232,7 +262,7 @@ test('codeActions() asks the page and resolves with the items of the matching re
   injected.length = 0;
   const ref = React.createRef<MonacoHandle>();
   await ReactTestRenderer.act(() => {
-    ReactTestRenderer.create(<MonacoEditor ref={ref} saveArmed={false} />);
+    ReactTestRenderer.create(<MonacoEditor ref={ref} />);
   });
   await ready();
   const asked = ref.current?.codeActions('refactor');
@@ -254,7 +284,7 @@ describe('split groups', () => {
     injected.length = 0;
     const ref = React.createRef<MonacoHandle>();
     await ReactTestRenderer.act(() => {
-      ReactTestRenderer.create(<MonacoEditor ref={ref} saveArmed {...props} />);
+      ReactTestRenderer.create(<MonacoEditor ref={ref} {...props} />);
     });
     await ready();
     return ref;
@@ -336,5 +366,122 @@ describe('split groups', () => {
     injected.length = 0;
     ref.current?.wrap(false);
     expect(injected).toHaveLength(1);
+  });
+});
+
+test('a page tap hint is placed at the page y plus the WebView window top', async () => {
+  const hint = jest.spyOn(controller, 'showTapHint').mockImplementation(() => {});
+  await ReactTestRenderer.act(() => {
+    ReactTestRenderer.create(<MonacoEditor />);
+  });
+  webProps?.onLayout?.({currentTarget: {measureInWindow: cb => cb(0, 100)}});
+  await ReactTestRenderer.act(() => {
+    webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'tapHint', y: 20})}});
+  });
+  expect(hint).toHaveBeenCalledWith('editor', 120);
+  hint.mockRestore();
+});
+
+test('a page closeKeyboard message hides the keyboard', async () => {
+  const hidden = jest.spyOn(controller, 'hide').mockImplementation(() => {});
+  await ReactTestRenderer.act(() => {
+    ReactTestRenderer.create(<MonacoEditor />);
+  });
+  await ReactTestRenderer.act(() => {
+    webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'closeKeyboard'})}});
+  });
+  expect(hidden).toHaveBeenCalledTimes(1);
+  hidden.mockRestore();
+});
+
+describe('selection toolbar', () => {
+  const sent = (msg: object) => JSON.stringify(JSON.stringify(msg));
+  const fromPage = (msg: object) =>
+    ReactTestRenderer.act(() => {
+      webProps?.onMessage({nativeEvent: {data: JSON.stringify(msg)}});
+    });
+  const open = async () => {
+    mockNative.clipboard.mockReset();
+    let root!: ReactTestRenderer.ReactTestRenderer;
+    await ReactTestRenderer.act(() => {
+      root = ReactTestRenderer.create(<MonacoEditor />);
+    });
+    await ready();
+    await fromPage({type: 'selectionMenu', top: 100, bottom: 118, hasSelection: true, actions: [{id: 'editor.action.quickCommand', label: 'Command Palette'}], group: 0});
+    injected.length = 0;
+    const find = (label: string) => root.root.findAll(n => n.props.accessibilityLabel === label && n.props.onPress)[0];
+    const press = (label: string) =>
+      ReactTestRenderer.act(() => {
+        find(label).props.onPress();
+      });
+    return {find, press};
+  };
+
+  test('Cut copies the page text, then deletes the selection', async () => {
+    const bar = await open();
+    await bar.press('Cut');
+    expect(injected.at(-1)).toContain(sent({type: 'getSelectionText', cut: true}));
+    await fromPage({type: 'selectionText', text: 'abc', cut: true, group: 0});
+    expect(mockNative.clipboard).toHaveBeenCalledWith('abc');
+    expect(injected.at(-1)).toContain(sent({type: 'action', id: 'deleteRight'}));
+  });
+
+  test('a clipboard that rejects the text keeps it in the file', async () => {
+    await open();
+    mockNative.clipboard.mockImplementation(() => {
+      throw new Error('too large');
+    });
+    await fromPage({type: 'selectionText', text: 'abc', cut: true});
+    expect(injected).toHaveLength(0);
+  });
+
+  test('Copy only copies, Paste sends the clipboard, and a hide message removes the bar', async () => {
+    const bar = await open();
+    await bar.press('Paste');
+    expect(injected).toHaveLength(0); // empty clipboard
+    mockNative.clipboard.mockReturnValue('xyz');
+    await bar.press('Paste');
+    expect(injected.at(-1)).toContain(sent({type: 'insertText', text: 'xyz'}));
+    await bar.press('Select All');
+    expect(injected.at(-1)).toContain(sent({type: 'action', id: 'editor.action.selectAll'}));
+    await bar.press('Copy');
+    expect(injected.at(-1)).toContain(sent({type: 'getSelectionText', cut: false}));
+    expect(bar.find('Copy')).toBeUndefined();
+    await fromPage({type: 'selectionText', text: 'abc', cut: false});
+    expect(injected.at(-1)).toContain(sent({type: 'getSelectionText', cut: false}));
+    await fromPage({type: 'selectionMenu', top: 1, bottom: 2, hasSelection: true, actions: []});
+    expect(bar.find('Copy')).toBeDefined();
+    await fromPage({type: 'selectionMenu', hide: true});
+    expect(bar.find('Copy')).toBeUndefined();
+  });
+});
+
+describe('keys typed with a modifier of the extra keys bar', () => {
+  const type = async (key: string, onChord?: (chord: string) => boolean) => {
+    await ReactTestRenderer.act(() => {
+      ReactTestRenderer.create(<MonacoEditor onChord={onChord} />);
+    });
+    await ready();
+    injected.length = 0;
+    controller.tapModifier('ctrl');
+    expect(injected.at(-1)).toContain(JSON.stringify(JSON.stringify({type: 'modifiers', held: true, locked: false})));
+    webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'chord', key, group: 0})}});
+    expect(getKeyboardState().modifiers.ctrl).toBe('off');
+    return injected.join();
+  };
+  const sent = (msg: unknown) => JSON.stringify(JSON.stringify(msg));
+
+  test('Ctrl+a goes to the editor', async () => {
+    expect(await type('a')).toContain(sent({type: 'key', key: 'a', mods: ['ctrl']}));
+  });
+
+  test('Ctrl+s is the app command, and the editor gets no key', async () => {
+    const onChord = jest.fn(() => true);
+    expect(await type('s', onChord)).not.toContain('\\"type\\":\\"key\\"');
+    expect(onChord).toHaveBeenCalledWith('ctrl+s');
+  });
+
+  test('Ctrl+c copies, or the line when nothing is selected', async () => {
+    expect(await type('c')).toContain(sent({type: 'getSelectionText', cut: false, line: true}));
   });
 });

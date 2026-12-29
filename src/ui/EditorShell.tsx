@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   BackHandler,
@@ -18,10 +18,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createFileService } from '../services/HeadlessHost';
 import { useWorkspaceStore } from '../services/workspaceStore';
 import type { FileEntry } from '../services/vscode-types';
+import { documentation } from '../host/agentGuide';
 import { EDITOR_MENU_COMMANDS, executeCommand, listCommands } from '../host/commands';
 import { SHOW_PALETTE_COMMAND_ID } from '../host/workbench';
-import { list, mkdir, read, resolveOpenUri, type FileEntryDTO } from '../host/files';
-import { getMirrorStatus, subscribeMirror, syncWorkspace } from '../host/mirror';
+import { FileError, list, read, resolveOpenUri, type FileEntryDTO } from '../host/files';
+import { toAbs } from '../core/files';
+import { syncWorkspace } from '../host/mirror';
 import {
   closeFolder as unpublishFolder,
   getWorkspaceIdentity,
@@ -30,7 +32,7 @@ import {
   resumeFolder,
   toFileUri,
 } from '../host/workspace';
-import { isUntitled, openUntitled, saveActive } from '../host/workingCopy';
+import { isUntitled, openUntitled, saveActive, syncOpened } from '../host/workingCopy';
 import { contributedLanguage, customEditorPatterns } from '../host/extensions';
 import {
   createWebview,
@@ -42,6 +44,7 @@ import {
 import { continueDebug, getBreakpoints, stopDebug } from '../host/debug';
 import { startExtHost, stopExtHost, syncExtHostDocument } from '../host/extHost';
 import { publishDirty, publishEditor, publishSaved, watchEditorTabs } from '../host/editors';
+import { closeExtDiff, type ExtDiff } from '../host/extDiffs';
 import { setEditorBridge } from '../services/editorBridge';
 import { diff as scmDiff, refreshScm, type ScmChangeDTO } from '../host/scm';
 import { runActive, runFailureMessage } from '../host/run';
@@ -55,17 +58,11 @@ import type { SaveAck } from './monaco/protocol';
 import { HoverOverlay } from './hover';
 import { EmptyWorkspace } from './EmptyWorkspace';
 import {
-  createNamed,
   editorTab,
-  explorerRootUri,
-  copyTree,
   formatFileError,
-  freeName,
-  listExplorerRoot,
 } from './explorer';
-import { isInside, movedUri } from './shell/treeDrag';
 import { ActivityBar } from './ActivityBar';
-import { languageOf } from './languageOf';
+import { GUIDE_NAME, languageOf } from './languageOf';
 import {
   DEFAULT_PANEL_FRACTION,
   DEFAULT_PANEL_HEIGHT,
@@ -74,9 +71,10 @@ import {
   clampPanelHeight,
   dismissSidebarAfterPick,
   isSecondBack,
-  openExplorer,
   toLayoutDTO,
   useKeyboardInset,
+  EXTRA_KEYS_HEIGHT,
+  type PanelTabId,
 } from './layout';
 import { getConfiguration, isUserSettingsUri, onConfigurationChange, readUserSettings, userSettingsUri } from '../host/configuration';
 import { monacoOptionsFor, wordWrapSetting, wrapStateFor } from './layout/monacoOptions';
@@ -88,12 +86,16 @@ import { useExtensionFocus } from '../services/extensionFocus';
 import { ExtensionProgress, ExtensionRequests, QuickInput } from './overlays/QuickInput';
 import type { MonacoHandle } from './MonacoEditor';
 import { nameOf } from './ScmView';
-import { ExtraKeys } from './ExtraKeys';
+import { hide as hideKeyboard, useBarVisible } from './keyboard/controller';
+import { ExtraKeysBar } from './keyboard/ExtraKeysBar';
+import { CustomizeKeys } from './keyboard/CustomizeKeys';
+import { MoreSheet } from './keyboard/MoreSheet';
+import { HintLayer } from './overlays/HintLayer';
 import { groupUris, isSplit, useEditorTabs, useHotExit, type GroupId, type Tab } from './useEditorTabs';
-import { toggleTerminalPanel, type PanelTabId } from './panelHost';
 import { EditorArea } from './shell/EditorArea';
 import {
   CodeActionsDialog,
+  ConfirmDialog,
   LicensesDialog,
   NameDialog,
   QuickOpenDialog,
@@ -104,27 +106,44 @@ import {
 } from './shell/Dialogs';
 import { PanelArea, PanelHandle, stepPanelHeight } from './shell/PanelArea';
 import { SidebarPane } from './shell/SidebarPane';
-import { agentWaiting, useAgentExtensionIds } from './AgentPane';
+import { agentWaiting, useAgentExtensionIds, useAgentGroups, useSessionStatus } from './AgentPane';
+import { agentSessions, closeSession, type AgentSession } from './agentSessions';
+import { AgentsBar, AgentsEmpty, AgentsStarting, BackToAgents } from './AgentsWindow';
+import { agentsBack, currentSession, enterAgents, leaveAgents, openedFile, type AgentsMode } from './agentsMode';
+import { useStartSession } from './useStartSession';
+import { disposeExtWebviewPanel, listOpenViewWebviews } from '../host/extWebviews';
+import { useSessionSignals } from './shell/useSessionSignals';
+import { useExtensionDiffs } from './shell/useExtensionDiffs';
+import { useSessionLifecycle } from './shell/useSessionLifecycle';
 import { usePanels } from '../services/panels';
 import { useOpenViews } from './shell/useOpenViews';
 import { StatusBar } from './shell/StatusBar';
 import { StatusItemsDialog } from './shell/StatusItemsDialog';
 import { useShared } from './shell/styles';
 import { closeAfterConfirm, copyTabPath, revealAncestors } from './shell/tabActions';
-import type { MenuItem } from './shell/DropTray';
-import { dirtyNamesAmong, tabsToClose, type CloseMode } from './shell/tabMenu';
+import { dirtyNamesAmong, isMarkdown, tabsToClose, type CloseMode } from './shell/tabMenu';
 import { TitleBar } from './shell/TitleBar';
 import { useTrayAnchor } from './shell/DropTray';
 import { WorkbenchMenu, type MenuCommands } from './shell/WorkbenchMenu';
 import { useKeybindings } from './shell/useKeybindings';
-import { changedOnDisk, isInternalPath, autoSaveMode, silentReplyMatches, useAutoSave } from './shell/useAutoSave';
+import { changedOnDisk, isInternalPath, autoSaveMode, saveRequest, silentReplyMatches, useAutoSave } from './shell/useAutoSave';
 import { STATUS_TOAST_MS, useToasts } from './shell/useToasts';
 import { useSettings } from './shell/useSettings';
 import { SettingsView } from './SettingsView';
+import { settingLine } from './settings/filter';
 import { useWorkbenchFeeds } from './shell/useWorkbenchFeeds';
 import { useTerminal } from './shell/useTerminal';
+import { useTerminalPanelRequests } from './shell/TerminalTabs';
+import { PageLayers, PreviewShield } from './shell/PageLayers';
+import { pagesAfter, usePagePreview, type Pages } from './shell/usePagePreview';
 import { useWorkbenchCommands } from './shell/useWorkbenchCommands';
 import { useWorkspaceSearch } from './shell/useWorkspaceSearch';
+import { useExplorer } from './shell/useExplorer';
+import { useExplorerActions } from './shell/useExplorerActions';
+
+// As VS Code's phone and tablet layouts of its Agents Window split.
+const AGENTS_DOCK_MIN_WIDTH = 640;
+const AGENTS_DOCK_WIDTH = 300;
 
 export function EditorShell() {
   const monaco = useRef<MonacoHandle>(null);
@@ -145,10 +164,7 @@ export function EditorShell() {
   const setExpanded = useWorkspaceStore((s) => s.setExpanded);
   const collapseExpanded = useWorkspaceStore((s) => s.collapseExpanded);
   const reset = useWorkspaceStore((s) => s.reset);
-  const [entries, setEntries] = useState<Array<FileEntryDTO>>([]);
-  const [childrenByUri, setChildrenByUri] = useState<Record<string, Array<FileEntryDTO>>>({});
   const [error, setError] = useState<string | null>(null);
-  const [saveArmed, setSaveArmed] = useState(false);
   const { toasts, setStatus, dismiss: dismissToast } = useToasts();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
@@ -169,11 +185,13 @@ export function EditorShell() {
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardInset();
   const usableHeight = height - insets.top - insets.bottom;
+  // With the keyboard up clampPanelHeight already reserves the bar.
+  const barRoom = useBarVisible() && !keyboard ? EXTRA_KEYS_HEIGHT : 0;
   // ponytail: dragged height lives in state only; persist it in user settings if people ask.
   const [panelPx, setPanelPx] = useState<number | null>(null);
   const panelHeight = clampPanelHeight(
     panelPx ?? Math.round(usableHeight * DEFAULT_PANEL_FRACTION),
-    usableHeight,
+    usableHeight - barRoom,
     keyboard,
   );
   const menuTray = useTrayAnchor();
@@ -202,6 +220,7 @@ export function EditorShell() {
     setStatus,
     setError,
   });
+  useTerminalPanelRequests(panelTab, setPanelOpen, setPanelTab);
   const runAfterSave = useRef<string | null>(null);
   const [nameKind, setNameKind] = useState<NameKind>(null);
   const [nameValue, setNameValue] = useState('');
@@ -215,6 +234,8 @@ export function EditorShell() {
   const second = useEditorTabs((s) => s.second);
   const moved = useEditorTabs((s) => s.moved);
   const groupActive = useEditorTabs((s) => s.active);
+  const tabsOpened = useEditorTabs((s) => s.opened);
+  const previews = useEditorTabs((s) => s.previews);
   const splitFraction = useEditorTabs((s) => s.fraction);
   // Split editor: selectedUri, dirty and the published editor follow the focused group.
   const [focusedGroup, setFocusedGroup] = useState<GroupId>(0);
@@ -228,7 +249,6 @@ export function EditorShell() {
   const group0Tabs = tabs.filter((t) => !moved[t.uri]);
   const group1Tabs = second.flatMap((uri) => tabs.filter((t) => t.uri === uri));
   const [statusItemsOpen, setStatusItemsOpen] = useState(false);
-  const [revealUri, setRevealUri] = useState<string | null>(null);
   const editorTabs = useEditorTabs.getState;
   useHotExit();
   const restoreRef = useRef(async () => {});
@@ -242,7 +262,6 @@ export function EditorShell() {
     }
   };
   const [line, setLine] = useState(1);
-  const [editorFocused, setEditorFocused] = useState(false);
   const [col, setCol] = useState(1);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState('');
@@ -250,28 +269,31 @@ export function EditorShell() {
   const [quickQuery, setQuickQuery] = useState('');
   const [quickFiles, setQuickFiles] = useState<Array<FileEntry>>([]);
   const search = useWorkspaceSearch(workspaceUri, setError);
-  const onHardwareKey = useKeybindings(workspaceUri);
+  const { runChord, chords, onHardwareKey } = useKeybindings(workspaceUri);
   const wrapSetting = wordWrapSetting();
   const [wrapOn, setWrapOn] = useState(() => wrapStateFor(wrapSetting));
-  const [selectedDirUri, setSelectedDirUri] = useState<string | null>(null);
-  // Explorer Cut/Copy: the file Paste copies (and, for Cut, removes from its folder).
-  const [explorerClip, setExplorerClip] = useState<{ entry: FileEntryDTO; cut: boolean } | null>(null);
-  // A rename started from an Explorer row; null renames the open file.
-  const renameTarget = useRef<FileEntryDTO | null>(null);
-  const settings = useSettings(monaco, () => {
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const openSettingsJsonAt = (key?: string) => {
     const uri = userSettingsUri();
     if (uri) {
-      void loadFile({ uri, name: 'settings.json' });
+      // An unset key has no line (0): the file opens at the top.
+      const at = key ? settingLine(editorTabs().dirty[uri]?.text ?? readUserSettings(), key) : undefined;
+      void loadFile({ uri, name: 'settings.json' }, at);
     }
-  });
+  };
+  const settings = useSettings(monaco, openSettingsJsonAt);
   const {fontSize, bumpFont} = settings;
+  const [moreOpen, setMoreOpen] = useState(false);
+  const openLayoutSetting = () => openSettingsJsonAt('brcode.extraKeys.layout');
   const [deviceCheckOpen, setDeviceCheckOpen] = useState(false);
   const [launchCardsDone, setLaunchCardsDone] = useState(() => !deviceCheckWillAutoOpen());
   useEffect(() => {
     void checkForUpdates({manual: false});
   }, []);
-  // Transient "<file> (Diff)" tab over the buffer editor (U5); Back closes it.
-  const [diffName, setDiffName] = useState<string | null>(null);
+  // The comparison over the buffer editor: a transient "<file> (Diff)" tab that Back closes, or (with an id) an extension's.
+  const [diff, setDiff] = useState<{ name: string; id?: string; show: (m: MonacoHandle) => void } | null>(null);
+  const diffRef = useRef(diff);
+  diffRef.current = diff;
   const [activeWebview, setActiveWebview] = useState<WebviewDTO | null>(null);
   const lineRef = useRef(1);
   const colRef = useRef(1);
@@ -289,29 +311,79 @@ export function EditorShell() {
   const clearExtTabs = () => {
     setExtPanelHandle(null);
     selectOpenView(null);
+    setAgentsMode(openedFile);
   };
+  // The Agents Window: a mode of this screen, so the mounted sessions stay as they are.
+  const [agentsMode, setAgentsMode] = useState<AgentsMode>('closed');
+  const agentGroups = useAgentGroups(agentIds);
+  const sessions = agentSessions(agentIds, openViews.views, webviewPanels, listOpenViewWebviews());
+  const callingSessions = useSessionSignals(sessions, openViews.activeId, openViews.activeId ? null : extPanelHandle);
+  const lastSeen = useRef<string | undefined>(undefined);
+  const session = currentSession(sessions, openViews.activeId, extPanelHandle, lastSeen.current);
+  if (openViews.activeId || extPanelHandle) {
+    lastSeen.current = session?.key;
+  }
+  const { requestClose, question: closeQuestion } = useSessionStatus((gone) => closeSession(gone, openViews.close));
+  const closeTabSession = (key: string, close: () => void) => {
+    const closing = sessions.find((s) => s.key === key);
+    if (closing) {
+      requestClose(closing, agentGroups);
+    } else {
+      close();
+    }
+  };
+  const inAgents = agentsMode === 'session';
+  const showSession = (next: AgentSession) => {
+    setExtPanelHandle(next.kind === 'panel' ? next.id : null);
+    selectOpenView(next.kind === 'view' ? next.id : null);
+  };
+  const sessionStart = useStartSession(
+    (view) => {
+      setExtPanelHandle(null);
+      openViews.open(view);
+    },
+    (handle) => setExtPanelHandle(handle),
+  );
+  const failedStart = sessionStart.starting?.failed ? sessionStart.starting.group.name : null;
+  useEffect(() => {
+    if (failedStart) {
+      setStatus(`Could not start a ${failedStart} session`);
+    }
+  }, [failedStart, setStatus]);
+  // In the window a session is always in front: the one opened last when the active one closed.
+  useEffect(() => {
+    if (inAgents && session) {
+      showSession(session);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- follows the session, not the setters
+  }, [inAgents, session?.key]);
   // A panel that takes focus (new, or picked) leaves no view tab active.
   useEffect(() => {
     if (extPanelHandle) {
       selectOpenView(null);
     }
   }, [extPanelHandle, selectOpenView]);
-  // The tab Monaco shows; the extension host sees no editor for the welcome page, a webview or a diff.
-  const activeTextUri = selectedUri && !activeWebview && !extPanelHandle && !openViews.activeId && !diffName ? selectedUri : null;
+  const sessionViews = sessions.filter((s) => s.kind === 'view').map((s) => s.id);
+  useSessionLifecycle(webviewPanels, openViews.activeId ? null : extPanelHandle, sessionViews, openViews.close, setStatus);
+  const editorCovered = !!activeWebview || !!extPanelHandle || !!openViews.activeId;
+  const extDiffId = diff?.id && !editorCovered ? diff.id : undefined;
+  const diffName = diff && (!diff.id || extDiffId) ? diff.name : null;
+  // The tab Monaco shows; the extension host sees no editor for the welcome page, a webview or a source control diff.
+  const activeTextUri = selectedUri && !editorCovered && !diffName ? selectedUri : null;
   const activeTextRef = useRef(activeTextUri);
   activeTextRef.current = activeTextUri;
+  const extDiffRef = useRef(extDiffId);
+  extDiffRef.current = extDiffId;
   const saveWaiter = useRef<((ok: boolean) => void) | null>(null);
   const onSaveRef = useRef<(group: GroupId) => boolean>(() => false);
   const silentSave = useRef(false);
   const silentUri = useRef<string | null>(null);
-  const saveArmedRef = useRef(saveArmed);
-  saveArmedRef.current = saveArmed;
+  const [saving] = useState(saveRequest);
   /** Every save starts here, so a silent (autosave) flag cannot outlive its request. A silent save names its file and group. */
   const requestSave = (silent: boolean, group: GroupId = focusedGroupRef.current, uri: string | null = null) => {
     silentSave.current = silent;
     silentUri.current = silent ? uri : null;
-    saveArmedRef.current = true;
-    setSaveArmed(true);
+    saving.ask();
     monaco.current?.requestSave(group);
   };
   const autoSave = useAutoSave({
@@ -322,7 +394,7 @@ export function EditorShell() {
             dirty: useWorkspaceStore.getState().dirty,
             stale: !!useEditorTabs.getState().stale[uri],
             untitled: isUntitled(uri),
-            saving: saveArmedRef.current,
+            saving: saving.running(),
             // settings.json refuses half-typed JSON, so autosave would raise an error every pause.
             internal: isInternalPath(uri) || isUserSettingsUri(uri),
           }
@@ -338,49 +410,27 @@ export function EditorShell() {
         useEditorTabs.getState().markStale(uri);
         return;
       }
-      if (activeTextRef.current === uri && !saveArmedRef.current) {
+      if (activeTextRef.current === uri && !saving.running()) {
         requestSave(true, group, uri);
       }
     },
   });
   const exitArmedAt = useRef<number | null>(null);
+  const explorer = useExplorer(workspaceUri, setError);
+  const {
+    entries,
+    childrenByUri,
+    setChildrenByUri,
+    revealUri,
+    setRevealUri,
+    refresh,
+    reloadTree,
+    onOpenDir,
+    explorerRoot,
+  } = explorer;
   const selectedName =
     entries.concat(Object.values(childrenByUri).flat()).find((e) => e.uri === selectedUri)?.name ??
     tabs.find((t) => t.uri === selectedUri)?.name;
-
-  const refresh = useCallback(async (_tree?: string) => {
-    setEntries(await listExplorerRoot(getWorkspaceIdentity()));
-  }, []);
-
-  // Any finished sync (open, resume, "Sync Workspace", terminal) can add or drop files: reload
-  // the root and every expanded folder so the explorer matches without a relaunch.
-  const reloadTree = useCallback(async () => {
-    await refresh().catch(() => {});
-    const expandedNow = useWorkspaceStore.getState().expanded;
-    const open = Object.keys(expandedNow).filter((uri) => expandedNow[uri]);
-    const lists = await Promise.all(
-      open.map((uri) => list(uri).then((kids) => [uri, kids] as const, () => null)),
-    );
-    setChildrenByUri((prev) => {
-      const next = { ...prev };
-      for (const pair of lists) {
-        if (pair) {
-          next[pair[0]] = pair[1];
-        }
-      }
-      return next;
-    });
-  }, [refresh]);
-  useEffect(() => {
-    let wasSyncing = false;
-    return subscribeMirror(() => {
-      const syncing = !!getWorkspaceIdentity() && getMirrorStatus().syncing === true;
-      if (wasSyncing && !syncing) {
-        void reloadTree();
-      }
-      wasSyncing = syncing;
-    });
-  }, [reloadTree]);
 
   useEffect(() => {
     void (async () => {
@@ -424,7 +474,7 @@ export function EditorShell() {
 
   const openFolder = async () => {
     try {
-      const uri = await files().pickTree();
+      const uri = await pickFolder();
       await flushHotExit();
       editorTabs().reset();
       // The previous folder's file must not stay active (and savable) in the new one.
@@ -472,6 +522,9 @@ export function EditorShell() {
     // Search, symbols, definitions and extensions name a mirrored file by its file:// uri; tabs, buffers and saves use the workspace uri when SAF has the file.
     const entry = { ...opened, uri: await resolveOpenUri(opened.uri, (uri) => editorTabs().tabs.some((t) => t.uri === uri)) };
     const group = groupArg ?? focusedGroupRef.current;
+    if (line && line > 0) {
+      editorTabs().setPreview(entry.uri, group, false);
+    }
     // Going to a line in the shown file must not reload it: the live buffer holds unsaved text.
     if (line && line > 0 && group === focusedGroupRef.current && entry.uri === activeTextRef.current) {
       withEditor((m) => m.goto(line));
@@ -485,13 +538,14 @@ export function EditorShell() {
       autoSave.flush();
     }
     clearExtTabs();
-    setDiffName(null); // the page drops its diff on the next load
+    setDiff(null); // the page drops its diff on the next load
     try {
       const buffered = editorTabs().dirty[entry.uri];
       const isSettings = isUserSettingsUri(entry.uri);
       const loaded = buffered ?? (isSettings ? { text: readUserSettings() } : await read(entry.uri));
       if (!buffered && !isSettings) {
         void baseStat(entry.uri).then((base) => editorTabs().setBase(entry.uri, base));
+        void syncOpened(entry.uri).catch(() => {}); // a failed sync shows in SyncStatus
       }
       const nextLang = contributedLanguage(entry.name) ?? languageOf(entry.name);
       if (matchesCustomEditor(entry.name, customEditorPatterns())) {
@@ -510,6 +564,7 @@ export function EditorShell() {
       }
       setActiveWebview(null);
       const lines = getBreakpoints(entry.uri);
+      setDiff(null); // one that opened during the read goes behind its tab
       withEditor((m) => {
         m.load(loaded.text, nextLang, { uri: entry.uri, dirty: !!buffered }, group);
         if (line && line > 0) {
@@ -545,8 +600,53 @@ export function EditorShell() {
   );
 
   const closeDiff = () => {
-    setDiffName(null);
+    setDiff(null);
     monaco.current?.closeDiff();
+  };
+
+  // What an extension's comparison, or the Agents Window, covered: leaving goes back there. Neither is the file.
+  const inFront = { panel: extPanelHandle, view: openViews.activeId };
+  const underDiff = useRef(inFront);
+  const underAgents = useRef(inFront);
+  const showAgain = ({ panel, view }: typeof inFront) => {
+    const openPanel = webviewPanels.some((p) => p.handle === panel) ? panel : null;
+    setExtPanelHandle(openPanel);
+    selectOpenView(!openPanel && openViews.views.some((v) => v.viewType === view) ? view : null);
+  };
+  const leaveWindow = () => {
+    showAgain(underAgents.current);
+    setAgentsMode(leaveAgents);
+  };
+  const showExtDiff = (next: ExtDiff) => {
+    if (!extDiffId) {
+      underDiff.current = inFront;
+    }
+    clearExtTabs();
+    setActiveWebview(null);
+    const name = next.uri.replace(/[?#].*$/, '').split('/').pop() ?? '';
+    const show = (m: MonacoHandle) => m.diff(next.original, next.modified, contributedLanguage(name) ?? languageOf(name));
+    withEditor(show);
+    setDiff({ name: next.title, id: next.id, show });
+    setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
+    setError(null);
+  };
+  const leaveExtDiff = () => {
+    closeDiff();
+    if (!extDiffId) {
+      return;
+    }
+    showAgain(underDiff.current);
+    setAgentsMode((mode) => (mode === 'away' ? enterAgents() : mode));
+  };
+  const extDiffs = useExtensionDiffs({ held: diff?.id, onScreen: !!extDiffId, show: showExtDiff, leave: leaveExtDiff, notice: setStatus });
+
+  const returnToAgents = () => {
+    if (extDiffId) {
+      leaveExtDiff();
+    } else if (diff) {
+      closeDiff();
+    }
+    setAgentsMode(enterAgents);
   };
 
   const openDiff = async (change: ScmChangeDTO) => {
@@ -555,8 +655,9 @@ export function EditorShell() {
       const d = await scmDiff(change);
       const name = nameOf(change);
       setActiveWebview(null);
-      withEditor((m) => m.diff(d.original, d.modified, contributedLanguage(name) ?? languageOf(name)));
-      setDiffName(`${name} (Diff)`);
+      const show = (m: MonacoHandle) => m.diff(d.original, d.modified, contributedLanguage(name) ?? languageOf(name));
+      withEditor(show);
+      setDiff({ name: `${name} (Diff)`, show });
       setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
       setError(null);
     } catch (err) {
@@ -604,6 +705,73 @@ export function EditorShell() {
     setDirty(false);
   };
   const closeTab = (uri: string, group?: GroupId) => closeTabs([uri], undefined, group);
+
+  const showPreview = (uri: string, group: GroupId, on: boolean) => {
+    if (on) {
+      hideKeyboard();
+    }
+    editorTabs().setPreview(uri, group, on);
+  };
+  const openUriOf = (uri: string) => resolveOpenUri(uri, (known) => editorTabs().tabs.some((t) => t.uri === known));
+  const openPreview = async (opened: { uri: string; name: string }, group: GroupId = focusedGroupRef.current) => {
+    const entry = { ...opened, uri: await openUriOf(opened.uri) };
+    // First, so the source does not show for a moment.
+    showPreview(entry.uri, group, true);
+    await loadFile(entry, undefined, group);
+    if (!editorTabs().tabs.some((t) => t.uri === entry.uri)) {
+      showPreview(entry.uri, group, false);
+    }
+  };
+  const openPreviewLink = async (link: string, group: GroupId) => {
+    const uri = await openUriOf(link);
+    const identity = getWorkspaceIdentity();
+    const path = (identity && relativeToWorkspace(identity, uri)) ?? toAbs(link);
+    const entry = { uri, name: path.split('/').pop() ?? path };
+    try {
+      await read(uri);
+    } catch (err) {
+      setStatus(err instanceof FileError && err.code === 'NOT_FOUND' ? `File not found: ${path}` : formatFileError(err));
+      return;
+    }
+    await (isMarkdown(entry.name) ? openPreview(entry, group) : loadFile(entry, undefined, group));
+  };
+  /** The Markdown file on screen in the focused group, or null when something else is. */
+  const shownMarkdown = () => {
+    const tab = tabs.find((t) => t.uri === selectedUri);
+    const covered = extPanelHandle || openViews.activeId || diffName || activeWebview;
+    return tab && !covered && isMarkdown(tab.name) ? { uri: tab.uri, on: !!previews[focusedGroup][tab.uri] } : null;
+  };
+  const leavePreview = () => {
+    const shown = shownMarkdown();
+    if (!shown?.on) {
+      return false;
+    }
+    showPreview(shown.uri, focusedGroup, false);
+    return true;
+  };
+  const leavePreviewRef = useRef(leavePreview);
+  leavePreviewRef.current = leavePreview;
+
+  /** The guide is a page to read, so Back leaves it for the tab that was on screen before. */
+  const guide = useRef<{ uri: string; from: string | null } | null>(null);
+  const openGuide = async () => {
+    const uri = await documentation();
+    if (selectedUriRef.current !== uri) {
+      guide.current = { uri, from: selectedUriRef.current };
+    }
+    await openPreview({ uri, name: GUIDE_NAME });
+  };
+  const leaveGuide = () => {
+    const opened = guide.current;
+    if (!opened || selectedUriRef.current !== opened.uri || editorTabs().dirty[opened.uri]) {
+      return false;
+    }
+    guide.current = null;
+    closeTabs([opened.uri], opened.from ?? undefined);
+    return true;
+  };
+  const leaveGuideRef = useRef(leaveGuide);
+  leaveGuideRef.current = leaveGuide;
 
   // One confirm lists every tab with unsaved edits; Keep Open tabs stay.
   const closeMany = (uri: string, mode: CloseMode, group: GroupId = focusedGroupRef.current) => {
@@ -660,6 +828,9 @@ export function EditorShell() {
       withEditor((m) =>
         m.load(loaded.text, contributedLanguage(tab.name) ?? languageOf(tab.name), { uri: tab.uri, dirty: !!buffered }, group, false),
       );
+      if (!buffered) {
+        void syncOpened(tab.uri).catch(() => {});
+      }
       editorTabs().open(tab, group);
     } catch (err) {
       setError(formatFileError(err));
@@ -732,22 +903,6 @@ export function EditorShell() {
     }
   };
 
-  const onOpenDir = async (entry: FileEntryDTO) => {
-    setSelectedDirUri(entry.uri);
-    if (expanded[entry.uri]) {
-      setExpanded(entry.uri, false);
-      return;
-    }
-    try {
-      const kids = await list(entry.uri);
-      setChildrenByUri((prev) => ({ ...prev, [entry.uri]: kids }));
-      setExpanded(entry.uri, true);
-      setError(null);
-    } catch (err) {
-      setError(formatFileError(err));
-    }
-  };
-
   /** True when a save was started (its result comes to onText). */
   const saveGroup = (group: GroupId) => {
     const focusedNow = group === focusedGroupRef.current;
@@ -779,7 +934,9 @@ export function EditorShell() {
 
   /** True when the file was written without a sync conflict. */
   const saveBuffer = async (text: string, ack: SaveAck): Promise<boolean> => {
-    setSaveArmed(false);
+    if (!saving.answer()) {
+      return false;
+    }
     const silent = silentSave.current;
     const expected = silentUri.current;
     silentSave.current = false;
@@ -875,7 +1032,7 @@ export function EditorShell() {
 
   const onNewUntitled = () => {
     const buf = openUntitled();
-    setDiffName(null); // the page drops its diff on the next load
+    setDiff(null); // the page drops its diff on the next load
     withEditor((m) => m.load('', languageOf(buf.name), { uri: buf.uri, dirty: false }));
     setSelectedUri(buf.uri);
     setLang(languageOf(buf.name));
@@ -896,174 +1053,9 @@ export function EditorShell() {
       void stopExtHost().catch(() => {});
       void unpublishFolder();
       reset();
-      setEntries([]);
-      setChildrenByUri({});
-      setSelectedDirUri(null);
+      resetFolder();
       setLang('plaintext');
     }, dirty || Object.keys(dirtyBuffers).length > 0);
-  };
-
-  const transferring = useRef(false);
-
-  /** A file or folder now lives at `to`: its tabs (and every tab inside a folder) and the open file follow. */
-  const movedTo = (from: string, to: { uri: string; name: string }) => {
-    for (const tab of editorTabs().tabs) {
-      const uri = movedUri(tab.uri, from, to.uri);
-      if (uri) {
-        editorTabs().rename(tab.uri, { ...tab, uri, name: tab.uri === from ? to.name : tab.name });
-      }
-    }
-    const current = selectedUriRef.current;
-    const open = current ? movedUri(current, from, to.uri) : null;
-    if (open) {
-      setSelectedUri(open);
-      if (current === from) {
-        setLang(languageOf(to.name));
-      }
-      monaco.current?.bufferUri(open);
-    }
-  };
-
-  const deleteEntry = (entry: FileEntryDTO) => {
-    if (!workspaceUri) {
-      return;
-    }
-    const folder = entry.type === 'directory';
-    Alert.alert(folder ? 'Delete folder?' : 'Delete file?', folder ? `${entry.name} and its contents will be removed.` : entry.name, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: () => {
-          void (async () => {
-            try {
-              await files().remove(workspaceUri, entry.uri);
-              for (const tab of editorTabs().tabs.filter((t) => isInside(t.uri, entry.uri))) {
-                if (tab.uri === selectedUriRef.current) {
-                  autoSave.cancel();
-                }
-                deleteEverywhere(tab.uri);
-              }
-              await reloadTree();
-              setStatus(`Deleted ${entry.name}`);
-            } catch (err) {
-              setError(err instanceof Error ? err.message : String(err));
-            }
-          })();
-        },
-      },
-    ]);
-  };
-
-  /** Copies `entry` into `dir` under a free name (" copy" before the extension, like VS Code); `cut` moves it. */
-  const transfer = async (entry: FileEntryDTO, dir: string, cut: boolean) => {
-    if (!workspaceUri) {
-      return;
-    }
-    if (entry.type === 'directory' && isInside(dir, entry.uri)) {
-      setStatus(`Cannot put ${entry.name} inside itself`);
-      return;
-    }
-    if (transferring.current) {
-      setStatus('Wait for the current move or copy to finish');
-      return;
-    }
-    transferring.current = true;
-    let partial: string | null = null;
-    try {
-      const siblings = dir === explorerRoot ? entries : (childrenByUri[dir] ?? (await list(dir)));
-      if (cut && siblings.some((e) => e.uri === entry.uri)) {
-        return;
-      }
-      const name = freeName(entry.name, new Set(siblings.map((e) => e.name)));
-      if (cut && selectedUriRef.current && isInside(selectedUriRef.current, entry.uri)) {
-        // An autosave mid-copy would write to the original; the dirty buffer follows the tab instead.
-        autoSave.cancel();
-      }
-      const copied = await copyTree(entry, dir, name, {
-        list,
-        mkdir: async (parent, folder) => {
-          const made = await mkdir(parent, folder);
-          partial ??= made.uri;
-          return made;
-        },
-        copyFile: (uri, destDir, newName) => files().copy(workspaceUri, uri, destDir, newName),
-      });
-      partial = null;
-      if (cut) {
-        // The copy exists before the original goes, so a failed copy loses nothing.
-        await files().remove(workspaceUri, entry.uri);
-        movedTo(entry.uri, { uri: copied.uri, name });
-      }
-      setExpanded(dir, true);
-      await reloadTree();
-      setStatus(`${cut ? 'Moved' : 'Copied'} ${entry.name}${name === entry.name ? '' : ` as ${name}`}`);
-    } catch (err) {
-      if (partial) {
-        // A folder copy that failed midway is removed, so no half copy is left behind.
-        await files().remove(workspaceUri, partial).catch(() => undefined);
-        await reloadTree();
-      }
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      transferring.current = false;
-    }
-  };
-
-  const pasteInto = async (dir: string) => {
-    if (explorerClip) {
-      await transfer(explorerClip.entry, dir, explorerClip.cut);
-      if (explorerClip.cut) {
-        setExplorerClip(null);
-      }
-    }
-  };
-
-  const explorerRoot = (() => {
-    const identity = getWorkspaceIdentity();
-    return identity ? explorerRootUri(identity) : (workspaceUri ?? '');
-  })();
-
-  /** VS Code's Explorer context menu groups, limited to what the file service can do. */
-  const explorerMenu = (entry: FileEntryDTO, parentUri: string): MenuItem[][] => {
-    const dir = entry.type === 'directory' ? entry.uri : parentUri || explorerRoot;
-    const askName = (kind: 'file' | 'folder') => {
-      setSelectedDirUri(dir);
-      setNameKind(kind);
-      setNameValue('');
-    };
-    const clip = (cut: boolean) => {
-      setExplorerClip({ entry, cut });
-      setStatus(`${cut ? 'Cut' : 'Copied'} ${entry.name}: long press a folder to paste`);
-    };
-    return [
-      [
-        { label: 'New File...', onPress: () => askName('file') },
-        { label: 'New Folder...', onPress: () => askName('folder') },
-      ],
-      [
-        { label: 'Cut', onPress: () => clip(true) },
-        { label: 'Copy', onPress: () => clip(false) },
-        ...(explorerClip ? [{ label: `Paste ${explorerClip.entry.name}`, onPress: () => void pasteInto(dir) }] : []),
-      ],
-      [
-        {
-          label: 'Copy Relative Path',
-          onPress: () => setStatus(copyTabPath(entry.uri, getWorkspaceIdentity(), relativeToWorkspace, clipboard)),
-        },
-      ],
-      [
-        {
-          label: 'Rename...',
-          onPress: () => {
-            renameTarget.current = entry;
-            setNameKind('rename');
-            setNameValue(entry.name);
-          },
-        },
-        { label: 'Delete', onPress: () => deleteEntry(entry) },
-      ],
-    ];
   };
 
   const runNamed = async () => {
@@ -1081,30 +1073,12 @@ export function EditorShell() {
       }
       return;
     }
-    const identity = getWorkspaceIdentity();
-    const parent =
-      selectedDirUri ?? (identity ? explorerRootUri(identity) : workspaceUri);
     if (!workspaceUri || !name) {
       return;
     }
-    const revealParent = async (dir: string) => {
-      const identityNow = getWorkspaceIdentity();
-      const root = identityNow ? explorerRootUri(identityNow) : workspaceUri;
-      if (!dir || dir === root) {
-        await refresh(workspaceUri);
-        return;
-      }
-      const kids = await list(dir);
-      setChildrenByUri((prev) => ({...prev, [dir]: kids}));
-      setExpanded(dir, true);
-    };
     try {
-      if (kind === 'file' && parent) {
-        const created = await createNamed('file', parent, name);
-        await Promise.all([revealParent(parent), loadFile(created)]);
-      } else if (kind === 'folder' && parent) {
-        await createNamed('folder', parent, name);
-        await revealParent(parent);
+      if (kind === 'file' || kind === 'folder') {
+        await createEntry(kind, name);
       } else if (kind === 'new') {
         const created = await files().create(workspaceUri, workspaceUri, name);
         if (selectedUri && isUntitled(selectedUri)) {
@@ -1118,13 +1092,8 @@ export function EditorShell() {
           await loadFile(created);
         }
         await refresh(workspaceUri);
-      } else if (kind === 'rename' && (renameTarget.current || selectedUri)) {
-        const old = renameTarget.current?.uri ?? selectedUri!;
-        renameTarget.current = null;
-        const next = await files().rename(workspaceUri, old, name);
-        movedTo(old, { uri: next, name });
-        await reloadTree();
-        setStatus(`Renamed to ${name}`);
+      } else if (kind === 'rename') {
+        await renameEntry(name);
       } else if (kind === 'copy' && selectedUri) {
         await files().copy(workspaceUri, selectedUri, workspaceUri, name);
         await refresh(workspaceUri);
@@ -1160,36 +1129,53 @@ export function EditorShell() {
     });
   };
 
+  const {
+    renameTarget,
+    transfer,
+    explorerMenu,
+    createEntry,
+    renameEntry,
+    pickFolder,
+    resetFolder,
+    askDelete,
+    deleteDialogProps,
+  } = useExplorerActions({
+    workspaceUri,
+    selectedUri,
+    selectedUriRef,
+    files,
+    editorTabs,
+    loadFile,
+    openPreview,
+    deleteEverywhere,
+    cancelAutoSave: autoSave.cancel,
+    setSelectedUri,
+    setLang,
+    bufferUri: (uri, group) => monaco.current?.bufferUri(uri, group),
+    setStatus,
+    setError,
+    setNameKind,
+    setNameValue,
+    explorer,
+  });
+
   const deleteSelected = () => {
     if (!workspaceUri || !selectedUri) {
       return;
     }
-    Alert.alert('Delete file?', selectedName ?? 'This file will be removed.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: () => {
-          void (async () => {
-            try {
-              await files().remove(workspaceUri, selectedUri);
-              autoSave.cancel();
-              if (splitOn) {
-                deleteEverywhere(selectedUri);
-              } else {
-                editorTabs().close(selectedUri);
-                setSelectedUri(null);
-                setLang('plaintext');
-                setDirty(false);
-              }
-              await refresh(workspaceUri);
-            } catch (err) {
-              setError(err instanceof Error ? err.message : String(err));
-            }
-          })();
-        },
-      },
-    ]);
+    askDelete('Delete file?', selectedName ?? 'This file will be removed.', async () => {
+      await files().remove(workspaceUri, selectedUri);
+      autoSave.cancel();
+      if (splitOn) {
+        deleteEverywhere(selectedUri);
+      } else {
+        editorTabs().close(selectedUri);
+        setSelectedUri(null);
+        setLang('plaintext');
+        setDirty(false);
+      }
+      await refresh(workspaceUri);
+    });
   };
 
   const openQuickOpen = async () => {
@@ -1226,7 +1212,7 @@ export function EditorShell() {
       setStatus(runFailureMessage());
       return;
     }
-    terminal.attach(session);
+    terminal.attach(session.id);
     setPanelOpen(true);
     setPanelTab('terminal');
     terminal.resize();
@@ -1261,7 +1247,6 @@ export function EditorShell() {
     setSidebarOpen,
     setNameKind,
     setNameValue,
-    setDiffName,
     setPaletteOpen,
     setPaletteQuery,
     setDeviceCheckOpen,
@@ -1276,7 +1261,17 @@ export function EditorShell() {
     bumpFont,
     openSettings: settings.openSettings,
     openLicenses: settings.openLicenses,
+    openGuide,
+    previewShown: (on) => {
+      const shown = shownMarkdown();
+      if (shown) {
+        showPreview(shown.uri, focusedGroup, on ?? !shown.on);
+      } else {
+        setStatus('Open a Markdown file first');
+      }
+    },
     openStatusItems: () => setStatusItemsOpen(true),
+    openCustomizeKeys: () => setCustomizeOpen(true),
     sidebarOpen,
     fileAction: (kind) => {
       renameTarget.current = null;
@@ -1317,7 +1312,7 @@ export function EditorShell() {
   };
 
   const overlayOpen =
-    paletteOpen || quickOpen || menuOpen || statusItemsOpen || !!nameKind || settings.settingsOpen || settings.licensesOpen || commands.overlayOpen;
+    paletteOpen || quickOpen || menuOpen || statusItemsOpen || !!nameKind || settings.settingsOpen || settings.licensesOpen || moreOpen || customizeOpen || commands.overlayOpen;
   // A Modal consumes its own Back without reaching this handler: the next exit needs a fresh toast.
   useEffect(() => {
     if (overlayOpen) {
@@ -1333,6 +1328,7 @@ export function EditorShell() {
         drawer: sidebarOpen && orientation === 'portrait',
         diff: diffName !== null,
         panel: panelOpen,
+        agents: agentsMode !== 'closed',
       });
       if (target !== 'background') {
         exitArmedAt.current = null;
@@ -1342,13 +1338,27 @@ export function EditorShell() {
           setSidebarOpen(false);
           break;
         case 'diff':
-          closeDiff();
+          // Closing an extension's comparison answers it, so Back only leaves it.
+          if (extDiffId) {
+            leaveExtDiff();
+          } else {
+            closeDiff();
+          }
           break;
         case 'panel':
           setPanelOpen(false);
           break;
+        case 'agents':
+          if (agentsBack(agentsMode) === 'return') {
+            returnToAgents();
+          } else {
+            leaveWindow();
+          }
+          break;
         case 'background':
-          if (isSecondBack(exitArmedAt.current, Date.now(), STATUS_TOAST_MS)) {
+          if (leaveGuideRef.current() || leavePreviewRef.current()) {
+            exitArmedAt.current = null;
+          } else if (isSecondBack(exitArmedAt.current, Date.now(), STATUS_TOAST_MS)) {
             exitArmedAt.current = null;
             autoSave.flush();
             // Buffers are already in hot exit; never finish the activity.
@@ -1363,7 +1373,8 @@ export function EditorShell() {
       return true;
     });
     return () => sub.remove();
-  }, [overlayOpen, sidebarOpen, orientation, panelOpen, diffName, autoSave, setStatus]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the diff functions read only what is listed
+  }, [overlayOpen, sidebarOpen, orientation, panelOpen, diffName, extDiffId, webviewPanels, openViews.views, autoSave, setStatus, agentsMode]);
 
   useEffect(() => {
     syncSplit();
@@ -1401,7 +1412,14 @@ export function EditorShell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orientation]);
   useEffect(() => watchEditorTabs(), []);
-  useEffect(() => publishEditor({ uri: activeTextUri }, true), [activeTextUri]);
+  useEffect(() => publishEditor({ uri: activeTextUri, diff: extDiffId }, true), [activeTextUri, extDiffId]);
+  // The Explorer's current row: the latest of the file that came on screen and the row tapped.
+  const [currentUri, setCurrentUri] = useState(activeTextUri);
+  useEffect(() => {
+    if (activeTextUri) {
+      setCurrentUri(activeTextUri);
+    }
+  }, [activeTextUri]);
   useEffect(() => {
     if (activeTextUri) {
       publishDirty(activeTextUri, dirty);
@@ -1459,6 +1477,15 @@ export function EditorShell() {
   const tokens = chromeTokens(settings.themeId);
   const shared = useShared();
 
+  const now: Pages = { sidebarOpen, activeActivity, panelOpen, panelTab };
+  const keepPages = (next: Pages) => {
+    setActiveActivity(next.activeActivity);
+    setSidebarOpen(next.sidebarOpen);
+    setPanelOpen(next.panelOpen);
+    setPanelTab(next.panelTab);
+  };
+  const { shown, held, press } = usePagePreview(now, keepPages);
+
   if (!bootDone) {
     return <View style={[styles.root, {backgroundColor: tokens.bg}]} />;
   }
@@ -1485,34 +1512,28 @@ export function EditorShell() {
     mode: layoutMode,
   });
   const landscape = layout.orientation === 'landscape';
+  // Code mode docks the sidebar itself; a wide portrait screen docks it only in the Agents Window.
+  const dockAgents = inAgents && !landscape && width >= AGENTS_DOCK_MIN_WIDTH;
 
   const activityPart = (
     <ActivityBar
       landscape={landscape}
-      active={activeActivity}
-      sidebarOpen={sidebarOpen}
-      panelOpen={panelOpen}
+      active={shown.activeActivity}
+      sidebarOpen={shown.sidebarOpen}
+      panelOpen={shown.panelOpen}
       scmCount={scm.changes.length}
-      agentCount={agentWaiting(waitingRequests, agentIds).length}
+      agentCount={agentWaiting(waitingRequests, agentIds).length + callingSessions.length}
       tokens={tokens}
-      onActivity={(id) => {
-        if (id === activeActivity && sidebarOpen) {
-          setSidebarOpen(false);
-          return;
-        }
-        setActiveActivity(id);
-        setSidebarOpen(true);
-      }}
-      onTogglePanel={() => setPanelOpen((open) => !open)}
+      press={press}
     />
   );
 
-  const sidebarInner = (
+  const sidebarPage = (id: ActivityId) => (
     <SidebarPane
       tokens={tokens}
       landscape={landscape}
-      sidebarOpen={layout.sidebarOpen}
-      activeActivity={activeActivity}
+      sidebarOpen={layout.sidebarOpen || shown.sidebarOpen}
+      activeActivity={id}
       workspaceName={getWorkspaceIdentity()?.folders[0]?.name}
       entries={entries}
       expanded={expanded}
@@ -1526,6 +1547,7 @@ export function EditorShell() {
       breakLines={breakLines}
       revealUri={revealUri}
       onRevealed={() => setRevealUri(null)}
+      currentUri={currentUri}
       onNew={(kind) => {
         setNameKind(kind);
         setNameValue('');
@@ -1536,8 +1558,14 @@ export function EditorShell() {
       onMove={(entry, dir) => void transfer(entry, dir, true)}
       onCollapse={() => collapseExpanded()}
       onClose={() => setSidebarOpen(false)}
-      onOpenFile={onOpenFile}
-      onOpenDir={(entry) => void onOpenDir(entry)}
+      onOpenFile={(entry) => {
+        setCurrentUri(entry.uri);
+        onOpenFile(entry);
+      }}
+      onOpenDir={(entry) => {
+        setCurrentUri(entry.uri);
+        void onOpenDir(entry);
+      }}
       onOpenDiff={(change) => void openDiff(change)}
       onOpenView={(view) => {
         setExtPanelHandle(null);
@@ -1551,43 +1579,104 @@ export function EditorShell() {
         selectOpenView(viewType);
         setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
       }}
+      onCloseView={openViews.close}
+      webviewPanels={webviewPanels}
+      extPanelHandle={extPanelHandle}
+      onSelectPanel={(handle) => {
+        setExtPanelHandle(handle);
+        setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
+      }}
+      onOpenAgentsWindow={
+        inAgents
+          ? undefined
+          : () => {
+              if (agentsMode === 'closed') {
+                underAgents.current = inFront;
+              }
+              setAgentsMode(enterAgents);
+              setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
+            }
+      }
       onShowExtensions={() => setActiveActivity('extensions')}
       onStatus={setStatus}
     />
   );
+  const showActivity = (id: ActivityId) => {
+    setActiveActivity(id);
+    setSidebarOpen(true);
+  };
+  const sidebarShown = shown.sidebarOpen ? shown.activeActivity : null;
+  const openFiles = () => keepPages(pagesAfter('files', now));
+  const openPalette = () => {
+    setPaletteQuery('');
+    setPaletteOpen(true);
+  };
+  const toggleTerminal = () => keepPages(pagesAfter('terminal', now));
+
+  const keysBar = <ExtraKeysBar key="keys" onMore={() => setMoreOpen(true)} />;
+  const activityRow = landscape ? null : <Fragment key="activity">{activityPart}</Fragment>;
 
   const mainColumn = (
     <View style={styles.mainCol}>
       <View style={styles.mainCol}>
+        {inAgents ? (
+          <AgentsBar
+            session={session}
+            sessions={sessions}
+            groups={agentGroups}
+            changes={scm.changes.length}
+            appActions={[
+              { label: 'Files', onPress: openFiles },
+              { label: 'Command palette', onPress: openPalette },
+              ...(debugStopped
+                ? [
+                    { label: 'Continue', onPress: () => continueDebug() },
+                    { label: 'Stop', onPress: () => stopDebug() },
+                  ]
+                : []),
+              { label: 'Terminal', onPress: toggleTerminal },
+              ...extDiffs.map((d) => ({ label: d.title, onPress: () => showExtDiff(d) })),
+            ]}
+            commands={menuCommands}
+            onAppMenu={menuTray.open}
+            onBack={leaveWindow}
+            onSessions={() => showActivity('agent')}
+            onChanges={() => showActivity('scm')}
+            onStart={(group) => void sessionStart.start(group)}
+            onCloseSession={(gone) => closeSession(gone, openViews.close)}
+          />
+        ) : (
         <TitleBar
           tokens={tokens}
           workspaceName={getWorkspaceIdentity()?.folders[0]?.name}
-          openFile={selectedUri && selectedName ? { name: selectedName, dirty } : null}
+          openFile={diffName ? { name: diffName, dirty: false } : selectedUri && selectedName ? { name: selectedName, dirty } : null}
           debugStopped={!!debugStopped}
-          onFiles={() => {
-            const next = openExplorer(layout);
-            setActiveActivity(next.activeActivity);
-            setSidebarOpen(next.sidebarOpen);
-          }}
-          onPalette={() => {
-            setPaletteQuery('');
-            setPaletteOpen(true);
-          }}
+          press={press}
+          onPalette={openPalette}
           commands={menuCommands}
           onRun={() => void onRunActive()}
           onContinueDebug={() => continueDebug()}
           onStopDebug={() => stopDebug()}
-          onTerminal={() => {
-            const next = toggleTerminalPanel(panelOpen, panelTab);
-            setPanelOpen(next.open);
-            setPanelTab(next.tab);
-          }}
           onMenu={menuTray.open}
         />
+        )}
+        {inAgents && session && sessionStart.starting ? (
+          <AgentsStarting starting={sessionStart.starting} onRetry={(group) => void sessionStart.start(group)} />
+        ) : null}
+        {agentsMode === 'away' ? <BackToAgents onPress={returnToAgents} /> : null}
+        {/* The row is always there: adding it later would remount the editor and every session. */}
+        <View style={styles.centralRow}>
+        {dockAgents ? (
+          <View style={styles.agentsDock}>
+            <PageLayers page={activeActivity} shown={shown.activeActivity}>{sidebarPage}</PageLayers>
+          </View>
+        ) : null}
         <EditorArea
           tokens={tokens}
           monacoRef={monaco}
           tabs={group0Tabs}
+          opened={tabsOpened}
+          preview={{ on: previews, onShow: showPreview, onOpenLink: (uri, group) => void openPreviewLink(uri, group) }}
           splitUi={
             landscape
               ? {
@@ -1603,6 +1692,7 @@ export function EditorShell() {
               : undefined
           }
           diffName={diffName}
+          extDiffs={{ list: extDiffs, shownId: extDiffId, onShow: showExtDiff, onClose: closeExtDiff }}
           webviewPanels={webviewPanels}
           extPanelHandle={extPanelHandle}
           openViews={openViews.views}
@@ -1616,14 +1706,14 @@ export function EditorShell() {
           toasts={toasts}
           onDismissToast={dismissToast}
           activeWebview={activeWebview}
-          saveArmed={saveArmed}
           onCloseDiff={closeDiff}
           onSelectPanel={setExtPanelHandle}
           onSelectView={(viewType) => {
             setExtPanelHandle(null);
             openViews.select(viewType);
           }}
-          onCloseView={openViews.close}
+          onCloseView={(viewType) => closeTabSession(`view:${viewType}`, () => openViews.close(viewType))}
+          onClosePanel={(handle) => closeTabSession(`panel:${handle}`, () => disposeExtWebviewPanel(handle))}
           onOpenTab={(tab, group) => void loadFile(tab, undefined, group)}
           onCloseTab={(uri, isDirty, group = focusedGroupRef.current) =>
             // A file open in both groups only leaves this one: nothing is lost.
@@ -1664,17 +1754,18 @@ export function EditorShell() {
           }}
           onSelection={(selection, visibleRange, group = 0) => {
             if (group === focusedGroupRef.current) {
-              publishEditor({ uri: activeTextRef.current, selection, visibleRange });
+              publishEditor({ uri: activeTextRef.current, diff: extDiffRef.current, selection, visibleRange });
             }
           }}
           onToggleBreakpoint={commands.onToggleBreakpoint}
           onFocusChange={(focused) => {
-            setEditorFocused(focused);
             if (!focused && autoSaveMode() === 'onFocusChange') {
               autoSave.flush();
             }
           }}
           onFocusGroup={onFocusGroup}
+          onChord={runChord}
+          chords={chords}
           onReady={() => {
             // A fresh page starts with one editor: say again if the groups are split.
             splitSent.current = false;
@@ -1693,7 +1784,7 @@ export function EditorShell() {
                 await showInGroup(first, 0);
               }
               // Work queued for the page runs last, so it wins over the reload.
-              const pending = pendingEditor.current;
+              const pending = pendingEditor.current ?? diffRef.current?.show;
               pendingEditor.current = null;
               if (pending && monaco.current) {
                 pending(monaco.current);
@@ -1701,9 +1792,17 @@ export function EditorShell() {
             })();
           }}
           onOpenConflict={(entry) => void loadFile(entry)}
+          agents={
+            inAgents
+              ? { empty: session ? null : <AgentsEmpty groups={agentGroups} starting={sessionStart.starting} onStart={(group) => void sessionStart.start(group)} /> }
+              : undefined
+          }
         />
-        {layout.panelOpen ? (
+        </View>
+        {layout.panelOpen || shown.panelOpen ? (
           <PanelHandle
+            over={!layout.panelOpen}
+            hidden={!shown.panelOpen}
             panHandlers={panelResponder.panHandlers}
             height={panelHeight}
             usableHeight={usableHeight}
@@ -1713,6 +1812,8 @@ export function EditorShell() {
         <PanelArea
           tokens={tokens}
           panelOpen={layout.panelOpen}
+          shownOpen={shown.panelOpen}
+          shownTab={shown.panelTab}
           panelHeight={panelHeight}
           // The portrait drawer covers the panel: the terminal must give up the keyboard under it.
           hostOpen={layout.panelOpen && (landscape || !layout.sidebarOpen)}
@@ -1722,6 +1823,7 @@ export function EditorShell() {
           {...terminal.panelProps}
           {...feeds.panelProps}
         />
+        {inAgents ? null : (
         <StatusBar
           tokens={tokens}
           hasFile={!!selectedUri}
@@ -1734,14 +1836,19 @@ export function EditorShell() {
           branch={scm.branch}
           onCommand={(id) => void executeCommand(id)}
         />
+        )}
         {landscape ? null : <EdgeSwipe enabled={!layout.sidebarOpen} panelExtent={layout.panelOpen ? panelHeight + 14 : 0} onOpen={() => setSidebarOpen(true)} />}
         {landscape ? null : (
-          <Drawer open={layout.sidebarOpen} onClose={() => setSidebarOpen(false)}>
-            {sidebarInner}
+          <Drawer
+            open={(layout.sidebarOpen || shown.sidebarOpen) && !dockAgents}
+            hidden={!shown.sidebarOpen}
+            onClose={() => setSidebarOpen(false)}>
+            <PageLayers page={layout.sidebarOpen ? activeActivity : null} shown={sidebarShown}>{sidebarPage}</PageLayers>
           </Drawer>
         )}
       </View>
-      {landscape ? null : activityPart}
+      {/* Above the keyboard when it is up, else above the activity bar. Keyed: a swap keeps both mounted. */}
+      {keyboard > 0 ? [activityRow, keysBar] : [keysBar, activityRow]}
     </View>
   );
 
@@ -1754,29 +1861,13 @@ export function EditorShell() {
       {landscape ? (
         <View style={styles.landscapeRow}>
           {activityPart}
-          {sidebarInner}
+          <PageLayers page={activeActivity} shown={sidebarShown} beside={{ open: layout.sidebarOpen }}>{sidebarPage}</PageLayers>
           {mainColumn}
         </View>
       ) : (
         mainColumn
       )}
-      {(terminal.termFocused || terminal.termNativeId) && layout.panelOpen && panelTab === 'terminal' ? (
-        <ExtraKeys
-          mode="terminal"
-          keyboardHeight={keyboard}
-          focused
-          ctrlActive={terminal.ctrlArmed}
-          onKey={terminal.onExtraKey}
-        />
-      ) : (
-        <ExtraKeys
-          mode="editor"
-          keyboardHeight={keyboard}
-          focused={editorFocused && !!selectedUri && !activeWebview}
-          onKey={(key) => monaco.current?.key(key)}
-        />
-      )}
-
+      {closeQuestion}
       <WorkbenchMenu anchor={menuTray.anchor} onClose={menuTray.close} commands={menuCommands} />
 
       <Palette
@@ -1806,6 +1897,8 @@ export function EditorShell() {
         onOk={() => void runNamed()}
       />
 
+      <ConfirmDialog {...deleteDialogProps} />
+
       <DeviceCheck
         forceOpen={deviceCheckOpen}
         onClose={() => {
@@ -1814,7 +1907,7 @@ export function EditorShell() {
         }}
       />
       <UpdateDialog autoReady={launchCardsDone} />
-      <SettingsView {...settings.settingsProps} />
+      <SettingsView {...settings.settingsProps} onCommand={(id, args) => void executeCommand(id, args)} />
       <LicensesDialog {...settings.licensesProps} />
       <StatusItemsDialog visible={statusItemsOpen} onClose={() => setStatusItemsOpen(false)} />
       <VsixDialog {...commands.vsixProps} />
@@ -1823,6 +1916,10 @@ export function EditorShell() {
       <CodeActionsDialog {...commands.codeActionProps} />
 
       <HoverOverlay {...commands.hoverProps} />
+      <HintLayer onCommand={(id, args) => void executeCommand(id, args)} />
+      {moreOpen ? <MoreSheet onClose={() => setMoreOpen(false)} onCustomize={() => setCustomizeOpen(true)} /> : null}
+      {customizeOpen ? <CustomizeKeys onClose={() => setCustomizeOpen(false)} onOpenSettings={openLayoutSetting} /> : null}
+      {held ? <PreviewShield /> : null}
     </View>
   );
 }
@@ -1831,4 +1928,6 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   landscapeRow: { flex: 1, flexDirection: 'row' },
   mainCol: { flex: 1, minWidth: 0 },
+  centralRow: { flex: 1, flexDirection: 'row' },
+  agentsDock: { width: AGENTS_DOCK_WIDTH },
 });

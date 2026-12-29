@@ -141,7 +141,7 @@ tap_ui "content-desc=\"Install $MKT_ID\""
 ui_wait 'text="Install Prettier - Code formatter\?"'
 shot u8b-code-warning
 tap_ui 'resource-id="android:id/button1"' # the alert's Install
-ui_wait 'content-desc="Installed Prettier - Code formatter 12.4.0"'
+ui_wait 'content-desc="Prettier - Code formatter, Installed 12.4.0"'
 js_log | grep -q "\[mkt\] GET https://open-vsx.org/api/esbenp/prettier-vscode/12.4.0/file/$MKT_ID-12.4.0.sha256" \
   || die "install did not fetch the published sha256"
 tap_ui 'content-desc="Installed tab"'

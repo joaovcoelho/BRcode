@@ -71,8 +71,18 @@ export function listCommands(): Array<CommandDTO> {
   return commands.map(cmd => ({...cmd}));
 }
 
+const contextListeners = new Set<() => void>();
+
 export function setContext(key: string, value: Json): void {
   context.set(key, value);
+  contextListeners.forEach(fn => fn());
+}
+
+export function subscribeContext(fn: () => void): () => void {
+  contextListeners.add(fn);
+  return () => {
+    contextListeners.delete(fn);
+  };
 }
 
 export function getContext(key: string): Json {

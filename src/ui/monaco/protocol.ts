@@ -4,6 +4,9 @@
  * See LICENSE file in the project root for details.
  */
 
+import type {EditorTheme} from '../../host/themes';
+import {MODIFIERS, type Modifier} from '../keyboard/keys';
+
 export type MarkerSeverity = 'error' | 'warning' | 'info' | 'hint';
 
 export type MarkerDTO = {
@@ -103,6 +106,12 @@ export type DecorationDTO = {
   ranges: {range: RangeDTO; renderOptions?: Record<string, unknown>}[];
 };
 
+/** One editor context-menu action for the toolbar's More list; the label is Monaco's. */
+export type MenuActionDTO = {id: string; label: string};
+
+/** brcode.keyboard.openOn: the gesture that opens a hidden keyboard (R3). */
+export type OpenOn = 'doubleTap' | 'singleTap';
+
 type HostToWebMessage =
   // `uri` names the buffer for `bufferText`; `dirty` restores a hot-exit buffer as unsaved.
   // `focus: false` loads without taking editor focus (a group filled in the background).
@@ -114,6 +123,10 @@ type HostToWebMessage =
   | {type: 'bufferUri'; uri: string}
   | {type: 'find'}
   | {type: 'action'; id: string}
+  // Selection toolbar: the page answers with `selectionText`; `cut` comes back unchanged.
+  | {type: 'getSelectionText'; cut: boolean; line?: boolean}
+  // Paste: replaces the selection with the app's clipboard text.
+  | {type: 'insertText'; text: string}
   // Quick Fix / Refactor in the app's pick list: the page answers with a `codeActions` message.
   | {type: 'codeActions'; only: CodeActionKind; requestId: number}
   | {type: 'replace'}
@@ -128,12 +141,19 @@ type HostToWebMessage =
   | {type: 'providers'; items: ProviderDTO[]}
   | {type: 'featureResult'; requestId: number; result: unknown}
   | {type: 'breakpoints'; lines: number[]}
-  // The soft keyboard was dismissed: drop editor focus so a scroll does not bring it back.
-  | {type: 'blur'}
+  // false: the soft keyboard was dismissed, keep the focus without it. true: allow it; the page answers `keyboardAllowed`.
+  // passive: the keyboard is already up, so no refocus and no answer.
+  | {type: 'keyboard'; allowed: boolean; passive?: boolean}
+  | {type: 'openOn'; value: OpenOn}
+  // Shortcuts of the app, as `ctrl+shift+p`: the page hands them over instead of giving them to Monaco.
+  | {type: 'appChords'; chords: string[]}
+  // Ctrl, Alt or Shift is on in the extra keys bar: the next typed key comes back as `chord`. `locked`: every key does.
+  | {type: 'modifiers'; held: boolean; locked: boolean}
   // The editor was resized (keyboard inset, panel clamp): scroll the caret back into view (KTD14).
   | {type: 'revealCaret'}
-  // Extra-keys row (U7): a DOM KeyboardEvent.key name ('Tab', 'ArrowLeft', '{'). Unknown names are ignored.
-  | {type: 'key'; key: string}
+  // Extra-keys bar: a DOM KeyboardEvent.key name ('Tab', 'ArrowLeft', '{') with the held modifiers.
+  // `text`: typed as it is, however long. Unknown names are ignored.
+  | {type: 'key'; key: string; mods?: ('ctrl' | 'alt' | 'shift')[]; text?: boolean}
   // SCM diff (U5): an inline read-only diff over the buffer; `diffClose` or the next `load` ends it.
   | {type: 'diff'; original: string; modified: string; language?: string}
   | {type: 'diffClose'}
@@ -142,8 +162,8 @@ type HostToWebMessage =
   | {type: 'setSelection'; range: RangeDTO; reveal: boolean}
   // The full decoration set of the shown document; the page replaces what it drew.
   | {type: 'decorations'; items: DecorationDTO[]}
-  // The resolved colour theme: 'vs' for a light theme, 'vs-dark' otherwise. The page starts dark until it arrives.
-  | {type: 'theme'; theme: 'vs' | 'vs-dark'};
+  // The colour theme: every VS Code colour, and the Monaco theme that gives the syntax colours.
+  | {type: 'theme'; theme: EditorTheme};
 
 export type HostToWeb =
   | (HostToWebMessage & {group?: Group})
@@ -159,6 +179,10 @@ type WebToHostMessage =
   | ({type: 'text'; text: string} & SaveAck)
   | {type: 'cursor'; line: number; column: number}
   | {type: 'selection'; selection: RangeDTO; visibleRange?: RangeDTO}
+  // Where the app draws the selection toolbar: top and bottom of the selection in page px.
+  | {type: 'selectionMenu'; hide: true}
+  | {type: 'selectionMenu'; top: number; bottom: number; hasSelection: boolean; actions: MenuActionDTO[]}
+  | {type: 'selectionText'; text: string; cut: boolean}
   // The position carries the buffer (uri, text, versionId) so the request sees what was typed (U7).
   | {type: 'complete'; requestId: number; position: CompletePosition}
   | {type: 'feature'; requestId: number; name: FeatureName; args: FeatureArgs}
@@ -166,8 +190,18 @@ type WebToHostMessage =
   | {type: 'codeActions'; requestId: number; items: CodeActionDTO[]}
   // A tap in the editor while the WebView lacks Android focus (it cannot raise the keyboard).
   | {type: 'requestFocus'}
+  // The textarea accepts the soft keyboard again: the app can show it.
+  | {type: 'keyboardAllowed'}
+  // A double tap with the keyboard hidden.
+  | {type: 'openKeyboard'}
+  /** A double tap while the keyboard is up (openOn doubleTap): the inverse of openKeyboard. */
+  | {type: 'closeKeyboard'}
+  /** A single tap that left the keyboard down (openOn doubleTap); y in page px. */
+  | {type: 'tapHint'; y: number}
   // Monaco's text input gained or lost focus; the extra-keys row shows only while focused (U7).
   | {type: 'focus'; focused: boolean}
+  // A key typed while a modifier of the extra keys bar was on, or (with `mods`) an app shortcut of a hardware keyboard; it was not inserted.
+  | {type: 'chord'; key: string; mods?: Modifier[]}
   // Debounced full text of a dirty model; versionId increases on every change (KTD9).
   | {type: 'bufferText'; uri: string; text: string; versionId: number};
 
@@ -208,6 +242,7 @@ function parseTyped(parsed: object): WebToHostMessage | {type: 'focusGroup'} | n
     uri?: string;
     line?: number;
     column?: number;
+    y?: number;
     requestId?: number;
     versionId?: number;
     position?: {line?: number; column?: number; uri?: unknown; text?: unknown; versionId?: unknown};
@@ -233,6 +268,20 @@ function parseTyped(parsed: object): WebToHostMessage | {type: 'focusGroup'} | n
     const selection = parseRange((msg as {selection?: unknown}).selection);
     const visibleRange = parseRange((msg as {visibleRange?: unknown}).visibleRange);
     return selection ? {type: 'selection', selection, ...(visibleRange ? {visibleRange} : {})} : null;
+  }
+  if (msg.type === 'selectionMenu') {
+    const {hide, top, bottom, hasSelection, actions} = msg as Record<string, unknown>;
+    if (hide === true) {
+      return {type: 'selectionMenu', hide: true};
+    }
+    if (!Number.isFinite(top) || !Number.isFinite(bottom) || typeof hasSelection !== 'boolean' || !Array.isArray(actions)) {
+      return null;
+    }
+    const valid = actions.filter((a): a is MenuActionDTO => !!a && typeof a.id === 'string' && typeof a.label === 'string');
+    return {type: 'selectionMenu', top: top as number, bottom: bottom as number, hasSelection, actions: valid};
+  }
+  if (msg.type === 'selectionText' && typeof msg.text === 'string') {
+    return {type: 'selectionText', text: msg.text, cut: (msg as {cut?: unknown}).cut === true};
   }
   if (
     msg.type === 'complete' &&
@@ -278,6 +327,22 @@ function parseTyped(parsed: object): WebToHostMessage | {type: 'focusGroup'} | n
   if (msg.type === 'requestFocus') {
     return {type: 'requestFocus'};
   }
+  if (msg.type === 'chord' && typeof (msg as {key?: unknown}).key === 'string') {
+    const {key, mods} = msg as unknown as {key: string; mods?: unknown};
+    return {type: 'chord', key, ...(Array.isArray(mods) ? {mods: MODIFIERS.filter(m => mods.includes(m))} : {})};
+  }
+  if (msg.type === 'keyboardAllowed') {
+    return {type: 'keyboardAllowed'};
+  }
+  if (msg.type === 'openKeyboard') {
+    return {type: 'openKeyboard'};
+  }
+  if (msg.type === 'closeKeyboard') {
+    return {type: 'closeKeyboard'};
+  }
+  if (msg.type === 'tapHint' && typeof msg.y === 'number' && Number.isFinite(msg.y)) {
+    return {type: 'tapHint', y: msg.y};
+  }
   if (msg.type === 'focus' && typeof msg.focused === 'boolean') {
     return {type: 'focus', focused: msg.focused};
   }
@@ -293,6 +358,36 @@ function parseTyped(parsed: object): WebToHostMessage | {type: 'focusGroup'} | n
     return {type: 'focusGroup'};
   }
   return null;
+}
+
+/** Extension webviews: focus, blur and keyboard taps, posted by WEBVIEW_FOCUS_JS; never forwarded to the extension. */
+export type WebviewFocusMessage = {brcodeKeyboardFocus: boolean} | {brcodeKeyboardTap: true};
+
+// A focusout with a relatedTarget only moves the focus inside the page.
+// A field focused with no recent pointerdown on it (autofocus, script) gets inputmode none; a click restores it.
+// click, not pointerdown, restores: a scroll that starts on a field must not open the keyboard.
+export const WEBVIEW_FOCUS_JS =
+  "(function(){var post=function(m){window.ReactNativeWebView&&window.ReactNativeWebView.postMessage(JSON.stringify(m));};" +
+  "var field=function(e){var t=e.composedPath?e.composedPath()[0]:e.target;" +
+  "while(t&&!(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.isContentEditable)){t=t.parentElement;}return t;};" +
+  "document.addEventListener('pointerdown',function(e){var t=field(e);if(t){t.brcodeDown=Date.now();}},true);" +
+  "document.addEventListener('click',function(e){var t=field(e);" +
+  "if(t&&t.brcodeInputMode!==undefined){t.inputMode=t.brcodeInputMode;delete t.brcodeInputMode;post({brcodeKeyboardTap:true});}},true);" +
+  "document.addEventListener('focusin',function(e){var t=field(e);" +
+  "if(t&&t.inputMode!=='none'&&!(Date.now()-t.brcodeDown<=1000)){t.brcodeInputMode=t.inputMode||'';t.inputMode='none';}post({brcodeKeyboardFocus:true});},true);" +
+  "document.addEventListener('focusout',function(e){if(!e.relatedTarget){post({brcodeKeyboardFocus:false});}},true);})();true;";
+
+/** The focus state or a keyboard tap in a webview message, or null when the message belongs to the extension. */
+export function parseWebviewFocus(raw: string): boolean | 'tap' | null {
+  try {
+    const message = JSON.parse(raw) as {brcodeKeyboardFocus?: unknown; brcodeKeyboardTap?: unknown} | null;
+    if (message?.brcodeKeyboardTap === true) {
+      return 'tap';
+    }
+    return typeof message?.brcodeKeyboardFocus === 'boolean' ? message.brcodeKeyboardFocus : null;
+  } catch {
+    return null;
+  }
 }
 
 export function encodeHostMessage(msg: HostToWeb): string {

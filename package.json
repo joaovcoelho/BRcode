@@ -1,6 +1,6 @@
 {
   "name": "brcode",
-  "version": "0.93.4",
+  "version": "0.93.5",
   "private": true,
   "description": "High-performance native Android port of VS Code using React Native and JSI.",
   "license": "BSL-1.1",
@@ -11,7 +11,7 @@
     "lint": "eslint .",
     "start": "react-native start",
     "test": "jest",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && node scripts/typecheck-sidecar.js",
     "copy-monaco": "node scripts/copy-monaco.js",
     "copy-eh-bootstrap": "node scripts/copy-eh-bootstrap.js",
     "fetch-android-node": "node scripts/fetch-android-node.js",

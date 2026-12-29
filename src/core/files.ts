@@ -213,6 +213,18 @@ export function memoryPosix(root: string): PosixFs {
   };
 }
 
+let allowedFolders: string[] = [];
+
+/** App-private folders outside the workspace whose files the editor may open and save: the user's skills. */
+export function allowFolders(folders: string[]): void {
+  allowedFolders = folders.map(norm);
+}
+
+export function inAllowedFolder(uri: string): boolean {
+  const abs = uri.startsWith('file://') || uri.startsWith('/') ? norm(toAbs(uri)) : '';
+  return !abs.split('/').includes('..') && allowedFolders.some(folder => abs.startsWith(`${folder}/`));
+}
+
 export class FileService implements IFileService {
   constructor(
     private readonly saf: SafFs,
@@ -356,7 +368,7 @@ export class FileService implements IFileService {
       if (reason.includes('OVERSIZE')) {
         throw new FileError('OVERSIZE', message, uri);
       }
-      throw new FileError('IO', message, uri);
+      throw new FileError(reason.includes('ENOENT') ? 'NOT_FOUND' : 'IO', message, uri);
     }
   }
 
@@ -368,7 +380,7 @@ export class FileService implements IFileService {
     if (uri.startsWith('file://') || uri.startsWith('/')) {
       const abs = norm(toAbs(uri));
       const root = norm(toAbs(identity.posixRoot));
-      if ((abs !== root && !abs.startsWith(`${root}/`)) || abs.split('/').includes('..')) {
+      if ((abs !== root && !abs.startsWith(`${root}/`) && !inAllowedFolder(abs)) || abs.split('/').includes('..')) {
         throw new FileError('FOREIGN', 'outside posixRoot', uri);
       }
       return {kind: 'posix', abs};

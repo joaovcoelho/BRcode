@@ -430,13 +430,24 @@ const val NODE_PRELOAD = "brcode-node-preload.cjs"
 
 const val NODE_CONNECT_ATTEMPT = "--network-family-autoselection-attempt-timeout=2500"
 
-/** Child environment: the app's own env (ANDROID_*, BOOTCLASSPATH) overlaid with valid caller keys. */
-fun mergeEnv(base: Map<String, String>, overlay: Map<String, Any?>): Array<String> {
+private const val DEFAULT_SHELL = "/system/bin/sh"
+
+/** PTY argv; argv[0] is the program to run. */
+fun ptyArgv(shell: String, args: List<String>, strictShell: Boolean): Array<String> {
+  val exists = shell.isNotBlank() && File(shell).exists()
+  require(exists || !strictShell) { "shell not found: $shell" }
+  // bash ships only for arm64; a missing shell falls back to the system mksh.
+  return (listOf(if (exists) shell else DEFAULT_SHELL) + args).toTypedArray()
+}
+
+/** Child environment: the app's own env (ANDROID_*, BOOTCLASSPATH) overlaid with valid caller keys, minus unset. */
+fun mergeEnv(base: Map<String, String>, overlay: Map<String, Any?>, unset: List<String> = emptyList()): Array<String> {
   val env = LinkedHashMap(base)
   for ((key, value) in overlay) {
     if (ENV_KEY.matches(key)) {
       env[key] = value?.toString() ?: ""
     }
   }
+  env.keys.removeAll(unset.toSet())
   return env.map { (k, v) -> "$k=$v" }.toTypedArray()
 }

@@ -109,13 +109,13 @@ describe('run active file', () => {
 
   test('main.py writes python3 into the workspace PTY', async () => {
     const pty = require('../pty') as {write: jest.Mock};
-    await expect(runActive(`file://${POSIX}/main.py`)).resolves.toMatchObject({id: 's1'});
+    await expect(runActive(`file://${POSIX}/main.py`)).resolves.toMatchObject({ptyId: 's1'});
     expect(pty.write).toHaveBeenCalledWith('s1', 'python3 main.py\n');
   });
 
   test('js file writes node into the workspace PTY', async () => {
     const pty = require('../pty') as {spawn: jest.Mock; write: jest.Mock};
-    await expect(runActive(`file://${POSIX}/app.js`)).resolves.toMatchObject({id: 's1'});
+    await expect(runActive(`file://${POSIX}/app.js`)).resolves.toMatchObject({ptyId: 's1'});
     expect(pty.spawn).toHaveBeenCalledWith({cwd: expect.stringContaining(POSIX)});
     expect(pty.write).toHaveBeenCalledWith('s1', expect.stringContaining('node app.js'));
   });

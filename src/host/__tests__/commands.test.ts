@@ -6,6 +6,7 @@
 
 import {ICommandService, ILogService, getServices} from '../../core';
 import {bootHost, disposeHost} from '..';
+import {DEFAULT_KEYBINDINGS} from '../keybindings';
 import {
   SAVE_FILE_COMMAND_ID,
   executeCommand,
@@ -57,6 +58,11 @@ describe('G-CMD', () => {
   afterEach(async () => {
     setSaveBridge(null);
     await disposeHost();
+  });
+
+  test('every default shortcut runs a command that exists', () => {
+    const known = new Set([...listCommands().map(cmd => cmd.id), 'workbench.action.showCommands']); // the palette is bound, not listed in itself
+    expect(DEFAULT_KEYBINDINGS.map(row => row.command).filter(id => !known.has(id))).toEqual([]);
   });
 
   test('listCommands includes Save titled Save', () => {
@@ -128,6 +134,10 @@ describe('G-CMD', () => {
       'brcode.deleteFile',
       'brcode.statusBarItems',
       'brcode.openLicenses',
+      'workbench.action.openDocumentationUrl',
+      'markdown.showPreview',
+      'markdown.showSource',
+      'markdown.togglePreview',
       'workbench.actions.view.problems',
       'workbench.action.output.show',
       'workbench.action.output.clear',

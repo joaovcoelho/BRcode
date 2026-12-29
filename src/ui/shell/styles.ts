@@ -12,6 +12,8 @@ function makeShared({ tokens, z, tap }: Chrome) {
     iconBtn: { minWidth: tap, minHeight: tap, alignItems: 'center', justifyContent: 'center' },
     err: { color: tokens.error, paddingHorizontal: z(12), paddingVertical: z(4) },
     menuRow: { minHeight: tap, justifyContent: 'center', paddingHorizontal: z(16) },
+    fileRow: { flexDirection: 'row', justifyContent: 'flex-start', alignItems: 'center', gap: z(6) },
+    fileName: { flexShrink: 1 },
     menuLabel: { color: tokens.menuFg, fontSize: z(16) },
     input: {
       backgroundColor: tokens.inputBg,

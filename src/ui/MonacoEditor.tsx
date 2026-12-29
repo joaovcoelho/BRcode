@@ -4,13 +4,21 @@
  * See LICENSE file in the project root for details.
  */
 
-import React, {forwardRef, useEffect, useImperativeHandle, useRef, useState} from 'react';
-import {Keyboard, StyleSheet} from 'react-native';
+import React, {forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState} from 'react';
+import {Keyboard, StyleSheet, View} from 'react-native';
 import {WebView} from 'react-native-webview';
 import type {WebViewMessageEvent} from 'react-native-webview';
+import {clipboard} from '../host/app';
+import {executeCommand} from '../host/commands';
+import {chordFromNativeEvent} from '../host/keybindings';
 import {getDecorations, getProviders, onDecorationsChanged, onProvidersChanged, requestFeature} from '../host/languageFeatures';
-import {isLightTheme} from '../host/themes';
+import {editorTheme} from '../host/themes';
+import {clearFocus, getKeyboardState, hide, raise, setFocus, show, showTapHint, subscribe, takeModifiers} from './keyboard/controller';
+import type {Modifier} from './keyboard/keys';
+import {SelectionToolbar, type SelectionMenu} from './editor/SelectionToolbar';
+import {showHint} from './overlays/hint';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
+import {useOpenOn} from './TerminalView';
 import {acceptBufferVersion, encodeHostMessage, parseWebMessage} from './monaco/protocol';
 import type {
   CodeActionDTO,
@@ -24,6 +32,13 @@ import type {
   SaveAck,
   TextEditDTO,
 } from './monaco/protocol';
+
+/** More actions the app runs itself: its pick lists and palette work by touch, Monaco's widgets do not. */
+const APP_COMMANDS: Record<string, string> = {
+  'editor.action.revealDefinition': 'editor.action.revealDefinition',
+  'editor.action.refactor': 'editor.action.refactor',
+  'editor.action.quickCommand': 'workbench.action.showCommands',
+};
 
 const AnyWebView = WebView as unknown as React.ComponentType<Record<string, unknown>>;
 
@@ -39,7 +54,7 @@ export type MonacoHandle = {
   /** Echo the SaveAck from onText; the page stays dirty if the buffer moved on (#1). */
   saved: (ack?: SaveAck) => void;
   /** The active buffer was renamed: keep hot-exit streaming under the new uri. */
-  bufferUri: (uri: string) => void;
+  bufferUri: (uri: string, group?: Group) => void;
   find: () => void;
   /** Runs a Monaco editor action (format, rename) with the providers the page has. */
   action: (id: string) => void;
@@ -53,7 +68,7 @@ export type MonacoHandle = {
   diagnostics: (items: MarkerDTO[]) => void;
   completions: (items: CompletionDTO[], requestId: number) => void;
   breakpoints: (lines: number[]) => void;
-  key: (key: string) => void;
+  key: (key: string, mods?: Modifier[], text?: boolean) => void;
   diff: (original: string, modified: string, language?: string) => void;
   closeDiff: () => void;
   /** All edits in one undoable step, against the current text. */
@@ -73,7 +88,10 @@ type Props = {
   onFocusChange?: (focused: boolean, group?: Group) => void;
   /** An editor of a split page gained focus. */
   onFocusGroup?: (group: Group) => void;
-  saveArmed: boolean;
+  /** Runs the app's command for a chord such as `ctrl+s`; false when the app has none. */
+  onChord?: (chord: string) => boolean;
+  /** The chords `onChord` has a command for. */
+  chords?: string[];
 };
 
 export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEditor(
@@ -88,17 +106,25 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     onToggleBreakpoint,
     onFocusChange,
     onFocusGroup,
-    saveArmed,
+    onChord,
+    chords,
   },
   ref,
 ) {
   const {themeId} = useChrome();
   const styles = useStyles(makeStyles);
-  const monacoTheme = isLightTheme(themeId) ? 'vs' : 'vs-dark';
+  const openOn = useOpenOn();
+  const theme = useMemo(() => editorTheme(themeId), [themeId]);
+  // Set once: a new address would load the page again. Later themes are messages.
+  const [address] = useState(() => `file:///android_asset/monaco/index.html#${theme.base},${theme.colors['editor.background'].slice(1)}`);
+  /** The page's window y, for the tap hint. */
+  const windowTop = useRef(0);
   const web = useRef<{injectJavaScript: (s: string) => void; requestFocus?: () => void} | null>(
     null,
   );
   const [ready, setReady] = useState(false);
+  const [menu, setMenu] = useState<SelectionMenu | null>(null);
+  const [height, setHeight] = useState(0);
   const versions = useRef<Record<string, number>>({});
   // Messages sent before the page posts `ready` (a fresh mount after the welcome view) would be lost.
   const queued = useRef<string[] | null>([]);
@@ -129,6 +155,35 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     }
   };
 
+  /** A key pressed with modifiers: an app shortcut, the clipboard, or the editor's own shortcut. */
+  const pressChord = (key: string, mods: Modifier[] = [], text?: boolean) => {
+    const chord = chordFromNativeEvent({key, ctrlKey: mods.includes('ctrl'), altKey: mods.includes('alt'), shiftKey: mods.includes('shift')});
+    if (!mods.includes('ctrl') && !mods.includes('alt')) {
+      sendKey(key, mods, text);
+    } else if (chord === 'ctrl+c' || chord === 'ctrl+x') {
+      sendTo({type: 'getSelectionText', cut: chord === 'ctrl+x', line: true});
+    } else if (chord === 'ctrl+v') {
+      paste(focusedGroup.current);
+    } else if (!onChord?.(chord)) {
+      sendKey(key, mods, text);
+    }
+  };
+  const sendKey = (key: string, mods?: Modifier[], text?: boolean) =>
+    sendTo({type: 'key', key, ...(mods?.length ? {mods} : {}), ...(text ? {text} : {})});
+
+  const runAction = (id: string, group?: Group) => {
+    // The rename box needs the soft keyboard, which needs Android focus on the WebView.
+    web.current?.requestFocus?.();
+    sendTo({type: 'action', id}, group);
+  };
+
+  const paste = (group: Group) => {
+    const text = clipboard();
+    if (text) {
+      sendTo({type: 'insertText', text}, group);
+    }
+  };
+
   useImperativeHandle(ref, () => ({
     load: (text: string, language = 'plaintext', buffer?: {uri: string; dirty: boolean}, group?: Group, focus = true) => {
       if (group !== undefined && focus) {
@@ -148,13 +203,9 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     },
     requestSave: (group?: Group) => sendTo({type: 'saveRequest'}, group),
     saved: (ack?: SaveAck) => sendTo({type: 'saveResult', ok: true, ...ack}, ack?.group),
-    bufferUri: (uri: string) => sendTo({type: 'bufferUri', uri}),
+    bufferUri: (uri: string, group?: Group) => sendTo({type: 'bufferUri', uri}, group),
     find: () => sendTo({type: 'find'}),
-    action: (id: string) => {
-      // The rename box needs the soft keyboard, which needs Android focus on the WebView.
-      web.current?.requestFocus?.();
-      sendTo({type: 'action', id});
-    },
+    action: (id: string) => runAction(id),
     codeActions: (only: CodeActionKind) =>
       new Promise<CodeActionDTO[]>(resolve => {
         const requestId = ++codeActionId.current;
@@ -170,7 +221,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     completions: (items: CompletionDTO[], requestId: number) =>
       send({type: 'completions', items, requestId}),
     breakpoints: (lines: number[]) => sendTo({type: 'breakpoints', lines}),
-    key: (key: string) => sendTo({type: 'key', key}),
+    key: pressChord,
     diff: (original: string, modified: string, language?: string) =>
       send({type: 'diff', original, modified, language}),
     closeDiff: () => send({type: 'diffClose'}),
@@ -187,6 +238,8 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     }
   }, [ready]);
 
+  useEffect(() => () => clearFocus('editor'), []);
+
   useEffect(
     () => onProvidersChanged(items => send({type: 'providers', items})),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- send only reads refs
@@ -200,14 +253,48 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
   );
 
   useEffect(
-    () => send({type: 'theme', theme: monacoTheme}),
+    () => send({type: 'theme', theme}),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- send only reads refs
-    [monacoTheme],
+    [themeId],
   );
 
   useEffect(() => {
-    const sub = Keyboard.addListener('keyboardDidHide', () => send({type: 'blur'}));
-    return () => sub.remove();
+    let sent = 'false,false';
+    return subscribe(() => {
+      const states = Object.values(getKeyboardState().modifiers);
+      const [held, locked] = [states.some(m => m !== 'off'), states.includes('locked')];
+      if (sent !== `${held},${locked}`) {
+        sent = `${held},${locked}`;
+        send({type: 'modifiers', held, locked});
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- send only reads refs
+  }, []);
+
+  useEffect(() => {
+    if (ready && chords) {
+      send({type: 'appChords', chords});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- send only reads refs
+  }, [ready, chords]);
+
+  // The page reads the first value before it loads; only changes are sent.
+  const sentOpenOn = useRef(openOn);
+  useEffect(() => {
+    if (sentOpenOn.current !== openOn) {
+      sentOpenOn.current = openOn;
+      send({type: 'openOn', value: openOn});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- send only reads refs
+  }, [openOn]);
+
+  useEffect(() => {
+    const subs = [
+      // A keyboard raised elsewhere (terminal, find box) counts as up for the editor's next tap.
+      Keyboard.addListener('keyboardDidShow', () => send({type: 'keyboard', allowed: true, passive: true})),
+      Keyboard.addListener('keyboardDidHide', () => send({type: 'keyboard', allowed: false})),
+    ];
+    return () => subs.forEach(sub => sub.remove());
     // eslint-disable-next-line react-hooks/exhaustive-deps -- send only reads refs
   }, []);
 
@@ -218,6 +305,8 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     }
     if (msg.type === 'ready') {
       versions.current = {}; // a reloaded page restarts its versionIds
+      setMenu(null);
+      clearFocus('editor'); // and lost its focus without a blur
       const pending = queued.current ?? [];
       queued.current = null;
       pending.forEach(inject);
@@ -239,13 +328,33 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
       onDirty?.(msg.dirty, msg.group);
       return;
     }
+    if (msg.type === 'selectionMenu') {
+      setMenu('hide' in msg ? null : msg);
+      return;
+    }
+    if (msg.type === 'selectionText') {
+      if (!msg.text) {
+        return;
+      }
+      try {
+        clipboard(msg.text);
+      } catch {
+        // Android rejects a very large clip; the text must then stay in the file.
+        showHint({message: 'The selection is too large to copy', y: windowTop.current});
+        return;
+      }
+      if (msg.cut) {
+        sendTo({type: 'action', id: 'deleteRight'}, msg.group ?? 0);
+      }
+      return;
+    }
     if (msg.type === 'bufferText') {
       if (acceptBufferVersion(versions.current, msg.uri, msg.versionId)) {
         onBufferText?.(msg.uri, msg.text, msg.versionId);
       }
       return;
     }
-    if (msg.type === 'text' && saveArmed) {
+    if (msg.type === 'text') {
       onText?.(msg.text, {uri: msg.uri, versionId: msg.versionId, ...(msg.group !== undefined ? {group: msg.group} : {})});
     }
     if (msg.type === 'cursor') {
@@ -266,7 +375,36 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
       delete codeActionRequests.current[msg.requestId];
     }
     if (msg.type === 'focus') {
+      if (msg.focused) {
+        setFocus(
+          'editor',
+          () => {
+            web.current?.requestFocus?.();
+            sendTo({type: 'keyboard', allowed: true});
+            return 'deferred'; // raised on keyboardAllowed: the message is asynchronous
+          },
+          stroke => pressChord(stroke.key, stroke.mods, stroke.text),
+        );
+      } else {
+        clearFocus('editor');
+      }
       onFocusChange?.(msg.focused, msg.group);
+    }
+    if (msg.type === 'chord') {
+      pressChord(msg.key, msg.mods ?? takeModifiers());
+      return;
+    }
+    if (msg.type === 'keyboardAllowed') {
+      raise();
+    }
+    if (msg.type === 'openKeyboard') {
+      show();
+    }
+    if (msg.type === 'closeKeyboard') {
+      hide();
+    }
+    if (msg.type === 'tapHint') {
+      showTapHint('editor', windowTop.current + msg.y);
     }
     if (msg.type === 'toggleBreakpoint') {
       onToggleBreakpoint?.(msg.line, msg.group);
@@ -278,24 +416,53 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     }
   };
 
+  const group = menu?.group ?? 0;
   return (
-    <AnyWebView
-      ref={web}
-      style={styles.web}
-      onLayout={() => sendAll({type: 'revealCaret'})}
-      originWhitelist={['file://*']}
-      allowFileAccess
-      allowingReadAccessToURL="file:///android_asset/"
-      mixedContentMode="never"
-      nestedScrollEnabled
-      hideKeyboardAccessoryView
-      keyboardDisplayRequiresUserAction={false}
-      textZoom={100}
-      // The page reads it for its first frame; the theme message covers later changes.
-      injectedJavaScriptBeforeContentLoaded={`window.brcodeTheme=${JSON.stringify(monacoTheme)};true;`}
-      source={{uri: 'file:///android_asset/monaco/index.html'}}
-      onMessage={onMessage}
-    />
+    <View style={styles.web} onLayout={e => setHeight(e.nativeEvent.layout.height)}>
+      <AnyWebView
+        ref={web}
+        style={styles.web}
+        onLayout={(e?: {currentTarget?: {measureInWindow?: (cb: (x: number, y: number) => void) => void}}) => {
+          sendAll({type: 'revealCaret'});
+          e?.currentTarget?.measureInWindow?.((_x, y) => {
+            windowTop.current = y;
+          });
+        }}
+        originWhitelist={['file://*']}
+        allowFileAccess
+        allowingReadAccessToURL="file:///android_asset/"
+        mixedContentMode="never"
+        nestedScrollEnabled
+        hideKeyboardAccessoryView
+        keyboardDisplayRequiresUserAction={false}
+        textZoom={100}
+        // The page reads it for its first frame; messages cover later changes.
+        injectedJavaScriptBeforeContentLoaded={`${openOn === 'singleTap' ? 'window.brcodeOpenOn="singleTap";' : ''}true;`}
+        source={{uri: address}}
+        onMessage={onMessage}
+      />
+      {menu ? (
+        <SelectionToolbar
+          menu={menu}
+          height={height}
+          onCut={() => sendTo({type: 'getSelectionText', cut: true}, group)}
+          onCopy={() => {
+            sendTo({type: 'getSelectionText', cut: false}, group);
+            setMenu(null);
+          }}
+          onPaste={() => paste(group)}
+          onSelectAll={() => sendTo({type: 'action', id: 'editor.action.selectAll'}, group)}
+          onAction={id => {
+            setMenu(null);
+            if (APP_COMMANDS[id]) {
+              void executeCommand(APP_COMMANDS[id]);
+            } else {
+              runAction(id, group);
+            }
+          }}
+        />
+      ) : null}
+    </View>
   );
 });
 

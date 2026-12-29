@@ -10,6 +10,7 @@ import {chromeTokens, type ChromeTokens} from '../host/themes';
 import {Icon} from './Icon';
 import {ACTIVITY_BAR_SIZE, ACTIVITY_ICON, ACTIVITY_IDS, ACTIVITY_LABEL, ICON_FONT_SIZE, type ActivityId} from './layout';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
+import type {PageButton, PagePress} from './shell/usePagePreview';
 
 type Props = {
   landscape: boolean;
@@ -20,14 +21,13 @@ type Props = {
   scmCount: number;
   /** Agent requests waiting for the user; the badge hides at 0. */
   agentCount?: number;
-  onActivity: (id: ActivityId) => void;
-  onTogglePanel: () => void;
+  press: (button: PageButton) => PagePress;
   tokens?: ChromeTokens;
 };
 
 /** Portrait bottom bar / landscape rail: codicons, accent + 2 dp indicator on the open view. */
 export function ActivityBar(props: Props) {
-  const {landscape, active, sidebarOpen, panelOpen, scmCount, agentCount = 0, onActivity, onTogglePanel} = props;
+  const {landscape, active, sidebarOpen, panelOpen, scmCount, agentCount = 0, press} = props;
   const tokens = props.tokens ?? chromeTokens();
   const {zb} = useChrome();
   const styles = useStyles(makeStyles);
@@ -42,16 +42,16 @@ export function ActivityBar(props: Props) {
         return (
           <Pressable
             key={id}
-            onPress={() => onActivity(id)}
+            {...press(id)}
             style={styles.item}
             accessibilityRole="tab"
             accessibilityLabel={badge > 0 ? badgeLabel : ACTIVITY_LABEL[id]}
             accessibilityState={{selected}}
           >
-            {selected ? <View style={[indicator, {backgroundColor: tokens.accent}]} /> : null}
-            <Icon name={ACTIVITY_ICON[id]} size={icon} color={selected ? tokens.accent : tokens.iconMuted} />
+            {selected ? <View style={[indicator, {backgroundColor: tokens.activityLine}]} /> : null}
+            <Icon name={ACTIVITY_ICON[id]} size={icon} color={selected ? tokens.activityFg : tokens.activityMuted} />
             {badge > 0 ? (
-              <View testID={`${id}-badge`} style={[styles.badge, {backgroundColor: tokens.accent}]}>
+              <View testID={`${id}-badge`} style={[styles.badge, {backgroundColor: tokens.badgeBg}]}>
                 <Text style={styles.badgeText}>{badge}</Text>
               </View>
             ) : null}
@@ -59,13 +59,13 @@ export function ActivityBar(props: Props) {
         );
       })}
       <Pressable
-        onPress={onTogglePanel}
+        {...press('panel')}
         style={styles.item}
         accessibilityRole="button"
         accessibilityLabel="Panel"
         accessibilityState={{selected: panelOpen}}
       >
-        <Icon name={panelOpen ? 'layout-panel' : 'layout-panel-off'} size={icon} color={panelOpen ? tokens.accent : tokens.iconMuted} />
+        <Icon name={panelOpen ? 'layout-panel' : 'layout-panel-off'} size={icon} color={panelOpen ? tokens.activityFg : tokens.activityMuted} />
       </Pressable>
     </View>
   );
@@ -102,5 +102,5 @@ const makeStyles = ({tokens, zb}: Chrome) =>
       alignItems: 'center',
       justifyContent: 'center',
     },
-    badgeText: {color: tokens.buttonFg, fontSize: zb(10), fontWeight: '700'},
+    badgeText: {color: tokens.badgeFg, fontSize: zb(10), fontWeight: '700'},
   });

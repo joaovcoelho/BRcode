@@ -45,9 +45,9 @@ export const PANEL_MAX_FRACTION = 0.75;
 export const DEFAULT_PANEL_FRACTION = 0.4;
 /** Panel tabs + cwd line + input row: what the terminal text does not get. */
 export const TERM_CHROME_HEIGHT = 128;
-/** KTD14: with the keyboard up the editor keeps this much height, plus the extra-keys row (U7). */
+/** KTD14: with the keyboard up the editor keeps this much height, plus the two-row extra-keys bar. */
 export const EDITOR_MIN_HEIGHT = 120;
-export const EXTRA_KEYS_HEIGHT = 44;
+export const EXTRA_KEYS_HEIGHT = 88;
 /** Portrait activity-bar height / landscape rail width: 48 dp targets around 24 dp glyphs (U6). */
 export const ACTIVITY_BAR_SIZE = 48;
 export const STATUS_BAR_HEIGHT = 24;
@@ -97,7 +97,7 @@ export function asActivityId(value: string): ActivityId {
 
 /**
  * `windowHeight` is the safe-area content height. With the keyboard shown the panel also yields
- * to a minimum editor height plus the extra-keys row (KTD14), even below PANEL_MIN_HEIGHT.
+ * to a minimum editor height plus the extra-keys bar (KTD14), even below PANEL_MIN_HEIGHT.
  */
 export function clampPanelHeight(px: number, windowHeight: number, keyboardHeight = 0): number {
   if (!Number.isFinite(px) || !Number.isFinite(windowHeight) || windowHeight <= 0) {
@@ -192,7 +192,7 @@ export function dismissSidebarAfterPick(
   return orientation === 'portrait' ? false : sidebarOpen;
 }
 
-export type BackTarget = 'overlay' | 'drawer' | 'diff' | 'panel' | 'background';
+export type BackTarget = 'overlay' | 'drawer' | 'diff' | 'panel' | 'agents' | 'background';
 
 /**
  * Hardware Back closes the topmost layer; with none open it is the exit gesture (see isSecondBack).
@@ -203,12 +203,17 @@ export function backTarget(open: {
   drawer: boolean;
   diff: boolean;
   panel: boolean;
+  /** The Agents Window is open, or shows a file it opened. */
+  agents?: boolean;
 }): BackTarget {
   if (open.overlay) {
     return 'overlay';
   }
   if (open.drawer) {
     return 'drawer';
+  }
+  if (open.agents) {
+    return open.panel ? 'panel' : 'agents';
   }
   if (open.diff) {
     return 'diff';
@@ -219,4 +224,17 @@ export function backTarget(open: {
 /** On the plain editor the first Back arms an exit toast; a Back inside its window exits. */
 export function isSecondBack(armedAt: number | null, now: number, windowMs: number): boolean {
   return armedAt !== null && now - armedAt < windowMs;
+}
+
+export const PANEL_TABS = ['terminal', 'problems', 'output', 'debug', 'testing'] as const;
+export type PanelTabId = (typeof PANEL_TABS)[number];
+
+export function toggleTerminalPanel(
+  open: boolean,
+  tab: PanelTabId,
+): {open: boolean; tab: PanelTabId} {
+  if (open && tab === 'terminal') {
+    return {open: false, tab};
+  }
+  return {open: true, tab: 'terminal'};
 }

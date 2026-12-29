@@ -4,39 +4,18 @@
  * See LICENSE file in the project root for details.
  */
 
-import {useEffect, useState} from 'react';
+import {memo, useCallback, useDeferredValue, useEffect, useRef, useState} from 'react';
 import {StyleSheet, Text, View, type GestureResponderEvent, type HostInstance} from 'react-native';
 import {Pressable} from './Pressable';
-import {getConfiguration, onConfigurationChange} from '../host/configuration';
 import type {FileEntryDTO} from '../host/files';
 import {EXPLORER_HEADER} from './explorer';
 import {Icon} from './Icon';
 import type {IconName} from './icons';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
-import {CHEVRON_SIZE, TreeGuides, guideXs, treePad} from './TreeGuides';
-
-export const INDENT_GUIDES_SETTING = 'workbench.tree.renderIndentGuides';
-
-/** Touch has no hover, so `onHover` draws like `always`; only `none` hides the guides. */
-export function guidesVisible(setting: unknown): boolean {
-  return setting !== 'none';
-}
-
-type Guides = {visible: boolean};
-
-function readGuides(): Guides {
-  try {
-    return {visible: guidesVisible(getConfiguration(INDENT_GUIDES_SETTING))};
-  } catch {
-    return {visible: true};
-  }
-}
-
-function useGuides(): Guides {
-  const [guides, setGuides] = useState(readGuides);
-  useEffect(() => onConfigurationChange(() => setGuides(readGuides())), []);
-  return guides;
-}
+import {FileIcon} from './FileIcon';
+import {LevelGuide} from './TreeGuides';
+import {TreeRow, Twistie, rowColor, type Current} from './TreeRow';
+import type {TreeLines} from './useTreeLines';
 
 type Props = {
   entries: Array<FileEntryDTO>;
@@ -47,11 +26,13 @@ type Props = {
   /** Row to bring into view: its node goes to `onReveal` once the row is mounted. */
   revealUri?: string | null;
   onReveal?: (row: HostInstance) => void;
-  depth?: number;
+  /** The file on screen or the row tapped last; its folder's line is bright. */
+  currentUri?: string | null;
   /** Long press on a row, with the folder that lists it (`rootUri` for top-level rows). */
   onLongPress?: (entry: FileEntryDTO, parentUri: string, event: GestureResponderEvent) => void;
   rootUri?: string;
   drag?: TreeDrag;
+  lines: TreeLines;
 };
 
 /** Long press and drag: rows report where they are, the held row lifts, the folder under the finger lights up. */
@@ -62,107 +43,146 @@ export type TreeDrag = {
   target: string | null;
 };
 
-export function FileTree(props: Props) {
-  return <TreeLevel {...props} guides={useGuides()} />;
+type Rows = Pick<Props, 'entries' | 'expanded' | 'childrenByUri'>;
+
+/** The folder whose line is bright: the current row when it is open and has items, else the folder that holds it. Undefined when the row is not visible. */
+function activeFolder(current: string, {entries, expanded, childrenByUri}: Rows, parent: string | null = null): string | null | undefined {
+  for (const {uri} of entries) {
+    const kids = expanded[uri] ? childrenByUri[uri] ?? [] : [];
+    if (uri === current) {
+      return kids.length ? uri : parent;
+    }
+    const found = activeFolder(current, {entries: kids, expanded, childrenByUri}, uri);
+    if (found !== undefined) {
+      return found;
+    }
+  }
+  return undefined;
 }
 
-function TreeLevel({
-  entries,
-  expanded,
-  childrenByUri,
-  onOpenFile,
-  onOpenDir,
-  revealUri,
-  onReveal,
-  depth = 0,
-  guides,
-  rails = [],
-  onLongPress,
-  rootUri = '',
-  drag,
-}: Props & {guides: Guides; rails?: boolean[]}) {
-  const {z} = useChrome();
-  const styles = useStyles(makeStyles);
-  const xs = guides.visible ? guideXs(depth, z) : [];
+type Latest = {current: Props};
+
+export function FileTree(props: Props) {
+  // Rows read the handlers from here, so new handlers do not redraw every row.
+  const latest = useRef(props);
+  latest.current = props;
+  // The row the user tapped, until another file comes on screen. It is marked on its own frame; opening a folder
+  // updates the whole screen, so that waits for the next one.
+  const [tapped, setTapped] = useState<string | null>(null);
+  const arrived = useRef(false);
+  useEffect(() => {
+    if (props.currentUri === tapped) {
+      arrived.current = true;
+    } else if (arrived.current) {
+      arrived.current = false;
+      setTapped(null);
+    }
+  }, [props.currentUri, tapped]);
+  const tap = useCallback((entry: FileEntryDTO) => {
+    arrived.current = latest.current.currentUri === entry.uri;
+    setTapped(entry.uri);
+    if (entry.type === 'directory') {
+      requestAnimationFrame(() => latest.current.onOpenDir(entry));
+    } else {
+      latest.current.onOpenFile(entry);
+    }
+  }, []);
+  const currentUri = tapped ?? props.currentUri;
+  const active = currentUri ? activeFolder(currentUri, props) ?? null : null;
+  return <TreeLevel {...props} currentUri={currentUri} how={tapped ? 'focused' : 'unfocused'} tap={tap} parentUri={props.rootUri ?? ''} depth={0} active={active} latest={latest} />;
+}
+
+/** More rows than any screen shows: a long folder opens with these, and the rest follow right after. */
+const FIRST_ROWS = 40;
+
+type Shared = {latest: Latest; tap: (entry: FileEntryDTO) => void};
+type LevelProps = Rows & Shared & Pick<Props, 'revealUri' | 'currentUri' | 'onLongPress' | 'drag' | 'lines'> & {parentUri: string; depth: number; active: string | null; how: Current};
+
+function TreeLevel({entries, parentUri, depth, ...tree}: LevelProps) {
+  const {expanded, childrenByUri, revealUri, currentUri, how, onLongPress, drag, lines, active, latest, tap} = tree;
+  const shown = useDeferredValue(entries, entries.length > FIRST_ROWS ? entries.slice(0, FIRST_ROWS) : entries);
   return (
     <View>
-      {entries.map((entry, index) => {
+      {shown.map(entry => {
         const open = Boolean(expanded[entry.uri]);
-        const last = index === entries.length - 1;
         return (
           <View key={entry.uri}>
-            <Pressable
-              ref={
-                revealUri === entry.uri || drag
-                  ? (row: HostInstance | null) => {
-                      drag?.register(entry.uri, row, entry, rootUri);
-                      if (row && revealUri === entry.uri) {
-                        onReveal?.(row);
-                      }
-                    }
-                  : undefined
-              }
-              onPressOut={drag?.onPressOut}
-              onPress={() => (entry.type === 'directory' ? onOpenDir(entry) : onOpenFile(entry))}
-              onLongPress={onLongPress ? event => onLongPress(entry, rootUri, event) : undefined}
-              accessibilityActions={onLongPress ? [{name: 'longpress', label: 'File actions'}] : undefined}
-              onAccessibilityAction={onLongPress ? event => onLongPress(entry, rootUri, event as unknown as GestureResponderEvent) : undefined}
-              accessibilityRole="button"
-              accessibilityLabel={entry.name}
-              accessibilityState={entry.type === 'directory' ? {expanded: open} : undefined}
-              style={({pressed}) => [
-                styles.row,
-                {paddingLeft: treePad(depth, z)},
-                pressed && styles.pressed,
-                drag?.lifted === entry.uri && styles.lifted,
-                drag?.target === entry.uri && styles.dropTarget,
-              ]}>
-              {depth > 0 && xs.length ? (
-                <TreeGuides
-                  rails={xs.slice(0, -1).filter((_, level) => rails[level + 1])}
-                  x={xs[depth - 1]}
-                  tickEnd={treePad(depth, z) + (entry.type === 'directory' ? 0 : z(CHEVRON_SIZE)) - z(4)}
-                  last={last}
-                />
-              ) : null}
-              {entry.type === 'directory' ? (
-                <>
-                  <Icon name={open ? 'chevron-down' : 'chevron-right'} size={z(CHEVRON_SIZE)} />
-                  <Icon name={open ? 'folder-opened' : 'folder'} size={z(CHEVRON_SIZE)} />
-                </>
-              ) : (
-                <>
-                  <View style={styles.chevronGap} />
-                  <Icon name="file" size={z(CHEVRON_SIZE)} />
-                </>
-              )}
-              <Text style={styles.label} numberOfLines={1}>
-                {entry.name}
-              </Text>
-            </Pressable>
+            <Row
+              entry={entry}
+              parentUri={parentUri}
+              depth={depth}
+              open={open}
+              current={entry.uri === currentUri ? how : null}
+              reveal={entry.uri === revealUri}
+              held={!!onLongPress}
+              draggable={!!drag}
+              lifted={drag?.lifted === entry.uri}
+              target={drag?.target === entry.uri}
+              latest={latest}
+              tap={tap}
+            />
             {entry.type === 'directory' && open && childrenByUri[entry.uri] ? (
-              <TreeLevel
-                entries={childrenByUri[entry.uri]}
-                expanded={expanded}
-                childrenByUri={childrenByUri}
-                onOpenFile={onOpenFile}
-                onOpenDir={onOpenDir}
-                revealUri={revealUri}
-                onReveal={onReveal}
-                depth={depth + 1}
-                guides={guides}
-                rails={[...rails, !last]}
-                onLongPress={onLongPress}
-                rootUri={entry.uri}
-                drag={drag}
-              />
+              <TreeLevel {...tree} entries={childrenByUri[entry.uri]} parentUri={entry.uri} depth={depth + 1} />
             ) : null}
           </View>
         );
       })}
+      {depth > 0 && entries.length ? <LevelGuide depth={depth} active={active === parentUri} lines={lines} /> : null}
     </View>
   );
 }
+
+type RowProps = Shared & {
+  entry: FileEntryDTO;
+  parentUri: string;
+  depth: number;
+  open: boolean;
+  current: Current;
+  reveal: boolean;
+  held: boolean;
+  draggable: boolean;
+  lifted: boolean;
+  target: boolean;
+};
+
+/** Memoised: a tap in a folder with hundreds of files redraws only the rows that change. */
+const Row = memo(function ExplorerRow({entry, parentUri, depth, open, current, reveal, held, draggable, lifted, target, latest, tap}: RowProps) {
+  const {tokens} = useChrome();
+  const styles = useStyles(makeStyles);
+  const folder = entry.type === 'directory';
+  const color = rowColor(tokens, current);
+  const onLongPress = held ? (event: GestureResponderEvent) => latest.current.onLongPress?.(entry, parentUri, event) : undefined;
+  return (
+    <TreeRow
+      ref={
+        reveal || draggable
+          ? (row: HostInstance | null) => {
+              latest.current.drag?.register(entry.uri, row, entry, parentUri);
+              if (row && reveal) {
+                latest.current.onReveal?.(row);
+              }
+            }
+          : undefined
+      }
+      depth={depth}
+      current={current}
+      lifted={lifted}
+      target={target}
+      onPressOut={draggable ? () => latest.current.drag?.onPressOut() : undefined}
+      onPress={() => tap(entry)}
+      onLongPress={onLongPress}
+      accessibilityActions={held ? [{name: 'longpress', label: 'File actions'}] : undefined}
+      onAccessibilityAction={onLongPress ? event => onLongPress(event as unknown as GestureResponderEvent) : undefined}
+      accessibilityLabel={entry.name}
+      accessibilityState={{selected: !!current, ...(folder ? {expanded: open} : {})}}>
+      {/* As VS Code with its default icons: no folder icon, and a file's icon in the column of the arrows. */}
+      {folder ? <Twistie open={open} color={current ? color : undefined} /> : <FileIcon name={entry.name} />}
+      <Text style={[styles.label, {color}]} numberOfLines={1}>
+        {entry.name}
+      </Text>
+    </TreeRow>
+  );
+});
 
 type ExplorerActionsProps = {
   onNew: (kind: 'file' | 'folder') => void;
@@ -198,14 +218,12 @@ export function ExplorerActions({onNew, onRefresh, onCollapse}: ExplorerActionsP
   );
 }
 
-const makeStyles = ({tokens, z, tap}: Chrome) =>
+const EXPLORER_ACTION_WIDTH = 40;
+
+const makeStyles = ({z, tap}: Chrome) =>
   StyleSheet.create({
-    row: {flexDirection: 'row', alignItems: 'center', minHeight: tap, paddingRight: z(12), gap: z(6)},
-    chevronGap: {width: z(CHEVRON_SIZE)},
-    label: {color: tokens.fgDim, fontSize: z(16), flexShrink: 1},
-    pressed: {backgroundColor: tokens.menuTile},
-    lifted: {backgroundColor: tokens.menuTile, opacity: 0.5},
-    dropTarget: {backgroundColor: tokens.selection, borderWidth: 1, borderColor: tokens.accent},
+    label: {fontSize: z(16), flexShrink: 1},
     actions: {flexDirection: 'row', alignItems: 'center'},
-    action: {minWidth: tap, minHeight: tap, alignItems: 'center', justifyContent: 'center'},
+    // Narrower than tall, so that the project name fits beside the four at the usual width.
+    action: {width: z(EXPLORER_ACTION_WIDTH), minHeight: Math.max(48, tap), alignItems: 'center', justifyContent: 'center'},
   });

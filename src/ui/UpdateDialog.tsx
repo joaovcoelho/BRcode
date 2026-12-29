@@ -85,7 +85,6 @@ export function UpdateDialog({autoReady}: {autoReady: boolean}) {
   const visible = result !== null && (manual || autoReady);
   return (
     <CardModal
-      themed
       visible={visible}
       onClose={close}
       scroll={result?.kind !== 'available'}

@@ -16,12 +16,14 @@ import {chromeTokens} from '../../host/themes';
 import {ExtensionName} from '../ExtensionName';
 import {refreshChrome} from '../shell/useChrome';
 import {ACTIVITY_BAR_SIZE, STATUS_BAR_HEIGHT} from '../layout';
+import {Palette} from '../overlays/Palette';
 import {ExtensionRequests, QuickInput} from '../overlays/QuickInput';
+import {NameDialog, QuickOpenDialog, SymbolDialog, VsixDialog} from '../shell/Dialogs';
 
 // ExtensionDetail renders README markdown in a WebView.
 jest.mock('react-native-webview', () => ({WebView: () => null}));
 
-let mockTheme = 'Default Dark Modern';
+let mockTheme = 'Dark 2026';
 jest.mock('../../host/configuration', () => ({
   ...jest.requireActual('../../host/configuration'),
   getConfiguration: (key: string) => {
@@ -32,8 +34,8 @@ jest.mock('../../host/configuration', () => ({
   },
 }));
 
-const DARK = chromeTokens('Default Dark Modern');
-const LIGHT = chromeTokens('Default Light Modern');
+const DARK = chromeTokens('Dark 2026');
+const LIGHT = chromeTokens('Light 2026');
 
 // A prompt opens after the free-screen check, one tick later.
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -138,6 +140,42 @@ test('typing in the filter sends the value, and the filter hides rows', async ()
   expect(tree.root.findAllByProps({accessibilityLabel: 'A'})).toHaveLength(0);
 });
 
+test.each([
+  ['Filter', () => quickPick({items: ITEMS})],
+  ['Input', () => inputBox({})],
+])('the %s field opens without the keyboard; a tap turns it on and focuses again', async (label, start) => {
+  const tree = await open(start);
+  const field = () => tree.root.findByType(TextInput);
+  expect(field().props.accessibilityLabel).toBe(label);
+  expect(field().props.showSoftInputOnFocus).toBe(false);
+  const input = field().instance as {focus: jest.Mock; blur: jest.Mock};
+  const calls: string[] = [];
+  jest.spyOn(input, 'blur').mockImplementation(() => calls.push('blur'));
+  jest.spyOn(input, 'focus').mockImplementation(() => calls.push('focus'));
+  ReactTestRenderer.act(() => field().props.onPressIn());
+  expect(field().props.showSoftInputOnFocus).toBe(true);
+  expect(calls).toEqual(['blur', 'focus']);
+});
+
+const noop = () => {};
+
+test.each([
+  ['Command Palette', <Palette visible query="" onQuery={noop} onClose={noop} onRun={noop} />],
+  ['Go to File', <QuickOpenDialog visible query="" onQuery={noop} files={[]} onClose={noop} onOpenFile={noop} />],
+  ['Name', <NameDialog kind="file" value="" onValue={noop} onClose={noop} onOk={noop} />],
+  ['VSIX', <VsixDialog visible error="" path="" onPath={noop} onClose={noop} onInstall={noop} />],
+  ['Symbol', <SymbolDialog visible query="" onQuery={noop} hits={[]} onClose={noop} onPick={noop} />],
+])('the %s field the user opens keeps the keyboard (R4)', (_name, element) => {
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  ReactTestRenderer.act(() => {
+    tree = ReactTestRenderer.create(<SafeAreaProvider initialMetrics={METRICS}>{element}</SafeAreaProvider>);
+  });
+  const field = tree.root.findByType(TextInput);
+  expect(field.props.autoFocus).toBe(true);
+  expect(field.props.showSoftInputOnFocus).toBeUndefined();
+  ReactTestRenderer.act(() => tree.unmount());
+});
+
 test('a password input hides the text and OK accepts', async () => {
   const tree = await open(() => inputBox({password: true}));
   expect(tree.root.findByType(TextInput).props.secureTextEntry).toBe(true);
@@ -147,14 +185,14 @@ test('a password input hides the text and OK accepts', async () => {
 });
 
 test('a light theme paints the card and the OK button from the light tokens', async () => {
-  mockTheme = 'Default Light Modern';
+  mockTheme = 'Light 2026';
   ReactTestRenderer.act(() => refreshChrome());
   try {
     const tree = await open(() => inputBox({}));
     expect(StyleSheet.flatten(tree.root.findByProps({accessibilityLabel: 'OK'}).props.style).backgroundColor).toBe(LIGHT.primaryBg);
     expect(JSON.stringify(tree.toJSON())).not.toContain(DARK.card);
   } finally {
-    mockTheme = 'Default Dark Modern';
+    mockTheme = 'Dark 2026';
     ReactTestRenderer.act(() => refreshChrome());
   }
 });

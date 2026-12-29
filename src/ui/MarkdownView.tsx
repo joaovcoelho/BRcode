@@ -12,14 +12,14 @@ import {useChrome} from './shell/useChrome';
 
 const AnyWebView = WebView as unknown as React.ComponentType<Record<string, unknown>>;
 
-const BASE_URL = 'file:///android_asset/';
-const ASSET = `${BASE_URL}markdown/renderer.js`;
+export const ASSET_BASE = 'file:///android_asset/';
+export const SCRIPT_ASSET = `${ASSET_BASE}markdown/renderer.js`;
 const MIN_HEIGHT = 24;
-const EXTERNAL = /^(https?|mailto):/i;
-const STYLE_ASSET = `${BASE_URL}markdown/renderer.css`;
+export const EXTERNAL = /^(https?|mailto):/i;
+export const STYLE_ASSET = `${ASSET_BASE}markdown/renderer.css`;
 // The variables VS Code's webview default styles and markdown.css read.
-const themeCss = (t: ChromeTokens, fontPx: number) =>
-  `:root{--vscode-editor-foreground:${t.fgDim};--vscode-editor-background:transparent;` +
+export const themeCss = (t: ChromeTokens, fontPx: number, fg = t.fgDim) =>
+  `:root{--vscode-editor-foreground:${fg};--vscode-editor-background:transparent;` +
   `--vscode-font-family:system-ui,sans-serif;--vscode-font-size:${fontPx}px;--vscode-font-weight:normal;` +
   `--vscode-textCodeBlock-background:${t.card};--vscode-editor-font-family:monospace;--monaco-monospace-font:monospace;` +
   `--vscode-textPreformat-foreground:${t.fgSoft};--vscode-textPreformat-background:${t.hover};` +
@@ -28,10 +28,10 @@ const themeCss = (t: ChromeTokens, fontPx: number) =>
   `--vscode-textLink-foreground:${t.link};--vscode-textLink-activeForeground:${t.link}}` +
   // Phone width: VS Code's 26px + 20px side padding leaves too little room for text.
   'html,body{padding-left:8px;padding-right:8px}';
-const RAW_NOTICE = 'Markdown renderer unavailable; showing the raw text.';
+export const RAW_NOTICE = 'Markdown renderer unavailable; showing the raw text.';
 
 // `<` is escaped so the markdown cannot close the inline script element.
-const literal = (text: string) => JSON.stringify(text).replace(/</g, '\\u003c');
+export const literal = (text: string) => JSON.stringify(text).replace(/</g, '\\u003c');
 
 export function markdownPage(text: string, allowImages: boolean, tokens: ChromeTokens, fontPx: number): string {
   // A nonce only has to be unguessable by the markdown; the text is also sanitized by the renderer.
@@ -45,7 +45,7 @@ export function markdownPage(text: string, allowImages: boolean, tokens: ChromeT
     `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
     `<meta http-equiv="Content-Security-Policy" content="${csp}"><link rel="stylesheet" nonce="${nonce}" href="${STYLE_ASSET}">` +
     `<style nonce="${nonce}">${themeCss(tokens, fontPx)}</style></head><body>` +
-    `<script nonce="${nonce}" src="${ASSET}"></script>` +
+    `<script nonce="${nonce}" src="${SCRIPT_ASSET}"></script>` +
     `<script nonce="${nonce}">if(typeof brcodeRender==="function"){brcodeRender(${raw})}else{` +
     `var n=document.createElement("p");n.textContent=${literal(RAW_NOTICE)};document.body.appendChild(n);` +
     `var r=document.createElement("pre");r.textContent=${raw};document.body.appendChild(r)}` +
@@ -71,9 +71,9 @@ export function MarkdownView({text, allowImages = false, height}: Props): React.
       mixedContentMode="never"
       javaScriptEnabled
       scrollEnabled={height !== undefined}
-      source={{html, baseUrl: BASE_URL}}
+      source={{html, baseUrl: ASSET_BASE}}
       onShouldStartLoadWithRequest={(req: {url: string}) => {
-        if (req.url === BASE_URL || req.url.startsWith(`${BASE_URL}#`) || req.url === 'about:blank') {
+        if (req.url === ASSET_BASE || req.url.startsWith(`${ASSET_BASE}#`) || req.url === 'about:blank') {
           return true;
         }
         if (EXTERNAL.test(req.url)) {

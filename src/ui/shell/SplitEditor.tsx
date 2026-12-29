@@ -14,8 +14,12 @@ import {
   type HostInstance,
 } from 'react-native';
 import {Pressable} from '../Pressable';
+import { useThemeTokens } from './useChrome';
+import { useTouched } from './useTouched';
 import type { ChromeTokens } from '../../host/themes';
+import { FileIcon } from '../FileIcon';
 import { Icon } from '../Icon';
+import { usePreviewButton } from '../MarkdownPreview';
 import {
   SPLIT_GAP,
   clampSplitFirst,
@@ -25,6 +29,7 @@ import {
 } from '../overlays/drawerGestures';
 import type { GroupId, Tab } from '../useEditorTabs';
 import { middleEllipsis } from './tabLabels';
+import { useTabInSight } from './useTabInSight';
 
 export const TAB_STRIP_HEIGHT = 44;
 export const CLOSE_GROUP_WIDTH = 44;
@@ -77,6 +82,8 @@ type HandleProps = {
 
 /** The drag handle between the groups. It sits in the page's empty gap, so its full 44 dp covers no tab or text. */
 export function SplitHandle({ first, total, onFraction }: HandleProps) {
+  const { grip, accent } = useThemeTokens();
+  const { touched, touch } = useTouched();
   const live = useRef({ first, total });
   live.current = { first, total };
   const start = useRef(0);
@@ -109,9 +116,10 @@ export function SplitHandle({ first, total, onFraction }: HandleProps) {
       accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
       onAccessibilityAction={onAction}
       style={[styles.handle, { left: first, width: SPLIT_GAP }]}
+      {...touch}
       {...responder.panHandlers}
     >
-      <View style={styles.handleLine} />
+      <View style={[styles.handleLine, { backgroundColor: touched ? accent : grip }]} />
     </View>
   );
 }
@@ -123,13 +131,17 @@ type StripProps = {
   tabs: Tab[];
   labels: Record<string, string>;
   activeUri: string | null;
+  opened?: number;
   focused: boolean;
   pinned: Record<string, true>;
   isDirty: (uri: string) => boolean;
+  isPreviewed: (uri: string) => boolean;
   onOpen: (tab: Tab) => void;
   onClose: (tab: Tab, dirty: boolean) => void;
   onMenu: (tab: Tab, node: HostInstance | null) => void;
   onCloseGroup: () => void;
+  /** The Preview button's state; null when the shown tab has none. */
+  preview: { on: boolean | null; onPress: () => void };
 };
 
 /** Group 1's tab strip: file tabs only, with the same open, close and long-press menu as group 0's. */
@@ -140,15 +152,20 @@ export function SecondStrip({
   tabs,
   labels,
   activeUri,
+  opened,
   focused,
   pinned,
   isDirty,
+  isPreviewed,
   onOpen,
   onClose,
   onMenu,
   onCloseGroup,
+  preview,
 }: StripProps) {
   const refs = useRef<Record<string, HostInstance | null>>({});
+  const { inset, button } = usePreviewButton(preview.on, preview.onPress);
+  const strip = useTabInSight(activeUri, opened, inset, (uri) => refs.current[uri]);
   const focus = stripFocus(tokens, focused);
   return (
     <View
@@ -156,41 +173,45 @@ export function SecondStrip({
       accessibilityState={focus.accessibilityState}
       style={[styles.strip, { left, width, backgroundColor: tokens.tabBar }, focus.style]}
     >
-      <ScrollView horizontal style={styles.stripScroll} contentContainerStyle={styles.stripRow}>
-        {tabs.map((tab) => {
-          const dirty = isDirty(tab.uri);
-          return (
-            <View
-              key={tab.uri}
-              ref={(node) => {
-                refs.current[tab.uri] = node;
-              }}
-              style={[
-                styles.tab,
-                { backgroundColor: tokens.tabInactive, borderColor: tokens.tabBorder },
-                tab.uri === activeUri && { backgroundColor: tokens.tabActive, borderColor: tokens.accent },
-              ]}
-            >
-              <Pressable
-                onPress={() => onOpen(tab)}
-                onLongPress={() => onMenu(tab, refs.current[tab.uri] ?? null)}
-                accessibilityLabel={dirty ? `${tab.name}, unsaved` : tab.name}
-                accessibilityActions={[{ name: 'tabMenu', label: 'Tab menu' }]}
-                onAccessibilityAction={() => onMenu(tab, refs.current[tab.uri] ?? null)}
-                style={styles.tabHit}
+      <View style={styles.stripScroll}>
+        <ScrollView horizontal ref={strip} contentContainerStyle={[styles.stripRow, { paddingRight: 4 + inset }]}>
+          {tabs.map((tab) => {
+            const dirty = isDirty(tab.uri);
+            return (
+              <View
+                key={tab.uri}
+                ref={(node) => {
+                  refs.current[tab.uri] = node;
+                }}
+                style={[
+                  styles.tab,
+                  { backgroundColor: tokens.tabInactive, borderColor: tokens.tabBorder },
+                  tab.uri === activeUri && { backgroundColor: tokens.tabActive, borderColor: tokens.accent },
+                ]}
               >
-                <Text style={[styles.tabLabel, { color: tokens.tabFg }, pinned[tab.uri] && styles.tabPinned]} numberOfLines={1}>
-                  {labels[tab.uri] ?? middleEllipsis(tab.name)}
-                  {dirty ? ' •' : ''}
-                </Text>
-              </Pressable>
-              <Pressable onPress={() => onClose(tab, dirty)} accessibilityLabel={`Close ${tab.name}`} style={styles.tabClose}>
-                <Icon name="close" size={16} />
-              </Pressable>
-            </View>
-          );
-        })}
-      </ScrollView>
+                <Pressable
+                  onPress={() => onOpen(tab)}
+                  onLongPress={() => onMenu(tab, refs.current[tab.uri] ?? null)}
+                  accessibilityLabel={`${tab.name}${isPreviewed(tab.uri) ? ', preview' : ''}${dirty ? ', unsaved' : ''}`}
+                  accessibilityActions={[{ name: 'tabMenu', label: 'Tab menu' }]}
+                  onAccessibilityAction={() => onMenu(tab, refs.current[tab.uri] ?? null)}
+                  style={styles.tabHit}
+                >
+                  <FileIcon bar name={tab.name} />
+                  <Text style={[styles.tabLabel, { color: tokens.tabFg }, pinned[tab.uri] && styles.tabPinned]} numberOfLines={1}>
+                    {labels[tab.uri] ?? middleEllipsis(tab.name)}
+                    {dirty ? ' •' : ''}
+                  </Text>
+                </Pressable>
+                <Pressable onPress={() => onClose(tab, dirty)} accessibilityLabel={`Close ${tab.name}`} style={styles.tabClose}>
+                  <Icon name="close" size={16} />
+                </Pressable>
+              </View>
+            );
+          })}
+        </ScrollView>
+        {button}
+      </View>
       <CloseGroupButton group={1} onPress={onCloseGroup} />
     </View>
   );
@@ -198,7 +219,7 @@ export function SecondStrip({
 
 const styles = StyleSheet.create({
   handle: { position: 'absolute', top: 0, bottom: 0, alignItems: 'center' },
-  handleLine: { width: 2, flex: 1, backgroundColor: '#5a5a5a' },
+  handleLine: { width: 2, flex: 1 },
   strip: {
     position: 'absolute',
     top: 0,
@@ -206,7 +227,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
-  stripScroll: { flex: 1 },
+  stripScroll: { flex: 1, alignSelf: 'stretch', overflow: 'hidden' },
   stripRow: { alignItems: 'center', paddingHorizontal: 4 },
   closeGroup: { width: CLOSE_GROUP_WIDTH, minHeight: TAB_STRIP_HEIGHT, alignItems: 'center', justifyContent: 'center' },
   tab: {
@@ -219,8 +240,8 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'transparent',
   },
-  tabHit: { maxWidth: 140, minHeight: 36, justifyContent: 'center' },
-  tabLabel: { fontSize: 13 },
+  tabHit: { maxWidth: 162, minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  tabLabel: { fontSize: 13, flexShrink: 1 },
   tabPinned: { fontWeight: '700' },
   tabClose: { minWidth: 32, minHeight: 36, alignItems: 'center', justifyContent: 'center' },
 });

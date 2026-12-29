@@ -246,10 +246,13 @@ export async function checkUpdates(installed: ExtensionDTO[]): Promise<{[id: str
  * hands it to the U8 install path when its sha256 matches the published one. `confirm` (the U8
  * code warning) also gets the verified flag, for the "Unverified publisher" line.
  */
+/** What an install is doing; `total` is 0 while the registry gives no size. */
+export type InstallStep = {kind: 'downloading'; got: number; total: number} | {kind: 'installing'};
+
 export async function installFromMarketplace(
   id: string,
   confirm?: (ext: ExtensionDTO, verified: boolean) => Promise<boolean>,
-  onStatus?: (text: string, fraction?: number) => void,
+  onStep?: (step: InstallStep) => void,
 ): Promise<ExtensionDTO> {
   const first = await metadata(id);
   const pick = pickPlatform(first);
@@ -261,14 +264,10 @@ export async function installFromMarketplace(
   }
   const expected = (await (await get(files.sha256)).text()).trim().split(/\s+/)[0].toLowerCase();
   online(files.download);
-  const mb = (n: number) => (n / 1048576).toFixed(1);
   const dl = await downloadVsix(files.download, `${id}-${String(raw.version)}`, (got, total) =>
-    onStatus?.(
-      total ? `Downloading ${id}  ${mb(got)} / ${mb(total)} MB` : `Downloading ${id}  ${mb(got)} MB`,
-      total ? got / total : undefined,
-    ),
+    onStep?.({kind: 'downloading', got, total}),
   );
-  onStatus?.(`Installing ${id}`);
+  onStep?.({kind: 'installing'});
   if (dl.sha256 !== expected) {
     await discardDownload(dl.path);
     throw mktError('Sha256Mismatch', `${id}: sha256 ${dl.sha256} does not match the published ${expected}`);

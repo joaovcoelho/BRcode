@@ -8,7 +8,7 @@
 
 // Recursive file watching through the patched vendor Node.js watcher. Bundled with the vendor
 // esbuild plus the vendor patch plugin and run in plain Node (see services.test.ts). Skips when the
-// vendor build deps are absent, fails with BRCODE_REQUIRE_EH=1.
+// vendor submodule is absent, fails with BRCODE_REQUIRE_EH=1.
 
 import {execFileSync} from 'child_process';
 import * as fs from 'fs';
@@ -17,15 +17,15 @@ import * as path from 'path';
 import {pathToFileURL} from 'url';
 
 const ROOT = path.resolve(__dirname, '../../..');
-const ESBUILD = path.join(ROOT, 'vendor/vscode/build/node_modules/esbuild');
-const HAVE_ESBUILD = fs.existsSync(ESBUILD);
+const {loadEsbuild} = require('../../../scripts/eh-deps.js');
+const HAVE_VENDOR = fs.existsSync(path.join(ROOT, 'vendor/vscode/package.json'));
 const {applyPatch, vendorPatchPlugin} = require('../../../scripts/vendor-patches.js');
 
-if (!HAVE_ESBUILD && process.env.BRCODE_REQUIRE_EH === '1') {
-  throw new Error(`BRCODE_REQUIRE_EH=1 but ${ESBUILD} is absent (run vendor npm ci)`);
+if (!HAVE_VENDOR && process.env.BRCODE_REQUIRE_EH === '1') {
+  throw new Error('BRCODE_REQUIRE_EH=1 but vendor/vscode is absent (run git submodule update --init)');
 }
-if (!HAVE_ESBUILD) {
-  console.log(`fileWatcher tests skipped: ${ESBUILD} is absent (run vendor npm ci)`);
+if (!HAVE_VENDOR) {
+  console.log('fileWatcher tests skipped: vendor/vscode is absent (run git submodule update --init)');
 }
 
 const options = {
@@ -48,7 +48,7 @@ ${body}`;
   return JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', code], {encoding: 'utf8', timeout: 30000}));
 }
 
-(HAVE_ESBUILD ? describe : describe.skip)('recursive file watching', () => {
+(HAVE_VENDOR ? describe : describe.skip)('recursive file watching', () => {
   beforeAll(async () => {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'brfw-'));
     bundle = path.join(tmp, 'watch.mjs');
@@ -60,7 +60,7 @@ export {MainThreadFileSystemEventService} from ${v('workbench/api/browser/mainTh
 export {IFileService} from ${v('platform/files/common/files.js')};
 export {URI} from ${v('base/common/uri.js')};
 `);
-    await require(ESBUILD).build({
+    await loadEsbuild().build({
       ...options,
       entryPoints: [entry],
       outfile: bundle,
@@ -109,6 +109,24 @@ process.exit(0);`);
     expect(out).toBe(true);
   });
 
+  test('a burst of changes in the folder is one signal, after it ends', () => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(tmp, 'quiet-')));
+    const out = run(`${services(dir)}
+let signals = 0;
+V.watchWorkspaceFolder(s.instantiation, V.URI.file(${JSON.stringify(dir)}), () => {}, () => signals++);
+await new Promise(r => setTimeout(r, 500));
+for (let i = 0; i < 5; i++) {
+  fs.writeFileSync(${JSON.stringify(dir)} + '/f' + i, 'x');
+  await new Promise(r => setTimeout(r, 300));
+}
+const during = signals;
+await wait(() => signals > 0);
+await new Promise(r => setTimeout(r, 2000));
+console.log(JSON.stringify([during, signals]));
+process.exit(0);`);
+    expect(out).toEqual([0, 1]);
+  });
+
   describe('patch guard', () => {
     const patch = (name: string) => path.join(tmp, name);
 
@@ -130,7 +148,7 @@ process.exit(0);`);
       fs.mkdirSync(path.join(vendor, 'src'));
       fs.writeFileSync(path.join(vendor, 'src/f.ts'), 'export const a = 9;\n');
       fs.copyFileSync(patch('t.patch'), path.join(patches, 't.patch'));
-      await expect(require(ESBUILD).build({
+      await expect(loadEsbuild().build({
         ...options,
         entryPoints: [path.join(vendor, 'src/f.ts')],
         write: false,

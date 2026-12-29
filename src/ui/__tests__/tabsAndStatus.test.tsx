@@ -4,10 +4,10 @@
  * See LICENSE file in the project root for details.
  */
 
-import {ScrollView, StyleSheet, Text} from 'react-native';
+import {ScrollView, StyleSheet, Text, View} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import ReactTestRenderer from 'react-test-renderer';
-import {chromeTokens, LIGHT_TOKENS} from '../../host/themes';
+import {chromeTokens} from '../../host/themes';
 import {ACTIVITY_BAR_SIZE, STATUS_BAR_HEIGHT, TAB_BAR_HEIGHT, TITLE_BAR_HEIGHT} from '../layout';
 import {ActivityBar} from '../ActivityBar';
 import {TitleBar} from '../shell/TitleBar';
@@ -16,6 +16,9 @@ import {EditorArea} from '../shell/EditorArea';
 import {StatusBar} from '../shell/StatusBar';
 import {StatusItemsDialog} from '../shell/StatusItemsDialog';
 import {refreshChrome} from '../shell/useChrome';
+import {FileIcon} from '../FileIcon';
+
+const LIGHT_TOKENS = chromeTokens('Light 2026');
 
 let mockConfig: Record<string, unknown> = {};
 let mockWorkspaceConfig: Record<string, unknown> = {};
@@ -37,6 +40,16 @@ jest.mock('../../host/workbench', () => ({SHOW_PALETTE_COMMAND_ID: 'brcode.showP
 jest.mock('../SyncStatus', () => ({SyncStatus: () => null, SyncConflictToast: () => null}));
 jest.mock('../MonacoEditor', () => ({MonacoEditor: () => null}));
 jest.mock('../ExtWebView', () => ({ExtHostWebView: () => null, ExtWebView: () => null}));
+jest.mock('../MarkdownPreview', () => {
+  const {View: Box, Pressable: Button} = jest.requireActual('react-native');
+  return {
+    MarkdownPreview: ({group}: {group: number}) => <Box testID={`page-${group}`} />,
+    usePreviewButton: (on: boolean | null, onPress: () => void) => ({
+      inset: on === null ? 0 : 60,
+      button: on === null ? null : <Button accessibilityLabel={on ? 'Open Source File' : 'Open Preview'} onPress={onPress} />,
+    }),
+  };
+});
 jest.mock('../WebviewViewsPane', () => ({OpenViewContent: () => null}));
 jest.mock('../shell/ToastStack', () => ({ToastStack: () => null}));
 jest.mock('../WelcomeEditor', () => ({WelcomeEditor: () => null}));
@@ -84,6 +97,9 @@ beforeEach(() => {
 
 afterEach(() => act(() => trees.splice(0).forEach(t => t.unmount())));
 
+/** The texts of a tab without the file icon's glyph. */
+const labelsOf = (hit: ReactTestRenderer.ReactTestInstance) => hit.findAllByType(Text).filter(t => StyleSheet.flatten(t.props.style)?.fontFamily !== 'seti');
+
 describe('tab menu', () => {
   const A = {uri: 'brcode-saf:/ws/a.ts', name: 'a.ts'};
   const B = {uri: 'brcode-saf:/ws/b.ts', name: 'b.ts'};
@@ -96,6 +112,7 @@ describe('tab menu', () => {
     onCopyPath: jest.fn(),
     onRevealTab: jest.fn(),
     onCloseView: jest.fn(),
+    onClosePanel: jest.fn(),
     onCloseDiff: jest.fn(),
   };
   const area = (over: Partial<React.ComponentProps<typeof EditorArea>> = {}) => (
@@ -116,7 +133,6 @@ describe('tab menu', () => {
       error={null}
       toasts={[]}
       activeWebview={null}
-      saveArmed={false}
       onDismissToast={noop}
       onSelectPanel={noop}
       onSelectView={noop}
@@ -148,11 +164,11 @@ describe('tab menu', () => {
     mockConfig['window.zoomLevel'] = level;
     act(() => refreshChrome());
     const tree = render(area());
-    const strip = StyleSheet.flatten(tree.root.findByType(ScrollView).props.style);
+    const strip = StyleSheet.flatten(tree.root.findByProps({testID: 'tab-strip-0'}).props.style);
     expect(strip.maxHeight).toBe(TAB_BAR_HEIGHT);
     const hit = tree.root.findByProps({accessibilityLabel: 'a.ts'});
-    expect(StyleSheet.flatten(hit.props.style)).toMatchObject({maxWidth: 140, minHeight: 36});
-    const label = StyleSheet.flatten(hit.findAllByType(Text)[0].props.style).fontSize;
+    expect(StyleSheet.flatten(hit.props.style)).toMatchObject({maxWidth: 162, minHeight: 36});
+    const label = StyleSheet.flatten(labelsOf(hit)[0].props.style).fontSize;
     expect(label).toBe(Math.round(13 * Math.min(1.2 ** level, 1.44)));
   });
 
@@ -199,6 +215,154 @@ describe('tab menu', () => {
     longPress(tree, 0);
     press(tree, 'Close');
     expect(handlers.onCloseTab).toHaveBeenLastCalledWith(A.uri, false, 0);
+  });
+
+  describe('the shown tab stays in sight', () => {
+    const TAB = 100;
+    const BAR = 250;
+    const files = Array.from({length: 8}, (_, i) => ({uri: `brcode-saf:/ws/f${i}.ts`, name: `f${i}.ts`}));
+    const scrollTo = jest.spyOn(ScrollView.prototype as unknown as {scrollTo: (at: {x: number}) => void}, 'scrollTo');
+    let slid = 0;
+    let dirtyWidth = 0;
+
+    // Tabs lie side by side, 100 dp each, in a bar of 250 dp.
+    beforeAll(() => {
+      const geometry = (proto: object, props: Record<string, (this: {props: {children: unknown}}) => number>) =>
+        Object.entries(props).forEach(([name, get]) => Object.defineProperty(proto, name, {configurable: true, get}));
+      geometry(View.prototype, {
+        offsetLeft() {
+          return order.indexOf(nameOf(this)) * TAB;
+        },
+        offsetWidth() {
+          return TAB + dirtyWidth;
+        },
+      });
+      geometry(ScrollView.prototype, {
+        scrollLeft: () => slid,
+        clientWidth: () => BAR,
+        scrollWidth: () => order.length * TAB,
+      });
+      jest.spyOn(global, 'requestAnimationFrame').mockImplementation(run => {
+        run(0);
+        return 0;
+      });
+    });
+    afterAll(() => {
+      for (const [proto, name] of [[View.prototype, 'offsetLeft'], [View.prototype, 'offsetWidth'], [ScrollView.prototype, 'scrollLeft'], [ScrollView.prototype, 'clientWidth'], [ScrollView.prototype, 'scrollWidth']] as const) {
+        delete (proto as unknown as Record<string, unknown>)[name];
+      }
+      jest.mocked(global.requestAnimationFrame).mockRestore();
+    });
+    beforeEach(() => {
+      slid = 0;
+      dirtyWidth = 0;
+      order = files.map(f => f.name);
+    });
+
+    let order: string[] = [];
+    const nameOf = (tab: {props: {children: unknown}}) => {
+      const [hit] = tab.props.children as [{props: {accessibilityLabel: string}}];
+      return hit.props.accessibilityLabel.replace(', unsaved', '');
+    };
+    const update = (tree: ReactTestRenderer.ReactTestRenderer, over: Partial<React.ComponentProps<typeof EditorArea>>) =>
+      act(() => tree.update(<SafeAreaProvider initialMetrics={METRICS}>{area({tabs: files, ...over})}</SafeAreaProvider>));
+
+    test('a file opened past the right end slides the bar just far enough', () => {
+      const tree = render(area({tabs: files, selectedUri: files[0].uri}));
+      expect(scrollTo).not.toHaveBeenCalled();
+      update(tree, {selectedUri: files[7].uri});
+      expect(scrollTo.mock.calls).toEqual([[{x: 8 * TAB - BAR, animated: true}]]);
+    });
+
+    test('a session opened before the files slides the bar left to it', () => {
+      slid = 8 * TAB - BAR;
+      const tree = render(area({tabs: files, selectedUri: files[7].uri}));
+      expect(scrollTo).not.toHaveBeenCalled();
+      order = ['Claude Code', ...order];
+      update(tree, {selectedUri: files[7].uri, openViews: [{viewType: 'claude', title: 'Claude Code'} as never], activeViewId: 'claude'});
+      expect(scrollTo.mock.calls).toEqual([[{x: 0, animated: true}]]);
+    });
+
+    test('a bar the user slid stays through typing and saving, until the file is opened again', () => {
+      const tree = render(area({tabs: files, selectedUri: files[0].uri, opened: [1, 0]}));
+      slid = 500;
+      update(tree, {selectedUri: files[0].uri, opened: [1, 0], dirty: true});
+      update(tree, {selectedUri: files[0].uri, opened: [1, 0], dirty: false});
+      expect(scrollTo).not.toHaveBeenCalled();
+      update(tree, {selectedUri: files[0].uri, opened: [2, 0]});
+      expect(scrollTo.mock.calls).toEqual([[{x: 0, animated: true}]]);
+    });
+
+    test('the bar leaves room for the Preview button when it comes', () => {
+      const M = {uri: 'brcode-saf:/ws/f1.md', name: 'f1.md'};
+      order = ['f0.ts', 'f1.md', 'f2.ts'];
+      slid = 0;
+      const props = {tabs: [files[0], M, files[2]], preview: {on: [{}, {}] as [Record<string, true>, Record<string, true>], onShow: noop, onOpenLink: noop}};
+      const tree = render(area({...props, selectedUri: files[0].uri}));
+      update(tree, {...props, selectedUri: M.uri});
+      expect(scrollTo.mock.calls).toEqual([[{x: 2 * TAB - (BAR - 60), animated: true}]]);
+    });
+
+    test('a bar left past its end glides back to it', () => {
+      const tree = render(area({tabs: files, selectedUri: files[7].uri}));
+      scrollTo.mockClear();
+      slid = 8 * TAB - BAR + 60;
+      update(tree, {selectedUri: files[7].uri});
+      expect(scrollTo.mock.calls).toEqual([[{x: 8 * TAB - BAR, animated: true}]]);
+    });
+
+    test('a tab in sight stays in sight when its title grows', () => {
+      slid = 150;
+      const tree = render(area({tabs: files, selectedUri: files[3].uri}));
+      expect(scrollTo).not.toHaveBeenCalled();
+      dirtyWidth = 12;
+      update(tree, {selectedUri: files[3].uri, dirty: true});
+      expect(scrollTo.mock.calls).toEqual([[{x: 162, animated: true}]]);
+    });
+  });
+
+  test('the notice of a file changed on disk is one short row on a phone and whole where it fits', () => {
+    const tree = render(area({stale: {[A.uri]: true}}));
+    const texts = () => tree.root.findByProps({testID: 'stale-banner'}).findAllByType(Text).map(textOf);
+    act(() => tree.root.findByProps({testID: 'part-editor'}).props.onLayout({nativeEvent: {layout: {width: 411}}}));
+    expect(texts()).toEqual(['Changed on disk', 'Keep my edits', 'Reload']);
+    expect(labels(tree)).toEqual(expect.arrayContaining(['This file changed on disk since your unsaved edits.', 'Reload from disk']));
+    act(() => tree.root.findByProps({testID: 'part-editor'}).props.onLayout({nativeEvent: {layout: {width: 800}}}));
+    expect(texts()).toEqual(['This file changed on disk since your unsaved edits.', 'Keep my edits', 'Reload from disk']);
+  });
+
+  describe('Markdown preview', () => {
+    const M = {uri: 'brcode-saf:/ws/README.md', name: 'README.md'};
+    const preview = (over: Partial<NonNullable<React.ComponentProps<typeof EditorArea>['preview']>> = {}) => ({
+      on: [{}, {}] as [Record<string, true>, Record<string, true>],
+      onShow: jest.fn(),
+      onOpenLink: jest.fn(),
+      ...over,
+    });
+    const previewed = preview({on: [{[M.uri]: true}, {}]});
+
+    test('only a Markdown file on screen has the button', () => {
+      expect(labels(render(area({preview: preview()})))).not.toContain('Open Preview');
+      const shown = preview();
+      const tree = render(area({tabs: [A, M], selectedUri: M.uri, preview: shown}));
+      press(tree, 'Open Preview');
+      expect(shown.onShow).toHaveBeenCalledWith(M.uri, 0, true);
+      expect(labels(render(area({tabs: [A, M], selectedUri: M.uri, preview: preview(), activeWebview: {} as never})))).not.toContain('Open Preview');
+    });
+
+    test('a previewed tab says so and offers its source, in the bar and in its menu', () => {
+      const tree = render(area({tabs: [M], selectedUri: M.uri, preview: previewed}));
+      expect(labels(tree)).toEqual(expect.arrayContaining(['README.md, preview', 'Open Source File']));
+      expect(tree.root.findAllByProps({testID: 'page-0'}).length).toBeGreaterThan(0);
+      act(() => tree.root.findByProps({accessibilityLabel: 'README.md, preview'}).props.onLongPress({nativeEvent: {pageX: 10}}));
+      act(() => tree.root.findAll(n => n.props.accessibilityLabel === 'Open Source File' && n.props.onPress).at(-1)!.props.onPress());
+      expect(previewed.onShow).toHaveBeenLastCalledWith(M.uri, 0, false);
+    });
+
+    test('the page is there only while its tab is on screen', () => {
+      const tree = render(area({tabs: [A, M], selectedUri: A.uri, preview: previewed}));
+      expect(tree.root.findAllByProps({testID: 'page-0'})).toHaveLength(0);
+    });
   });
 
   describe('split editor', () => {
@@ -363,12 +527,13 @@ describe('tab menu', () => {
   test('the dirty dot is its own element, outside the truncated label', () => {
     const tree = render(area({dirty: true}));
     const hit = tabHits(tree)[0];
-    const [label, dot] = hit.findAllByType(Text);
+    const [label, dot] = labelsOf(hit);
     expect(label.props.numberOfLines).toBe(1);
     expect(textOf(label)).toBe('a.ts');
     expect(textOf(dot)).toBe(' •');
-    expect(hit.findAllByType(Text)).toHaveLength(2);
-    expect(tabHits(tree)[1].findAllByType(Text)).toHaveLength(1);
+    expect(labelsOf(hit)).toHaveLength(2);
+    expect(hit.findAllByType(FileIcon)).toHaveLength(1);
+    expect(labelsOf(tabHits(tree)[1])).toHaveLength(1);
   });
 });
 
@@ -414,7 +579,7 @@ describe('status bar', () => {
     act(() =>
       useStatusEntries.setState({
         entries: {
-          'ext.low': {id: 'ext.low', name: 'Low', text: 'Low', alignLeft: true, color: '#007acc'},
+          'ext.low': {id: 'ext.low', name: 'Low', text: 'Low', alignLeft: true, color: '#202122'},
           'ext.high': {id: 'ext.high', name: 'High', text: 'High', alignLeft: true, color: '#ffff00'},
         },
       }),
@@ -515,18 +680,17 @@ describe('title and activity bars', () => {
       workspaceName="ws"
       openFile={null}
       debugStopped={false}
-      onFiles={noop}
+      press={() => ({})}
       onPalette={noop}
       commands={{has: () => true, run: noop, checked: () => undefined, enabled: () => true}}
       onRun={noop}
       onContinueDebug={noop}
       onStopDebug={noop}
-      onTerminal={noop}
       onMenu={noop}
     />
   );
   const activity = (landscape = false) => (
-    <ActivityBar landscape={landscape} active="explorer" sidebarOpen panelOpen={false} scmCount={3} onActivity={noop} onTogglePanel={noop} />
+    <ActivityBar landscape={landscape} active="explorer" sidebarOpen panelOpen={false} scmCount={3} press={() => ({})} />
   );
 
   test.each([-3, 0, 2, 5])('both keep their height and button size at zoom level %d', level => {

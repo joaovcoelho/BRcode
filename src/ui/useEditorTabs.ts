@@ -44,6 +44,10 @@ type SplitState = {
   moved: Record<string, true>;
   /** The tab each group shows. */
   active: [string | null, string | null];
+  /** Counts the opens in each group: opening the shown tab again must bring it back into sight. */
+  opened: [number, number];
+  /** Markdown tabs each group shows as a formatted page. Not persisted. */
+  previews: [Record<string, true>, Record<string, true>];
   /** Group 0's share of the width left after the gap between the groups. */
   fraction: number;
   /** The page group whose buffer stays when the split ends: 1 after group 0 closed or emptied. */
@@ -51,7 +55,7 @@ type SplitState = {
   folded: FoldedSplit | null;
 };
 
-const NO_SPLIT: SplitState = {second: [], moved: {}, active: [null, null], fraction: 0.5, keep: 0, folded: null};
+const NO_SPLIT: SplitState = {second: [], moved: {}, active: [null, null], opened: [0, 0], previews: [{}, {}], fraction: 0.5, keep: 0, folded: null};
 
 /** Uris of a group in strip order. */
 export function groupUris(s: Pick<EditorTabsState, 'tabs' | 'second' | 'moved'>, group: GroupId): string[] {
@@ -62,7 +66,7 @@ export const isSplit = (s: Pick<EditorTabsState, 'second'>): boolean => s.second
 
 const last = (uris: string[]): string | null => uris[uris.length - 1] ?? null;
 
-type Layout = Pick<EditorTabsState, 'tabs' | 'second' | 'moved' | 'active' | 'keep'>;
+type Layout = Pick<EditorTabsState, 'tabs' | 'second' | 'moved' | 'active' | 'keep' | 'previews'>;
 
 /** Keeps the groups valid after tabs left: each shows one of its own tabs; an emptied group 0 hands over to group 1. */
 function settle(s: Layout): Partial<Layout> {
@@ -75,6 +79,7 @@ function settle(s: Layout): Partial<Layout> {
       second: [],
       moved: {},
       active: [s.active[1] && second.includes(s.active[1]) ? s.active[1] : last(second), null],
+      previews: [s.previews[1], {}],
       keep: 1,
     };
   }
@@ -83,6 +88,7 @@ function settle(s: Layout): Partial<Layout> {
     second,
     moved: second.length ? moved : {},
     active: [pick(s.active[0], first), second.length ? pick(s.active[1], second) : null],
+    previews: second.length ? s.previews : [s.previews[0], {}],
     keep: second.length ? s.keep : 0,
   };
 }
@@ -100,6 +106,7 @@ type EditorTabsState = SplitState & {
   /** Keep Open tabs: Close Others and Close to the Right skip them. Not persisted. */
   pinned: Record<string, true>;
   togglePin(uri: string): void;
+  setPreview(uri: string, group: GroupId, on: boolean): void;
   restore(sessionId: string, saved: HotExitState | null, stale: string[]): void;
   /** Adds the tab to `group` (default 0) and makes it that group's active one. */
   open(tab: Tab, group?: GroupId): void;
@@ -202,7 +209,8 @@ export const useEditorTabs = create<EditorTabsState>((set, get) => ({
       // Opened in group 0 while only group 1 had it: it shows in both.
       const moved = group === 0 && s.moved[tab.uri] ? without(s.moved, tab.uri) : s.moved;
       const active: [string | null, string | null] = s.active[group] === tab.uri ? s.active : group === 0 ? [tab.uri, s.active[1]] : [s.active[0], tab.uri];
-      return tabs === s.tabs && second === s.second && moved === s.moved && active === s.active ? s : {tabs, second, moved, active};
+      const opened: [number, number] = group === 0 ? [s.opened[0] + 1, s.opened[1]] : [s.opened[0], s.opened[1] + 1];
+      return {tabs, second, moved, active, opened};
     }),
   close: uri =>
     set(s => {
@@ -213,7 +221,13 @@ export const useEditorTabs = create<EditorTabsState>((set, get) => ({
         stale: without(s.stale, uri),
         bases: without(s.bases, uri),
         pinned: without(s.pinned, uri),
-        ...settle({...s, tabs, second: s.second.filter(u => u !== uri), moved: without(s.moved, uri)}),
+        ...settle({
+          ...s,
+          tabs,
+          second: s.second.filter(u => u !== uri),
+          moved: without(s.moved, uri),
+          previews: [without(s.previews[0], uri), without(s.previews[1], uri)],
+        }),
       };
     }),
   moveToGroup: (uri, to) =>
@@ -228,7 +242,10 @@ export const useEditorTabs = create<EditorTabsState>((set, get) => ({
       const moved =
         to === 1 ? (leaves ? {...s.moved, [uri]: true as const} : s.moved) : without(s.moved, uri);
       const active: [string | null, string | null] = to === 1 ? [s.active[0], uri] : [uri, s.active[1]];
-      return settle({...s, second, moved, active});
+      // The tab keeps its mode in the group it moves to.
+      const kept = leaves ? without(s.previews[from], uri) : s.previews[from];
+      const gained = s.previews[from][uri] ? {...s.previews[to], [uri]: true as const} : s.previews[to];
+      return settle({...s, second, moved, active, previews: to === 1 ? [kept, gained] : [gained, kept]});
     }),
   dropFromGroup: (uri, group) => {
     const s = get();
@@ -237,10 +254,11 @@ export const useEditorTabs = create<EditorTabsState>((set, get) => ({
       get().close(uri);
       return false;
     }
+    const left = without(s.previews[group], uri);
     set({
       ...(group === 1
-        ? settle({...s, second: s.second.filter(u => u !== uri)})
-        : settle({...s, moved: {...s.moved, [uri]: true as const}})),
+        ? settle({...s, second: s.second.filter(u => u !== uri), previews: [s.previews[0], left]})
+        : settle({...s, moved: {...s.moved, [uri]: true as const}, previews: [left, s.previews[1]]})),
     });
     return true;
   },
@@ -260,6 +278,7 @@ export const useEditorTabs = create<EditorTabsState>((set, get) => ({
         second: [],
         moved: {},
         active: [survivorActive, null],
+        previews: [s.previews[group === 1 ? 0 : 1], {}],
         keep: group === 1 ? 0 : 1,
       };
     }),
@@ -273,6 +292,7 @@ export const useEditorTabs = create<EditorTabsState>((set, get) => ({
             second: [],
             moved: {},
             active: [s.active[focus], null],
+            previews: [s.previews[focus], {}],
             keep: focus,
           }
         : s,
@@ -304,6 +324,11 @@ export const useEditorTabs = create<EditorTabsState>((set, get) => ({
   },
   togglePin: uri =>
     set(s => ({pinned: uri in s.pinned ? without(s.pinned, uri) : {...s.pinned, [uri]: true as const}})),
+  setPreview: (uri, group, on) =>
+    set(s => {
+      const next = on ? {...s.previews[group], [uri]: true as const} : without(s.previews[group], uri);
+      return {previews: group === 0 ? [next, s.previews[1]] : [s.previews[0], next]};
+    }),
   rename: (from, to) =>
     set(s => {
       const move = <T>(rec: Record<string, T>) =>
@@ -317,6 +342,7 @@ export const useEditorTabs = create<EditorTabsState>((set, get) => ({
         pinned: move(s.pinned),
         second: s.second.map(u => renamed(u) as string),
         moved: move(s.moved),
+        previews: [move(s.previews[0]), move(s.previews[1])] as EditorTabsState['previews'],
         active: [renamed(s.active[0]), renamed(s.active[1])] as [string | null, string | null],
       };
     }),

@@ -152,6 +152,7 @@ android/app/src/main/assets/index.android.bundle
 android/app/debug.keystore
 android/app/src/main/assets/monaco/
 android/app/src/main/assets/fonts/codicon.ttf
+android/app/src/main/assets/fonts/seti.ttf
 android/app/src/main/assets/node/
 android/app/src/main/assets/python/
 android/app/src/main/assets/npm/

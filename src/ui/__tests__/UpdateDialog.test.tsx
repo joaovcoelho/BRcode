@@ -20,10 +20,13 @@ jest.mock('../../host/configuration', () => ({
 import {StyleSheet, Text} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import ReactTestRenderer from 'react-test-renderer';
-import {DARK_TOKENS, LIGHT_TOKENS} from '../../host/themes';
+import {chromeTokens} from '../../host/themes';
 import {useUpdateStore, type UpdateInfo} from '../../host/updates';
 import {refreshChrome} from '../shell/useChrome';
 import {UpdateDialog} from '../UpdateDialog';
+
+const DARK_TOKENS = chromeTokens('Dark 2026');
+const LIGHT_TOKENS = chromeTokens('Light 2026');
 
 // The What's new notes render in a WebView.
 const mockWebView = jest.fn((_props: {source: {html: string}}) => null);
@@ -115,7 +118,7 @@ test('an unconfirmed install shows the message and Update works again', async ()
 });
 
 test('in a light theme the card, headings, notes box and Update button use the light tokens', () => {
-  mockTheme = 'Default Light Modern';
+  mockTheme = 'Light 2026';
   ReactTestRenderer.act(() => refreshChrome());
   let tree!: ReactTestRenderer.ReactTestRenderer;
   ReactTestRenderer.act(() => {

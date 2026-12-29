@@ -7,7 +7,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Image, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {Pressable} from './Pressable';
-import {disposeWebviewView, getExtWebview, resolveWebviewView, subscribeExtWebviews} from '../host/extWebviews';
+import {disposeWebviewView, getExtWebview, resolveWebviewView, subscribeExtWebviews, reportViewVisible} from '../host/extWebviews';
 import {subscribeTreeViews} from '../host/extTreeViews';
 import {
   describeExtHostStatus,
@@ -18,13 +18,15 @@ import {
   RESTART_EXT_HOST_COMMAND_ID,
   setWorkspaceTrust,
 } from '../host/extHost';
-import {executeCommand} from '../host/commands';
+import {evaluateWhen} from '../core/when';
+import {executeCommand, getContext} from '../host/commands';
 import {contributedViews, listExtensions, readRowInfo, subscribeExtensions, type RowInfo} from '../host/extensions';
 import {getPublishedIdentity} from '../core/workspace';
 import {ExtTreeView} from './ExtTreeView';
 import {ExtHostWebView} from './ExtWebView';
 import {Icon} from './Icon';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
+import {box} from './shell/box';
 
 /** Sidebar title action, like VS Code's Running Extensions restart; disabled while a restart runs. */
 export function RestartExtHostAction() {
@@ -49,16 +51,24 @@ export function RestartExtHostAction() {
   );
 }
 
-export type ViewRow = {viewType: string; extensionId: string; title: string; tree?: boolean};
+export type ViewRow = {viewType: string; extensionId: string; title: string; tree?: boolean; location?: string; when?: string};
 
 /** Only manifest-contributed views, like VS Code; a runtime-only provider has no place in the list. */
-function readRows(): ViewRow[] {
+export function readRows(): ViewRow[] {
   return contributedViews().map(v => ({
     viewType: v.id,
     extensionId: v.extensionId,
     title: v.name,
     tree: v.type !== 'webview',
+    location: v.location,
+    ...(v.when ? {when: v.when} : {}),
   }));
+}
+
+/** The views VS Code would show now: those whose condition holds. Same names get their place added. */
+export function visibleViews(views: ViewRow[]): ViewRow[] {
+  const shown = views.filter(v => evaluateWhen(v.when, getContext));
+  return shown.map(v => (shown.some(o => o !== v && o.title === v.title) ? {...v, title: [v.title, v.location].filter(Boolean).join(' - ')} : v));
 }
 
 export type ViewGroup = {extensionId: string; name: string; info?: RowInfo; views: ViewRow[]};
@@ -76,7 +86,7 @@ export function ExtensionIcon({uri, size}: {uri?: string; size: number}) {
 }
 
 /** The body of a view tab: resolves the webview on mount and disposes it on unmount; a lost handle closes the tab. */
-export function OpenViewContent({view, onClose}: {view: ViewRow; onClose: () => void}) {
+export function OpenViewContent({view, visible = true, onClose}: {view: ViewRow; visible?: boolean; onClose: () => void}) {
   const styles = useStyles(makeStyles);
   const [handle, setHandle] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -108,6 +118,12 @@ export function OpenViewContent({view, onClose}: {view: ViewRow; onClose: () => 
       }
     };
   }, [view.viewType, view.tree]);
+
+  useEffect(() => {
+    if (handle) {
+      reportViewVisible(handle, visible);
+    }
+  }, [handle, visible]);
 
   // A restarted host drops every webview: close the tab whose handle is gone.
   useEffect(
@@ -160,6 +176,8 @@ export function useExtensionInfos(ids: string[]): Record<string, RowInfo> {
 export function ExtensionViewGroups(props: {
   onShowExtensions: () => void;
   emptyText: string;
+  /** Label of the empty state's button to the Extensions activity. */
+  emptyActionLabel?: string;
   accept?: (info: RowInfo | undefined) => boolean;
   renderGroup: (group: ViewGroup) => React.ReactNode;
   /** Above the groups, only when some are shown. */
@@ -167,7 +185,7 @@ export function ExtensionViewGroups(props: {
   /** Below the groups, or below the empty state. */
   footer?: React.ReactNode;
 }) {
-  const {onShowExtensions, emptyText, accept, renderGroup, renderHeader, footer} = props;
+  const {onShowExtensions, emptyText, emptyActionLabel = 'Open Extensions', accept, renderGroup, renderHeader, footer} = props;
   const styles = useStyles(makeStyles);
   const [rows, setRows] = useState(readRows);
   const [hostStatus, setHostStatus] = useState(getExtHostStatus);
@@ -248,10 +266,10 @@ export function ExtensionViewGroups(props: {
             <Pressable
               testID="webview-open-extensions"
               accessibilityRole="button"
-              accessibilityLabel="Open Extensions"
+              accessibilityLabel={emptyActionLabel}
               style={[styles.trust, styles.emptyAction]}
               onPress={onShowExtensions}>
-              <Text style={styles.text}>Open Extensions</Text>
+              <Text style={styles.text}>{emptyActionLabel}</Text>
             </Pressable>
           </View>
         )}
@@ -283,24 +301,44 @@ export function WebviewViewsPane({onOpen, onShowExtensions}: {onOpen: (view: Vie
   return (
     <ExtensionViewGroups
       onShowExtensions={onShowExtensions}
-      emptyText="No extension views"
+      emptyText="No extension adds a view yet. Extensions such as AI assistants or previews add their panels here."
+      emptyActionLabel="Browse extensions"
+      renderHeader={() => (
+        <Text testID="extension-views-intro" style={[styles.text, styles.intro]}>
+          Panels added by your extensions, such as chats, previews and tool windows. Tap one to open it.
+        </Text>
+      )}
       renderGroup={g => (
-        <View testID={`extension-views-${g.extensionId}`}>
-          <View style={[styles.row, styles.header]}>
-            <ExtensionIcon uri={g.info?.icon} size={z(24)} />
-            <Text numberOfLines={1} style={[styles.text, styles.headerName]}>
-              {g.name}
-            </Text>
+        <View testID={`extension-views-${g.extensionId}`} style={styles.card}>
+          <View style={styles.header}>
+            <ExtensionIcon uri={g.info?.icon} size={z(28)} />
+            <View style={styles.headerText}>
+              <Text numberOfLines={1} style={styles.headerName}>
+                {g.name}
+              </Text>
+              <Text style={styles.sub}>{g.views.length === 1 ? '1 view' : `${g.views.length} views`}</Text>
+            </View>
           </View>
           {g.views.map(v => (
             <Pressable
               key={v.viewType}
               testID={`${v.tree ? 'tree' : 'webview'}-provider-${v.viewType}`}
               accessibilityRole="button"
-              accessibilityLabel={`Open view ${v.title}`}
-              style={[styles.row, styles.viewRow]}
+              accessibilityLabel={`Open view ${v.title}${v.location ? `, ${v.location}` : ''}`}
+              style={styles.viewRow}
               onPress={() => onOpen(v)}>
-              <Text style={styles.text}>{v.title}</Text>
+              <Icon name={v.tree ? 'list-tree' : 'window'} size={z(18)} />
+              <View style={styles.headerText}>
+                <Text numberOfLines={1} style={styles.viewTitle}>
+                  {v.title}
+                </Text>
+                {v.location ? (
+                  <Text numberOfLines={1} style={styles.sub}>
+                    {v.location}
+                  </Text>
+                ) : null}
+              </View>
+              <Icon name="chevron-right" size={z(16)} />
             </Pressable>
           ))}
         </View>
@@ -314,17 +352,30 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     action: {minWidth: tap, minHeight: tap, alignItems: 'center', justifyContent: 'center'},
     row: {minHeight: tap, paddingHorizontal: z(12), justifyContent: 'center'},
     text: {color: tokens.fgDim, fontSize: z(13)},
-    header: {flexDirection: 'row', alignItems: 'center', gap: z(8)},
-    headerName: {flex: 1, fontWeight: '600'},
-    viewRow: {paddingLeft: z(44)},
-    note: {margin: z(12), padding: z(12), gap: z(8), borderWidth: 1, borderColor: tokens.outline, borderRadius: 4},
+    intro: {color: tokens.fgMuted, marginHorizontal: z(12), marginVertical: z(8)},
+    card: {marginHorizontal: z(12), marginVertical: z(6), borderRadius: 8, overflow: 'hidden', ...box(tokens)},
+    header: {flexDirection: 'row', alignItems: 'center', gap: z(10), padding: z(12), backgroundColor: tokens.hover},
+    headerText: {flex: 1},
+    headerName: {color: tokens.fg, fontWeight: '600', fontSize: z(14)},
+    sub: {color: tokens.fgMuted, fontSize: z(12)},
+    viewRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: z(10),
+      minHeight: tap,
+      paddingHorizontal: z(12),
+      paddingVertical: z(8),
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: tokens.outline,
+    },
+    viewTitle: {color: tokens.fgDim, fontSize: z(14)},
+    note: {margin: z(12), padding: z(12), gap: z(8), ...box(tokens), borderRadius: 4},
     emptyAction: {marginHorizontal: z(12)},
     trust: {
       minHeight: tap,
       justifyContent: 'center',
       alignItems: 'center',
-      borderWidth: 1,
-      borderColor: tokens.outline,
+      ...box(tokens),
       borderRadius: 4,
       backgroundColor: tokens.card,
     },

@@ -4,7 +4,10 @@
  * See LICENSE file in the project root for details.
  */
 
-const LANG: Record<string, string> = {
+/** The tab title of BRcode's guide for agents. */
+export const GUIDE_NAME = 'BRcode Guide';
+
+const LANG:Record<string, string> = {
   py: 'python',
   pyw: 'python',
   html: 'html',
@@ -18,6 +21,7 @@ const LANG: Record<string, string> = {
   tsx: 'typescript',
   json: 'json',
   md: 'markdown',
+  markdown: 'markdown',
   rs: 'rust',
   go: 'go',
   kt: 'kotlin',
@@ -30,6 +34,9 @@ const LANG: Record<string, string> = {
 };
 
 export function languageOf(name: string): string {
+  if (name === GUIDE_NAME) {
+    return 'markdown'; // its tab has a title, not a file name
+  }
   const i = name.lastIndexOf('.');
   if (i < 0 || i === name.length - 1) {
     return 'plaintext';

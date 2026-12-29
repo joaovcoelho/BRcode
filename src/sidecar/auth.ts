@@ -7,14 +7,12 @@
 // MainThreadAuthentication: extensions get sign-in sessions after the user confirms once per extension.
 
 import * as fs from 'fs';
+import type {ExtHostAuthenticationShape} from '../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol.js';
+import type {Proxied} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/proxyIdentifier.js';
+import type {MainThreadHandlers} from './protocol';
 
 type Ask = (name: string, args: unknown, timeoutMs: number) => Promise<unknown>;
-type ExtHostAuth = {
-  $getSessions: (...args: any[]) => Promise<any>;
-  $createSession: (...args: any[]) => Promise<any>;
-  $removeSession: (...args: any[]) => Promise<any>;
-  $onDidChangeAuthenticationSessions: (...args: any[]) => Promise<any>;
-};
+type ExtHostAuth = Pick<Proxied<ExtHostAuthenticationShape>, '$getSessions' | '$createSession' | '$removeSession' | '$onDidChangeAuthenticationSessions'>;
 
 const USER_TIMEOUT_MS = 10 * 60_000;
 
@@ -36,7 +34,7 @@ export function authHandlers(
   activate: (event: string) => Promise<void>,
   allowedFile?: string,
   log: (text: string) => void = () => {},
-) {
+): MainThreadHandlers {
   if (allowedFile) {
     allowed = loadAllowed(allowedFile);
   }
@@ -70,13 +68,7 @@ export function authHandlers(
     'MainThreadAuthentication.$sendDidChangeSessions': async (providerId: string, _event: unknown) => {
       await ext().$onDidChangeAuthenticationSessions(providerId, providers.get(providerId)?.label ?? providerId);
     },
-    'MainThreadAuthentication.$getSession': async (
-      providerId: string,
-      scopeListOrRequest: string[] | {fallbackScopes?: string[]},
-      extensionId: string,
-      extensionName: string,
-      options: {forceNewSession?: unknown; createIfNone?: unknown; silent?: boolean; account?: unknown},
-    ) => {
+    'MainThreadAuthentication.$getSession': async (providerId, scopeListOrRequest, extensionId, extensionName, options) => {
       if (options.forceNewSession && options.createIfNone) {
         throw new Error('Invalid combination of options. Please remove one of the following: forceNewSession, createIfNone');
       }
@@ -87,8 +79,8 @@ export function authHandlers(
         throw new Error('Invalid combination of options. Please remove one of the following: createIfNone, silent');
       }
       await ensure(providerId);
-      const scopes = Array.isArray(scopeListOrRequest) ? [...scopeListOrRequest] : [...(scopeListOrRequest?.fallbackScopes ?? [])];
-      const sessions = await ext().$getSessions(providerId, scopes, {account: options.account});
+      const scopes = [...('wwwAuthenticate' in scopeListOrRequest ? scopeListOrRequest.fallbackScopes ?? [] : scopeListOrRequest)];
+      const sessions = await ext().$getSessions(providerId, scopes, {account: options.account, authorizationServer: options.authorizationServer});
       const key = `${providerId}|${extensionId.toLowerCase()}`;
       if (!options.forceNewSession && sessions.length && allowed.has(key)) {
         return sessions[0];
@@ -100,7 +92,7 @@ export function authHandlers(
         }
         const session = sessions.length && !options.forceNewSession
           ? sessions[0]
-          : await ext().$createSession(providerId, scopes, {activateImmediate: true, account: options.account});
+          : await ext().$createSession(providerId, scopes, {activateImmediate: true, account: options.account, authorizationServer: options.authorizationServer});
         allowed.add(key);
         saveAllowed();
         return session;
@@ -109,7 +101,7 @@ export function authHandlers(
     },
     'MainThreadAuthentication.$getAccounts': async (providerId: string) => {
       await ensure(providerId);
-      const sessions: {account: {id: string}}[] = await ext().$getSessions(providerId, undefined, {});
+      const sessions = await ext().$getSessions(providerId, undefined, {});
       return [...new Map(sessions.map(s => [s.account.id, s.account])).values()];
     },
     'MainThreadAuthentication.$removeSession': async (providerId: string, sessionId: string) => {

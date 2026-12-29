@@ -30,8 +30,12 @@ export async function showMessage(
   if (extensionId && useExtensionFocus.getState().extensionsOpen) {
     useExtensionFocus.getState().focus(extensionId);
   }
-  return open<number>(
-    {extensionId, extensionName, kind: 'message', severity, reason: detail ? `${message}\n${detail}` : message},
+  let answer!: (handle: number) => void;
+  const answeredInList = new Promise<number>(resolve => (answer = resolve));
+  const actions = items.map(i => ({title: i.title, run: () => answer(i.handle)}));
+  const shown = open<number>(
+    {extensionId, extensionName, kind: 'message', severity, reason: detail ? `${message}\n${detail}` : message, ...(actions.length ? {actions} : {})},
     resolve => ({kind: 'message', extensionName, reason: message, detail, items, resolve}),
   );
+  return Promise.race([answeredInList, shown]);
 }

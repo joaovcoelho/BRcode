@@ -7,6 +7,8 @@
 import type {TurboModule} from 'react-native';
 import {TurboModuleRegistry} from 'react-native';
 
+export type PtySpawnResult = {id: string; pid: number};
+
 export interface Spec extends TurboModule {
   spawn(
     cwd: string,
@@ -14,7 +16,10 @@ export interface Spec extends TurboModule {
     rows: number,
     env: Object,
     shell: string,
-  ): Promise<string>;
+    args: Array<string>,
+    unsetEnv: Array<string>,
+    strictShell: boolean,
+  ): Promise<PtySpawnResult>;
   write(sessionId: string, bytes: string): Promise<void>;
   resize(sessionId: string, cols: number, rows: number): Promise<void>;
   kill(sessionId: string): Promise<void>;

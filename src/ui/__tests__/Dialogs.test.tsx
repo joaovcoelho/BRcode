@@ -1,0 +1,63 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file in the project root for details.
+ */
+
+import {Text, TextInput} from 'react-native';
+import {SafeAreaProvider} from 'react-native-safe-area-context';
+import ReactTestRenderer from 'react-test-renderer';
+import {Pressable} from '../Pressable';
+import {ConfirmDialog, NameDialog, QuickOpenDialog, SymbolDialog, VsixDialog, type NameKind} from '../shell/Dialogs';
+
+jest.mock('../LicensesView', () => ({LicensesView: () => null}));
+
+const METRICS = {frame: {x: 0, y: 0, width: 400, height: 800}, insets: {top: 0, left: 0, right: 0, bottom: 0}};
+let tree: ReactTestRenderer.ReactTestRenderer;
+
+afterEach(() => ReactTestRenderer.act(() => tree.unmount()));
+
+function render(el: React.ReactElement) {
+  ReactTestRenderer.act(() => {
+    tree = ReactTestRenderer.create(<SafeAreaProvider initialMetrics={METRICS}>{el}</SafeAreaProvider>);
+  });
+  return tree.root;
+}
+
+const nameDialog = (kind: NameKind, onOk = jest.fn()) => (
+  <NameDialog kind={kind} value="a" onValue={jest.fn()} onClose={jest.fn()} onOk={onOk} />
+);
+
+test('Enter in the name dialog runs the same handler as OK', () => {
+  const onOk = jest.fn();
+  const input = render(nameDialog('file', onOk)).findByType(TextInput);
+  expect(input.props.returnKeyType).toBe('done');
+  ReactTestRenderer.act(() => input.props.onSubmitEditing());
+  expect(onOk).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+  [nameDialog('file'), 'File name'],
+  [nameDialog('folder'), 'Folder name'],
+  [nameDialog('rename'), 'New name'],
+  [<QuickOpenDialog visible query="" onQuery={jest.fn()} files={[]} onClose={jest.fn()} onOpenFile={jest.fn()} />, 'Go to file'],
+  [<VsixDialog visible error="" path="" onPath={jest.fn()} onClose={jest.fn()} onInstall={jest.fn()} />, 'VSIX path'],
+  [<SymbolDialog visible query="" onQuery={jest.fn()} hits={[]} onClose={jest.fn()} onPick={jest.fn()} />, 'Symbol'],
+])('the dialog input is labelled (%#)', (el, label) => {
+  expect(render(el).findByType(TextInput).props.accessibilityLabel).toBe(label);
+});
+
+test.each([
+  ['Delete', 1],
+  ['Cancel', 0],
+])('the confirm dialog shows its texts; %s closes it and deletes %i time(s)', (button, deletes) => {
+  const onDelete = jest.fn();
+  const onClose = jest.fn();
+  const root = render(<ConfirmDialog request={{title: 'Delete folder?', message: 'zdev and its contents will be removed.', onDelete}} onClose={onClose} />);
+  const texts = root.findAllByType(Text).map((t) => t.props.children);
+  expect(texts).toEqual(expect.arrayContaining(['Delete folder?', 'zdev and its contents will be removed.']));
+  const target = root.findAllByType(Pressable).find((p) => p.props.accessibilityLabel === button)!;
+  ReactTestRenderer.act(() => target.props.onPress());
+  expect(onDelete).toHaveBeenCalledTimes(deletes);
+  expect(onClose).toHaveBeenCalledTimes(1);
+});

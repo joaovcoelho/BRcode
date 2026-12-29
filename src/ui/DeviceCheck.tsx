@@ -41,7 +41,7 @@ export function DeviceCheck(props: {forceOpen: boolean; onClose: () => void}) {
     props.onClose();
   };
   return (
-    <CardModal themed visible={auto || props.forceOpen} onClose={close} title="Device Check">
+    <CardModal visible={auto || props.forceOpen} onClose={close} title="Device Check">
       {issues.length === 0 ? <Text style={styles.detail}>Everything is set.</Text> : null}
       {issues.map(issue => (
         <View key={issue.id} style={styles.item}>

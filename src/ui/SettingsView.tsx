@@ -4,267 +4,265 @@
  * See LICENSE file in the project root for details.
  */
 
-import { useState } from 'react';
-import { ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
-import { Pressable } from './Pressable';
-import { getConfiguration, updateConfiguration, type Json } from '../host/configuration';
-import { COLOR_THEME_IDS } from '../host/themes';
-import { SafeModal } from './overlays/SafeModal';
-import { onEscapeKey } from './overlays/CardModal';
-import { MAX_ZOOM_LEVEL, MIN_ZOOM_LEVEL, useChrome, useStyles, type Chrome } from './shell/useChrome';
-import { useConfigVersion } from './shell/useConfigVersion';
+import {useEffect, useMemo, useReducer, useRef, useState} from 'react';
+import {FlatList, ScrollView, StyleSheet, Text, useWindowDimensions, View, type FlatListProps} from 'react-native';
+import type {Json as CommandArg} from '../core/commands';
+import {onConfigurationChange, type Json} from '../host/configuration';
+import {cachedSettingsModel, loadSettingsModel, writeSetting, type SettingDef} from '../host/settingsModel';
+import {onEscapeKey} from './overlays/CardModal';
+import {SafeModal} from './overlays/SafeModal';
+import {Pressable} from './Pressable';
+import {buildRows, type SettingsRow} from './settings/filter';
+import {SettingItem} from './settings/SettingItem';
+import {box} from './shell/box';
+import {useChrome, useStyles, type Chrome} from './shell/useChrome';
+import {TextInput} from './TextInput';
 
-type Control =
-  | { kind: 'stepper'; min: number; max: number; step: number }
-  | { kind: 'choice'; options: Array<string | number>; fallback?: string | number }
-  | { kind: 'switch' }
-  | { kind: 'text' };
+const OPEN_SETTINGS = 'workbench.action.openSettings';
+const ABOUT = 'about';
 
-type SettingRow = { id: string; title: string; control: Control };
+type ListRow = SettingsRow | {kind: 'action'; section: string; label: string; testID: string; onPress: () => void};
 
-const SETTINGS: SettingRow[] = [
-  { id: 'editor.fontSize', title: 'Editor: Font Size', control: { kind: 'stepper', min: 6, max: 40, step: 1 } },
-  { id: 'editor.fontFamily', title: 'Editor: Font Family', control: { kind: 'text' } },
-  {
-    id: 'editor.wordWrap',
-    title: 'Editor: Word Wrap',
-    // The editor wraps by default here, unlike desktop VS Code.
-    control: { kind: 'choice', options: ['off', 'on', 'wordWrapColumn', 'bounded'], fallback: 'on' },
-  },
-  { id: 'editor.tabSize', title: 'Editor: Tab Size', control: { kind: 'choice', options: [2, 4, 8] } },
-  { id: 'editor.lineNumbers', title: 'Editor: Line Numbers', control: { kind: 'choice', options: ['on', 'off', 'relative'] } },
-  { id: 'editor.minimap.enabled', title: 'Editor > Minimap: Enabled', control: { kind: 'switch' } },
-  { id: 'workbench.colorTheme', title: 'Workbench: Color Theme', control: { kind: 'choice', options: COLOR_THEME_IDS } },
-  { id: 'window.autoDetectColorScheme', title: 'Window: Auto Detect Color Scheme', control: { kind: 'switch' } },
-  { id: 'window.zoomLevel', title: 'Window: Zoom Level', control: { kind: 'stepper', min: MIN_ZOOM_LEVEL, max: MAX_ZOOM_LEVEL, step: 1 } },
-  { id: 'terminal.integrated.fontSize', title: 'Terminal > Integrated: Font Size', control: { kind: 'stepper', min: 6, max: 100, step: 1 } },
-  {
-    id: 'files.autoSave',
-    title: 'Files: Auto Save',
-    control: { kind: 'choice', options: ['off', 'afterDelay', 'onFocusChange'] },
-  },
-  { id: 'brcode.openLinks', title: 'BRcode: Open Links', control: { kind: 'choice', options: ['inApp', 'browser'] } },
-];
+const sectionOf = (row: ListRow) => (row.kind === 'header' ? row.id : row.section);
 
-export function filterSettings(query: string): SettingRow[] {
-  const needle = query.trim().toLowerCase();
-  return SETTINGS.filter((row) => !needle || row.title.toLowerCase().includes(needle) || row.id.toLowerCase().includes(needle));
-}
-
-function read(id: string): Json | undefined {
-  try {
-    return getConfiguration(id);
-  } catch {
-    return undefined;
-  }
-}
-
-function SettingControl(props: { row: SettingRow; onWrite: (value: Json | undefined) => void }) {
-  const { row, onWrite } = props;
-  const { control } = row;
-  const { tokens } = useChrome();
-  const styles = useStyles(makeStyles);
-  const value = read(row.id);
-  if (control.kind === 'stepper') {
-    const current = typeof value === 'number' ? value : control.min;
-    const bump = (delta: number) => onWrite(Math.min(control.max, Math.max(control.min, current + delta)));
-    return (
-      <View style={styles.controlRow}>
-        <Pressable
-          style={styles.btn}
-          onPress={() => bump(-control.step)}
-          accessibilityRole="button"
-          accessibilityLabel={`Decrease ${row.id}`}
-        >
-          <Text style={styles.label}>−</Text>
-        </Pressable>
-        <Text style={[styles.label, styles.value]}>{current}</Text>
-        <Pressable
-          style={styles.btn}
-          onPress={() => bump(control.step)}
-          accessibilityRole="button"
-          accessibilityLabel={`Increase ${row.id}`}
-        >
-          <Text style={styles.label}>+</Text>
-        </Pressable>
-      </View>
-    );
-  }
-  if (control.kind === 'choice') {
-    const current = value ?? control.fallback;
-    return (
-      <View style={styles.controlRow}>
-        {control.options.map((option) => (
-          <Pressable
-            key={option}
-            style={[styles.btn, current === option && styles.btnOn]}
-            onPress={() => onWrite(option)}
-            accessibilityRole="button"
-            accessibilityState={{ selected: current === option }}
-            accessibilityLabel={`${row.id}: ${option}`}
-          >
-            <Text style={[styles.label, current === option && styles.labelOn]}>{option}</Text>
-          </Pressable>
-        ))}
-      </View>
-    );
-  }
-  if (control.kind === 'switch') {
-    return (
-      <Switch
-        value={value === true}
-        onValueChange={onWrite}
-        accessibilityLabel={row.id}
-      />
-    );
-  }
-  return (
-    <TextInput
-      defaultValue={typeof value === 'string' ? value : ''}
-      onEndEditing={(event) => {
-        const text = event.nativeEvent.text;
-        if (text !== (typeof value === 'string' ? value : '')) {
-          onWrite(text === '' ? undefined : text);
-        }
-      }}
-      autoCapitalize="none"
-      autoCorrect={false}
-      placeholder="Default"
-      placeholderTextColor={tokens.placeholder}
-      accessibilityLabel={row.id}
-      style={styles.input}
-    />
-  );
-}
-
-/** Full-screen VS Code-style Settings page over the user settings. */
+/** Full-screen Settings page after the VS Code settings editor, over the user settings. */
 export function SettingsView(props: {
   visible: boolean;
+  initialQuery?: string;
   onClose: () => void;
   onOpenLicenses: () => void;
   onCheckUpdates: () => void;
-  onEditSettingsJson: () => void;
+  /** `key` puts the cursor on that setting. */
+  onEditSettingsJson: (key?: string) => void;
+  onCommand?: (id: string, args?: CommandArg[]) => void;
 }) {
-  useConfigVersion();
-  const { tokens } = useChrome();
+  // Bumped by every configuration write: the rows read the settings.
+  const [version, bump] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => onConfigurationChange(bump), []);
+  const {tokens} = useChrome();
   const styles = useStyles(makeStyles);
+  const window = useWindowDimensions();
+  const landscape = window.width > window.height;
   const [query, setQuery] = useState('');
+  const [model, setModel] = useState(cachedSettingsModel);
   const [error, setError] = useState('');
+  const [tocOpen, setTocOpen] = useState(false);
+  const [current, setCurrent] = useState('');
+  const list = useRef<FlatList<ListRow>>(null);
 
-  const write = (id: string, value: Json | undefined) => {
-    updateConfiguration(id, value, 'user').then(
+  useEffect(() => {
+    // A link's filter is for that visit only; a typed search stays.
+    if (props.initialQuery) {
+      setQuery(props.visible ? props.initialQuery : '');
+    }
+  }, [props.visible, props.initialQuery]);
+  useEffect(() => {
+    if (!props.visible) {
+      return;
+    }
+    let stale = false;
+    setModel(cachedSettingsModel());
+    void loadSettingsModel().then(loaded => {
+      if (loaded && !stale) {
+        setModel(loaded);
+      }
+    });
+    return () => {
+      stale = true;
+    };
+  }, [props.visible]);
+
+  const {visible, onClose, onOpenLicenses, onCheckUpdates} = props;
+  const rows = useMemo<ListRow[]>(() => {
+    // `version` is a dependency only: @modified and the deprecated filter read the settings.
+    const settings: ListRow[] = visible && version >= 0 ? buildRows(model, query) : [];
+    if (query.trim()) {
+      return settings;
+    }
+    const leave = (then: () => void) => () => {
+      onClose();
+      then();
+    };
+    return [
+      ...settings,
+      {kind: 'header', id: ABOUT, label: 'About', depth: 0},
+      {kind: 'action', section: ABOUT, label: 'Open-source licenses', testID: 'settings-licenses', onPress: leave(onOpenLicenses)},
+      {kind: 'action', section: ABOUT, label: 'Check for updates', testID: 'settings-check-updates', onPress: leave(onCheckUpdates)},
+    ];
+  }, [model, query, version, visible, onClose, onOpenLicenses, onCheckUpdates]);
+  const found = useMemo(() => new Set(rows.flatMap(row => (row.kind === 'setting' ? [row.def.key] : []))).size, [rows]);
+
+  const write = (def: SettingDef, value: Json | undefined) => {
+    writeSetting(def, value).then(
       () => setError(''),
       (err: unknown) => setError(err instanceof Error ? err.message : String(err)),
     );
   };
+  const command = (id: string, args?: CommandArg[]) => {
+    if (id === OPEN_SETTINGS) {
+      setQuery(typeof args?.[0] === 'string' ? args[0] : '');
+      return;
+    }
+    props.onClose();
+    props.onCommand?.(id, args);
+  };
+  const retry = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const retries = useRef(0);
+  useEffect(() => () => clearTimeout(retry.current), []);
+  const jump = (id: string) => {
+    setTocOpen(false);
+    setCurrent(id);
+    retries.current = 0;
+    list.current?.scrollToIndex({index: rows.findIndex(row => row.kind === 'header' && row.id === id), animated: false});
+  };
+  // FlatList refuses a new callback after mount.
+  const onViewable = useRef<NonNullable<FlatListProps<ListRow>['onViewableItemsChanged']>>(({viewableItems}) => {
+    if (viewableItems[0]) {
+      setCurrent(sectionOf(viewableItems[0].item));
+    }
+  }).current;
 
-  const rows = filterSettings(query);
-  const link = (label: string, onPress: () => void, testID?: string) => (
-    <Pressable style={styles.link} onPress={onPress} accessibilityRole="button" accessibilityLabel={label} testID={testID}>
-      <Text style={styles.label}>{label}</Text>
-    </Pressable>
+  const renderRow = ({item}: {item: ListRow}) => {
+    if (item.kind === 'header') {
+      return <Text style={[styles.section, item.depth > 0 && styles.subsection]} accessibilityRole="header">{item.label}</Text>;
+    }
+    if (item.kind === 'action') {
+      return (
+        <Pressable style={styles.link} onPress={item.onPress} accessibilityRole="button" accessibilityLabel={item.label} testID={item.testID}>
+          <Text style={styles.label}>{item.label}</Text>
+        </Pressable>
+      );
+    }
+    return (
+      <SettingItem
+        def={item.def}
+        onWrite={value => write(item.def, value)}
+        onEditJson={props.onEditSettingsJson}
+        onSetting={key => setQuery(`@id:${key}`)}
+        onCommand={command}
+      />
+    );
+  };
+
+  const toc = (
+    <ScrollView style={landscape ? styles.tocSide : styles.tocTop} keyboardShouldPersistTaps="handled">
+      {rows.map(row =>
+        row.kind === 'header' ? (
+          <Pressable
+            key={row.id}
+            style={[styles.tocItem, {paddingLeft: styles.tocItem.paddingLeft * (row.depth + 1)}]}
+            onPress={() => jump(row.id)}
+            accessibilityRole="button"
+            accessibilityState={{selected: current === row.id}}
+            accessibilityLabel={`Go to ${row.label} settings`}>
+            <Text style={[styles.tocText, current === row.id && styles.tocTextOn]}>{row.label}</Text>
+          </Pressable>
+        ) : null,
+      )}
+    </ScrollView>
   );
 
   return (
     <SafeModal visible={props.visible} onRequestClose={props.onClose}>
       <View style={styles.page}>
         <View style={styles.header}>
-          <Pressable style={styles.back} onPress={props.onClose} accessibilityRole="button" accessibilityLabel="Close settings">
+          <Pressable style={styles.icon} onPress={props.onClose} accessibilityRole="button" accessibilityLabel="Close settings">
             <Text style={styles.title}>←</Text>
           </Pressable>
-          <Text style={styles.title}>Settings</Text>
+          <Text style={[styles.title, styles.grow]}>Settings</Text>
+          <Pressable
+            style={styles.icon}
+            onPress={() => props.onEditSettingsJson()}
+            accessibilityRole="button"
+            accessibilityLabel="Edit in settings.json"
+            testID="settings-edit-json">
+            <Text style={styles.label}>{'{ }'}</Text>
+          </Pressable>
         </View>
         <TextInput
           value={query}
           onChangeText={setQuery}
           onKeyPress={onEscapeKey(props.onClose)}
-          autoCapitalize="none"
-          autoCorrect={false}
           placeholder="Search settings"
           placeholderTextColor={tokens.placeholder}
           accessibilityLabel="Search settings"
           style={styles.search}
         />
+        {query.trim() ? <Text style={styles.count}>{found === 1 ? '1 Setting Found' : `${found || 'No'} Settings Found`}</Text> : null}
         {error ? <Text style={styles.error}>{error}</Text> : null}
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
-          {rows.length > 0 ? <Text style={styles.section}>Commonly Used</Text> : null}
-          {rows.map((row) => (
-            <View key={row.id} style={styles.row}>
-              <Text style={styles.rowTitle}>{row.title}</Text>
-              <Text style={styles.rowId}>{row.id}</Text>
-              <SettingControl row={row} onWrite={(value) => write(row.id, value)} />
-            </View>
-          ))}
-          <Text style={styles.section}>About</Text>
-          {link('Edit in settings.json', props.onEditSettingsJson, 'settings-edit-json')}
-          {link(
-            'Open-source licenses',
-            () => {
-              props.onClose();
-              props.onOpenLicenses();
-            },
-            'settings-licenses',
-          )}
-          {link(
-            'Check for updates',
-            () => {
-              props.onClose();
-              props.onCheckUpdates();
-            },
-            'settings-check-updates',
-          )}
-        </ScrollView>
+        {landscape ? null : (
+          <Pressable
+            style={styles.tocToggle}
+            onPress={() => setTocOpen(!tocOpen)}
+            accessibilityRole="button"
+            accessibilityState={{expanded: tocOpen}}
+            accessibilityLabel="Table of contents">
+            <Text style={styles.tocText}>{`Table of Contents ${tocOpen ? '▴' : '▾'}`}</Text>
+          </Pressable>
+        )}
+        <View style={[styles.content, landscape && styles.side]}>
+          {landscape || tocOpen ? toc : null}
+          <FlatList
+            ref={list}
+            style={styles.grow}
+            data={rows}
+            keyExtractor={row => (row.kind === 'header' ? row.id : `${row.section}/${row.kind === 'setting' ? row.def.key : row.label}`)}
+            renderItem={renderRow}
+            extraData={version}
+            initialNumToRender={20}
+            keyboardShouldPersistTaps="handled"
+            onViewableItemsChanged={onViewable}
+            onScrollToIndexFailed={({index, averageItemLength}) => {
+              // Rows not measured yet: go near, then to the row once it is rendered.
+              list.current?.scrollToOffset({offset: index * averageItemLength, animated: false});
+              if (retries.current++ < 5) {
+                retry.current = setTimeout(() => list.current?.scrollToIndex({index, animated: false}), 100);
+              }
+            }}
+          />
+        </View>
       </View>
     </SafeModal>
   );
 }
 
-const makeStyles = ({ tokens, z, tap }: Chrome) =>
+const makeStyles = ({tokens, z, tap}: Chrome) =>
   StyleSheet.create({
-    page: { flex: 1, backgroundColor: tokens.bg },
-    header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: z(4) },
-    back: { minWidth: tap, minHeight: tap, alignItems: 'center', justifyContent: 'center' },
-    title: { color: tokens.fg, fontSize: z(18), fontWeight: '600' },
+    page: {flex: 1, backgroundColor: tokens.bg},
+    header: {flexDirection: 'row', alignItems: 'center', paddingHorizontal: z(4)},
+    icon: {minWidth: tap, minHeight: tap, alignItems: 'center', justifyContent: 'center'},
+    grow: {flex: 1},
+    title: {color: tokens.fg, fontSize: z(18), fontWeight: '600'},
     search: {
       backgroundColor: tokens.card,
       borderWidth: tokens.fieldBorderWidth,
       borderColor: tokens.outline,
       color: tokens.fg,
       minHeight: tap,
-      marginHorizontal: z(16),
+      marginHorizontal: z(12),
       paddingHorizontal: z(10),
       borderRadius: 4,
     },
-    error: { color: tokens.error, paddingHorizontal: z(16), paddingVertical: z(4), fontSize: z(14) },
-    body: { padding: z(16) },
-    section: { color: tokens.fgMuted, fontSize: z(13), fontWeight: '700', marginTop: z(16), marginBottom: z(8) },
-    row: { paddingVertical: z(10), borderBottomWidth: 1, borderBottomColor: tokens.card },
-    rowTitle: { color: tokens.fgSoft, fontSize: z(16) },
-    rowId: { color: tokens.fgMuted, fontSize: z(12), marginBottom: z(8) },
-    controlRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: z(8) },
-    btn: {
-      minHeight: tap,
-      minWidth: z(56),
-      alignItems: 'center',
-      justifyContent: 'center',
-      paddingHorizontal: z(16),
-      borderWidth: 1,
-      borderColor: tokens.outline,
-      borderRadius: 4,
-      backgroundColor: tokens.card,
-    },
-    btnOn: { backgroundColor: tokens.accent, borderColor: tokens.accent },
-    label: { color: tokens.fgSoft, fontSize: z(16) },
-    labelOn: { color: tokens.buttonFg },
-    value: { minWidth: z(40), textAlign: 'center' },
-    input: { backgroundColor: tokens.card, borderWidth: tokens.fieldBorderWidth, borderColor: tokens.outline, color: tokens.fg, minHeight: tap, paddingHorizontal: z(10), borderRadius: 4 },
+    count: {color: tokens.fgMuted, fontSize: z(12), paddingHorizontal: z(12), paddingTop: z(4)},
+    error: {color: tokens.error, paddingHorizontal: z(12), paddingVertical: z(4), fontSize: z(14)},
+    content: {flex: 1},
+    side: {flexDirection: 'row'},
+    tocToggle: {minHeight: tap, justifyContent: 'center', paddingHorizontal: z(12)},
+    tocSide: {flexGrow: 0, width: z(200), borderRightWidth: 1, borderRightColor: tokens.card},
+    tocTop: {flexGrow: 0, maxHeight: '50%', borderBottomWidth: 1, borderBottomColor: tokens.card},
+    tocItem: {minHeight: tap, justifyContent: 'center', paddingLeft: z(12)},
+    tocText: {color: tokens.fgMuted, fontSize: z(14)},
+    tocTextOn: {color: tokens.fg, fontWeight: '700'},
+    section: {color: tokens.fg, fontSize: z(20), fontWeight: '700', paddingHorizontal: z(12), paddingTop: z(16), paddingBottom: z(4)},
+    subsection: {fontSize: z(16)},
+    label: {color: tokens.fgSoft, fontSize: z(16)},
     link: {
       minHeight: tap,
       justifyContent: 'center',
       paddingHorizontal: z(12),
       marginTop: z(8),
-      borderWidth: 1,
-      borderColor: tokens.outline,
+      marginHorizontal: z(12),
+      ...box(tokens),
       borderRadius: 4,
       backgroundColor: tokens.card,
     },

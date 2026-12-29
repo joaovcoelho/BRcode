@@ -10,6 +10,7 @@ export const DEFAULT_KEYBINDINGS: Keybinding[] = [
   {key: 'ctrl+s', command: 'workbench.action.files.save'},
   {key: 'ctrl+p', command: 'workbench.action.quickOpen'},
   {key: 'ctrl+shift+p', command: 'workbench.action.showCommands'},
+  {key: 'ctrl+shift+v', command: 'markdown.togglePreview'},
   {key: 'ctrl+f', command: 'actions.find'},
   {key: 'ctrl+h', command: 'editor.action.startFindReplaceAction'},
   {key: 'ctrl+g', command: 'workbench.action.gotoLine'},

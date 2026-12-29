@@ -125,6 +125,7 @@ export const MENUBAR: MenubarMenu[] = [
     title: 'Help',
     items: [
       item('1_welcome', 2, 'brcode.showPalette', 'Show All Commands'),
+      item('1_welcome', 3, 'workbench.action.openDocumentationUrl', 'Documentation'),
       item('5_tools', 1, 'brcode.deviceCheck', 'Device Check'),
       item('5_tools', 2, 'brcode.extensionHost.showStatus', 'Extension Host Status'),
       item('4_legal', 2, 'brcode.openLicenses', 'Open Source Licenses'),

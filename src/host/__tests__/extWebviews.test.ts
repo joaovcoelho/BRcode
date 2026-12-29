@@ -15,12 +15,15 @@ import {
   listWebviewPanels,
   listWebviewViewProviders,
   postToExtWebview,
+  reportPanelStates,
+  setWebviewOnScreen,
   resetExtWebviews,
   resolveWebviewView,
   subscribeExtWebviews,
   subscribeWebviewMessages,
   webviewRoots,
 } from '../extWebviews';
+import {signalOf} from '../webviewSignals';
 
 jest.mock('../extHost', () => ({invokeMainThread: jest.fn(async () => null)}));
 jest.mock('../extensions', () => ({listExtensions: jest.fn(() => [])}));
@@ -105,6 +108,34 @@ describe('U11 ext webviews', () => {
     disposeExtWebviewPanel('p1');
     expect(invoke).toHaveBeenCalledWith('disposeWebviewPanel', {handle: 'p1'});
     expect(listWebviewPanels()).toHaveLength(0);
+  });
+
+  test('a panel keeps what it asked for, a reveal counts unless it preserves focus, and panel states name the shown one', () => {
+    handleWebviewEvent({type: 'webviewPanelCreate', handle: 'p1', viewType: 'x', extensionId: 'pub.x', panelOptions: {retainContextWhenHidden: true}});
+    handleWebviewEvent({type: 'webviewPanelCreate', handle: 'p2', viewType: 'x', extensionId: 'pub.x'});
+    expect(listWebviewPanels().map(p => p.retain)).toEqual([true, false]);
+    handleWebviewEvent({type: 'webviewPanelReveal', handle: 'p1', showOptions: {preserveFocus: true}});
+    expect(getExtWebview('p1')?.reveals).toBeUndefined();
+    handleWebviewEvent({type: 'webviewPanelReveal', handle: 'p1', showOptions: {}});
+    expect(getExtWebview('p1')?.reveals).toBe(1);
+    reportPanelStates('p2');
+    expect(invoke).toHaveBeenLastCalledWith('webviewPanelViewStates', {states: {p1: {active: false, visible: false}, p2: {active: true, visible: true}}});
+  });
+
+  test('icon and badge changes reach the row, and looking at the page makes them old news', () => {
+    const said = () => signalOf(getExtWebview('p1')!.signal ?? {});
+    handleWebviewEvent({type: 'webviewPanelCreate', handle: 'p1', viewType: 'x', extensionId: 'pub.x'});
+    handleWebviewEvent({type: 'webviewIcon', handle: 'p1', icon: '/x/logo.svg'});
+    expect(said()).toBeUndefined();
+    handleWebviewEvent({type: 'webviewIcon', handle: 'p1', icon: '/x/logo-done.svg'});
+    expect(said()).toBe('finished');
+    setWebviewOnScreen('p1');
+    expect(said()).toBeUndefined();
+    handleWebviewEvent({type: 'webviewBadge', handle: 'p1', badge: 1});
+    expect(said()).toBeUndefined();
+    setWebviewOnScreen(null);
+    handleWebviewEvent({type: 'webviewBadge', handle: 'p1', badge: 2});
+    expect(said()).toBe('activity');
   });
 
   test('postToExtWebview calls the sidecar', async () => {

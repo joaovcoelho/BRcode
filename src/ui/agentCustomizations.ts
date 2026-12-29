@@ -4,11 +4,13 @@
  * See LICENSE file for details.
  */
 
+import {homeSkills} from '../host/agentGuide';
 import {list, read, type FileEntryDTO} from '../host/files';
 import {getWorkspaceIdentity} from '../host/workspace';
 import {listExplorerRoot} from './explorer';
 
-export type CustomFile = FileEntryDTO & {label: string};
+/** `skill`: its name, and VS Code's group for where it is: this folder, or the home folder that every project shares. */
+export type CustomFile = FileEntryDTO & {label: string; skill?: {name: string; group: 'Workspace' | 'User'}};
 export type Customizations = {instructions: CustomFile[]; skills: CustomFile[]; mcpFiles: CustomFile[]; mcpServers: number};
 
 export const NO_CUSTOMIZATIONS: Customizations = {instructions: [], skills: [], mcpFiles: [], mcpServers: 0};
@@ -66,7 +68,7 @@ export async function readCustomizations(): Promise<Customizations> {
   };
   const flat = async (parts: Promise<CustomFile[]>[]) => (await Promise.all(parts)).flat();
 
-  const [instructions, skills, mcpFiles] = await Promise.all([
+  const [instructions, workspaceSkills, userSkills, mcpFiles] = await Promise.all([
     flat([
       ...INSTRUCTION_FILES.map(fileAt),
       ...INSTRUCTION_FOLDERS.map(async f => (await at(f.path)).filter(e => e.type === 'file' && f.match(e.name))),
@@ -74,8 +76,11 @@ export async function readCustomizations(): Promise<Customizations> {
     flat(
       SKILL_FOLDERS.map(async folder => {
         const dirs = (await at(folder)).filter(e => e.type === 'directory');
-        return flat(dirs.map(d => fileAt(`${d.label}/SKILL.md`)));
+        return flat(dirs.map(async d => (await fileAt(`${d.label}/SKILL.md`)).map((f): CustomFile => ({...f, skill: {name: d.name, group: 'Workspace'}}))));
       }),
+    ),
+    homeSkills().then(found =>
+      found.map(({name, path}): CustomFile => ({name: 'SKILL.md', uri: `file://${path}`, type: 'file', label: path, skill: {name, group: 'User'}})),
     ),
     flat(MCP_FILES.map(f => fileAt(f.path))),
   ]);
@@ -87,5 +92,5 @@ export async function readCustomizations(): Promise<Customizations> {
       ),
     ),
   );
-  return {instructions, skills, mcpFiles, mcpServers: counts.reduce((a, b) => a + b, 0)};
+  return {instructions, skills: [...workspaceSkills, ...userSkills], mcpFiles, mcpServers: counts.reduce((a, b) => a + b, 0)};
 }

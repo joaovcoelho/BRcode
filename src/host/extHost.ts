@@ -164,8 +164,13 @@ export function isNoopActivated(): boolean {
   return getServices().get(IExtHostService).isNoopActivated();
 }
 
+// Lazy: terminals pulls the PTY TurboModule.
+const terminals = () => require('./terminals') as typeof import('./terminals');
+let offTerminalStatus: (() => void) | undefined;
 // Lazy: editors pulls the file and workspace TurboModules, which a plain extHost import must not need.
 const editors = () => require('./editors') as typeof import('./editors');
+const extDiffs = () => require('./extDiffs') as typeof import('./extDiffs');
+const mirror = () => require('./mirror') as typeof import('./mirror');
 // Lazy: languageFeatures imports this module for invokeMainThread.
 const languageFeatures = () => require('./languageFeatures') as typeof import('./languageFeatures');
 // Lazy: glibcNotice pulls extensions and marketplace.
@@ -199,12 +204,41 @@ export function wireExtHostSidecar(): void {
   service.setHostRequestHandler('progress', args => progress(args));
   service.setHostRequestHandler('showMessage', args => showMessage(args));
   service.setHostRequestHandler('glibcProgram', args => glibcNotice().glibcProgramRequest(args));
+  service.setHostRequestHandler('folderChanged', () => mirror().syncPosix().then(() => undefined));
   service.setHostRequestHandler('workbenchCommand', args => workbenchCommand(args));
   service.setHostRequestHandler('setContext', args => setContextRequest(args));
   service.setHostRequestHandler('showDocument', args => editors().showDocumentRequest(args));
   service.setHostRequestHandler('applyEdits', args => editors().applyEditsRequest(args));
   service.setHostRequestHandler('setSelection', args => editors().setSelectionRequest(args));
   service.setHostRequestHandler('saveDocument', args => editors().saveDocumentRequest(args));
+  service.setHostRequestHandler('terminalCreate', args => {
+    const posixRoot = getPublishedIdentity()?.posixRoot;
+    return terminals().createExtensionTerminal(args, posixRoot !== undefined && isWorkspaceTrusted(posixRoot));
+  });
+  service.setHostRequestHandler('terminalWrite', args => terminals().terminalRequest('write', args));
+  service.setHostRequestHandler('terminalShow', args => terminals().terminalRequest('show', args));
+  service.setHostRequestHandler('terminalHide', args => terminals().terminalRequest('hide', args));
+  service.setHostRequestHandler('terminalDispose', args => terminals().terminalRequest('dispose', args));
+  service.setHostRequestHandler('terminalRename', args => terminals().terminalRequest('rename', args));
+  offTerminalStatus?.();
+  offTerminalStatus = service.onStatus(status => {
+    if (status.state === 'starting') {
+      return;
+    }
+    // A throwing status listener would leave start() pending.
+    try {
+      if (status.state === 'ready') {
+        terminals().connectTerminals(sendEditorEvent);
+      } else {
+        terminals().killExtensionTerminals();
+      }
+    } catch (err) {
+      console.warn(`terminals: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  service.setHostRequestHandler('showDiff', args => extDiffs().showDiffRequest(args));
+  service.setHostRequestHandler('diffFailed', () => extDiffs().diffFailedRequest());
+  service.setHostRequestHandler('closeDiff', args => extDiffs().closeDiffRequest(args));
 }
 
 /** KTD27: rescan in the running host through $deltaExtensions; false when it is not ready. */

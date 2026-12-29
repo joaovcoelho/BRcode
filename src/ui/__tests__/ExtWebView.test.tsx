@@ -20,13 +20,13 @@ jest.mock('react-native-webview', () => {
 });
 jest.mock('../../../specs/NativeBRCoreApp', () => ({
   __esModule: true,
-  default: {registerWebview: jest.fn(), unregisterWebview: jest.fn()},
+  default: {registerWebview: jest.fn(), unregisterWebview: jest.fn(), showKeyboard: jest.fn()},
 }));
 jest.mock('../../host/app', () => ({openExternal: jest.fn(async () => undefined)}));
 jest.mock('../../host/extHost', () => ({invokeMainThread: jest.fn(async () => null)}));
 jest.mock('../../host/extensions', () => ({listExtensions: jest.fn(() => [])}));
 jest.mock('../../core/workspace', () => ({getPublishedIdentity: jest.fn(() => null)}));
-let mockTheme = 'Default Dark Modern';
+let mockTheme = 'Dark 2026';
 jest.mock('../../host/configuration', () => ({
   ...jest.requireActual('../../host/configuration'),
   getConfiguration: (key: string) => {
@@ -42,7 +42,11 @@ import path from 'path';
 import NativeBRCoreApp from '../../../specs/NativeBRCoreApp';
 import {openExternal} from '../../host/app';
 import {handleWebviewEvent, resetExtWebviews} from '../../host/extWebviews';
-import {ExtHostWebView, WEBVIEW_ORIGIN, fromWebviewOrigin} from '../ExtWebView';
+import {getKeyboardState, getTarget, show} from '../keyboard/controller';
+import {WEBVIEW_FOCUS_JS, parseWebviewFocus} from '../monaco/protocol';
+import {WEBVIEW_SELECTION_JS} from '../webviewSelection';
+import {ExtHostWebView, WEBVIEW_ORIGIN, WEBVIEW_SHOW_KEYBOARD_JS, fromWebviewOrigin} from '../ExtWebView';
+import {themeOf} from '../../host/themes';
 import {refreshChrome} from '../shell/useChrome';
 
 const app = NativeBRCoreApp as unknown as {registerWebview: jest.Mock; unregisterWebview: jest.Mock};
@@ -92,24 +96,38 @@ test('the injected theme table, body class and background follow the colour them
     });
     return root;
   };
-  const dark = await mount('Default Dark Modern');
+  const dark = await mount('Dark 2026');
   expect(webOf(dark).props.injectedJavaScriptBeforeContentLoaded).toContain('vscode-dark');
-  expect(webOf(dark).props.injectedJavaScriptBeforeContentLoaded).toContain('--vscode-editor-background:#1e1e1e');
-  expect(StyleSheet.flatten(webOf(dark).props.style).backgroundColor).toBe('#1e1e1e');
+  expect(webOf(dark).props.injectedJavaScriptBeforeContentLoaded).toContain('--vscode-editor-background:#121314');
+  expect(StyleSheet.flatten(webOf(dark).props.style).backgroundColor).toBe('#121314');
   await ReactTestRenderer.act(() => dark.unmount());
 
-  const light = await mount('Default Light Modern');
+  const light = await mount('Light 2026');
   expect(webOf(light).props.injectedJavaScriptBeforeContentLoaded).toContain('vscode-light');
-  expect(webOf(light).props.injectedJavaScriptBeforeContentLoaded).toContain('--vscode-editor-background:#FFFFFF');
-  expect(StyleSheet.flatten(webOf(light).props.style).backgroundColor).toBe('#FFFFFF');
+  expect(webOf(light).props.injectedJavaScriptBeforeContentLoaded).toContain('--vscode-editor-background:#ffffff');
+  expect(StyleSheet.flatten(webOf(light).props.style).backgroundColor).toBe('#ffffff');
 
   injected.length = 0;
   await ReactTestRenderer.act(() => webOf(light).props.onLoadEnd());
-  mockTheme = 'Default Dark Modern';
+  mockTheme = 'Dark 2026';
   await ReactTestRenderer.act(() => refreshChrome());
   expect(injected.at(-1)).toContain('vscode-dark');
-  expect(injected.at(-1)).toContain('--vscode-editor-background:#1e1e1e');
+  expect(injected.at(-1)).toContain('--vscode-editor-background:#121314');
   await ReactTestRenderer.act(() => light.unmount());
+});
+
+test('US1-AC2: a page is given every colour of the theme, its class and its name', async () => {
+  mockTheme = 'Dark 2026';
+  ReactTestRenderer.act(() => refreshChrome());
+  let root!: ReactTestRenderer.ReactTestRenderer;
+  await ReactTestRenderer.act(() => {
+    root = ReactTestRenderer.create(<ExtHostWebView handle="h1" />);
+  });
+  const script: string = root.root.findAll(n => n.props.testID === 'ext-webview-h1')[0].props.injectedJavaScriptBeforeContentLoaded;
+  const missing = Object.entries(themeOf('Dark 2026').colors).filter(([id, color]) => !script.includes(`--vscode-${id.replace(/\./g, '-')}:${color}`));
+  expect(missing).toEqual([]);
+  expect(script).toContain('--vscode-sideBar-background:#191a1b');
+  expect(script).toContain('b.dataset.vscodeThemeKind="vscode-dark";b.dataset.vscodeThemeName="Dark 2026"');
 });
 
 test('a clicked web link opens in the phone browser; a subframe and other schemes are left alone', async () => {
@@ -159,6 +177,51 @@ test('a host message reaches the page through a real postMessage to its own orig
   });
 });
 
+test('only a focus with no pointerdown on the field is suppressed; a click restores it and asks for the keyboard', () => {
+  const posted: string[] = [];
+  const on: Record<string, (e: object) => void> = {};
+  require('vm').runInNewContext(WEBVIEW_FOCUS_JS, {
+    window: {ReactNativeWebView: {postMessage: (m: string) => posted.push(m)}},
+    document: {addEventListener: (type: string, fn: (e: object) => void) => (on[type] = fn)},
+  });
+  // A direct tap keeps the browser's keyboard, and posts no tap message.
+  const tapped = {tagName: 'TEXTAREA', inputMode: ''};
+  on.pointerdown({target: tapped});
+  on.focusin({target: tapped});
+  on.click({target: tapped});
+  expect(tapped.inputMode).toBe('');
+  expect(posted.map(parseWebviewFocus)).toEqual([true]);
+  // A pointerdown on another field does not count.
+  posted.length = 0;
+  const field = {tagName: 'INPUT', inputMode: 'email'};
+  on.focusin({target: field});
+  expect(field.inputMode).toBe('none');
+  // A scroll that starts on the field posts nothing.
+  on.pointerdown({target: field});
+  expect(field.inputMode).toBe('none');
+  expect(posted.map(parseWebviewFocus)).toEqual([true]);
+  on.click({target: field});
+  expect(field.inputMode).toBe('email');
+  expect(posted.map(parseWebviewFocus)).toEqual([true, 'tap']);
+});
+
+test('the script is injected, and its tap message shows the keyboard without reaching the extension', async () => {
+  let root!: ReactTestRenderer.ReactTestRenderer;
+  await ReactTestRenderer.act(() => {
+    root = ReactTestRenderer.create(<ExtHostWebView handle="h1" />);
+  });
+  const web = root.root.findAll(n => n.props.testID === 'ext-webview-h1')[0];
+  expect(web.props.injectedJavaScriptBeforeContentLoaded).toContain(WEBVIEW_FOCUS_JS);
+  expect(web.props.injectedJavaScriptBeforeContentLoaded).toContain(WEBVIEW_SELECTION_JS);
+  expect(web.props.injectedJavaScriptBeforeContentLoadedForMainFrameOnly).toBe(false);
+  expect(WEBVIEW_FOCUS_JS).toContain("'focusin'");
+  expect(WEBVIEW_FOCUS_JS).toContain("'click'");
+  web.props.onMessage({nativeEvent: {data: '{"brcodeKeyboardTap":true}', url: URL}});
+  expect(getKeyboardState().surface).toBe('webview');
+  expect((NativeBRCoreApp as unknown as {showKeyboard: jest.Mock}).showKeyboard).toHaveBeenCalledTimes(1);
+  await ReactTestRenderer.act(() => root.unmount());
+});
+
 test('accepts a message from the view origin (bare origin or handle path) and drops others', () => {
   // WebMessageListener reports only the bare origin; the old path-prefix check dropped every message.
   expect(fromWebviewOrigin('http://localhost', 'h1')).toBe(true);
@@ -173,4 +236,44 @@ test('the origin equals the constant the Android document-start script is bound 
     'utf8',
   );
   expect(/const val WEBVIEW_ORIGIN = "([^"]+)"/.exec(kotlin)?.[1]).toBe(WEBVIEW_ORIGIN);
+});
+
+test('the focused webview receives bar keys and the keyboard request, and unmounting drops it', async () => {
+  let root!: ReactTestRenderer.ReactTestRenderer;
+  await ReactTestRenderer.act(() => {
+    root = ReactTestRenderer.create(<ExtHostWebView handle="h1" />);
+  });
+  const web = root.root.findAll(n => n.props.testID === 'ext-webview-h1')[0];
+  await ReactTestRenderer.act(() => web.props.onMessage({nativeEvent: {data: '{"brcodeKeyboardFocus":true}', url: URL}}));
+  expect(getKeyboardState().surface).toBe('webview');
+  injected.length = 0;
+  getTarget()!({key: 'ArrowUp', mods: []});
+  expect(injected.join('')).toContain('"key":"ArrowUp"');
+  injected.length = 0;
+  show();
+  expect(injected).toEqual([WEBVIEW_SHOW_KEYBOARD_JS]);
+  await ReactTestRenderer.act(() => root.unmount());
+  await new Promise(resolve => setTimeout(resolve, 210));
+  expect(getKeyboardState().surface).toBe('none');
+  expect(getTarget()).toBeUndefined();
+});
+
+test('the keyboard request restores a suppressed field without reporting a blur', () => {
+  const calls: string[] = [];
+  const field = {
+    inputMode: 'none',
+    brcodeInputMode: 'email' as string | undefined,
+    brcodeDown: 0,
+    blur: () => calls.push('blur'),
+    focus: () => calls.push('focus'),
+  };
+  const window = {
+    addEventListener: (type: string) => calls.push(`stop ${type}`),
+    removeEventListener: (type: string) => calls.push(`resume ${type}`),
+  };
+  require('vm').runInNewContext(WEBVIEW_SHOW_KEYBOARD_JS, {window, document: {activeElement: field}});
+  expect(field.inputMode).toBe('email');
+  expect(field.brcodeInputMode).toBeUndefined();
+  expect(field.brcodeDown).toBeGreaterThan(0);
+  expect(calls).toEqual(['stop focusout', 'blur', 'resume focusout', 'focus']);
 });

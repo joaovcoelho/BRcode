@@ -41,7 +41,6 @@ test('the user settings file is never opened for the extension host', async () =
   ]) {
     await expect(workbenchCommand({id: 'vscode.open', args: [uri]})).rejects.toThrow('not available to extensions');
   }
-  await expect(workbenchCommand({id: '_workbench.diff', args: ['file:///w/a', 'file:///data/user/user-settings.json']})).rejects.toThrow();
   expect(executeCommand).not.toHaveBeenCalled();
 });
 
@@ -50,11 +49,6 @@ test('opening an http link goes to the browser and another scheme is ignored', a
   expect(openExternal).toHaveBeenCalledWith('https://a.example');
   await workbenchCommand({id: 'vscode.open', args: ['command:evil']});
   expect(executeCommand).not.toHaveBeenCalled();
-});
-
-test('a diff opens the right side', async () => {
-  await workbenchCommand({id: '_workbench.diff', args: ['file:///w/a', 'file:///w/b']});
-  expect(executeCommand).toHaveBeenCalledWith('brcode.openFile', ['file:///w/b', 0]);
 });
 
 test('settings, reload, palette and view ids map to app commands', async () => {

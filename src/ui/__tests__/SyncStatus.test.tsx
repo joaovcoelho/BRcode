@@ -37,9 +37,11 @@ jest.mock('../../host/configuration', () => ({
 }));
 
 import {StyleSheet, Text, type StyleProp, type TextStyle, type ViewStyle} from 'react-native';
-import {LIGHT_TOKENS} from '../../host/themes';
+import {chromeTokens} from '../../host/themes';
 import {refreshChrome} from '../shell/useChrome';
 import {SyncConflictToast, SyncStatus} from '../SyncStatus';
+
+const LIGHT_TOKENS = chromeTokens('Light 2026');
 
 const emit = (conflicts: string[]) =>
   ReactTestRenderer.act(() => {
@@ -65,7 +67,7 @@ test('the conflict toast still clears after its timeout when a later sync emptie
 
 test('in a light theme the status item and the conflict toast use the light tokens', async () => {
   jest.useFakeTimers();
-  mockTheme = 'Default Light Modern';
+  mockTheme = 'Light 2026';
   ReactTestRenderer.act(() => refreshChrome());
   let root!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(() => {

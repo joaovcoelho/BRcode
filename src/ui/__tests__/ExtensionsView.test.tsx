@@ -7,6 +7,9 @@
 import ReactTestRenderer from 'react-test-renderer';
 import {Alert, Text} from 'react-native';
 import {ExtensionsView, confirmCode} from '../ExtensionsView';
+import {useExtensionFocus} from '../../services/extensionFocus';
+import {useExtensionInstalls} from '../../services/extensionInstalls';
+import {PageLayers} from '../shell/PageLayers';
 import {usePanels} from '../../services/panels';
 import {MarkdownView} from '../MarkdownView';
 import {COMPAT_NOTICE, Markdown, UNVERIFIED_LINE} from '../ExtensionDetail';
@@ -65,6 +68,7 @@ const DETAIL = {
 // Every view subscribes to the request store; a mounted tree would re-render after the test ends.
 const mounted: ReactTestRenderer.ReactTestRenderer[] = [];
 afterEach(async () => {
+  useExtensionInstalls.setState({lanes: []});
   await ReactTestRenderer.act(async () => mounted.splice(0).forEach(t => t.unmount()));
 });
 
@@ -135,7 +139,7 @@ test('opening the view checks updates: a newer version shows Update, the same ve
   expect(tree.root.findAll(n => typeof n.props.accessibilityLabel === 'string' && n.props.accessibilityLabel.startsWith('Update brcode.')).length).toBe(0);
   mkt.installFromMarketplace.mockResolvedValueOnce({name: 'Prettier', version: '12.4.0'});
   await press(tree, 'Update esbenp.prettier-vscode to 12.4.0');
-  expect(mkt.installFromMarketplace).toHaveBeenCalledWith('esbenp.prettier-vscode', confirmCode, expect.any(Function));
+  expect(mkt.installFromMarketplace).toHaveBeenCalledWith('esbenp.prettier-vscode', expect.any(Function), expect.any(Function));
   expect(has(tree, {accessibilityLabel: 'Update esbenp.prettier-vscode to 12.4.0'})).toBe(false);
 });
 
@@ -349,13 +353,14 @@ test('a double tap on Update runs one download and one code warning; the button 
   });
   await tap();
   expect(action().props.disabled).toBe(true);
+  expect(action().props.accessibilityLabel).toBe('Installing esbenp.prettier-vscode');
   await tap();
   expect(mkt.installFromMarketplace).toHaveBeenCalledTimes(1);
   expect(alert).toHaveBeenCalledTimes(1);
   const buttons = alert.mock.calls[0][2] as Array<{text: string; onPress: () => void}>;
   await ReactTestRenderer.act(async () => buttons.find(b => b.text === 'Install')!.onPress());
   expect(action().props.disabled).toBe(false);
-  expect(tree.root.findByProps({testID: 'extensions-banner'}).props.accessibilityLabel).toBe('Installed Prettier 12.4.0');
+  expect(has(tree, {accessibilityLabel: 'Prettier, Updated to 12.4.0'})).toBe(true);
   mkt.installFromMarketplace.mockReset();
   alert.mockRestore();
 });
@@ -390,4 +395,34 @@ test('an Installed row opens its detail from the installed manifest: README, no 
   await press(tree, 'Back to results');
   expect(has(tree, {testID: 'extension-brcode.brcode-snippets'})).toBe(true);
   usePanels.setState({waiting: []});
+});
+
+test('a previewed page goes online and takes a waiting request only once it is kept (preview US2-AC4)', async () => {
+  mkt.marketplaceConsent.mockReturnValue('allow');
+  const page = (kept: boolean) => (
+    <PageLayers page={kept ? 'extensions' : null} shown="extensions">{() => <ExtensionsView />}</PageLayers>
+  );
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  await ReactTestRenderer.act(async () => {
+    tree = ReactTestRenderer.create(page(false));
+  });
+  mounted.push(tree);
+  await ReactTestRenderer.act(async () => useExtensionFocus.getState().focus('esbenp.prettier-vscode'));
+  expect(mkt.checkUpdates).not.toHaveBeenCalled();
+  expect(mkt.searchMarketplace).not.toHaveBeenCalled();
+  expect(useExtensionFocus.getState().extensionId).toBe('esbenp.prettier-vscode');
+  await ReactTestRenderer.act(async () => tree.update(page(true)));
+  expect(mkt.checkUpdates).toHaveBeenCalledTimes(1);
+  expect(useExtensionFocus.getState().extensionId).toBeUndefined();
+});
+
+test('a busy row says Installing and is disabled while the other row still says Update (lanes US1-AC2)', async () => {
+  mkt.marketplaceConsent.mockReturnValue('allow');
+  mkt.checkUpdates.mockResolvedValueOnce({'esbenp.prettier-vscode': '12.4.0', 'brcode.brcode-snippets': '0.0.2'});
+  mkt.installFromMarketplace.mockImplementationOnce(() => new Promise(() => {}));
+  const tree = await render();
+  // Not awaited: this install never ends.
+  await ReactTestRenderer.act(async () => void tree.root.findAllByProps({accessibilityLabel: 'Update esbenp.prettier-vscode to 12.4.0'})[0].props.onPress());
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Installing esbenp.prettier-vscode'})[0].props.disabled).toBe(true);
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Update brcode.brcode-snippets to 0.0.2'})[0].props.disabled).toBe(false);
 });

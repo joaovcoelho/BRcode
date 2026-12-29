@@ -5,19 +5,50 @@
  */
 package com.brcode.app
 
+import android.text.InputType
 import android.util.Log
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.facebook.react.uimanager.ThemedReactContext
+import com.reactnativecommunity.webview.RNCWebView
 import com.reactnativecommunity.webview.RNCWebViewManager
+import com.reactnativecommunity.webview.RNCWebViewManagerImpl
 import com.reactnativecommunity.webview.RNCWebViewWrapper
 import java.util.WeakHashMap
+
+/**
+ * A web view whose code editor gets every key as it is typed. Keyboards send a normal field a word in progress and
+ * replace it with each letter; Monaco loses the first letter of that word until it ends, and the keyboard may correct
+ * it. A visible password field gets plain letters, as the terminal does. Other pages keep word suggestions, but no
+ * keyboard may change a word there by itself.
+ */
+private class ExactKeysWebView(context: ThemedReactContext) : RNCWebView(context) {
+  override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
+    val connection = super.onCreateInputConnection(outAttrs)
+    if (outAttrs.inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT) {
+      outAttrs.inputType =
+        if (url?.startsWith(EDITOR_PAGE) == true) RAW_TEXT else outAttrs.inputType and InputType.TYPE_TEXT_FLAG_AUTO_CORRECT.inv()
+    }
+    return connection
+  }
+
+  private companion object {
+    const val EDITOR_PAGE = "file:///android_asset/monaco/"
+    const val RAW_TEXT = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or
+      InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+  }
+}
 
 /** The library's new-arch manager (getName() stays "RNCWebView") with BrcodeWebViewClient on each WebView. */
 class BrcodeWebViewManager : RNCWebViewManager() {
   private val startScripts = WeakHashMap<RNCWebViewWrapper, ScriptHandler>()
   private var fallbackLogged = false
+
+  override fun createViewInstance(context: ThemedReactContext): RNCWebViewWrapper =
+    RNCWebViewManagerImpl(true).createViewInstance(context, ExactKeysWebView(context))
 
   // The super call only sets a plain RNCWebViewClient, so it is skipped.
   override fun addEventEmitters(reactContext: ThemedReactContext, view: RNCWebViewWrapper) {

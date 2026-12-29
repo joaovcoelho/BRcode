@@ -12,7 +12,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
   useWindowDimensions,
   type AccessibilityActionEvent,
@@ -25,6 +24,7 @@ import type { FileEntryDTO } from '../../host/files';
 import type { ScmChangeDTO, ScmStateDTO } from '../../host/scm';
 import type { ChromeTokens } from '../../host/themes';
 import { ExtensionsView } from '../ExtensionsView';
+import { FileIcon } from '../FileIcon';
 import { ExplorerActions, FileTree } from '../FileTree';
 import { Icon } from '../Icon';
 import { ACTIVITY_LABEL, type ActivityId } from '../layout';
@@ -39,12 +39,18 @@ import {
 } from '../overlays/drawerGestures';
 import { ScmView } from '../ScmView';
 import type { SearchHit } from '../searchHits';
+import type { ExtWebviewDTO } from '../../host/extWebviews';
 import { AgentPane } from '../AgentPane';
 import { RestartExtHostAction, WebviewViewsPane, type ViewRow } from '../WebviewViewsPane';
+import { useTreeLines } from '../useTreeLines';
 import { ActionTray, useActionTray, type MenuItem } from './DropTray';
+import { ExplorerSectionHeader, useExplorerSection } from './ExplorerSection';
 import { useTreeDrag } from './treeDrag';
 import { useShared } from './styles';
 import { useChrome, useStyles, type Chrome } from './useChrome';
+import { usePreviewed } from './PageLayers';
+import { useTouched } from './useTouched';
+import { TextInput } from '../TextInput';
 
 export type SearchPaneState = {
   query: string;
@@ -77,6 +83,8 @@ type Props = {
   /** Explorer row to scroll to; `onRevealed` clears it. */
   revealUri: string | null;
   onRevealed: () => void;
+  /** The Explorer's current row. */
+  currentUri: string | null;
   onNew: (kind: 'file' | 'folder') => void;
   onRefresh: () => void | Promise<void>;
   onCollapse: () => void;
@@ -93,6 +101,12 @@ type Props = {
   /** Open view tabs and the active one, for the Agent sessions list. */
   openViews: ViewRow[];
   activeViewId: string | null;
+  onCloseView: (viewType: string) => void;
+  webviewPanels: ExtWebviewDTO[];
+  extPanelHandle: string | null;
+  onSelectPanel: (handle: string) => void;
+  /** Absent while the Agents Window is open. */
+  onOpenAgentsWindow?: () => void;
   onSelectView: (viewType: string) => void;
   onShowExtensions: () => void;
   onStatus: (message: string) => void;
@@ -113,6 +127,7 @@ export function SidebarPane({
   breakLines,
   revealUri,
   onRevealed,
+  currentUri,
   onNew,
   onRefresh,
   onCollapse,
@@ -126,6 +141,11 @@ export function SidebarPane({
   onOpenView,
   openViews,
   activeViewId,
+  onCloseView,
+  webviewPanels,
+  extPanelHandle,
+  onSelectPanel,
+  onOpenAgentsWindow,
   onSelectView,
   onShowExtensions,
   onStatus,
@@ -168,6 +188,10 @@ export function SidebarPane({
     rerender();
   };
 
+  const revealed = usePreviewed() ? null : revealUri;
+  const section = useExplorerSection(revealed);
+  const { touched, touch: handleTouch } = useTouched();
+  const { lines, touch } = useTreeLines();
   const rowTray = useActionTray();
   const treeDrag = useTreeDrag({
     rootUri: explorerRootUri ?? '',
@@ -210,21 +234,25 @@ export function SidebarPane({
       style={[
         styles.sidebarPane,
         { backgroundColor: tokens.sidebar },
-        landscape ? (sidebarOpen ? { width } : styles.sidebarShut) : styles.sidebarPortrait,
+        styles.grow,
+        landscape && (sidebarOpen ? { width } : styles.sidebarShut),
       ]}
     >
       <View style={styles.drawerHead}>
         <Text style={styles.drawerTitle} numberOfLines={1}>
-          {activeActivity === 'explorer'
-            ? workspaceName ?? ACTIVITY_LABEL.explorer
-            : ACTIVITY_LABEL[activeActivity]}
+          {ACTIVITY_LABEL[activeActivity]}
         </Text>
-        {activeActivity === 'explorer' ? (
-          <ExplorerActions onNew={onNew} onRefresh={onRefresh} onCollapse={onCollapse} />
-        ) : activeActivity === 'agent' ||
+        {activeActivity === 'agent' ||
           activeActivity === 'webviews' ||
           activeActivity === 'extensions' ? (
-          <RestartExtHostAction />
+          <>
+            {activeActivity === 'agent' && onOpenAgentsWindow ? (
+              <Pressable testID="open-agents-window" accessibilityRole="button" accessibilityLabel="Open Agents Window" style={[shared.iconBtn, styles.agentsWindow]} onPress={onOpenAgentsWindow}>
+                <Icon name="multiple-windows" size={z(20)} />
+              </Pressable>
+            ) : null}
+            <RestartExtHostAction />
+          </>
         ) : null}
         <Pressable
           onPress={onClose}
@@ -235,6 +263,18 @@ export function SidebarPane({
           <Icon name={landscape ? 'chevron-left' : 'close'} size={z(24)} />
         </Pressable>
       </View>
+      {activeActivity === 'explorer' && workspaceName ? (
+        <ExplorerSectionHeader name={workspaceName} closed={section.closed} onToggle={() => section.close(!section.closed)}>
+          <ExplorerActions
+            onNew={(kind) => {
+              section.close(false);
+              onNew(kind);
+            }}
+            onRefresh={onRefresh}
+            onCollapse={onCollapse}
+          />
+        </ExplorerSectionHeader>
+      ) : null}
       {activeActivity === 'explorer' ? (
         <View
           ref={treeDrag.container}
@@ -243,6 +283,7 @@ export function SidebarPane({
         >
           <ScrollView
             ref={scrollRef}
+            {...touch}
             scrollEnabled={treeDrag.scrollEnabled}
             refreshControl={
               <RefreshControl
@@ -253,18 +294,20 @@ export function SidebarPane({
             }
           >
             <View ref={contentRef}>
-              <FileTree
+              {section.closed ? null : <FileTree
+                lines={lines}
                 entries={entries}
                 expanded={expanded}
                 childrenByUri={childrenByUri}
                 onOpenFile={onOpenFile}
                 onOpenDir={onOpenDir}
-                revealUri={revealUri}
+                revealUri={revealed}
+                currentUri={currentUri}
                 onReveal={scrollToRow}
                 rootUri={explorerRootUri}
                 onLongPress={explorerMenu ? treeDrag.hold : undefined}
                 drag={explorerMenu ? treeDrag.drag : undefined}
-              />
+              />}
             </View>
           </ScrollView>
           {treeDrag.dragging ? (
@@ -276,10 +319,7 @@ export function SidebarPane({
                 { transform: treeDrag.ghost.getTranslateTransform() },
               ]}
             >
-              <Icon
-                name={treeDrag.dragging.type === 'directory' ? 'folder' : 'file'}
-                size={z(16)}
-              />
+              {treeDrag.dragging.type === 'directory' ? <Icon name="folder" size={z(16)} /> : <FileIcon name={treeDrag.dragging.name} />}
               <Text style={styles.ghostText} numberOfLines={1}>
                 {treeDrag.dragging.name}
               </Text>
@@ -296,9 +336,8 @@ export function SidebarPane({
             value={search.query}
             onChangeText={search.onQuery}
             onSubmitEditing={search.onRun}
-            autoCapitalize="none"
-            autoCorrect={false}
             placeholder="Search"
+            accessibilityLabel="Search in files"
             placeholderTextColor={tokens.placeholder}
             style={shared.input}
           />
@@ -331,9 +370,12 @@ export function SidebarPane({
                 style={shared.menuRow}
                 onPress={() => search.onOpenHit(hit)}
               >
-                <Text style={shared.menuLabel}>
-                  {hit.name}:{hit.line}
-                </Text>
+                <View style={shared.fileRow}>
+                  <FileIcon name={hit.name} />
+                  <Text style={[shared.menuLabel, shared.fileName]}>
+                    {hit.name}:{hit.line}
+                  </Text>
+                </View>
                 <Text style={styles.hitPreview} numberOfLines={1}>
                   {hit.preview}
                 </Text>
@@ -361,6 +403,10 @@ export function SidebarPane({
           openViews={openViews}
           activeViewId={activeViewId}
           onSelectView={onSelectView}
+          onCloseView={onCloseView}
+          webviewPanels={webviewPanels}
+          extPanelHandle={extPanelHandle}
+          onSelectPanel={onSelectPanel}
           onOpenFile={onOpenFile}
         />
       ) : activeActivity === 'webviews' ? (
@@ -391,9 +437,10 @@ export function SidebarPane({
           onAccessibilityAction={onHandleAction}
           hitSlop={{ left: 16 }}
           style={styles.handle}
+          {...handleTouch}
           {...resizer.panHandlers}
         >
-          <View style={styles.handleLine} />
+          <View style={[styles.handleLine, touched && { backgroundColor: tokens.accent }]} />
         </View>
       ) : null}
     </View>
@@ -403,7 +450,7 @@ export function SidebarPane({
 const makeStyles = ({ tokens, z }: Chrome) =>
   StyleSheet.create({
     sidebarPane: { backgroundColor: tokens.sidebar, paddingTop: z(12), overflow: 'hidden' },
-    sidebarPortrait: { flex: 1 },
+    agentsWindow: { minWidth: 48, minHeight: 48 },
     grow: { flex: 1 },
     // Sits above and left of the finger so the row under it stays visible.
     ghost: {
@@ -425,7 +472,8 @@ const makeStyles = ({ tokens, z }: Chrome) =>
     rootTarget: { borderWidth: 1, borderColor: tokens.accent },
     ghostText: { color: tokens.menuFg, fontSize: z(13), maxWidth: z(200) },
     sidebarShut: { width: 0 },
-    landscapeWrap: { zIndex: 1 },
+    // flex: its parent is a column, and without a height the lists collapse.
+    landscapeWrap: { flex: 1, zIndex: 1 },
     // shortcut: 28 dp touch target instead of 44 dp so the sash never covers editor or header controls; TalkBack users resize with the adjustable actions.
     handle: {
       position: 'absolute',

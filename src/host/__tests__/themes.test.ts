@@ -4,77 +4,126 @@
  * See LICENSE file in the project root for details.
  */
 
+import fs from 'fs';
+import path from 'path';
 import {
+  chartColors,
   chromeTokens,
   COLOR_THEME_IDS,
   contrastRatio,
-  DARK_TOKENS,
   DEFAULT_COLOR_THEME,
+  editorTheme,
+  flatten,
   isLightTheme,
   LIGHT_COLOR_THEME,
-  LIGHT_TOKENS,
   resolveColorTheme,
+  terminalPalette,
+  themeOf,
 } from '../themes';
 
-test('default chrome tokens stay VS Code dark until a theme says otherwise', () => {
-  expect(DEFAULT_COLOR_THEME).toBe('Default Dark Modern');
-  expect(DARK_TOKENS).toEqual(
-    expect.objectContaining({
-      bg: '#1e1e1e',
-      accent: '#007acc',
-      sidebar: '#252526',
-      activity: '#333333',
-      status: '#007acc',
-    }),
-  );
-  expect(chromeTokens()).toBe(DARK_TOKENS);
-  expect(chromeTokens('Default Dark Modern')).toBe(DARK_TOKENS);
-  expect(chromeTokens('Default Dark+')).toBe(DARK_TOKENS);
-  expect(chromeTokens('unknown')).toBe(DARK_TOKENS);
+const ROOT = path.resolve(__dirname, '../../..');
+// Pairs under 4.5:1 that are VS Code's own choice in that theme (spec section 11).
+const VS_CODE_BELOW: {[id: string]: string[]} = {
+  'Dark 2026': ['placeholder on inputBg 2.3'],
+  'Light 2026': ['placeholder on inputBg 2.8'],
+  'Light Modern': ['error on bg 3.4'],
+  'Light+': ['fgMuted on sidebar 4.4'],
+  'Visual Studio Light': ['fgMuted on sidebar 4.4'],
+};
+const HEX = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i;
+
+test('US1-AC1: Dark 2026 is the default, with its own colours', () => {
+  expect([DEFAULT_COLOR_THEME, LIGHT_COLOR_THEME]).toEqual(['Dark 2026', 'Light 2026']);
+  expect(chromeTokens()).toBe(chromeTokens('Dark 2026'));
+  expect(chromeTokens()).toMatchObject({sidebar: '#191a1b', activity: '#191a1b', status: '#191a1b', bg: '#121314', tabActive: '#121314'});
 });
 
-test('light themes resolve to the light token set, which has the same keys as the dark one', () => {
-  expect(chromeTokens('Default Light Modern')).toBe(LIGHT_TOKENS);
-  expect(chromeTokens('Default Light+')).toBe(LIGHT_TOKENS);
-  expect(Object.keys(LIGHT_TOKENS).sort()).toEqual(Object.keys(DARK_TOKENS).sort());
-  expect(LIGHT_TOKENS.bg).not.toBe(DARK_TOKENS.bg);
-  expect(LIGHT_TOKENS.sidebar).toBe('#F8F8F8');
+test("US1-AC4: a theme chosen under VS Code's old name stays, with that theme's real colours", () => {
+  expect(['Default Dark Modern', 'Default Light Modern', 'Default Dark+', 'Default Light+'].map(id => themeOf(id).id)).toEqual(['Dark Modern', 'Light Modern', 'Dark+', 'Light+']);
+  expect(chromeTokens('Default Dark Modern')).toMatchObject({sidebar: '#181818', bg: '#1f1f1f'});
+});
+
+test('US1-AC5: a theme BRcode does not have gives Dark 2026', () => {
+  expect(['Dracula', '', 'constructor'].map(id => themeOf(id).id)).toEqual(Array(3).fill('Dark 2026'));
+});
+
+test('the start window has the default editor colour', () => {
+  const colors = fs.readFileSync(path.join(ROOT, 'android/app/src/main/res/values/colors.xml'), 'utf8');
+  expect(colors).toContain(`<color name="start">${chromeTokens().bg}</color>`);
+});
+
+describe.each(COLOR_THEME_IDS)('%s', id => {
+  const t = chromeTokens(id);
+
+  test('gives every colour the app uses', () => {
+    const colors = Object.fromEntries(Object.entries(t).filter(([name]) => name !== 'fieldBorderWidth')) as Record<string, string>;
+    expect(Object.entries(colors).filter(([, value]) => !HEX.test(value ?? ''))).toEqual([]);
+    expect([...terminalPalette(id), ...chartColors(id)].filter(c => !HEX.test(c))).toEqual([]);
+    expect(terminalPalette(id)).toHaveLength(19);
+    expect(terminalPalette(id).every(c => c.length === 7)).toBe(true);
+    expect(editorTheme(id).base).toBe({light: 'vs', dark: 'vs-dark', hcDark: 'hc-black', hcLight: 'hc-light'}[themeOf(id).type]);
+  });
+
+  test('surfaces that cover other content are opaque', () => {
+    const surfaces = ['bg', 'sidebar', 'activity', 'status', 'titleBar', 'tabBar', 'tabActive', 'tabInactive', 'menuBg', 'menuTile', 'card', 'inputBg', 'toastBg', 'buttonBg', 'badgeBg', 'hover'] as const;
+    expect(surfaces.filter(name => t[name].length !== 7)).toEqual([]);
+  });
+
+  test('text reads at 4.5:1 on what is behind it', () => {
+    const pairs = [
+      ['fg', 'bg'], ['fg', 'sidebar'], ['fg', 'card'], ['rowUnfocusedFg', 'rowUnfocused'], ['rowFocusedFg', 'rowFocused'], ['fg', 'hover'], ['fgMuted', 'sidebar'], ['fgMuted', 'bg'],
+      ['menuFg', 'menuBg'], ['tabFg', 'tabActive'], ['statusFg', 'status'], ['buttonFg', 'buttonBg'], ['badgeFg', 'badgeBg'],
+      ['error', 'bg'], ['warn', 'bg'], ['added', 'bg'], ['link', 'bg'], ['placeholder', 'inputBg'],
+    ] as const;
+    // A see-through surface is a row of the side bar.
+    const solid = (name: (typeof pairs)[number][1]) => flatten(t[name], t.sidebar);
+    const low = pairs.map(([text, under]) => [`${text} on ${under}`, contrastRatio(flatten(t[text], solid(under)), solid(under))] as const).filter(([, ratio]) => ratio < 4.5);
+    expect(low.map(([pair, ratio]) => `${pair} ${ratio.toFixed(1)}`)).toEqual(VS_CODE_BELOW[id] ?? []);
+  });
 });
 
 describe('resolveColorTheme', () => {
   test('auto detect follows the OS scheme and ignores the configured theme', () => {
-    expect(resolveColorTheme(true, 'light', 'Default Dark+')).toBe('Default Light Modern');
-    expect(resolveColorTheme(true, 'dark', 'Default Dark+')).toBe('Default Dark Modern');
-    expect(resolveColorTheme(true, null, 'Default Dark+')).toBe('Default Dark Modern');
-  });
-
-  test('auto detect with a light OS scheme and a configured light theme both give the light tokens', () => {
-    expect(chromeTokens(resolveColorTheme(true, 'light', 'Default Dark+'))).toBe(LIGHT_TOKENS);
-    expect(chromeTokens(resolveColorTheme(false, 'dark', 'Default Light Modern'))).toBe(LIGHT_TOKENS);
-    expect(chromeTokens(resolveColorTheme(true, 'dark', 'Default Light Modern'))).toBe(DARK_TOKENS);
+    expect((['light', 'dark', null] as const).map(scheme => resolveColorTheme(true, scheme, 'Dark+'))).toEqual(['Light 2026', 'Dark 2026', 'Dark 2026']);
   });
 
   test('auto detect off applies workbench.colorTheme whatever the OS says', () => {
-    expect(resolveColorTheme(false, 'light', 'Default Dark+')).toBe('Default Dark+');
-    expect(resolveColorTheme(false, 'dark', 'Default Dark+')).toBe('Default Dark+');
-  });
-
-  test('both resolver outputs are listed themes', () => {
-    expect(COLOR_THEME_IDS).toEqual(expect.arrayContaining([DEFAULT_COLOR_THEME, LIGHT_COLOR_THEME]));
+    expect(resolveColorTheme(false, 'light', 'Default Dark+')).toBe('Dark+');
+    expect(resolveColorTheme(false, 'dark', 'Light Modern')).toBe('Light Modern');
   });
 });
 
 test('isLightTheme is true only for the light themes', () => {
-  expect(isLightTheme('Default Light Modern')).toBe(true);
-  expect(isLightTheme('Default Dark Modern')).toBe(false);
+  expect(COLOR_THEME_IDS.filter(isLightTheme).sort()).toEqual(['Default High Contrast Light', 'Light 2026', 'Light Modern', 'Light+', 'Visual Studio Light']);
   expect(isLightTheme()).toBe(false);
 });
 
-test('light text and status tokens meet 3:1 against their backgrounds; error and added meet 4.5:1 on white', () => {
-  expect(contrastRatio(LIGHT_TOKENS.statusFg, LIGHT_TOKENS.status)).toBeGreaterThan(7);
-  expect(contrastRatio(LIGHT_TOKENS.error, LIGHT_TOKENS.bg)).toBeGreaterThanOrEqual(4.5);
-  expect(contrastRatio(LIGHT_TOKENS.added, LIGHT_TOKENS.bg)).toBeGreaterThanOrEqual(4.5);
-  expect(contrastRatio(LIGHT_TOKENS.guide, LIGHT_TOKENS.sidebar)).toBeGreaterThan(1.2);
+test('flatten draws a see-through colour over an opaque one', () => {
+  expect(flatten('#ffffff80', '#000000')).toBe('#808080');
+  expect(flatten('#123456', '#ffffff')).toBe('#123456');
+  expect(flatten('#ffffff22', '#191a1b')).toBe('#383939');
+});
+
+// Colours that no VS Code theme has, each with its reason.
+const TYPED: {[file: string]: string[]} = {
+  'src/ui/keyboard/ExtraKeysBar.tsx': ['#0f1f14', '#9cf29c'], // the extra keys colours João chose; settings change them
+  'src/host/configuration.ts': ['#0f1f14', '#9cf29c'], // the defaults of those settings
+  'scripts/copy-monaco.js': ['#ed1'], // the id of an element
+  'src/host/themes.ts': ['#00000088', '#0000001A', '#FFFFFF1F'], // scrim and press ripple: VS Code draws neither
+};
+
+test('US4-AC5: no screen has a colour typed in it', () => {
+  const walk = (dir: string): string[] =>
+    fs.readdirSync(path.join(ROOT, dir), {withFileTypes: true}).flatMap(e => {
+      const file = `${dir}/${e.name}`;
+      return e.isDirectory() ? (e.name === '__tests__' ? [] : walk(file)) : /\.tsx?$/.test(e.name) ? [file] : [];
+    });
+  const found = [...walk('src/ui'), ...walk('src/host'), 'App.tsx', 'scripts/copy-monaco.js'].flatMap(file => {
+    const code = fs.readFileSync(path.join(ROOT, file), 'utf8').replace(/^\s*(\/\/|\*|\/\*).*$/gm, '');
+    const colors = code.match(/(?<=['"`: ,])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?=['"`; ,)])|\brgba?\(\s*\d[^)]*\)/g) ?? [];
+    return colors.filter(c => !(TYPED[file] ?? []).includes(c)).map(c => `${file} ${c}`);
+  });
+  expect(found).toEqual([]);
 });
 
 describe('contrastRatio', () => {

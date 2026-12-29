@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { executeCommand } from '../../host/commands';
 import { read } from '../../host/files';
 import {
@@ -27,7 +27,7 @@ type HardwareKeyEvent = {
   };
 };
 
-/** Hardware-keyboard shortcuts: the defaults plus the workspace's `.vscode/keybindings.json`. */
+/** Keyboard shortcuts of the app: the defaults plus the workspace's `.vscode/keybindings.json`. */
 export function useKeybindings(workspaceUri: string | null) {
   const [bindings, setBindings] = useState<Keybinding[]>(DEFAULT_KEYBINDINGS);
   const bindingsRef = useRef(bindings);
@@ -52,14 +52,14 @@ export function useKeybindings(workspaceUri: string | null) {
       });
   }, [workspaceUri]);
 
-  return (event: HardwareKeyEvent) => {
-    const chord = chordFromNativeEvent(event.nativeEvent);
-    if (!chord) {
-      return;
-    }
-    const id = commandIdForKey(chord, bindingsRef.current);
+  /** Runs the app's command for a chord such as `ctrl+s`; false when it has none. */
+  const runChord = (chord: string): boolean => {
+    const id = chord ? commandIdForKey(chord, bindingsRef.current) : undefined;
     if (id) {
       void executeCommand(id);
     }
+    return !!id;
   };
+  const chords = useMemo(() => bindings.map(row => row.key.trim().toLowerCase()), [bindings]);
+  return {runChord, chords, onHardwareKey: (event: HardwareKeyEvent) => void runChord(chordFromNativeEvent(event.nativeEvent))};
 }

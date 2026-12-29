@@ -15,10 +15,11 @@ import {
   listCommands as listCoreCommands,
   setContext as setCoreContext,
   setSaveBridge,
+  subscribeContext,
 } from '../core/commands';
 
 export type {CommandDTO, Json};
-export {SAVE_FILE_COMMAND_ID, bindCommand, contributeCommand, setSaveBridge};
+export {SAVE_FILE_COMMAND_ID, bindCommand, contributeCommand, setSaveBridge, subscribeContext};
 
 const LANGUAGE_COMMANDS: Array<CommandDTO> = [
   {id: 'editor.action.showHover', title: 'Show Hover'},
@@ -72,6 +73,10 @@ const VIEW_COMMANDS: Array<CommandDTO> = [
   {id: 'brcode.deleteFile', title: 'Delete File'},
   {id: 'brcode.statusBarItems', title: 'Status Bar Items'},
   {id: 'brcode.openLicenses', title: 'Open Source Licenses'},
+  {id: 'workbench.action.openDocumentationUrl', title: 'Documentation'},
+  {id: 'markdown.showPreview', title: 'Markdown: Open Preview'},
+  {id: 'markdown.showSource', title: 'Markdown: Open Source File'},
+  {id: 'markdown.togglePreview', title: 'Markdown: Toggle Preview'},
 ];
 
 const PANEL_COMMANDS: Array<CommandDTO> = [

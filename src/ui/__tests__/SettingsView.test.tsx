@@ -5,126 +5,312 @@
  */
 
 const mockValues: {[key: string]: unknown} = {};
-const mockUpdate = jest.fn((_key: string, _value: unknown, _scope: string) => Promise.resolve());
+const mockStorage: {[key: string]: unknown} = {};
+const mockListeners = new Set<() => void>();
+const mockUpdate = jest.fn((key: string, value: unknown, _scope: string) => {
+  if (value === undefined) {
+    delete mockValues[key];
+  } else {
+    mockValues[key] = value;
+  }
+  mockListeners.forEach(listener => listener());
+  return Promise.resolve();
+});
 jest.mock('../../host/configuration', () => ({
-  getConfiguration: (key: string) => mockValues[key],
+  getConfiguration: (key: string, scope?: string) => (scope === 'default' ? null : mockValues[key] ?? null),
   updateConfiguration: (key: string, value: unknown, scope: string) => mockUpdate(key, value, scope),
-  onConfigurationChange: () => () => undefined,
+  onConfigurationChange: (listener: () => void) => {
+    mockListeners.add(listener);
+    return () => mockListeners.delete(listener);
+  },
+  storageGet: (key: string) => mockStorage[key] ?? null,
+  storageSet: (key: string, value: unknown) => {
+    mockStorage[key] = value;
+    return Promise.resolve();
+  },
 }));
+const mockInvoke = jest.fn((_name: string, _args?: unknown): Promise<unknown> => Promise.resolve(undefined));
+jest.mock('../../host/extHost', () => ({invokeMainThread: (name: string, args?: unknown) => mockInvoke(name, args)}));
+const mockCopy = jest.fn();
+jest.mock('../../host/clipboard', () => ({clipboardWrite: (text: string) => mockCopy(text)}));
+jest.mock('../../host/app', () => ({openExternal: jest.fn(() => Promise.resolve()), haptic: jest.fn()}));
 
-import {Switch, TextInput} from 'react-native';
+import {StyleSheet, Switch, Text, TextInput} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import ReactTestRenderer from 'react-test-renderer';
-import {filterSettings, SettingsView} from '../SettingsView';
+import {cachedSettingsModel, type SettingsModel} from '../../host/settingsModel';
 import {Pressable} from '../Pressable';
+import {filterSettings, settingLine} from '../settings/filter';
+import {SettingsView} from '../SettingsView';
 
 const METRICS = {frame: {x: 0, y: 0, width: 400, height: 800}, insets: {top: 0, left: 0, right: 0, bottom: 0}};
+const act = ReactTestRenderer.act;
 
 const handlers = {
   onClose: jest.fn(),
   onOpenLicenses: jest.fn(),
   onCheckUpdates: jest.fn(),
   onEditSettingsJson: jest.fn(),
+  onCommand: jest.fn(),
 };
 
-function render() {
+const MODEL: SettingsModel = {
+  toc: [
+    {id: 'brcode', label: 'BRcode', settings: ['brcode.keyboard.openOn', 'brcode.extraKeys.layout'], children: []},
+    {
+      id: 'extensions',
+      label: 'Extensions',
+      settings: [],
+      children: [{id: 'extensions/pub.ext', label: 'My Ext', settings: ['myExt.count', 'myExt.old'], children: []}],
+    },
+  ],
+  settings: [
+    {
+      key: 'brcode.keyboard.openOn',
+      title: 'Brcode › Keyboard: Open On',
+      type: 'string',
+      enum: ['doubleTap', 'singleTap'],
+      enumItemLabels: ['Double tap', 'Single tap'],
+      default: 'doubleTap',
+      description: 'The gesture that opens a hidden keyboard.',
+    },
+    {key: 'brcode.extraKeys.layout', title: 'Brcode › Extra Keys: Layout', type: ['object', 'null'], default: null},
+    {
+      key: 'myExt.count',
+      title: 'My Ext: Count',
+      type: 'integer',
+      minimum: 1,
+      maximum: 9,
+      default: 2,
+      markdownDescription: 'How many. See `#myExt.old#` or [run](command:myExt.run).',
+      extensionId: 'pub.ext',
+    },
+    {key: 'myExt.old', title: 'My Ext: Old', type: 'boolean', default: false, deprecationMessage: 'Gone.', extensionId: 'pub.ext'},
+  ],
+};
+
+const page = (props: {visible?: boolean; initialQuery?: string} = {}) => (
+  <SafeAreaProvider initialMetrics={METRICS}>
+    <SettingsView visible {...handlers} {...props} />
+  </SafeAreaProvider>
+);
+
+async function render(initialQuery?: string) {
   let tree!: ReactTestRenderer.ReactTestRenderer;
-  ReactTestRenderer.act(() => {
-    tree = ReactTestRenderer.create(
-      <SafeAreaProvider initialMetrics={METRICS}>
-        <SettingsView visible {...handlers} />
-      </SafeAreaProvider>,
-    );
+  await act(async () => {
+    tree = ReactTestRenderer.create(page({initialQuery}));
   });
+  mounted.push(tree);
   return tree;
 }
 
-const byLabel = (tree: ReactTestRenderer.ReactTestRenderer, label: string) =>
+const mounted: ReactTestRenderer.ReactTestRenderer[] = [];
+// The list batches its cells on timers: run them inside act, then unmount.
+afterEach(() => {
+  act(() => {
+    jest.runOnlyPendingTimers();
+  });
+  mounted.splice(0).forEach(tree => act(() => tree.unmount()));
+});
+
+type Tree = ReactTestRenderer.ReactTestRenderer;
+
+const byLabel = (tree: Tree, label: string) =>
   tree.root.findAll(n => n.type !== Pressable && n.props.accessibilityLabel === label && typeof n.props.onPress === 'function');
+const press = (tree: Tree, label: string) => act(async () => byLabel(tree, label)[0].props.onPress());
+const input = (tree: Tree, label: string) => tree.root.findAllByType(TextInput).find(i => i.props.accessibilityLabel === label)!;
+const search = (tree: Tree, text: string) => act(async () => input(tree, 'Search settings').props.onChangeText(text));
+const submit = (tree: Tree, label: string, text: string) => act(async () => input(tree, label).props.onEndEditing({nativeEvent: {text}}));
+const texts = (tree: Tree) => tree.root.findAllByType(Text).map(t => [t.props.children].flat().join(''));
+const keys = (query: string) => filterSettings(cachedSettingsModel(), query).map(def => def.key);
 
 beforeEach(() => {
-  mockUpdate.mockClear();
+  jest.useFakeTimers();
+  jest.clearAllMocks();
+  mockInvoke.mockImplementation(() => Promise.resolve(undefined));
+  mockListeners.clear();
   Object.keys(mockValues).forEach(key => delete mockValues[key]);
-  Object.assign(mockValues, {
-    'editor.fontSize': 14,
-    'files.autoSave': 'afterDelay',
-    'window.autoDetectColorScheme': true,
-  });
+  Object.keys(mockStorage).forEach(key => delete mockStorage[key]);
 });
 
-test('search filters rows by title or id', () => {
-  const tree = render();
-  expect(byLabel(tree, 'Increase editor.fontSize')).toHaveLength(1);
-  expect(tree.root.findAllByType(Switch)).toHaveLength(2);
+const withHost = () => mockInvoke.mockImplementation(name => Promise.resolve(name === 'settingsModel' ? JSON.parse(JSON.stringify(MODEL)) : null));
 
-  const search = tree.root.findByProps({accessibilityLabel: 'Search settings'});
-  ReactTestRenderer.act(() => search.props.onChangeText('auto save'));
-  expect(byLabel(tree, 'files.autoSave: off')).toHaveLength(1);
-  expect(byLabel(tree, 'Increase editor.fontSize')).toHaveLength(0);
-
-  ReactTestRenderer.act(() => search.props.onChangeText('tab size'));
-  expect(byLabel(tree, 'Increase editor.tabSize')).toHaveLength(0);
-  expect(byLabel(tree, 'editor.tabSize: 4')).toHaveLength(1);
-  expect(byLabel(tree, 'files.autoSave: off')).toHaveLength(0);
+test('without the extension host every setting of the old page is there with its control', async () => {
+  const tree = await render();
+  const switches = ['editor.minimap.enabled', 'window.autoDetectColorScheme'];
+  const dropdowns = [
+    'editor.wordWrap',
+    'editor.lineNumbers',
+    'workbench.colorTheme',
+    'files.autoSave',
+    'brcode.keyboard.openOn',
+    'brcode.openLinks',
+  ];
+  const inputs = [
+    'editor.fontSize',
+    'editor.fontFamily',
+    'editor.tabSize',
+    'window.zoomLevel',
+    'terminal.integrated.fontSize',
+    'brcode.extraKeys.background',
+    'brcode.extraKeys.foreground',
+  ];
+  for (const key of [...switches, ...dropdowns, ...inputs]) {
+    await search(tree, `@id:${key}`);
+    expect(byLabel(tree, `More actions for ${key}`)).toHaveLength(1);
+    if (switches.includes(key)) {
+      expect(tree.root.findByType(Switch).props.accessibilityLabel).toBe(key);
+    } else if (dropdowns.includes(key)) {
+      expect(tree.root.findAll(n => typeof n.type !== 'string' && n.props.accessibilityLabel?.startsWith(`${key}: `))).not.toHaveLength(0);
+    } else {
+      expect(input(tree, key)).toBeDefined();
+    }
+  }
 });
 
-test('the zoom and terminal font rows are listed and rendered', () => {
-  expect(filterSettings('terminal.integrated')).toHaveLength(1);
-  expect(filterSettings('zoom')).toHaveLength(1);
-  const tree = render();
-  expect(byLabel(tree, 'Increase window.zoomLevel')).toHaveLength(1);
-  expect(byLabel(tree, 'Increase terminal.integrated.fontSize')).toHaveLength(1);
-  expect(filterSettings('autosave')).toHaveLength(1);
-  expect(filterSettings('auto save')).toHaveLength(1);
+test('search takes text, @id, @ext, @modified and a bare setting key', async () => {
+  withHost();
+  await render();
+  expect(keys('how many')).toEqual(['myExt.count']);
+  expect(keys('open keyboard')).toEqual(['brcode.keyboard.openOn']);
+  expect(keys('@id:brcode.keyboard.openOn')).toEqual(['brcode.keyboard.openOn']);
+  expect(keys('brcode.keyboard.openOn')).toEqual(['brcode.keyboard.openOn']);
+  expect(keys('@ext:pub.ext')).toEqual(['myExt.count']);
+  expect(keys('@modified')).toEqual([]);
+  mockValues['myExt.count'] = 3;
+  mockValues['myExt.old'] = false;
+  expect(keys('@modified')).toEqual(['myExt.count']);
+  expect(keys('@ext:pub.ext')).toEqual(['myExt.count', 'myExt.old']);
 });
 
-test('the stepper writes editor.fontSize to the user scope, clamped to 6..40', async () => {
-  const tree = render();
-  await ReactTestRenderer.act(async () => byLabel(tree, 'Increase editor.fontSize')[0].props.onPress());
-  expect(mockUpdate).toHaveBeenLastCalledWith('editor.fontSize', 15, 'user');
-
-  mockValues['editor.fontSize'] = 6;
-  const again = render();
-  await ReactTestRenderer.act(async () => byLabel(again, 'Decrease editor.fontSize')[0].props.onPress());
-  expect(mockUpdate).toHaveBeenLastCalledWith('editor.fontSize', 6, 'user');
+test('the tap-hint query lands on exactly the keyboard row, and a plain reopen shows every setting', async () => {
+  const tree = await render('brcode.keyboard.openOn');
+  expect(input(tree, 'Search settings').props.value).toBe('brcode.keyboard.openOn');
+  expect(tree.root.findAll(n => n.type === Pressable && /^More actions for /.test(n.props.accessibilityLabel))).toHaveLength(1);
+  expect(texts(tree)).toContain('1 Setting Found');
+  await act(async () => tree.update(page({visible: false, initialQuery: 'brcode.keyboard.openOn'})));
+  await act(async () => tree.update(page({initialQuery: ''})));
+  expect(input(tree, 'Search settings').props.value).toBe('');
 });
 
-test('choosing a files.autoSave option writes it', async () => {
-  const tree = render();
-  await ReactTestRenderer.act(async () => byLabel(tree, 'files.autoSave: onFocusChange')[0].props.onPress());
-  expect(mockUpdate).toHaveBeenLastCalledWith('files.autoSave', 'onFocusChange', 'user');
+test('the dropdown writes the chosen value and shows the modified marker; Reset Setting removes it', async () => {
+  withHost();
+  const tree = await render('brcode.keyboard.openOn');
+  expect(texts(tree)).not.toContain('Modified');
+  await press(tree, 'brcode.keyboard.openOn: Double tap');
+  await press(tree, 'Single tap');
+  expect(mockUpdate).toHaveBeenLastCalledWith('brcode.keyboard.openOn', 'singleTap', 'user');
+  expect(mockInvoke).not.toHaveBeenCalledWith('updateSetting', expect.anything());
+  expect(texts(tree)).toContain('Modified');
+  await press(tree, 'More actions for brcode.keyboard.openOn');
+  await press(tree, 'Copy Setting as JSON');
+  expect(mockCopy).toHaveBeenLastCalledWith('"brcode.keyboard.openOn": "singleTap"');
+  await press(tree, 'More actions for brcode.keyboard.openOn');
+  await press(tree, 'Copy Setting ID');
+  expect(mockCopy).toHaveBeenLastCalledWith('brcode.keyboard.openOn');
+  await press(tree, 'More actions for brcode.keyboard.openOn');
+  await press(tree, 'Reset Setting');
+  expect(mockUpdate).toHaveBeenLastCalledWith('brcode.keyboard.openOn', undefined, 'user');
+  expect(texts(tree)).not.toContain('Modified');
 });
 
-test('a switch writes its boolean and the font family input writes its text', async () => {
-  const tree = render();
-  const autoDetect = tree.root.findByProps({accessibilityLabel: 'window.autoDetectColorScheme'});
-  await ReactTestRenderer.act(async () => autoDetect.props.onValueChange(false));
-  expect(mockUpdate).toHaveBeenLastCalledWith('window.autoDetectColorScheme', false, 'user');
-
-  const family = tree.root.findAllByType(TextInput).find(i => i.props.accessibilityLabel === 'editor.fontFamily')!;
-  await ReactTestRenderer.act(async () => family.props.onEndEditing({nativeEvent: {text: 'Fira Code'}}));
-  expect(mockUpdate).toHaveBeenLastCalledWith('editor.fontFamily', 'Fira Code', 'user');
-});
-
-test('a text row writes only a changed value, and an empty one removes the key', async () => {
-  mockValues['editor.fontFamily'] = 'Fira Code';
-  const tree = render();
-  const family = () => tree.root.findAllByType(TextInput).find(i => i.props.accessibilityLabel === 'editor.fontFamily')!;
-  mockUpdate.mockClear();
-  await ReactTestRenderer.act(async () => family().props.onEndEditing({nativeEvent: {text: 'Fira Code'}}));
+test('a number is validated, and an extension setting write reaches the extension host and the cache', async () => {
+  withHost();
+  const tree = await render('myExt.count');
+  for (const [text, error] of [
+    ['a', 'Value must be a number.'],
+    ['1.5', 'Value must be an integer.'],
+    ['10', 'Value must be less than or equal to 9.'],
+    ['0', 'Value must be greater than or equal to 1.'],
+  ]) {
+    await submit(tree, 'myExt.count', text);
+    expect(texts(tree)).toContain(error);
+  }
   expect(mockUpdate).not.toHaveBeenCalled();
-  await ReactTestRenderer.act(async () => family().props.onEndEditing({nativeEvent: {text: ''}}));
-  expect(mockUpdate).toHaveBeenCalledWith('editor.fontFamily', undefined, 'user');
+  await submit(tree, 'myExt.count', '5');
+  expect(mockUpdate).toHaveBeenLastCalledWith('myExt.count', 5, 'user');
+  expect(mockInvoke).toHaveBeenLastCalledWith('updateSetting', {key: 'myExt.count', value: 5});
+  expect((mockStorage['settings.model'] as SettingsModel).settings.find(s => s.key === 'myExt.count')!.userValue).toBe(5);
+  await submit(tree, 'myExt.count', '');
+  expect(mockInvoke).toHaveBeenLastCalledWith('updateSetting', {key: 'myExt.count', value: undefined});
 });
 
-test('the back control and the About entries call their handlers', () => {
-  const tree = render();
-  byLabel(tree, 'Close settings')[0].props.onPress();
-  byLabel(tree, 'Edit in settings.json')[0].props.onPress();
-  byLabel(tree, 'Open-source licenses')[0].props.onPress();
-  byLabel(tree, 'Check for updates')[0].props.onPress();
-  expect(handlers.onEditSettingsJson).toHaveBeenCalled();
+test('a colour that is not #rrggbb is refused', async () => {
+  const tree = await render('brcode.extraKeys.background');
+  await submit(tree, 'brcode.extraKeys.background', 'green');
+  expect(texts(tree)).toContain('Use a colour as #rrggbb.');
+  await submit(tree, 'brcode.extraKeys.background', '#00ff00');
+  expect(mockUpdate).toHaveBeenLastCalledWith('brcode.extraKeys.background', '#00ff00', 'user');
+});
+
+test('a switch writes its boolean', async () => {
+  const tree = await render('window.autoDetectColorScheme');
+  await act(async () => tree.root.findByType(Switch).props.onValueChange(true));
+  expect(mockUpdate).toHaveBeenLastCalledWith('window.autoDetectColorScheme', true, 'user');
+});
+
+test('an object setting opens settings.json at its key; the header button opens the file', async () => {
+  withHost();
+  const tree = await render('brcode.extraKeys.layout');
+  await press(tree, 'Edit brcode.extraKeys.layout in settings.json');
+  expect(handlers.onEditSettingsJson).toHaveBeenLastCalledWith('brcode.extraKeys.layout');
+  await press(tree, 'Edit in settings.json');
+  expect(handlers.onEditSettingsJson).toHaveBeenLastCalledWith();
+});
+
+test('description links show a setting or run a command', async () => {
+  withHost();
+  const tree = await render('myExt.count');
+  const link = (label: string) => tree.root.findAll(n => n.props.accessibilityRole === 'link' && n.props.accessibilityLabel === label)[0];
+  await act(async () => link('run').props.onPress());
+  expect(handlers.onCommand).toHaveBeenCalledWith('myExt.run', undefined);
+  await act(async () => link('Show setting myExt.old').props.onPress());
+  expect(input(tree, 'Search settings').props.value).toBe('@id:myExt.old');
+});
+
+test('a description link is coloured while pressed and opens on the lift only (press US3-AC2)', async () => {
+  withHost();
+  const tree = await render('myExt.count');
+  const link = () => tree.root.findAll(n => n.props.accessibilityRole === 'link' && n.props.accessibilityLabel === 'run')[0];
+  const colour = () => StyleSheet.flatten(link().props.style).backgroundColor;
+  handlers.onCommand.mockClear();
+  await act(async () => link().props.onPressIn());
+  expect(colour()).toBeTruthy();
+  expect(handlers.onCommand).not.toHaveBeenCalled();
+  await act(async () => link().props.onPressOut());
+  expect(colour()).toBeUndefined();
+});
+
+test('the model lists an extension under Extensions with a table of contents entry', async () => {
+  withHost();
+  const tree = await render();
+  expect(texts(tree)).toEqual(expect.arrayContaining(['Extensions', 'My Ext', 'Open keyboard with']));
+  await press(tree, 'Table of contents');
+  expect(byLabel(tree, 'Go to My Ext settings')).toHaveLength(1);
+  await press(tree, 'Go to My Ext settings');
+});
+
+test('the About entries and the back control call their handlers', async () => {
+  withHost();
+  const tree = await render();
+  await press(tree, 'Close settings');
+  await press(tree, 'Open-source licenses');
+  await press(tree, 'Check for updates');
   expect(handlers.onOpenLicenses).toHaveBeenCalled();
   expect(handlers.onCheckUpdates).toHaveBeenCalled();
   expect(handlers.onClose).toHaveBeenCalledTimes(3);
+});
+
+test('every control has an accessibility label', async () => {
+  withHost();
+  const tree = await render();
+  const controls = [...tree.root.findAllByType(Pressable), ...tree.root.findAllByType(Switch), ...tree.root.findAllByType(TextInput)];
+  expect(controls.length).toBeGreaterThan(5);
+  expect(controls.filter(control => !control.props.accessibilityLabel)).toEqual([]);
+});
+
+test('settingLine finds a flat or nested key, 0 when unset', () => {
+  expect(settingLine('{\n"files.exclude": {}\n}', 'files.exclude')).toBe(2);
+  expect(settingLine('{\n  "files": {\n    "exclude": {}\n  }\n}', 'files.exclude')).toBe(3);
+  expect(settingLine('{}', 'files.exclude')).toBe(0);
 });

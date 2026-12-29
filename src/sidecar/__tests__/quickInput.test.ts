@@ -8,7 +8,7 @@
 
 // Vendor MainThreadQuickOpen on the shared services, with a fake app behind `ask` and the
 // app's answers sent through `quickInputEvent` (QuickInputAdapter.dispatch). Bundled like
-// vendorUi.test.ts. Skips when the vendor build deps are absent, fails with BRCODE_REQUIRE_EH=1.
+// vendorUi.test.ts. Skips when the vendor submodule is absent, fails with BRCODE_REQUIRE_EH=1.
 
 import {execFileSync} from 'child_process';
 import * as fs from 'fs';
@@ -17,14 +17,14 @@ import * as path from 'path';
 import {pathToFileURL} from 'url';
 
 const ROOT = path.resolve(__dirname, '../../..');
-const ESBUILD = path.join(ROOT, 'vendor/vscode/build/node_modules/esbuild');
-const HAVE_ESBUILD = fs.existsSync(ESBUILD);
+const {loadEsbuild} = require('../../../scripts/eh-deps.js');
+const HAVE_VENDOR = fs.existsSync(path.join(ROOT, 'vendor/vscode/package.json'));
 
-if (!HAVE_ESBUILD && process.env.BRCODE_REQUIRE_EH === '1') {
-  throw new Error(`BRCODE_REQUIRE_EH=1 but ${ESBUILD} is absent (run vendor npm ci)`);
+if (!HAVE_VENDOR && process.env.BRCODE_REQUIRE_EH === '1') {
+  throw new Error('BRCODE_REQUIRE_EH=1 but vendor/vscode is absent (run git submodule update --init)');
 }
-if (!HAVE_ESBUILD) {
-  console.log(`quickInput tests skipped: ${ESBUILD} is absent (run vendor npm ci)`);
+if (!HAVE_VENDOR) {
+  console.log('quickInput tests skipped: vendor/vscode is absent (run git submodule update --init)');
 }
 
 let tmp = '';
@@ -45,7 +45,7 @@ ${body}`;
   return JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', code], {encoding: 'utf8', timeout: 20000}));
 }
 
-(HAVE_ESBUILD ? describe : describe.skip)('vendor MainThreadQuickOpen', () => {
+(HAVE_VENDOR ? describe : describe.skip)('vendor MainThreadQuickOpen', () => {
   beforeAll(() => {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'brqi-'));
     bundle = path.join(tmp, 'qi.mjs');
@@ -54,7 +54,7 @@ ${body}`;
     fs.writeFileSync(entry, `export * from ${JSON.stringify(path.join(ROOT, 'src/sidecar/services.ts'))};
 export {MainThreadQuickOpen} from ${v('workbench/api/browser/mainThreadQuickOpen.js')};
 `);
-    require(ESBUILD).buildSync({
+    loadEsbuild().buildSync({
       entryPoints: [entry],
       outfile: bundle,
       bundle: true,

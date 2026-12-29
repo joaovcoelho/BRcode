@@ -5,7 +5,7 @@
  */
 
 import {useEffect, useState} from 'react';
-import {ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
+import {ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {Pressable} from './Pressable';
 import {
   ScmError,
@@ -21,9 +21,12 @@ import {
   type ScmLogEntryDTO,
   type ScmStateDTO,
 } from '../host/scm';
+import {FileIcon} from './FileIcon';
 import {Icon} from './Icon';
 import type {IconName} from './icons';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
+import {usePreviewed} from './shell/PageLayers';
+import {TextInput} from './TextInput';
 
 export function nameOf(change: ScmChangeDTO): string {
   return change.uri.split('/').filter(Boolean).pop() ?? change.uri;
@@ -64,13 +67,17 @@ export function ScmView({
   const [email, setEmail] = useState('');
   const [entries, setEntries] = useState<ScmLogEntryDTO[]>([]);
 
+  const previewed = usePreviewed();
   useEffect(() => {
+    if (previewed) {
+      return;
+    }
     if (scm.code || scm.error) {
       setEntries([]);
       return;
     }
     log().then(setEntries, () => setEntries([]));
-  }, [scm]);
+  }, [scm, previewed]);
 
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -145,6 +152,7 @@ export function ScmView({
         accessibilityRole="button"
         accessibilityLabel={`${change.status} ${nameOf(change)}`}
       >
+        <FileIcon name={change.uri} />
         <Text style={styles.rowLabel} numberOfLines={1}>
           {nameOf(change)}
         </Text>
@@ -192,7 +200,6 @@ export function ScmView({
             onChangeText={setName}
             placeholder="Name"
             placeholderTextColor={tokens.placeholder}
-            autoCapitalize="none"
             style={styles.input}
           />
           <TextInput
@@ -201,7 +208,6 @@ export function ScmView({
             onChangeText={setEmail}
             placeholder="Email"
             placeholderTextColor={tokens.placeholder}
-            autoCapitalize="none"
             keyboardType="email-address"
             style={styles.input}
           />
@@ -279,7 +285,7 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     disabled: {opacity: 0.5},
     group: {color: tokens.fgMuted, fontSize: z(12), fontWeight: '700', marginTop: z(12), textTransform: 'uppercase'},
     row: {flexDirection: 'row', alignItems: 'center'},
-    rowHit: {flex: 1, minHeight: tap, flexDirection: 'row', alignItems: 'center'},
+    rowHit: {flex: 1, minHeight: tap, flexDirection: 'row', alignItems: 'center', gap: z(6)},
     rowLabel: {flex: 1, color: tokens.fgSoft, fontSize: z(15)},
     rowStatus: {color: tokens.added, fontWeight: '700', marginHorizontal: z(8), fontSize: z(14)},
     iconBtn: {minWidth: tap, minHeight: tap, alignItems: 'center', justifyContent: 'center'},

@@ -12,10 +12,11 @@ import type { SettingsView } from '../SettingsView';
 import { MAX_EDITOR_FONT, MIN_EDITOR_FONT, useChrome } from './useChrome';
 
 /** Editor font size and the effective color theme, plus the Settings page and Licenses dialog state. */
-export function useSettings(monaco: RefObject<MonacoHandle | null>, onEditSettingsJson: () => void) {
+export function useSettings(monaco: RefObject<MonacoHandle | null>, onEditSettingsJson: (key?: string) => void) {
   const { themeId, editorFontSize: fontSize } = useChrome();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [licensesOpen, setLicensesOpen] = useState(false);
+  const [settingsQuery, setSettingsQuery] = useState('');
 
   const bumpFont = (delta: number) => {
     const next = Math.min(MAX_EDITOR_FONT, Math.max(MIN_EDITOR_FONT, fontSize + delta));
@@ -23,16 +24,21 @@ export function useSettings(monaco: RefObject<MonacoHandle | null>, onEditSettin
     void updateConfiguration('editor.fontSize', next, 'user').catch(() => {});
   };
 
-  const openSettings = () => setSettingsOpen(true);
+  /** `query` filters the page, like VS Code's openSettings argument. */
+  const openSettings = (query = '') => {
+    setSettingsQuery(query);
+    setSettingsOpen(true);
+  };
 
   const settingsProps: ComponentProps<typeof SettingsView> = {
     visible: settingsOpen,
+    initialQuery: settingsQuery,
     onClose: () => setSettingsOpen(false),
     onOpenLicenses: () => setLicensesOpen(true),
     onCheckUpdates: () => void checkForUpdates({ manual: true }),
-    onEditSettingsJson: () => {
+    onEditSettingsJson: key => {
       setSettingsOpen(false);
-      onEditSettingsJson();
+      onEditSettingsJson(key);
     },
   };
 

@@ -35,7 +35,8 @@ class TermBridge(
   private val sink: OutputStream,
 ) : TerminalSessionClient {
   private val app = context.applicationContext
-  @Volatile var view: TerminalView? = null
+  /** Main thread. React Native can drop an unused view long after its successor attached, so one slot is not enough. */
+  val views = mutableSetOf<TerminalView>()
   val session = TerminalSession("", "", arrayOf(), arrayOf(), TRANSCRIPT_ROWS, this)
 
   init {
@@ -95,7 +96,7 @@ class TermBridge(
   }
 
   override fun onTextChanged(changedSession: TerminalSession) {
-    view?.onScreenUpdated()
+    views.forEach { it.onScreenUpdated() }
     if (describeScreen) {
       main.removeCallbacks(describeNow)
       main.postDelayed(describeNow, DESCRIBE_DELAY_MS)
@@ -109,21 +110,20 @@ class TermBridge(
   var describeScreen = false
   private val main = Handler(Looper.getMainLooper())
   val describeNow = Runnable {
-    view?.contentDescription = session.mEmulator?.screen?.transcriptText?.takeLast(DESCRIBE_CHARS)
+    val text = session.mEmulator?.screen?.transcriptText?.takeLast(DESCRIBE_CHARS)
+    views.forEach { it.contentDescription = text }
   }
 
   // The emulator copied the global scheme when it was built above.
-  private var shownLight = light
+  private var shown = scheme
 
-  /** Main thread. Resets this session's colours only on a scheme change, so OSC colour changes survive a re-attach. */
-  fun useScheme(value: Boolean) {
-    if (value != light) {
-      setScheme(value)
-    }
-    if (value != shownLight) {
-      shownLight = value
+  /** Main thread. Resets this session's colours only when the theme changed, so OSC colour changes survive a re-attach. */
+  fun usePalette(palette: List<String>) {
+    setScheme(palette)
+    if (palette != shown) {
+      shown = palette
       session.mEmulator.mColors.reset()
-      view?.invalidate()
+      views.forEach { it.invalidate() }
     }
   }
 
@@ -145,7 +145,7 @@ class TermBridge(
   override fun onBell(session: TerminalSession) {}
 
   override fun onColorsChanged(session: TerminalSession) {
-    view?.invalidate()
+    views.forEach { it.invalidate() }
   }
 
   override fun onTerminalCursorStateChange(state: Boolean) {}
@@ -175,35 +175,22 @@ class TermBridge(
   }
 
   companion object {
-    /** VS Code Dark Modern and Light Modern terminal colours (terminalColorRegistry defaults). */
-    private val DARK = listOf(
-      "#cccccc", "#1e1e1e", "#aeafad",
-      "#000000", "#cd3131", "#0dbc79", "#e5e510", "#2472c8", "#bc3fbc", "#11a8cd", "#e5e5e5",
-      "#666666", "#f14c4c", "#23d18b", "#f5f543", "#3b8eea", "#d670d6", "#29b8db", "#e5e5e5",
-    )
-    private val LIGHT = listOf(
-      "#3b3b3b", "#f8f8f8", "#005fb8",
-      "#000000", "#cd3131", "#107c10", "#949800", "#0451a5", "#bc05bc", "#0598bc", "#555555",
-      "#666666", "#cd3131", "#14ce14", "#b5ba00", "#0451a5", "#bc05bc", "#0598bc", "#a5a5a5",
-    )
-    private var light = false
-
-    init {
-      setScheme(false)
-    }
-
-    fun background(light: Boolean): Int = android.graphics.Color.parseColor((if (light) LIGHT else DARK)[1])
+    /** Foreground, background, cursor and the 16 ANSI colours. */
+    const val PALETTE_SIZE = 19
+    private var scheme: List<String>? = null
 
     /** Main thread. The scheme is global to the library and read when an emulator resets its colours. */
-    private fun setScheme(value: Boolean) {
-      light = value
-      val colors = if (value) LIGHT else DARK
+    private fun setScheme(palette: List<String>) {
+      if (palette == scheme) {
+        return
+      }
+      scheme = palette
       TerminalColors.COLOR_SCHEME.updateWith(
         Properties().apply {
-          put("foreground", colors[0])
-          put("background", colors[1])
-          put("cursor", colors[2])
-          colors.drop(3).forEachIndexed { i, c -> put("color$i", c) }
+          put("foreground", palette[0])
+          put("background", palette[1])
+          put("cursor", palette[2])
+          palette.drop(3).forEachIndexed { i, colour -> put("color$i", colour) }
         },
       )
     }

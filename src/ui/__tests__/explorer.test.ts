@@ -15,6 +15,7 @@ import {
   explorerRootUri,
   formatFileError,
   listExplorerRoot,
+  sameEntries,
 } from '../explorer';
 
 const GRANT = 'content://com.android.externalstorage.documents/tree/primary%3AProj';
@@ -119,4 +120,15 @@ describe('explorer C-FILE', () => {
       refresh: 'explorer-refresh',
     });
   });
+});
+
+test('sameEntries: a new listing with the same rows is the same, any other change is not', () => {
+  const a = {uri: 'd/a', name: 'a', type: 'file' as const};
+  const b = {uri: 'd/b', name: 'b', type: 'file' as const};
+  expect(sameEntries([a, b], [{...a}, {...b}])).toBe(true);
+  expect(sameEntries([], [])).toBe(true);
+  expect(sameEntries(undefined, [])).toBe(false);
+  expect(sameEntries([a], [a, b])).toBe(false);
+  expect(sameEntries([a, b], [b, a])).toBe(false);
+  expect(sameEntries([a], [{...a, type: 'directory'}])).toBe(false);
 });

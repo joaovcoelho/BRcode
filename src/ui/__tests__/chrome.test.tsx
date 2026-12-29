@@ -19,8 +19,11 @@ jest.mock('../../host/configuration', () => ({
 }));
 
 import ReactTestRenderer from 'react-test-renderer';
-import {DARK_TOKENS, LIGHT_TOKENS} from '../../host/themes';
+import {chromeTokens} from '../../host/themes';
 import {refreshChrome, useChrome, useStyles, useThemeTokens, zoomFactor, type Chrome} from '../shell/useChrome';
+
+const DARK_TOKENS = chromeTokens('Dark 2026');
+const LIGHT_TOKENS = chromeTokens('Light 2026');
 
 let latest!: Chrome;
 let renders = 0;
@@ -109,12 +112,12 @@ test('the bar size helper stops growing at zoom level +2 and follows z below it'
 
 test('a light theme and auto detect with a light OS scheme resolve to the light tokens', () => {
   mockValues['window.autoDetectColorScheme'] = false;
-  mockValues['workbench.colorTheme'] = 'Default Light Modern';
+  mockValues['workbench.colorTheme'] = 'Light 2026';
   fireConfigChange();
   render();
   expect(latest.tokens).toBe(LIGHT_TOKENS);
 
-  mockValues['workbench.colorTheme'] = 'Default Dark Modern';
+  mockValues['workbench.colorTheme'] = 'Dark 2026';
   fireConfigChange();
   expect(latest.tokens).toBe(DARK_TOKENS);
 });
@@ -189,7 +192,7 @@ test('useStyles and useThemeTokens follow the same snapshot', () => {
   expect(tokens).toBe(DARK_TOKENS);
   mockValues['window.zoomLevel'] = 2;
   mockValues['window.autoDetectColorScheme'] = false;
-  mockValues['workbench.colorTheme'] = 'Default Light Modern';
+  mockValues['workbench.colorTheme'] = 'Light 2026';
   fireConfigChange();
   expect(seen.pad).toBe(14);
   expect(tokens).toBe(LIGHT_TOKENS);

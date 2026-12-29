@@ -24,7 +24,7 @@ export function StatusItemsDialog({visible, onClose}: {visible: boolean; onClose
     ...Object.values(extension).map(e => ({id: e.id, label: e.name || e.text})),
   ];
   return (
-    <CardModal themed visible={visible} onClose={onClose} title="Status Bar Items">
+    <CardModal visible={visible} onClose={onClose} title="Status Bar Items">
       {rows.map(row => {
         const shown = !hidden.includes(row.id);
         return (

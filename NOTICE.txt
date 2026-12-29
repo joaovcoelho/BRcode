@@ -11,11 +11,17 @@ Codicons (android/app/src/main/assets/fonts/codicon.ttf)
   https://github.com/microsoft/vscode-codicons
   https://creativecommons.org/licenses/by/4.0/
 
+Seti UI file icons (android/app/src/main/assets/fonts/seti.ttf)
+  The icon font and the file name map of VS Code's extensions/theme-seti, converted from
+  WOFF by scripts/build-file-icons.js.
+  Copyright (c) 2014 Jesse Weed. MIT License.
+  https://github.com/jesseweed/seti-ui
+
 Monaco Editor (android/app/src/main/assets/monaco/)
   Copyright (c) Microsoft Corporation. MIT License.
   https://github.com/microsoft/monaco-editor
 
-Visual Studio Code 1.133.0 extension host (android/app/src/main/assets/eh/dist.zip)
+Visual Studio Code 1.151.1 extension host (android/app/src/main/assets/eh/dist.zip)
   bootstrap-fork.js and extensionHostProcess.js bundled from the unmodified vendor/vscode
   submodule by scripts/build-eh.js; the BRcode sidecar (sidecar.js) also bundles vendor
   protocol modules from the same source.

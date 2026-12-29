@@ -4,26 +4,31 @@
  * See LICENSE file for details.
  */
 
-import React, {useEffect, useState} from 'react';
-import {ScrollView, StyleSheet, Text, View} from 'react-native';
+import React, {useEffect, useRef, useState} from 'react';
+import {StyleSheet, Text, View, type HostInstance} from 'react-native';
 import {Pressable} from './Pressable';
-import {executeCommand} from '../host/commands';
-import {contributedViews, listExtensions, readManifestCommands, subscribeExtensions, type RowInfo} from '../host/extensions';
+import {subscribeContext} from '../host/commands';
+import {contributedViews, listExtensions, subscribeExtensions, type RowInfo} from '../host/extensions';
+import {listOpenViewWebviews, type ExtWebviewDTO} from '../host/extWebviews';
 import type {FileEntryDTO} from '../host/files';
 import {getMirrorStatus, subscribeMirror} from '../host/mirror';
 import {getWorkspaceIdentity} from '../host/workspace';
 import {useExtensionPrompts} from '../host/quickInput';
 import {usePanels, type Waiting} from '../services/panels';
 import {NO_CUSTOMIZATIONS, readCustomizations, type CustomFile, type Customizations} from './agentCustomizations';
+import {SIGNAL_TEXT, agentSessions, bySignal, closeSession, newSessionOf, type AgentSession} from './agentSessions';
+import {useStartSession} from './useStartSession';
 import {AttentionCard, hasRequests} from './ExtensionDetail';
-import {ExtensionIcon, ExtensionViewGroups, useExtensionInfos, type ViewGroup, type ViewRow} from './WebviewViewsPane';
+import {Icon} from './Icon';
+import {CardModal} from './overlays/CardModal';
+import {ActionTray, useActionTray} from './shell/DropTray';
+import {ExtensionIcon, ExtensionViewGroups, readRows, useExtensionInfos, visibleViews, type ViewGroup, type ViewRow} from './WebviewViewsPane';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
+import {box} from './shell/box';
 
 const AGENT_CATEGORIES = ['ai', 'chat'];
 
 const isAgent = (info?: RowInfo) => !!info?.categories.some(c => AGENT_CATEGORIES.includes(c.toLowerCase()));
-
-const NEW_SESSION_TITLE = /\bnew\b.*\b(chat|session|conversation|thread|task)\b/i;
 
 /** The requests of the agent extensions `ids` that wait for the user. */
 export const agentWaiting = (waiting: Waiting[], ids: string[]) =>
@@ -38,17 +43,6 @@ export function useAgentExtensionIds(): string[] {
   return ids.filter(id => isAgent(infos[id]));
 }
 
-/** Runs the extension's "New ... chat/session" command when its manifest has one, then opens its first view. */
-async function startSession(g: ViewGroup, onOpen: (view: ViewRow) => void) {
-  const ext = listExtensions().find(e => e.id === g.extensionId);
-  const command = ext && (await readManifestCommands(ext)).find(c => NEW_SESSION_TITLE.test(c.title));
-  // The view opens first, so a command that never settles cannot keep it closed.
-  onOpen(g.views[0]);
-  if (command) {
-    executeCommand(command.command).catch(() => {});
-  }
-}
-
 type Props = {
   onOpen: (view: ViewRow) => void;
   onShowExtensions: () => void;
@@ -56,110 +50,290 @@ type Props = {
   openViews: ViewRow[];
   activeViewId: string | null;
   onSelectView: (viewType: string) => void;
+  onCloseView: (viewType: string) => void;
+  /** Webview panels of every extension; those of agents are sessions too. */
+  webviewPanels: ExtWebviewDTO[];
+  extPanelHandle: string | null;
+  onSelectPanel: (handle: string) => void;
   onOpenFile: (entry: FileEntryDTO) => void;
 };
 
-/** The Agent drawer: new-session chips, requests, open sessions, one card per AI or Chat extension, customizations. */
-export function AgentPane({onOpen, onShowExtensions, openViews, activeViewId, onSelectView, onOpenFile}: Props) {
-  const {z} = useChrome();
+/** The installed agents with their views, for screens outside the drawer. */
+export function useAgentGroups(ids: string[]): ViewGroup[] {
+  const infos = useExtensionInfos(ids);
+  const names = listExtensions();
+  const views = readRows();
+  return ids.map(id => ({
+    extensionId: id,
+    name: names.find(e => e.id === id)?.name || id,
+    info: infos[id],
+    views: views.filter(v => v.extensionId === id),
+  }));
+}
+
+/** What agents and sessions are doing, and the question before a session that is busy or unseen closes. */
+export function useSessionStatus(close: (session: AgentSession) => void) {
   const styles = useStyles(makeStyles);
   const waiting = usePanels(s => s.waiting);
   const progress = useExtensionPrompts(s => s.progress);
-  const status = (g: ViewGroup) => {
+  const [closing, setClosing] = useState<AgentSession | null>(null);
+  const isWorking = (g: ViewGroup) => {
     const names = [g.name, g.extensionId].map(n => n.toLowerCase());
-    return hasRequests(g.extensionId, waiting)
-      ? 'Needs input'
-      : Object.values(progress).some(p => p.extensionName && names.includes(p.extensionName.toLowerCase()))
-        ? 'Working'
-        : 'Open';
+    return Object.values(progress).some(p => p.extensionName && names.includes(p.extensionName.toLowerCase()));
   };
+  const statusOf = (g: ViewGroup) => (hasRequests(g.extensionId, waiting) ? 'Needs input' : isWorking(g) ? 'Working' : '');
+  // BRcode sees which extension works, not which of its sessions.
+  const statusIn = (s: AgentSession, sessions: AgentSession[], groups: ViewGroup[]) => {
+    const group = groups.find(g => g.extensionId === s.extensionId);
+    return (s.signal && SIGNAL_TEXT[s.signal]) || (group && sessions.filter(o => o.extensionId === s.extensionId).length === 1 ? statusOf(group) : '');
+  };
+  const question = (
+    <CardModal visible={!!closing} onClose={() => setClosing(null)} title="Close this session?">
+      <Text style={styles.confirmText}>{closing ? `${closing.title} may be working, waits for you, or has something you have not seen.` : ''}</Text>
+      <View style={styles.confirmRow}>
+        <Pressable testID="close-session-cancel" accessibilityRole="button" accessibilityLabel="Cancel" style={styles.smallButton} onPress={() => setClosing(null)}>
+          <Text style={styles.text}>Cancel</Text>
+        </Pressable>
+        <Pressable
+          testID="close-session-confirm"
+          accessibilityRole="button"
+          accessibilityLabel={closing ? `Close ${closing.title}` : 'Close'}
+          style={styles.smallButton}
+          onPress={() => {
+            setClosing(null);
+            if (closing) {
+              close(closing);
+            }
+          }}>
+          <Text style={styles.text}>Close</Text>
+        </Pressable>
+      </View>
+    </CardModal>
+  );
+  // It may be this one that works, so a busy agent asks for any of its sessions.
+  const requestClose = (s: AgentSession, groups: ViewGroup[]) => {
+    const group = groups.find(g => g.extensionId === s.extensionId);
+    if (s.signal || (group && statusOf(group))) {
+      setClosing(s);
+    } else {
+      close(s);
+    }
+  };
+  return {statusOf, statusIn, requestClose, question};
+}
+
+/** The Agent drawer: new session, requests, open sessions, one row per AI or Chat extension, customizations. */
+export function AgentPane(props: Props) {
+  const {onOpen, onShowExtensions, openViews, activeViewId, onSelectView, onCloseView, webviewPanels, extPanelHandle, onSelectPanel, onOpenFile} = props;
+  const {z, tokens} = useChrome();
+  const styles = useStyles(makeStyles);
+  const menu = useActionTray();
+  const [picking, setPicking] = useState(false);
+  const {starting, start: startSession} = useStartSession(onOpen, onSelectPanel);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [, bump] = useState(0);
+  useEffect(() => subscribeContext(() => bump(n => n + 1)), []);
+  const {statusOf, statusIn, requestClose, question} = useSessionStatus(s => closeSession(s, onCloseView));
+
+  const start = (g: ViewGroup) => {
+    setPicking(false);
+    void startSession(g);
+  };
+
   return (
-    <ExtensionViewGroups
-      onShowExtensions={onShowExtensions}
-      emptyText="No agent extensions installed"
-      accept={isAgent}
-      footer={<CustomizationsSection onOpenFile={onOpenFile} />}
-      renderHeader={groups => {
-        const sessions = openViews.flatMap(v => {
-          const g = groups.find(x => x.extensionId === v.extensionId);
-          return g ? [{view: v, group: g}] : [];
-        });
-        return (
-          <>
-            <Text style={styles.section}>New session</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-              {groups.map(g => (
-                <Pressable
-                  key={g.extensionId}
-                  testID={`new-session-${g.extensionId}`}
-                  accessibilityRole="button"
-                  accessibilityLabel={`New ${g.name} session`}
-                  style={styles.chip}
-                  onPress={() => void startSession(g, onOpen)}>
-                  <ExtensionIcon uri={g.info?.icon} size={z(20)} />
-                  <Text numberOfLines={1} style={styles.text}>
-                    {g.name}
-                  </Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-            <AttentionCard
-              extensionIds={groups.map(g => g.extensionId)}
-              title="Needs input"
-              testID="agent-needs-input"
-            />
-            {sessions.length ? (
+    <>
+      <ExtensionViewGroups
+        onShowExtensions={onShowExtensions}
+        emptyText="No agent extensions installed"
+        accept={isAgent}
+        footer={<CustomizationsSection onOpenFile={onOpenFile} />}
+        renderHeader={groups => {
+          const sessions = agentSessions(groups.map(g => g.extensionId), openViews, webviewPanels, listOpenViewWebviews());
+          const groupOf = (s: AgentSession) => groups.find(g => g.extensionId === s.extensionId)!;
+          return (
+            <>
+              <Pressable
+                testID="new-session"
+                accessibilityRole="button"
+                accessibilityLabel="New session"
+                style={styles.newSession}
+                onPress={() => (groups.length === 1 ? start(groups[0]) : setPicking(true))}>
+                <Icon name="add" size={z(18)} color={tokens.buttonFg} />
+                <Text style={styles.newSessionText}>New session</Text>
+              </Pressable>
+              <AttentionCard extensionIds={groups.map(g => g.extensionId)} title="Needs input" testID="agent-needs-input" answerInPlace />
               <View testID="agent-sessions">
                 <Text style={styles.section}>Sessions</Text>
-                {sessions.map(({view, group}) => (
-                  <Pressable
-                    key={view.viewType}
-                    testID={`agent-session-${view.viewType}`}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Session ${view.title}`}
-                    accessibilityState={{selected: view.viewType === activeViewId}}
-                    style={styles.sessionRow}
-                    onPress={() => onSelectView(view.viewType)}>
-                    <ExtensionIcon uri={group.info?.icon} size={z(20)} />
-                    <Text numberOfLines={1} style={[styles.text, styles.grow]}>
-                      {view.title}
+                {sessions.length || starting ? null : <Text style={styles.empty}>No sessions yet</Text>}
+                {starting ? (
+                  <View testID="agent-starting" style={styles.row} accessibilityLiveRegion="polite">
+                    <ExtensionIcon uri={starting.group.info?.icon} size={z(24)} />
+                    <Text style={[styles.muted, styles.grow]}>
+                      {starting.failed ? `Could not start a ${starting.group.name} session` : `Starting ${starting.group.name}`}
                     </Text>
-                    <Text style={styles.muted}>{status(group)}</Text>
-                  </Pressable>
+                    {starting.failed ? (
+                      <Pressable
+                        testID="agent-start-retry"
+                        accessibilityRole="button"
+                        accessibilityLabel={`Retry ${starting.group.name}`}
+                        style={styles.smallButton}
+                        onPress={() => start(starting.group)}>
+                        <Text style={styles.text}>Retry</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                ) : null}
+                {bySignal(sessions).map(s => (
+                  <SessionRow
+                    key={s.key}
+                    session={s}
+                    group={groupOf(s)}
+                    status={statusIn(s, sessions, groups)}
+                    selected={s.kind === 'panel' ? !activeViewId && s.id === extPanelHandle : s.id === activeViewId}
+                    onPress={() => (s.kind === 'panel' ? onSelectPanel(s.id) : onSelectView(s.id))}
+                    onMore={target => menu.open(target, [{label: 'Close session', onPress: () => requestClose(s, groups)}])}
+                  />
                 ))}
               </View>
-            ) : null}
-            <Text style={styles.section}>Agents</Text>
-          </>
-        );
-      }}
-      renderGroup={g => (
-        <View testID={`agent-card-${g.extensionId}`} style={styles.card}>
-          <View style={styles.head}>
-            <ExtensionIcon uri={g.info?.icon} size={z(32)} />
-            <View style={styles.grow}>
-              <Text numberOfLines={1} style={styles.name}>
-                {g.name}
-              </Text>
-              <Text numberOfLines={1} style={styles.muted}>
-                {g.extensionId.split('.')[0]}
-              </Text>
+              <Text style={styles.section}>Agents</Text>
+              <NewSessionPicker visible={picking} groups={groups} sessions={sessions} onClose={() => setPicking(false)} onPick={start} />
+            </>
+          );
+        }}
+        renderGroup={g => {
+          const views = visibleViews(g.views);
+          const open = expanded === g.extensionId;
+          return (
+            <View testID={`agent-card-${g.extensionId}`} style={styles.card}>
+              <Pressable
+                testID={`agent-row-${g.extensionId}`}
+                accessibilityRole="button"
+                accessibilityLabel={views.length === 1 ? `Open ${g.name}` : `${g.name}, ${views.length} views`}
+                accessibilityState={views.length === 1 ? undefined : {expanded: open}}
+                style={styles.row}
+                onPress={() => (views.length === 1 ? onOpen(views[0]) : setExpanded(open ? null : g.extensionId))}>
+                <ExtensionIcon uri={g.info?.icon} size={z(24)} />
+                <Text numberOfLines={1} style={[styles.name, styles.grow]}>
+                  {g.name}
+                </Text>
+                <Text style={styles.muted}>{statusOf(g)}</Text>
+                <Icon name={open ? 'chevron-down' : 'chevron-right'} size={z(16)} color={tokens.fgMuted} />
+              </Pressable>
+              {open && views.length > 1
+                ? views.map(v => (
+                    <Pressable
+                      key={v.viewType}
+                      testID={`${v.tree ? 'tree' : 'webview'}-provider-${v.viewType}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Open view ${v.title}`}
+                      style={[styles.row, styles.viewRow]}
+                      onPress={() => onOpen(v)}>
+                      <Text numberOfLines={1} style={[styles.text, styles.grow]}>
+                        {v.title}
+                      </Text>
+                    </Pressable>
+                  ))
+                : null}
             </View>
-          </View>
-          {g.views.map(v => (
-            <Pressable
-              key={v.viewType}
-              testID={`${v.tree ? 'tree' : 'webview'}-provider-${v.viewType}`}
-              accessibilityRole="button"
-              accessibilityLabel={`Open view ${v.title}`}
-              style={styles.button}
-              onPress={() => onOpen(v)}>
-              <Text style={styles.text}>{v.title}</Text>
-            </Pressable>
-          ))}
+          );
+        }}
+      />
+      <ActionTray tray={menu} label="Session menu" />
+      {question}
+    </>
+  );
+}
+
+type RowTarget = Parameters<ReturnType<typeof useActionTray>['open']>[0];
+
+function SessionRow(props: {session: AgentSession; group: ViewGroup; status: string; selected: boolean; onPress: () => void; onMore: (target: RowTarget) => void}) {
+  const {session, group, status, selected, onPress, onMore} = props;
+  const {z, tokens} = useChrome();
+  const styles = useStyles(makeStyles);
+  const more = useRef<HostInstance | null>(null);
+  const detail = [group.name, status].filter(Boolean).join(' - ');
+  return (
+    <View style={[styles.session, selected && styles.sessionSelected]}>
+      <Pressable
+        testID={`agent-session-${session.id}`}
+        accessibilityRole="button"
+        accessibilityLabel={[session.title, group.name, status].filter(Boolean).join(', ')}
+        accessibilityState={{selected}}
+        style={[styles.row, styles.grow]}
+        onPress={onPress}>
+        <ExtensionIcon uri={group.info?.icon} size={z(24)} />
+        <View style={styles.grow}>
+          <Text numberOfLines={1} style={styles.name}>
+            {session.title}
+          </Text>
+          <Text numberOfLines={1} style={session.signal ? styles.signal : styles.muted}>
+            {detail}
+          </Text>
         </View>
-      )}
-    />
+      </Pressable>
+      <View ref={more} collapsable={false}>
+        <Pressable
+          testID={`agent-session-more-${session.id}`}
+          accessibilityRole="button"
+          accessibilityLabel={`More for ${session.title}`}
+          style={styles.iconButton}
+          onPress={() => more.current && onMore(more.current)}>
+          <Icon name="kebab-vertical" size={z(18)} color={tokens.fgMuted} />
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+/** The New session list: every agent by its full name. */
+export function NewSessionPicker(props: {
+  visible: boolean;
+  groups: ViewGroup[];
+  sessions: AgentSession[];
+  onClose: () => void;
+  onPick: (group: ViewGroup) => void;
+}) {
+  const {visible, groups, sessions, onClose, onPick} = props;
+  return (
+    <CardModal visible={visible} onClose={onClose} title="New session">
+      {groups.map(g => (
+        <NewSessionChoice
+          key={g.extensionId}
+          group={g}
+          replaces={sessions.some(s => s.extensionId === g.extensionId && s.kind === 'view')}
+          onPress={() => onPick(g)}
+        />
+      ))}
+    </CardModal>
+  );
+}
+
+/** One agent in the New session list; says so when its only conversation would be replaced. */
+function NewSessionChoice({group, replaces, onPress}: {group: ViewGroup; replaces: boolean; onPress: () => void}) {
+  const {z} = useChrome();
+  const styles = useStyles(makeStyles);
+  const [opensTab, setOpensTab] = useState<boolean | null>(null);
+  useEffect(() => {
+    let live = true;
+    void newSessionOf(group.extensionId).then(s => live && setOpensTab(s.opensTab));
+    return () => {
+      live = false;
+    };
+  }, [group.extensionId]);
+  const warning = replaces && opensTab === false ? 'replaces the current conversation' : '';
+  return (
+    <Pressable
+      testID={`new-session-${group.extensionId}`}
+      accessibilityRole="button"
+      accessibilityLabel={[group.name, warning].filter(Boolean).join(' - ')}
+      style={styles.row}
+      onPress={onPress}>
+      <ExtensionIcon uri={group.info?.icon} size={z(24)} />
+      <View style={styles.grow}>
+        <Text style={styles.name}>{group.name}</Text>
+        {warning ? <Text style={styles.muted}>{warning}</Text> : null}
+      </View>
+    </Pressable>
   );
 }
 
@@ -169,7 +343,7 @@ const CUSTOM_KINDS = [
   {key: 'mcpFiles', title: 'MCP Servers'},
 ] as const;
 
-/** Workspace instruction files, skills and MCP servers; a row opens its file list, a file opens in the editor. */
+/** Instruction files and MCP servers of the workspace, and skills of the workspace and the home folder; a row opens its file list, a file opens in the editor. */
 function CustomizationsSection({onOpenFile}: {onOpenFile: (entry: FileEntryDTO) => void}) {
   const styles = useStyles(makeStyles);
   const [data, setData] = useState<Customizations>(NO_CUSTOMIZATIONS);
@@ -215,24 +389,26 @@ function CustomizationsSection({onOpenFile}: {onOpenFile: (entry: FileEntryDTO) 
               accessibilityRole="button"
               accessibilityLabel={`${title}, ${count(key)}`}
               accessibilityState={{expanded: open}}
-              style={styles.sessionRow}
+              style={styles.row}
               onPress={() => setExpanded(open ? null : key)}>
               <Text style={[styles.text, styles.grow]}>{title}</Text>
               <Text style={styles.muted}>{count(key)}</Text>
             </Pressable>
             {open
-              ? files.map(f => (
-                  <Pressable
-                    key={f.uri}
-                    testID={`customization-file-${f.label}`}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Open ${f.label}`}
-                    style={[styles.sessionRow, styles.fileRow]}
-                    onPress={() => onOpenFile(f)}>
-                    <Text numberOfLines={1} style={styles.muted}>
-                      {f.label}
-                    </Text>
-                  </Pressable>
+              ? files.map((f, i) => (
+                  <React.Fragment key={f.uri}>
+                    {f.skill && f.skill.group !== files[i - 1]?.skill?.group ? <Text style={styles.group}>{f.skill.group}</Text> : null}
+                    <Pressable
+                      testID={`customization-file-${f.label}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Open ${f.skill?.name ?? f.label}`}
+                      style={[styles.row, styles.fileRow]}
+                      onPress={() => onOpenFile(f)}>
+                      <Text numberOfLines={1} style={styles.muted}>
+                        {f.skill?.name ?? f.label}
+                      </Text>
+                    </Pressable>
+                  </React.Fragment>
                 ))
               : null}
           </React.Fragment>
@@ -242,44 +418,49 @@ function CustomizationsSection({onOpenFile}: {onOpenFile: (entry: FileEntryDTO) 
   );
 }
 
-const makeStyles = ({tokens, z, tap}: Chrome) =>
-  StyleSheet.create({
-    card: {
-      margin: z(12),
-      marginBottom: 0,
-      padding: z(12),
-      gap: z(8),
-      borderWidth: 1,
-      borderColor: tokens.outline,
-      borderRadius: 4,
-      backgroundColor: tokens.card,
-    },
-    section: {color: tokens.fgMuted, fontSize: z(12), fontWeight: '600', marginHorizontal: z(12), marginTop: z(12)},
-    chips: {gap: z(8), paddingHorizontal: z(12), paddingVertical: z(8)},
-    chip: {
+// The Agents window spec asks for 48 dp targets; the app's own minimum is 44.
+const AGENT_TARGET = 48;
+
+const makeStyles = ({tokens, z, tap: appTap}: Chrome) => {
+  const tap = Math.max(AGENT_TARGET, appTap);
+  return StyleSheet.create({
+    newSession: {
       minHeight: tap,
       flexDirection: 'row',
       alignItems: 'center',
+      justifyContent: 'center',
       gap: z(8),
-      paddingHorizontal: z(12),
-      borderWidth: 1,
-      borderColor: tokens.outline,
+      margin: z(12),
+      marginBottom: 0,
+      borderRadius: 4,
+      backgroundColor: tokens.primaryBg,
+    },
+    newSessionText: {color: tokens.buttonFg, fontSize: z(15), fontWeight: '600'},
+    section: {color: tokens.fgMuted, fontSize: z(12), fontWeight: '600', marginHorizontal: z(12), marginTop: z(16), marginBottom: z(4)},
+    empty: {color: tokens.fgMuted, fontSize: z(13), marginHorizontal: z(12), marginVertical: z(8)},
+    card: {marginHorizontal: z(12), marginTop: z(8), ...box(tokens), borderRadius: 4, backgroundColor: tokens.card},
+    session: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      marginHorizontal: z(12),
+      marginTop: z(8),
+      ...box(tokens),
       borderRadius: 4,
       backgroundColor: tokens.card,
     },
-    sessionRow: {minHeight: tap, flexDirection: 'row', alignItems: 'center', gap: z(12), paddingHorizontal: z(12)},
+    sessionSelected: {borderColor: tokens.primaryBg},
+    row: {minHeight: tap, flexDirection: 'row', alignItems: 'center', gap: z(12), paddingHorizontal: z(12), paddingVertical: z(4)},
+    viewRow: {paddingLeft: z(48), borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: tokens.outline},
     fileRow: {paddingLeft: z(44)},
-    head: {flexDirection: 'row', alignItems: 'center', gap: z(12)},
+    group: {color: tokens.fgMuted, fontSize: z(11), fontWeight: '600', paddingLeft: z(28), paddingTop: z(4)},
+    iconButton: {minHeight: tap, minWidth: tap, alignItems: 'center', justifyContent: 'center'},
+    smallButton: {minHeight: tap, minWidth: tap, paddingHorizontal: z(16), alignItems: 'center', justifyContent: 'center', ...box(tokens), borderRadius: 4},
+    confirmText: {color: tokens.fgSoft, fontSize: z(14), marginVertical: z(8)},
+    confirmRow: {flexDirection: 'row', justifyContent: 'flex-end', gap: z(12), marginTop: z(8)},
     grow: {flex: 1},
     name: {color: tokens.fgDim, fontSize: z(14), fontWeight: '600'},
     muted: {color: tokens.fgMuted, fontSize: z(13)},
     text: {color: tokens.fgDim, fontSize: z(13)},
-    button: {
-      minHeight: tap,
-      justifyContent: 'center',
-      alignItems: 'center',
-      borderWidth: 1,
-      borderColor: tokens.outline,
-      borderRadius: 4,
-    },
+    signal: {color: tokens.fg, fontSize: z(13), fontWeight: '600'},
   });
+};

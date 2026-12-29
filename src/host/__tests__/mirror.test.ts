@@ -10,7 +10,7 @@ import {registerWorkspace} from '../../core/workspace';
 import {registerWorkingCopy} from '../../core/workingCopy';
 import {closeFolder, openFolder} from '../workspace';
 import {getMirrorStatus, registerMirror, syncPosix, syncWorkspace} from '../mirror';
-import {isDirty, saveActive} from '../workingCopy';
+import {isDirty, saveActive, syncOpened} from '../workingCopy';
 import {memoryMirror} from './fixtures/memoryMirror';
 
 const FILES = '/data/user/0/com.brcode.app/files';
@@ -463,6 +463,46 @@ describe('G-MIRROR save path', () => {
     expect(mem.text(ROOT_A, 'a.txt')).toBe('theirs');
     expect(mem.text(TREE_A, 'a.txt.brcode-conflict')).toBe('mine');
     expect(mem.text(ROOT_A, 'a.txt.brcode-conflict')).toBe('mine');
+  });
+
+  test('the first save of a file another app created or changed after the sync is a plain save once it was opened', async () => {
+    mem.put(TREE_A, 'b.txt', 'b1');
+    await syncWorkspace();
+    mem.put(TREE_A, 'a.txt', '');
+    mem.put(TREE_A, 'b.txt', 'b2 from another app');
+    await syncOpened(DOC_A);
+    await syncOpened(DOC_A.replace('a.txt', 'b.txt'));
+    await expect(saveActive({uri: DOC_A, text: 'abc'})).resolves.toEqual({ok: true});
+    await expect(saveActive({uri: DOC_A.replace('a.txt', 'b.txt'), text: 'mine'})).resolves.toEqual({ok: true});
+    expect(mem.text(TREE_A, 'a.txt')).toBe('abc');
+    expect(mem.text(TREE_A, 'b.txt')).toBe('mine');
+    expect(mem.paths(TREE_A).sort()).toEqual(['a.txt', 'b.txt']);
+  });
+
+  test('a change by another app after the file was opened is still a conflict', async () => {
+    await syncWorkspace();
+    mem.put(TREE_A, 'a.txt', 'v1');
+    await syncOpened(DOC_A);
+    mem.put(TREE_A, 'a.txt', 'theirs');
+    await expect(saveActive({uri: DOC_A, text: 'mine'})).resolves.toEqual({ok: true, conflict: 'a.txt.brcode-conflict'});
+    expect(mem.text(TREE_A, 'a.txt')).toBe('theirs');
+  });
+
+  test('opening a file never deletes it, never pushes a terminal edit and never settles a conflict', async () => {
+    mem.put(TREE_A, 'a.txt', 'v1');
+    mem.put(TREE_A, 'b.txt', 'v1');
+    mem.put(TREE_A, 'c.txt', 'v1');
+    await syncWorkspace();
+    await mem.fs.remove(ROOT_A, 'a.txt');
+    mem.put(ROOT_A, 'b.txt', 'v2 from terminal');
+    mem.put(ROOT_A, 'c.txt', 'v2 from terminal');
+    mem.put(TREE_A, 'c.txt', 'v3 from another app');
+    for (const name of ['a.txt', 'b.txt', 'c.txt']) {
+      await syncOpened(DOC_A.replace('a.txt', name));
+    }
+    expect(mem.paths(TREE_A).sort()).toEqual(['a.txt', 'b.txt', 'c.txt']);
+    expect(mem.text(TREE_A, 'b.txt')).toBe('v1');
+    expect(mem.text(ROOT_A, 'c.txt')).toBe('v2 from terminal');
   });
 
   test('a save whose SAF push fails stays dirty and throws', async () => {

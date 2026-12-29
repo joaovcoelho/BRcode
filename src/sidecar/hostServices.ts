@@ -148,7 +148,7 @@ export class DialogAdapter {
     const source = this.source;
     const buttons = prompt.buttons ?? [];
     const items = buttons.map(b => ({title: b.label, handle: b.run({checkboxChecked: false}) as unknown as number}));
-    const handle = await showMessage(this.ask, prompt.type as number, prompt.message, prompt.detail, source, items);
+    const handle = await showMessage(this.ask, prompt.type as number, prompt.message, typeof prompt.detail === 'object' ? prompt.detail.value : prompt.detail, source, items);
     const chosen = buttons.find((_, i) => items[i].handle === handle);
     return {result: await (chosen ?? prompt.cancelButton as {run: (r: unknown) => T} | undefined)?.run({checkboxChecked: false})};
   }

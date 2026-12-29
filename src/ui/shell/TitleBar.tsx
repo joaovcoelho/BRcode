@@ -13,6 +13,7 @@ import { TITLE_BAR_HEIGHT, titleFor } from '../layout';
 import { useTrayAnchor } from './DropTray';
 import { RunMenu } from './RunMenu';
 import { useChrome, type Chrome } from './useChrome';
+import type { PagePress } from './usePagePreview';
 import type { MenuCommands } from './WorkbenchMenu';
 
 type Target = ElementRef<typeof Pressable> | null;
@@ -23,12 +24,11 @@ type Props = {
   openFile: { name: string; dirty: boolean } | null;
   debugStopped: boolean;
   commands: MenuCommands;
-  onFiles: () => void;
+  press: (button: 'files' | 'terminal') => PagePress;
   onPalette: () => void;
   onRun: () => void;
   onContinueDebug: () => void;
   onStopDebug: () => void;
-  onTerminal: () => void;
   /** Opens the menu tray under `target`. */
   onMenu: (target: Target) => void;
 };
@@ -42,12 +42,11 @@ export function TitleBar({
   openFile,
   debugStopped,
   commands,
-  onFiles,
+  press,
   onPalette,
   onRun,
   onContinueDebug,
   onStopDebug,
-  onTerminal,
   onMenu,
 }: Props) {
   const runTray = useTrayAnchor();
@@ -59,7 +58,7 @@ export function TitleBar({
   const icon = zb(ICON_SIZE);
   return (
     <View testID="part-title" style={styles.toolbar}>
-      <Pressable onPress={onFiles} style={styles.iconBtn} hitSlop={SLOP} accessibilityLabel="Files">
+      <Pressable {...press('files')} style={styles.iconBtn} hitSlop={SLOP} accessibilityLabel="Files">
         <Icon name="menu" size={icon} />
       </Pressable>
       {/* The whole title, scrolled to its end so the file name shows; swipe left for the folder. */}
@@ -102,7 +101,7 @@ export function TitleBar({
           <Icon name="play" size={icon} />
         </Pressable>
       )}
-      <Pressable onPress={onTerminal} style={styles.iconBtn} hitSlop={SLOP} accessibilityLabel="Terminal">
+      <Pressable {...press('terminal')} style={styles.iconBtn} hitSlop={SLOP} accessibilityLabel="Terminal">
         <Icon name="terminal" size={icon} />
       </Pressable>
       <Pressable ref={menuRef} onPress={() => onMenu(menuRef.current)} style={styles.iconBtn} hitSlop={SLOP} accessibilityLabel="Menu">

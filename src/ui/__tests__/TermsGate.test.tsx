@@ -6,10 +6,13 @@
 
 import {act, create, type ReactTestRenderer} from 'react-test-renderer';
 import {StyleSheet, Text, type StyleProp, type TextStyle, type ViewStyle} from 'react-native';
-import {DARK_TOKENS, LIGHT_TOKENS} from '../../host/themes';
+import {chromeTokens} from '../../host/themes';
 import {refreshChrome} from '../shell/useChrome';
 import {TermsGate} from '../TermsGate';
 import {TERMS_VERSION} from '../terms';
+
+const DARK_TOKENS = chromeTokens('Dark 2026');
+const LIGHT_TOKENS = chromeTokens('Light 2026');
 
 const mockStore = new Map<string, unknown>();
 let mockTheme: string | undefined;
@@ -57,7 +60,7 @@ describe('terms gate', () => {
   });
 
   test('in a light theme the page, heading and body text use the light tokens', () => {
-    mockTheme = 'Default Light Modern';
+    mockTheme = 'Light 2026';
     act(() => refreshChrome());
     const r = render();
     const style = (node: {props: {style?: StyleProp<ViewStyle & TextStyle>}}) => StyleSheet.flatten(node.props.style)!;

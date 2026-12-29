@@ -18,7 +18,8 @@ concurrency:
 jobs:
   js-checks:
     name: Typecheck, test and lint
-    runs-on: ubuntu-latest
+    # Hosted runners are blocked by billing; the required check runs on the local Mac runner.
+    runs-on: [self-hosted, brcode-mac]
     permissions:
       contents: read
     steps:

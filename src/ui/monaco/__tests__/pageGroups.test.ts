@@ -57,7 +57,16 @@ class FakeEditor {
   onContextMenu = () => {};
   onMouseDown = () => {};
   addCommand = () => {};
-  getDomNode = () => ({querySelector: () => ({addEventListener: () => {}, selectionStart: 1, selectionEnd: 1})});
+  typing: Record<string, Array<(e: Record<string, unknown>) => void>> = {};
+  /** A trusted event on Monaco's text input; true when the page took it. */
+  press(type: string, e: Record<string, unknown>) {
+    let taken = false;
+    const event = {isTrusted: true, preventDefault: () => (taken = true), stopImmediatePropagation: () => {}, ...e};
+    this.typing[type]?.forEach(on => on(event));
+    return taken;
+  }
+  input = {addEventListener: (type: string, on: (e: Record<string, unknown>) => void) => (this.typing[type] ??= []).push(on), selectionStart: 1, selectionEnd: 1, blur: () => {}, focus: () => {}};
+  getDomNode = () => ({querySelector: () => this.input});
   createDecorationsCollection = () => ({set: () => {}});
   getRawOptions = () => ({fontSize: 12, wordWrap: 'on'});
   getVisibleRanges = () => [];
@@ -74,9 +83,13 @@ class FakeEditor {
   focus = () => this.handlers.focus?.();
 }
 
-function startPage(brcodeTheme?: string) {
+const DARK = {base: 'vs-dark', colors: {'editor.background': '#121314'}};
+
+function startPage(hash = '#vs-dark,121314') {
+  const themes: Array<[string, Record<string, unknown>]> = [];
+  const variables: Record<string, string> = {};
   const {html} = require('../../../../scripts/copy-monaco') as {html: string};
-  const script = html.split('<script>')[2].split('</script>')[0];
+  const script = html.split('<script>').slice(1).map(part => part.split('</script>')[0]).join('\n');
   const editors: FakeEditor[] = [];
   const models: FakeModel[] = [];
   const posted: Msg[] = [];
@@ -93,6 +106,7 @@ function startPage(brcodeTheme?: string) {
         const {model, ...rest} = opts;
         return new FakeEditor(el, model, rest, editors);
       },
+      defineTheme: (name: string, theme: Record<string, unknown>) => themes.push([name, theme]),
       setModelLanguage: noop,
       setModelMarkers: noop,
       registerCommand: noop,
@@ -107,7 +121,9 @@ function startPage(brcodeTheme?: string) {
     MarkerSeverity: {},
   };
   let onMessage: ((e: {data: string}) => void) | null = null;
+  let onWindowFocus = () => {};
   const doc = {
+    documentElement: {style: {setProperty: (name: string, value: string) => (variables[name] = value)}},
     getElementById: (id: string) => (els[id] ??= {style: {}, addEventListener: noop} as never),
     createElement: () => ({appendChild: noop}),
     createTextNode: noop,
@@ -115,21 +131,23 @@ function startPage(brcodeTheme?: string) {
     addEventListener: noop,
     hasFocus: () => true,
     hidden: false,
-    activeElement: null,
+    activeElement: null as unknown,
   };
   const win = {
-    brcodeTheme,
     ReactNativeWebView: {postMessage: (s: string) => posted.push(JSON.parse(s))},
     addEventListener: (type: string, cb: (e: {data: string}) => void) => {
       if (type === 'message') {
         onMessage = cb;
       }
+      if (type === 'focus') {
+        onWindowFocus = cb as () => void;
+      }
     },
   };
   const req = Object.assign((_deps: string[], cb: () => void) => cb(), {config: noop});
-  vm.runInNewContext(script, {require: req, monaco, window: win, document: doc, self: {}, setTimeout, clearTimeout});
+  vm.runInNewContext(script, {require: req, monaco, window: win, location: {hash}, document: doc, self: {}, setTimeout, clearTimeout});
   const send = (msg: Msg) => onMessage?.({data: JSON.stringify(msg)});
-  return {send, posted, editors, models, els};
+  return {send, posted, editors, models, els, doc, themes, variables, windowFocus: () => onWindowFocus()};
 }
 
 const only = (posted: Msg[], type: string) => posted.filter(m => m.type === type);
@@ -151,9 +169,48 @@ describe('Monaco page groups', () => {
     expect(only(page.posted, 'dirty').pop()).toMatchObject({dirty: false, group: 0});
   });
 
-  test('the page creates its editor in the theme the host set before load', () => {
-    expect(startPage().editors[0].options).toMatchObject({theme: 'vs-dark'});
-    expect(startPage('vs').editors[0].options).toMatchObject({theme: 'vs'});
+  test('the page has the theme the host set before load, and every editor follows a change', () => {
+    const page = startPage();
+    expect(page.themes).toEqual([['brcode', {...DARK, inherit: true, rules: []}]]);
+    expect(startPage('').themes).toEqual([['brcode', {base: 'vs-dark', colors: {}, inherit: true, rules: []}]]);
+    expect(page.variables).toEqual({'--vscode-editor-background': '#121314'});
+    page.send({type: 'split', enabled: true, fraction: 0.5});
+    expect(page.editors.map(e => e.options.theme)).toEqual(['brcode', 'brcode']);
+    const light = {base: 'vs', colors: {'editor.background': '#ffffff'}};
+    page.send({type: 'theme', theme: light});
+    expect(page.themes.at(-1)).toEqual(['brcode', {...light, inherit: true, rules: []}]);
+    expect(page.variables['--vscode-editor-background']).toBe('#ffffff');
+  });
+
+  test('a letter typed while Ctrl is on in the extra keys bar is a shortcut, not text; the next one is text', () => {
+    const page = startPage();
+    const letter = {inputType: 'insertText', data: 'a'};
+    expect(page.editors[0].press('beforeinput', letter)).toBe(false);
+    page.send({type: 'modifiers', held: true, locked: false});
+    expect(page.editors[0].press('beforeinput', letter)).toBe(true);
+    expect(only(page.posted, 'chord')).toEqual([{type: 'chord', key: 'a', group: 0}]);
+    expect(page.editors[0].press('beforeinput', letter)).toBe(false);
+  });
+
+  test('an app shortcut of a hardware keyboard goes to the app; other keys stay with Monaco', () => {
+    const page = startPage();
+    const chord = {key: 'P', keyCode: 80, ctrlKey: true, shiftKey: true};
+    expect(page.editors[0].press('keydown', chord)).toBe(false);
+    page.send({type: 'appChords', chords: ['ctrl+shift+p']});
+    expect(page.editors[0].press('keydown', chord)).toBe(true);
+    expect(page.editors[0].press('keydown', {key: 'z', keyCode: 90, ctrlKey: true})).toBe(false);
+    expect(page.editors[0].press('keydown', {key: 'p', keyCode: 80})).toBe(false);
+    expect(only(page.posted, 'chord')).toEqual([{type: 'chord', key: 'P', mods: ['ctrl', 'shift'], group: 0}]);
+  });
+
+  test('a locked modifier takes every key, Enter and Backspace too', () => {
+    const page = startPage();
+    page.send({type: 'modifiers', held: true, locked: true});
+    page.editors[0].press('beforeinput', {inputType: 'insertText', data: 'b'});
+    page.editors[0].press('beforeinput', {inputType: 'insertLineBreak', data: null});
+    page.editors[0].press('keydown', {key: 'Backspace', keyCode: 8});
+    page.editors[0].press('keydown', {key: 'Unidentified', keyCode: 229});
+    expect(only(page.posted, 'chord').map(m => m.key)).toEqual(['b', 'Enter', 'Backspace']);
   });
 
   test('split shows the second editor with the divider fraction and hides it again', () => {
@@ -204,6 +261,29 @@ describe('Monaco page groups', () => {
     page.send({type: 'load', text: 'b', uri: 'content://b', group: 1, focus: false});
     expect(page.editors[1].model.value).toBe('b');
     expect(only(page.posted, 'focusGroup')).toEqual([]);
+  });
+
+  test('editor focus is reported only while the page has the Android focus', () => {
+    const page = startPage();
+    page.doc.hasFocus = () => false;
+    page.editors[0].focus();
+    expect(only(page.posted, 'focus')).toEqual([]);
+    page.doc.hasFocus = () => true;
+    page.windowFocus(); // the DOM focus is elsewhere
+    expect(only(page.posted, 'focus')).toEqual([]);
+    page.doc.activeElement = page.editors[0].input;
+    page.windowFocus();
+    expect(only(page.posted, 'focus')).toEqual([{type: 'focus', focused: true, group: 0}]);
+  });
+
+  test('the refocus that opens the keyboard is not reported', () => {
+    const page = startPage();
+    const editor = page.editors[0];
+    editor.input.focus = () => editor.focus();
+    page.doc.activeElement = editor.input;
+    page.send({type: 'keyboard', allowed: true});
+    expect(only(page.posted, 'focus')).toEqual([]);
+    expect(only(page.posted, 'keyboardAllowed')).toHaveLength(1);
   });
 
   test('closing group 0 keeps group 1 buffer in group 0', () => {

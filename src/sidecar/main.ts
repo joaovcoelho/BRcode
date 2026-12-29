@@ -15,6 +15,7 @@
 //   -> {type:'initialized', pid, socket, ms, ...}  vendor host Initialized, config + workspace sent
 //   <- {type:'rpc', id, name, args}  -> {type:'rpcResult'|'rpcError', id, ...}
 //   <- {type:'document', ...} -> {type:'diagnostics'|'output', ...}   see features.ts
+//   -> hostRequest terminal* <- {type:'terminalEvent', kind, ...}   see terminals.ts
 //   -> {type:'webview*', ...} <- rpc resolveWebviewView|postMessageToWebview   see webviews.ts
 //   -> {type:'treeView*', ...} <- rpc treeChildren|treeItemClick|treeSetVisible   see treeViews.ts
 //   -> {type:'log', text} / {type:'activated', id}
@@ -24,8 +25,7 @@
 // Vendor side: PersistentProtocol + RPCProtocol over a unix socket under stateDir/run, to a
 // forked extensionHostProcess that inherits our execArgv (the KTD18 platform preload).
 //
-// ponytail: src/sidecar is outside `npm run typecheck` (vendor sources clash with the RN tsconfig);
-// esbuild only strips types, so src/sidecar/__tests__/handshake.test.ts is the check.
+// Type-checked against the vendor by scripts/typecheck-sidecar.js: esbuild only strips types.
 
 import * as cp from 'child_process';
 import * as fs from 'fs';
@@ -33,14 +33,18 @@ import * as net from 'net';
 import * as path from 'path';
 import {fileURLToPath} from 'url';
 import {DisposableStore} from '../../vendor/vscode/src/vs/base/common/lifecycle.js';
+import {WorkbenchMode} from '../../vendor/vscode/src/vs/platform/workspace/common/workspace.js';
+import type {UriDto} from '../../vendor/vscode/src/vs/base/common/uri.js';
+import type {IExtensionHostInitData} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/extensionHostProtocol.js';
 import {VSBuffer} from '../../vendor/vscode/src/vs/base/common/buffer.js';
 import {MarshalledId} from '../../vendor/vscode/src/vs/base/common/marshallingIds.js';
 import {cloneAndChange} from '../../vendor/vscode/src/vs/base/common/objects.js';
-import {URI} from '../../vendor/vscode/src/vs/base/common/uri.js';
+import {URI, type UriComponents} from '../../vendor/vscode/src/vs/base/common/uri.js';
+import {IFileService} from '../../vendor/vscode/src/vs/platform/files/common/files.js';
 import {PersistentProtocol} from '../../vendor/vscode/src/vs/base/parts/ipc/common/ipc.net.js';
 import {NodeSocket} from '../../vendor/vscode/src/vs/base/parts/ipc/node/ipc.net.js';
 import {CommandsRegistry} from '../../vendor/vscode/src/vs/platform/commands/common/commands.js';
-import {IConfigurationService} from '../../vendor/vscode/src/vs/platform/configuration/common/configuration.js';
+import {ConfigurationTarget, IConfigurationService} from '../../vendor/vscode/src/vs/platform/configuration/common/configuration.js';
 import {MainThreadConfiguration} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadConfiguration.js';
 import {MainThreadSecretState} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadSecretState.js';
 import {MainThreadClipboard} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadClipboard.js';
@@ -50,10 +54,11 @@ import {isMessageOfType, MessageType} from '../../vendor/vscode/src/vs/workbench
 import {RPCProtocol} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/rpcProtocol.js';
 import {authHandlers} from './auth.js';
 import {type SettingsConfigurationService, updateExtensionSettings} from './configuration.js';
+import {createAgentGuide, listHomeSkills} from './agentGuide.js';
 import {watchWorkspaceFolder} from './fileWatcher.js';
 import {activationEventsOf, contributedCommands, scanExtensions} from './extensions.js';
 import {decorationHandlers} from './decorations.js';
-import {editorHandlers, isEditorMessage, isShownEditor, onEditorMessage, startTabs} from './editors.js';
+import {editorHandlers, isEditorMessage, isShownEditor, onEditorMessage, openDiff, startTabs, type ReadFile} from './editors.js';
 import {featureHandlers, isFeatureRequest, isMirrored, languageCommands, learnLanguages, mirroredText, openLanguages, provide, syncDocument} from './features.js';
 import {parseProgramReport} from './callerTag.js';
 import {createHostRequests} from './hostRequest.js';
@@ -65,6 +70,7 @@ import {MainThreadFileSystemEventService} from '../../vendor/vscode/src/vs/workb
 import {MainThreadMessageService} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadMessageService.js';
 import {MainThreadProgress} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadProgress.js';
 import {createActors, type FallbackHit} from './mainThread.js';
+import {settingsModel} from './settingsModel.js';
 import {ModalSourceMessages} from './hostServices.js';
 import {MainThreadQuickOpen} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadQuickOpen.js';
 import {HostSchemeGuardFileSystem} from './fileSystem.js';
@@ -75,6 +81,7 @@ import {workbenchCommands} from './workbenchCommands.js';
 import {applyTerminalEnv, clearTerminalEnv, terminalEnvHandlers} from './terminalEnv.js';
 import {isTreeViewRequest, treeViewHandlers, treeViewRequest} from './treeViews.js';
 import {statusBarHandlers} from './statusBar.js';
+import {createTerminals} from './terminals.js';
 import {isWebviewRequest, webviewHandlers, webviewRequest} from './webviews.js';
 
 export type StartDTO = {
@@ -105,6 +112,7 @@ let host: cp.ChildProcess | undefined;
 let current: StartDTO | undefined;
 let storage: ExtensionStorage | undefined;
 let running: Json[] = [];
+let terminals: ReturnType<typeof createTerminals> | undefined;
 let versionId = 1;
 
 function emit(msg: Json): void {
@@ -130,7 +138,11 @@ const stringifyUris = (value: unknown) =>
     }
     return obj instanceof URI ? obj.toString() : undefined;
   });
-const workbench = workbenchCommands(CommandsRegistry, hostRequest, stringifyUris, languageCommands(() => rpc));
+const readFile: ReadFile = async uri => (await storage!.instantiation.invokeFunction(a => a.get(IFileService)).readFile(uri)).value.toString();
+const workbench = workbenchCommands(CommandsRegistry, hostRequest, stringifyUris, {
+  ...languageCommands(() => rpc),
+  '_workbench.diff': (left: UriComponents, right: UriComponents, label?: unknown) => rpc && openDiff(hostRequest, rpc, readFile, left, right, label),
+});
 
 function logInventory(): void {
   for (const hit of inventory.values()) {
@@ -138,8 +150,9 @@ function logInventory(): void {
   }
 }
 
-function initData(dto: StartDTO, runnable: Json[], workspaceId: string, name: string): Json {
-  const file = (p: string) => URI.file(p).toJSON();
+function initData(dto: StartDTO, runnable: Json[], workspaceId: string, name: string): UriDto<IExtensionHostInitData> {
+  const file = (p: string) => URI.file(p).toJSON() as UriDto<URI>;
+  const extensions = runnable as unknown as UriDto<IExtensionHostInitData>['extensions']['allExtensions'];
   const version = JSON.parse(fs.readFileSync(path.join(DIST, 'package.json'), 'utf8')).version;
   return {
     version,
@@ -160,8 +173,8 @@ function initData(dto: StartDTO, runnable: Json[], workspaceId: string, name: st
     workspace: {id: workspaceId, name},
     extensions: {
       versionId: 1,
-      allExtensions: runnable,
-      myExtensions: runnable.map(e => e.identifier),
+      allExtensions: extensions,
+      myExtensions: extensions.map(e => e.identifier),
       activationEvents: activationEventsOf(runnable),
     },
     telemetryInfo: {sessionId: 'brcode', machineId: 'brcode', sqmId: '', devDeviceId: 'brcode', firstSessionDate: new Date(0).toUTCString()},
@@ -177,20 +190,22 @@ function initData(dto: StartDTO, runnable: Json[], workspaceId: string, name: st
 
 function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: string, name: string, state: ExtensionStorage): RPCProtocol {
   const r = new RPCProtocol(protocol);
+  terminals = createTerminals(hostRequest, () => r.getProxy(ExtHostContext.ExtHostTerminalService) as never, log);
   const actor = createActors({log, inventory, onActivated: id => emit({type: 'activated', id}), extra: {
     ...featureHandlers(emit),
-    ...editorHandlers(hostRequest, () => r, log),
+    ...editorHandlers(hostRequest, () => r, log, readFile),
     ...decorationHandlers(emit, isShownEditor),
     ...webviewHandlers(emit),
     ...treeViewHandlers(emit),
     ...statusBarHandlers(emit),
     ...terminalEnvHandlers(),
+    ...terminals.handlers,
     ...urlHandlers(),
-    ...searchHandlers(dto.posixRoot, () => r.getProxy(ExtHostContext.ExtHostWorkspace) as never, log, () => state.instantiation.invokeFunction(a => {
+    ...searchHandlers(dto.posixRoot, () => r.getProxy(ExtHostContext.ExtHostWorkspace), log, () => state.instantiation.invokeFunction(a => {
       const config = a.get(IConfigurationService);
       return {files: config.getValue<Record<string, unknown>>('files.exclude'), search: config.getValue<Record<string, unknown>>('search.exclude')};
     })),
-    ...authHandlers(hostRequest, () => r.getProxy(ExtHostContext.ExtHostAuthentication) as never, event => r.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(event, 1 /* ActivationKind.Immediate */), path.join(dto.stateDir, 'auth-allowed.json'), log),
+    ...authHandlers(hostRequest, () => r.getProxy(ExtHostContext.ExtHostAuthentication), event => r.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(event, 1 /* ActivationKind.Immediate */), path.join(dto.stateDir, 'auth-allowed.json'), log),
   }});
   for (const id of Object.values(MainContext)) {
     r.set(id, actor(id.sid) as never);
@@ -209,13 +224,15 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
   // The vendor class sends $initializeConfiguration itself and $acceptConfigurationChanged on every change.
   adopt(MainContext.MainThreadFileSystemEventService, state.instantiation.createInstance(MainThreadFileSystemEventService, r as never));
   // The vendor workbench watches the open folder recursively; the extension host drops uncorrelated watches inside it and relies on that.
-  adoptedStore.add(watchWorkspaceFolder(state.instantiation, URI.file(dto.posixRoot), log));
+  // What an agent or any other program writes reaches the user's own folder without waiting for a terminal command to end.
+  adoptedStore.add(watchWorkspaceFolder(state.instantiation, URI.file(dto.posixRoot), log, () => void hostRequest('folderChanged', {}, 10 * 60_000).catch(() => {})));
   adopt(MainContext.MainThreadConfiguration, state.instantiation.createInstance(MainThreadConfiguration, r as never));
   adopt(MainContext.MainThreadFileSystem, state.instantiation.createInstance(HostSchemeGuardFileSystem, r as never));
   // ponytail: the host only sees the open workspace, but nothing stops extension code from reading
   // other workspaces under filesDir; real isolation needs an Android isolatedProcess (deferred).
   r.getProxy(ExtHostContext.ExtHostWorkspace).$initializeWorkspace(
     {id: workspaceId, name, folders: [{uri: URI.file(dto.posixRoot).toJSON(), name, index: 0}]},
+    WorkbenchMode.Editor,
     dto.trusted,
   );
   startTabs(r);
@@ -405,6 +422,21 @@ async function handleRpc(msg: {id: number; name: string; args?: unknown}): Promi
       emit({type: 'rpcResult', id: msg.id, result: (await provide(rpc, msg.name, msg.args as never, applyWorkspaceEdit, executeCommand)) ?? null});
       return;
     }
+    if (msg.name === 'settingsModel' || msg.name === 'updateSetting') {
+      const configuration = storage!.instantiation.invokeFunction(a => a.get(IConfigurationService));
+      let result: unknown = null;
+      if (msg.name === 'updateSetting') {
+        const {key, value} = msg.args as {key: string; value?: unknown};
+        // brcode.* settings belong to the app's own settings file, not the extension host's.
+        if (!key.startsWith('brcode.')) {
+          await configuration.updateValue(key, value, ConfigurationTarget.USER);
+        }
+      } else {
+        result = settingsModel(key => configuration.inspect(key).userValue);
+      }
+      emit({type: 'rpcResult', id: msg.id, result});
+      return;
+    }
     if (msg.name === 'quickInputEvent') {
       const {id, ...event} = msg.args as {id: number; event: string};
       storage?.quickInput.dispatch(id, event);
@@ -414,6 +446,16 @@ async function handleRpc(msg: {id: number; name: string; args?: unknown}): Promi
     if (msg.name === 'terminalEnv') {
       const folder = current && {uri: URI.file(current.posixRoot), name: current.name || path.basename(current.posixRoot), index: 0};
       emit({type: 'rpcResult', id: msg.id, result: await applyTerminalEnv(msg.args as {[k: string]: string}, folder && {workspaceFolder: folder})});
+      return;
+    }
+    if (msg.name === 'agentGuide') {
+      const {action, text, home, stateFile} = msg.args as {action: 'setup' | 'install' | 'status'; text: string; home: string; stateFile: string};
+      const guide = createAgentGuide(home, stateFile);
+      emit({type: 'rpcResult', id: msg.id, result: action === 'status' ? guide.status() : guide[action](text)});
+      return;
+    }
+    if (msg.name === 'homeSkills') {
+      emit({type: 'rpcResult', id: msg.id, result: listHomeSkills((msg.args as {home: string}).home)});
       return;
     }
     if (msg.name === 'handleExternalUri') {
@@ -467,6 +509,8 @@ function onLine(line: string): void {
     }
   } else if (isEditorMessage(msg.type) && rpc) {
     onEditorMessage(rpc, msg as never);
+  } else if (msg.type === 'terminalEvent' && rpc) {
+    terminals?.onEvent(msg as never);
   } else if (msg.type === 'delta') {
     applyDelta(msg as {disabledExtensionIds?: unknown}).catch(err => log(`delta failed: ${err instanceof Error ? err.message : String(err)}`));
   } else if (msg.type === 'hostResult' || msg.type === 'hostError') {

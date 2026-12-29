@@ -21,11 +21,15 @@
 //   resolveWebviewView    {viewType, handle, title?, state?}  Hermes picks the handle for a view
 //   postMessageToWebview  {handle, message}                   message is any JSON value
 //   disposeWebviewPanel   {handle}                            the user closed the panel tab
+//   webviewPanelViewStates {states}                          handle -> {active, visible} of every open panel
+//   webviewViewVisibility {handle, visible}                   a view tab was shown or hidden
 
 import {CancellationToken} from '../../vendor/vscode/src/vs/base/common/cancellation.js';
 import {ExtHostContext} from '../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol.js';
 import {SerializableObjectWithBuffers} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/proxyIdentifier.js';
 import type {RPCProtocol} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/rpcProtocol.js';
+import type {MainThreadHandlers} from './protocol';
+import {extractBytes, inlineBytes} from './webviewBytes';
 
 type Json = Record<string, unknown>;
 
@@ -36,13 +40,12 @@ const idOf = (ext: {id?: unknown} | undefined): string => {
 
 // shortcut: panels are not restored after a restart; call ExtHostWebviewPanels.$deserializeWebviewPanel on start when restore lands.
 
-export function webviewHandlers(emit: (msg: Json) => void): Record<string, (...args: any[]) => unknown> {
+export function webviewHandlers(emit: (msg: Json) => void): MainThreadHandlers {
   return {
     'MainThreadWebviews.$setHtml': (handle: string, html: string) => emit({type: 'webviewHtml', handle, html}),
     'MainThreadWebviews.$setOptions': (handle: string, options: unknown) => emit({type: 'webviewOptions', handle, options}),
-    // ponytail: binary buffers of a posted message are dropped; only the JSON text reaches the UI.
-    'MainThreadWebviews.$postMessage': (handle: string, message: string) => {
-      emit({type: 'webviewMessage', handle, message});
+    'MainThreadWebviews.$postMessage': (handle, message, ...buffers) => {
+      emit({type: 'webviewMessage', handle, message: inlineBytes(message, buffers)});
       return true;
     },
     'MainThreadWebviewViews.$registerWebviewViewProvider': (
@@ -55,7 +58,8 @@ export function webviewHandlers(emit: (msg: Json) => void): Record<string, (...a
     'MainThreadWebviewViews.$setWebviewViewDescription': (handle: string, description?: string) =>
       emit({type: 'webviewViewDescription', handle, description}),
     'MainThreadWebviewViews.$show': (handle: string, preserveFocus: boolean) => emit({type: 'webviewViewShow', handle, preserveFocus}),
-    // $setWebviewViewBadge and MainThreadWebviewPanels.$setIconPath fall through to the "not supported" log.
+    'MainThreadWebviewViews.$setWebviewViewBadge': (handle, badge) => emit({type: 'webviewBadge', handle, badge: badge?.value}),
+    'MainThreadWebviewPanels.$setIconPath': (handle, icon) => emit({type: 'webviewIcon', handle, icon: icon && ('id' in icon ? icon.id : icon.dark.path)}),
     'MainThreadWebviewPanels.$createWebviewPanel': (
       ext: {id?: unknown},
       handle: string,
@@ -82,16 +86,23 @@ export function webviewHandlers(emit: (msg: Json) => void): Record<string, (...a
   };
 }
 
-const REQUESTS = new Set(['resolveWebviewView', 'postMessageToWebview', 'disposeWebviewPanel']);
+const REQUESTS = new Set(['resolveWebviewView', 'postMessageToWebview', 'disposeWebviewPanel', 'webviewPanelViewStates', 'webviewViewVisibility']);
 
 export function isWebviewRequest(name: string): boolean {
   return REQUESTS.has(name);
 }
 
-type Request = {viewType?: unknown; handle?: unknown; title?: unknown; state?: unknown; message?: unknown};
+type Request = {viewType?: unknown; handle?: unknown; title?: unknown; state?: unknown; message?: unknown; visible?: unknown; states?: unknown};
 
 /** Answers a Hermes webview call; throws on bad args, so the caller reports an rpcError. */
 export async function webviewRequest(rpc: RPCProtocol, name: string, args: Request): Promise<null> {
+  if (name === 'webviewPanelViewStates') {
+    const states = Object.entries((args?.states ?? {}) as Record<string, {active: boolean; visible: boolean}>);
+    rpc
+      .getProxy(ExtHostContext.ExtHostWebviewPanels)
+      .$onDidChangeWebviewPanelViewStates(Object.fromEntries(states.map(([handle, s]) => [handle, {active: !!s.active, visible: !!s.visible, position: 0}])));
+    return null;
+  }
   if (typeof args?.handle !== 'string') {
     throw new Error(`${name}: handle missing`);
   }
@@ -99,11 +110,13 @@ export async function webviewRequest(rpc: RPCProtocol, name: string, args: Reque
     await rpc.getProxy(ExtHostContext.ExtHostWebviewPanels).$onDidDisposeWebviewPanel(args.handle);
     return null;
   }
+  if (name === 'webviewViewVisibility') {
+    rpc.getProxy(ExtHostContext.ExtHostWebviewViews).$onDidChangeWebviewViewVisibility(args.handle, args.visible === true);
+    return null;
+  }
   if (name === 'postMessageToWebview') {
-    // ponytail: the UI cannot send ArrayBuffers; $onMessage gets no buffers.
-    await rpc
-      .getProxy(ExtHostContext.ExtHostWebviews)
-      .$onMessage(args.handle, JSON.stringify(args.message ?? null), new SerializableObjectWithBuffers([]));
+    const {message, buffers} = extractBytes(args.message);
+    await rpc.getProxy(ExtHostContext.ExtHostWebviews).$onMessage(args.handle, message, new SerializableObjectWithBuffers(buffers));
     return null;
   }
   if (typeof args.viewType !== 'string') {

@@ -15,16 +15,17 @@ import {
   subscribeTreeViews,
   type TreeItemDTO,
 } from '../host/extTreeViews';
-import {Icon} from './Icon';
-import {TreeGuides, guideXs, treePad} from './TreeGuides';
+import {LevelGuide} from './TreeGuides';
+import {TreeRow, Twistie, rowColor} from './TreeRow';
+import {TREE} from './treeValues';
+import {useTreeLines} from './useTreeLines';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
-
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** A lazily loaded, expandable list of an extension's tree view. */
 export function ExtTreeView({viewId, fallbackTitle, onBack}: {viewId: string; fallbackTitle: string; onBack: () => void}) {
-  const {z} = useChrome();
+  const {tokens} = useChrome();
   const styles = useStyles(makeStyles);
   const [view, setView] = useState(() => getTreeView(viewId));
   const [kids, setKids] = useState<Record<string, TreeItemDTO[]>>({});
@@ -69,46 +70,51 @@ export function ExtTreeView({viewId, fallbackTitle, onBack}: {viewId: string; fa
   };
 
   // shortcut: no icons (themeIcon is sent but not drawn), checkboxes, drag and drop, inline actions or context menus; add with the Icon set and a menu sheet.
-  // `rails` holds, per ancestor level, whether that ancestor has rows below it (its rail keeps going).
-  const level = (handle: string, depth: number, rails: boolean[]): React.ReactNode =>
-    (kids[handle] ?? []).map((item, i, items) => (
-      <View key={item.handle}>
-        <Pressable
-          testID={`tree-row-${item.handle}`}
-          accessibilityLabel={item.label}
-          accessibilityState={item.collapsible ? {expanded: !!open[item.handle]} : undefined}
-          style={[styles.row, {paddingLeft: treePad(depth, z)}]}
-          onPress={() => {
-            if (item.collapsible) {
-              toggle(item);
-            }
-            if (item.hasCommand) {
-              clickTreeItem(viewId, item.handle).catch((e: unknown) => setError(errorText(e)));
-            }
-          }}>
-          {depth > 0 ? (
-            <TreeGuides
-              rails={guideXs(depth, z)
-                .slice(0, -1)
-                .filter((_, l) => rails[l + 1])}
-              x={guideXs(depth, z)[depth - 1]}
-              tickEnd={treePad(depth, z) + (item.collapsible ? 0 : z(16)) - z(4)}
-              last={i === items.length - 1}
-            />
-          ) : null}
-          {item.collapsible ? <Icon name={open[item.handle] ? 'chevron-down' : 'chevron-right'} size={z(16)} /> : <View style={styles.gap} />}
-          <Text style={styles.label} numberOfLines={1}>
-            {item.label}
-          </Text>
-          {item.description ? (
-            <Text style={styles.muted} numberOfLines={1}>
-              {item.description}
-            </Text>
-          ) : null}
-        </Pressable>
-        {item.collapsible && open[item.handle] ? level(item.handle, depth + 1, [...rails, i < items.length - 1]) : null}
+  const {lines, touch} = useTreeLines();
+  const [current, setCurrent] = useState<{handle: string; parent: string} | null>(null);
+  const active = current && (open[current.handle] && kids[current.handle]?.length ? current.handle : current.parent);
+  const level = (parent: string, depth: number): React.ReactNode => {
+    const items = kids[parent] ?? [];
+    return (
+      <View>
+        {items.map(item => {
+          const how = item.handle === current?.handle ? 'focused' : null;
+          const color = rowColor(tokens, how);
+          return (
+            <View key={item.handle}>
+              <TreeRow
+                testID={`tree-row-${item.handle}`}
+                depth={depth}
+                current={how}
+                accessibilityLabel={item.label}
+                accessibilityState={{selected: !!how, ...(item.collapsible ? {expanded: !!open[item.handle]} : {})}}
+                onPress={() => {
+                  setCurrent({handle: item.handle, parent});
+                  if (item.collapsible) {
+                    toggle(item);
+                  }
+                  if (item.hasCommand) {
+                    clickTreeItem(viewId, item.handle).catch((e: unknown) => setError(errorText(e)));
+                  }
+                }}>
+                {item.collapsible ? <Twistie open={!!open[item.handle]} color={how ? color : undefined} /> : <View style={styles.gap} />}
+                <Text style={[styles.label, {color}]} numberOfLines={1}>
+                  {item.label}
+                </Text>
+                {item.description ? (
+                  <Text style={styles.muted} numberOfLines={1}>
+                    {item.description}
+                  </Text>
+                ) : null}
+              </TreeRow>
+              {item.collapsible && open[item.handle] ? level(item.handle, depth + 1) : null}
+            </View>
+          );
+        })}
+        {depth > 0 && items.length ? <LevelGuide depth={depth} active={active === parent} lines={lines} /> : null}
       </View>
-    ));
+    );
+  };
 
   const title = (view?.title ?? fallbackTitle) + (view?.badge ? ` (${view.badge})` : '');
   return (
@@ -131,7 +137,7 @@ export function ExtTreeView({viewId, fallbackTitle, onBack}: {viewId: string; fa
           {error}
         </Text>
       ) : null}
-      <ScrollView>{level('', 0, [])}</ScrollView>
+      <ScrollView {...touch}>{level('', 0)}</ScrollView>
     </View>
   );
 }
@@ -142,8 +148,7 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     header: {flexDirection: 'row', alignItems: 'center', minHeight: tap, borderBottomWidth: 1, borderBottomColor: tokens.outline},
     back: {minWidth: tap, minHeight: tap, paddingHorizontal: z(12), justifyContent: 'center'},
     title: {flex: 1, paddingRight: z(12)},
-    row: {flexDirection: 'row', alignItems: 'center', minHeight: tap, paddingRight: z(12), gap: z(6)},
-    gap: {width: z(16)},
+    gap: {width: z(TREE.twistie)},
     pad: {padding: z(12)},
     label: {color: tokens.fgDim, fontSize: z(13), flexShrink: 1},
     muted: {color: tokens.fgMuted, fontSize: z(13), flexShrink: 1},

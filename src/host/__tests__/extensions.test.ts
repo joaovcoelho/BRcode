@@ -33,12 +33,15 @@ import {
   listExtensions,
   localizeManifest,
   readManifestCommands,
+  readTitleActions,
   registerExtensions,
   setEnablement,
   setVsixRunner,
   sweepStaging,
   uninstallExtension,
 } from '../extensions';
+
+const withoutLocation = <T extends {location?: string}>(views: T[]) => views.map(({location: _location, ...v}) => v);
 
 const mockFiles = fs.mkdtempSync(path.join(os.tmpdir(), 'brx-'));
 
@@ -332,7 +335,7 @@ describe('G-EXT', () => {
       },
     });
     expect(contributedLanguage('note.fixture')).toBe('fixture');
-    expect(contributedViews()).toEqual([
+    expect(withoutLocation(contributedViews())).toEqual([
       {id: 'fixture.view', name: 'Fixture View', type: 'tree', extensionId: ''},
     ]);
   });
@@ -350,9 +353,29 @@ describe('G-EXT', () => {
         },
       },
     });
-    expect(contributedViews().filter(v => v.id.startsWith('pub.'))).toEqual([
+    expect(withoutLocation(contributedViews().filter(v => v.id.startsWith('pub.')))).toEqual([
       {id: 'pub.web', name: 'Web', type: 'webview', extensionId: 'pub.ext'},
       {id: 'pub.tree', name: 'Tree', type: 'tree', extensionId: 'pub.ext'},
+    ]);
+  });
+
+  test('a view says where its manifest puts it: built-in containers and viewsContainers by area and title', () => {
+    applyContributes({
+      publisher: 'loc',
+      name: 'ext',
+      contributes: {
+        viewsContainers: {activitybar: [{id: 'loc-side', title: 'Loc'}], panel: [{id: 'loc-panel', title: '%loc.panel%'}]},
+        views: {
+          explorer: [{id: 'loc.a', name: 'A'}],
+          'loc-side': [{id: 'loc.b', name: 'B', type: 'webview'}],
+          'loc-panel': [{id: 'loc.c', name: 'C', type: 'webview'}],
+        },
+      },
+    });
+    expect(contributedViews().filter(v => v.id.startsWith('loc.')).map(v => v.location)).toEqual([
+      'Side bar · Explorer',
+      'Side bar · Loc',
+      'Panel',
     ]);
   });
 
@@ -364,7 +387,7 @@ describe('G-EXT', () => {
     const install = () => installExtension(vsix(variant('brcode-noop', {contributes}), 'c.vsix'));
     const expectContributed = () => {
       expect(contributedLanguage('a.fixture')).toBe('fixture');
-      expect(contributedViews()).toEqual([
+      expect(withoutLocation(contributedViews())).toEqual([
         {id: 'brcode.web', name: 'Web', type: 'webview', extensionId: 'brcode.brcode-noop'},
       ]);
     };
@@ -432,7 +455,7 @@ describe('G-EXT', () => {
         return installExtension(vsix(dir, 'n.vsix'));
       };
       const expectName = () =>
-        expect(contributedViews()).toEqual([
+        expect(withoutLocation(contributedViews())).toEqual([
           {id: 'brcode.web', name: 'Pet Panel', type: 'webview', extensionId: 'brcode.brcode-noop'},
         ]);
 
@@ -494,4 +517,26 @@ test('readManifestCommands localizes titles and skips malformed entries', async 
     {command: 'a.obj', title: 'New Chat'},
   ]);
   expect(await readManifestCommands({...ext, location: `file://${dir}/missing`})).toEqual([]);
+});
+
+test('readManifestCommands works for an extension without package.nls.json, which the device reads as null', async () => {
+  const {posixReadText} = jest.requireMock('../../../specs/NativeBRCoreFS').default;
+  const manifest = JSON.stringify({contributes: {commands: [{command: 'a.tab', title: 'Open in New Tab'}]}});
+  posixReadText.mockImplementationOnce(async () => manifest).mockImplementationOnce(async () => null);
+  const ext = {id: 'p.a', version: '1', name: 'A', enablement: 'enabled' as const, location: 'file:///ext/a'};
+  expect(await readManifestCommands(ext)).toEqual([{command: 'a.tab', title: 'Open in New Tab'}]);
+});
+
+test('readTitleActions pairs editor title buttons with their command titles and conditions', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'brx-title-'));
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({contributes: {
+    commands: [{command: 'a.yes', title: '%yes%'}, {command: 'a.open', title: 'Open'}],
+    menus: {'editor/title': [{command: 'a.yes', when: 'a.pending'}, {command: 'a.open'}, {command: 'a.unknown'}, {submenu: 's'}]},
+  }}));
+  fs.writeFileSync(path.join(dir, 'package.nls.json'), JSON.stringify({yes: 'Accept'}));
+  const ext = {id: 'p.a', version: '1', name: 'A', enablement: 'enabled' as const, location: `file://${dir}`};
+  expect(await readTitleActions(ext)).toEqual([
+    {command: 'a.yes', title: 'Accept', when: 'a.pending'},
+    {command: 'a.open', title: 'Open'},
+  ]);
 });

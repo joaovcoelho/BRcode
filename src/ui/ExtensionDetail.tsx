@@ -10,7 +10,7 @@ import {Pressable} from './Pressable';
 import type {MarketplaceDetail} from '../host/marketplace';
 import {MarkdownView} from './MarkdownView';
 import {ExtensionName} from './ExtensionName';
-import {showRequest, usePanels, type ExtensionRequest} from '../services/panels';
+import {answerRequest, showRequest, usePanels, type ExtensionRequest} from '../services/panels';
 import {useStyles, type Chrome} from './shell/useChrome';
 
 export const UNVERIFIED_LINE = 'Unverified publisher: the registry has not verified who publishes this extension.';
@@ -73,11 +73,14 @@ export function AttentionCard({
   extensionIds = extensionId ? [extensionId] : undefined,
   title = 'Needs your attention',
   testID = 'needs-attention',
+  answerInPlace = false,
 }: {
   extensionId?: string;
   extensionIds?: string[];
   title?: string;
   testID?: string;
+  /** A message shows its own buttons instead of View. */
+  answerInPlace?: boolean;
 }): React.JSX.Element | null {
   const styles = useStyles(makeStyles);
   const waiting = usePanels(s => s.waiting).filter(w => !extensionIds || extensionIds.some(id => hasRequests(id, [w])));
@@ -94,13 +97,27 @@ export function AttentionCard({
             {'\n'}
             {kindLabel(w.request)}: {w.request.reason}
           </Text>
-          <Pressable
-            style={styles.respond}
-            accessibilityRole="button"
-            accessibilityLabel={`${w.request.kind === 'message' ? 'View' : 'Respond to'} ${w.request.extensionName}`}
-            onPress={() => showRequest(w.id)}>
-            <Text style={styles.actionText}>{w.request.kind === 'message' ? 'View' : 'Respond'}</Text>
-          </Pressable>
+          {answerInPlace && w.request.actions ? (
+            w.request.actions.map((action, i) => (
+              <Pressable
+                key={i}
+                testID={`answer-${w.id}-${i}`}
+                style={styles.respond}
+                accessibilityRole="button"
+                accessibilityLabel={`${action.title}, ${w.request.extensionName}`}
+                onPress={() => answerRequest(w.id, i)}>
+                <Text style={styles.actionText}>{action.title}</Text>
+              </Pressable>
+            ))
+          ) : (
+            <Pressable
+              style={styles.respond}
+              accessibilityRole="button"
+              accessibilityLabel={`${w.request.kind === 'message' ? 'View' : 'Respond to'} ${w.request.extensionName}`}
+              onPress={() => showRequest(w.id)}>
+              <Text style={styles.actionText}>{w.request.kind === 'message' ? 'View' : 'Respond'}</Text>
+            </Pressable>
+          )}
         </View>
       ))}
     </View>
@@ -155,12 +172,12 @@ export function ExtensionDetail(props: {
         testID="extension-detail-action"
         style={[styles.action, busy ? styles.busy : null]}
         accessibilityRole="button"
-        accessibilityLabel={`${action} ${d.id}`}
+        accessibilityLabel={`${busy ? 'Installing' : action} ${d.id}`}
         disabled={busy}
         accessibilityState={{disabled: busy}}
         onPress={action === 'Uninstall' ? props.onUninstall : props.onInstall}>
         <Text style={styles.actionText}>
-          {action !== 'Uninstall' && d.size ? `${action} (${formatSize(d.size)})` : action}
+          {busy ? 'Installing' : action !== 'Uninstall' && d.size ? `${action} (${formatSize(d.size)})` : action}
         </Text>
       </Pressable>
       <Markdown text={d.readme} />
@@ -175,8 +192,8 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     title: {color: tokens.fgSoft, fontSize: z(18)},
     muted: {color: tokens.fgMuted, fontSize: z(14)},
     badge: {
-      color: tokens.buttonFg,
-      backgroundColor: tokens.accent,
+      color: tokens.badgeFg,
+      backgroundColor: tokens.badgeBg,
       alignSelf: 'flex-start',
       paddingHorizontal: z(6),
       marginVertical: z(4),
@@ -188,7 +205,7 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     attention: {backgroundColor: tokens.card, borderRadius: 6, padding: z(12), marginVertical: z(8)},
     attentionRow: {flexDirection: 'row', alignItems: 'center', gap: z(8)},
     attentionText: {color: tokens.fgSoft, fontSize: z(14), flex: 1},
-    respond: {minHeight: tap, justifyContent: 'center', paddingHorizontal: z(16), backgroundColor: tokens.primaryBg},
+    respond: {minHeight: Math.max(48, tap), justifyContent: 'center', paddingHorizontal: z(16), backgroundColor: tokens.primaryBg},
     actionText: {color: tokens.buttonFg, fontSize: z(15)},
     imgSlot: {
       minHeight: tap,

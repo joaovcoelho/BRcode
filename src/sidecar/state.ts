@@ -27,12 +27,13 @@ export async function createStorage(
   log: (text: string) => void,
   extra: Pick<ServiceOptions, 'ask' | 'activateByEvent' | 'extensionIds' | 'extensionName' | 'diskChanged' | 'mirroredText'> = {ask: () => Promise.reject(new Error('no host'))},
 ) {
-  const {instantiation, storage, quickInput} = createServices({stateDir, posixRoot, log, ...extra});
+  const {instantiation, storage, quickInput, dialog} = createServices({stateDir, posixRoot, log, ...extra});
   await storage.initialize();
   return {
     storage,
     instantiation,
     quickInput,
+    dialog,
     createMainThread: (context: IExtHostContext) => instantiation.createInstance(MainThreadStorage, context),
   };
 }

@@ -34,6 +34,11 @@ export function listExplorerRoot(
   return list(explorerRootUri(id));
 }
 
+/** True when a new listing shows the same rows in the same order, so the tree can keep the ones it has. */
+export function sameEntries(before: FileEntryDTO[] | undefined, now: FileEntryDTO[]): boolean {
+  return before?.length === now.length && now.every((e, i) => e.uri === before[i].uri && e.type === before[i].type && e.name === before[i].name);
+}
+
 export function editorTab(entry: {uri: string; name: string}): {uri: string; name: string} {
   return {uri: entry.uri, name: entry.name};
 }

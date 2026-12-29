@@ -9,7 +9,7 @@ BRcode is a native Android editor. Shipping stack is a bare React Native 0.87 ho
 - Chromium WebView for monaco-editor 0.55.1 (ITextModel stays in the WebView). Completions, hover, definition, format, and diagnostics come from the Node Extension Host over NDJSON RPC onto C-EDITOR. The hidden Monaco textarea is stretched over the editor so Android IME can type.
 - Native: C++ TurboModule `NativeBRCore` (architecture ping), Kotlin `NativeBRCoreFS` (SAF + last-workspace prefs), `NativeBRCoreProc` (node/git spawn), `NativeBRCorePty` (workspace PTY), `NativeBRCoreApp` (clipboard, share, openExternal, appDirs)
 
-`vendor/vscode` is pinned at 1.133.0. The Extension Host is a bundled Node sidecar (`eh-bootstrap.js`). `src/ui` must not import `vs/*`.
+`vendor/vscode` is pinned to `VSCODE_VERSION` in `src/host/version.ts`. The Extension Host is a bundled Node sidecar (`eh-bootstrap.js`). `src/ui` must not import `vs/*`.
 
 ## File access
 
@@ -21,7 +21,8 @@ Product terminal is a C-PTY session in the panel Terminal tab (`cwd = posixRoot`
 
 ## Version
 
-App version `1.133.0-r1` (VS Code 1.133.0, BRcode revision 1).
+`src/host/version.ts` holds both versions: `VSCODE_VERSION` (the pinned engine, for extension compatibility) and `BRCODE_VERSION` (the app).
+Upgrade VS Code with `node scripts/upgrade-vscode.js <tag>`.
 
 ## Full-IDE program
 

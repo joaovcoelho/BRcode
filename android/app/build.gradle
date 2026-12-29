@@ -93,8 +93,8 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         // versionCode = major*10000 + minor*100 + patch (0.90.0 -> 9000); it only ever grows (v0.80 was 80).
-        versionCode 9304
-        versionName "v0.93.4"
+        versionCode 9305
+        versionName "v0.93.5"
     }
     // play: the Google Play build (no downloaded executables). full: GitHub releases, adds the
     // loader and its tools. Shared code checks BuildConfig.LOADER through NativeBRCoreApp.capabilities().
@@ -171,6 +171,9 @@ dependencies {
     // Same version react-native-webview uses; it declares it `implementation`, so the app needs its own line.
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.browser:browser:1.8.0")
+    // React Native keeps its views in this library's maps, and the version it brings (1.4.2) loses entries: a view on
+    // screen then gets no more commands. Fixed in 1.4.4; drop this line when React Native brings a later one.
+    implementation("androidx.collection:collection:1.4.5")
     testImplementation("junit:junit:4.13.2")
 
     if (hermesEnabled.toBoolean()) {

@@ -6,13 +6,13 @@
 
 import ReactTestRenderer from 'react-test-renderer';
 
-const mockHandlers: Record<string, () => Promise<unknown>> = {};
+const mockHandlers: Record<string, (args?: unknown[]) => Promise<unknown>> = {};
 
 jest.mock('../../host/commands', () => ({
   SAVE_FILE_COMMAND_ID: 'workbench.action.files.save',
   EDITOR_MENU_COMMANDS: [],
   setSaveBridge: jest.fn(),
-  bindCommand: (id: string, handler: () => Promise<unknown>) => {
+  bindCommand: (id: string, handler: (args?: unknown[]) => Promise<unknown>) => {
     mockHandlers[id] = handler;
   },
   listCommands: () => [
@@ -22,6 +22,10 @@ jest.mock('../../host/commands', () => ({
     {id: 'editor.action.goToReferences', title: 'Go to References'},
     {id: 'editor.action.quickOutline', title: 'Go to Symbol in Editor'},
     {id: 'workbench.action.showAllSymbols', title: 'Go to Symbol in Workspace'},
+    {id: 'workbench.action.openSettings', title: 'Open Settings'},
+    {id: 'markdown.showPreview', title: 'Markdown: Open Preview'},
+    {id: 'markdown.showSource', title: 'Markdown: Open Source File'},
+    {id: 'markdown.togglePreview', title: 'Markdown: Toggle Preview'},
   ],
 }));
 jest.mock('../../host/app', () => ({clipboard: jest.fn()}));
@@ -52,7 +56,23 @@ jest.mock('../codeActions', () => ({}));
 jest.mock('../panelHost', () => ({}));
 jest.mock('../shell/useWorkbenchFeeds', () => ({}));
 
+import {commandIdForKey} from '../../host/keybindings';
 import {useWorkbenchCommands} from '../shell/useWorkbenchCommands';
+
+test.each(['brcode.showPalette', 'workbench.action.showCommands'])('%s opens the empty command palette: the menus, the editor hold menu and Ctrl+Shift+P', async id => {
+  const setPaletteOpen = jest.fn();
+  const setPaletteQuery = jest.fn();
+  function Probe() {
+    useWorkbenchCommands({monaco: {current: null}, setPaletteOpen, setPaletteQuery} as unknown as Parameters<typeof useWorkbenchCommands>[0]);
+    return null;
+  }
+  ReactTestRenderer.act(() => {
+    ReactTestRenderer.create(<Probe />);
+  });
+  await mockHandlers[id]();
+  expect(setPaletteQuery).toHaveBeenCalledWith('');
+  expect(setPaletteOpen).toHaveBeenCalledWith(true);
+});
 
 test('Go to References and Go to Symbol in Editor run the Monaco action of the same id', async () => {
   const action = jest.fn();
@@ -125,4 +145,34 @@ test('menu bar commands: a view opens its sidebar, zoom steps window.zoomLevel, 
   mockConfig['files.autoSave'] = 'off';
   await mockHandlers['workbench.action.toggleAutoSave']();
   expect(mockUpdate).toHaveBeenLastCalledWith('files.autoSave', 'afterDelay', 'user');
+});
+
+test('the Markdown commands turn the preview on, off and over; Ctrl+Shift+V turns it over', async () => {
+  const previewShown = jest.fn();
+  function Probe() {
+    useWorkbenchCommands({monaco: {current: null}, previewShown} as unknown as Parameters<typeof useWorkbenchCommands>[0]);
+    return null;
+  }
+  ReactTestRenderer.act(() => {
+    ReactTestRenderer.create(<Probe />);
+  });
+  await mockHandlers['markdown.showPreview']();
+  await mockHandlers['markdown.showSource']();
+  await mockHandlers[commandIdForKey('ctrl+shift+v')!]();
+  expect(previewShown.mock.calls).toEqual([[true], [false], [undefined]]);
+});
+
+test('openSettings passes its first string argument as the search query, like VS Code', async () => {
+  const openSettings = jest.fn();
+  function Probe() {
+    useWorkbenchCommands({monaco: {current: null}, openSettings} as unknown as Parameters<typeof useWorkbenchCommands>[0]);
+    return null;
+  }
+  ReactTestRenderer.act(() => {
+    ReactTestRenderer.create(<Probe />);
+  });
+  await mockHandlers['workbench.action.openSettings'](['brcode.keyboard.openOn']);
+  expect(openSettings).toHaveBeenLastCalledWith('brcode.keyboard.openOn');
+  await mockHandlers['workbench.action.openSettings']([]);
+  expect(openSettings).toHaveBeenLastCalledWith('');
 });

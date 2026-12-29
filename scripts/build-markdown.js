@@ -7,13 +7,16 @@
 // Bundles VS Code's own markdownRenderer (marked + DOMPurify) for the markdown WebView.
 // Also writes renderer.css next to it: VS Code's webview default styles + markdown.css + highlight.css.
 // usage: node scripts/build-markdown.js [--out <file>]
-// esbuild comes from vendor build/ (installed by vendor npm ci), as in build-eh.js.
+// esbuild comes from scripts/eh-deps, as in build-eh.js.
 
 const fs = require('fs');
 const path = require('path');
+const {loadEsbuild} = require('./eh-deps');
 
 const ROOT = path.resolve(__dirname, '..');
 const DEFAULT_OUT = path.join(ROOT, 'android/app/src/main/assets/markdown/renderer.js');
+
+const TEXT_LIMIT = 'length>1e5';
 
 // The base styles VS Code's webview host puts in every webview (colour, font, links, code); markdown.css relies on them.
 function webviewDefaultStyles() {
@@ -26,7 +29,7 @@ function webviewDefaultStyles() {
 }
 
 function build(outfile = DEFAULT_OUT) {
-  const esbuild = require(path.join(ROOT, 'vendor', 'vscode', 'build', 'node_modules', 'esbuild'));
+  const esbuild = loadEsbuild();
   esbuild.buildSync({
     entryPoints: [path.join(ROOT, 'src/markdown/entry.ts')],
     outfile,
@@ -38,6 +41,13 @@ function build(outfile = DEFAULT_OUT) {
     logLevel: 'warning',
     tsconfigRaw: {compilerOptions: {experimentalDecorators: true, useDefineForClassFields: false}},
   });
+  // VS Code cuts a text at 100,000 characters to keep its window alive; here the page draws in its own process
+  // and a changelog is often longer. 2 MiB is the largest file BRcode opens.
+  const script = fs.readFileSync(outfile, 'utf8');
+  if (script.split(TEXT_LIMIT).length !== 2) {
+    throw new Error('[build-markdown] the text limit of markdownRenderer.ts changed: read preprocessMarkdownString again');
+  }
+  fs.writeFileSync(outfile, script.replace(TEXT_LIMIT, 'length>2097152'));
   const media = path.join(ROOT, 'vendor', 'vscode', 'extensions', 'markdown-language-features', 'media');
   const css = ['markdown.css', 'highlight.css'].map(f => fs.readFileSync(path.join(media, f), 'utf8')).join('\n');
   fs.writeFileSync(path.join(path.dirname(outfile), 'renderer.css'), `${webviewDefaultStyles()}\n${css}`);

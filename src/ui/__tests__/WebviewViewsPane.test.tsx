@@ -99,11 +99,11 @@ test('shows the empty text with no providers', async () => {
 });
 
 describe('empty Extension Views list', () => {
-  test('names the missing extensions and Open Extensions switches to the extensions activity', async () => {
+  test('explains the empty list and Browse extensions switches to the extensions activity', async () => {
     await render();
-    expect(JSON.stringify(root.toJSON())).toContain('No extension views');
+    expect(JSON.stringify(root.toJSON())).toContain('No extension adds a view yet');
     expect(find('webview-starting')).toHaveLength(0);
-    const button = root.root.findByProps({accessibilityLabel: 'Open Extensions'});
+    const button = root.root.findByProps({accessibilityLabel: 'Browse extensions'});
     expect(StyleSheet.flatten(button.props.style).minHeight).toBeGreaterThanOrEqual(44);
     await ReactTestRenderer.act(async () => {
       button.props.onPress();
@@ -120,13 +120,13 @@ describe('empty Extension Views list', () => {
     });
     await render();
     expect(JSON.stringify(root.toJSON())).toContain('Starting extensions...');
-    expect(JSON.stringify(root.toJSON())).not.toContain('No extension views');
+    expect(JSON.stringify(root.toJSON())).not.toContain('No extension adds a view yet');
     getExtHostStatus.mockReturnValue({state: 'ready'});
     await ReactTestRenderer.act(async () => {
       ready();
     });
     expect(find('webview-starting')).toHaveLength(0);
-    expect(JSON.stringify(root.toJSON())).toContain('No extension views');
+    expect(JSON.stringify(root.toJSON())).toContain('No extension adds a view yet');
   });
 
   function captureStatus() {
@@ -180,7 +180,7 @@ test('a runtime-only provider is not listed', async () => {
   });
   expect(find('webview-provider-x.view')).toHaveLength(0);
   expect(find('webview-empty').length).toBeGreaterThan(0);
-  expect(JSON.stringify(root.toJSON())).toContain('No extension views');
+  expect(JSON.stringify(root.toJSON())).toContain('No extension adds a view yet');
 });
 
 test('pressing a view hands its row to onOpen', async () => {
@@ -240,7 +240,8 @@ test('two views of one extension sit under one header with the extension name', 
   const group = root.root.findAll(n => n.props.testID === 'extension-views-pub.man' && typeof n.type === 'string');
   expect(group).toHaveLength(1);
   const texts = group[0].findAll(n => String(n.type) === 'Text').map(n => n.props.children).filter(t => t.length > 1);
-  expect(texts).toEqual(['Man Ext', 'Manifest View', 'Tree View']);
+  expect(texts).toEqual(['Man Ext', '2 views', 'Manifest View', 'Tree View']);
+  expect(find('extension-views-intro').length).toBeGreaterThan(0);
   expect(find('webview-provider-m.view').length).toBeGreaterThan(0);
   expect(find('tree-provider-m.tree').length).toBeGreaterThan(0);
   expect(JSON.stringify(root.toJSON()).split('Man Ext')).toHaveLength(2);
@@ -333,13 +334,13 @@ describe('tree views', () => {
   test('tapping a collapsible row loads its children once, tapping again collapses it', async () => {
     answer();
     await openTree();
-    expect(find('tree-row-r1')[0].props.accessibilityState).toEqual({expanded: false});
+    expect(find('tree-row-r1')[0].props.accessibilityState).toMatchObject({expanded: false});
     await ReactTestRenderer.act(async () => {
       find('tree-row-r1')[0].props.onPress();
     });
     expect(invokeMainThread).toHaveBeenCalledWith('treeChildren', {viewId: 'm.tree', handle: 'r1'});
     expect(find('tree-row-c1').length).toBeGreaterThan(0);
-    expect(find('tree-row-r1')[0].props.accessibilityState).toEqual({expanded: true});
+    expect(find('tree-row-r1')[0].props.accessibilityState).toMatchObject({expanded: true});
     await ReactTestRenderer.act(async () => {
       find('tree-row-r1')[0].props.onPress();
     });
@@ -358,7 +359,7 @@ describe('tree views', () => {
       find('tree-row-r2')[0].props.onPress();
     });
     expect(invokeMainThread).toHaveBeenCalledWith('treeItemClick', {viewId: 'm.tree', handle: 'r2'});
-    const style = StyleSheet.flatten(find('tree-row-r2')[0].props.style);
+    const style = StyleSheet.flatten(find('tree-row-r2').find(n => typeof n.type === 'string')!.props.style);
     expect(style.minHeight).toBeGreaterThanOrEqual(44);
   });
 

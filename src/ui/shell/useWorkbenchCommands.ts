@@ -29,6 +29,7 @@ import { installExtension } from '../../host/extensions';
 import { RESET_BUILDS_COMMAND_ID, resetBuildOverrides } from '../../host/glibcBuilds';
 import { definitionAt, hoverAt, workspaceSymbols, type WorkspaceSymbolHit } from '../../host/languageFeatures';
 import { setMarketplaceConsent } from '../../host/marketplace';
+import { DOCUMENTATION_COMMAND_ID } from '../../host/agentGuide';
 import { syncWorkspace } from '../../host/mirror';
 import { clearOutput, getOutput } from '../../host/output';
 import { initScm, refreshScm } from '../../host/scm';
@@ -36,11 +37,12 @@ import { lastTaskError, listTasks, runTask, type TaskDTO } from '../../host/task
 import { getWorkspaceIdentity, toFileUri } from '../../host/workspace';
 import { OPEN_FILE_COMMAND_ID, SHOW_EXTENSION_VIEWS_COMMAND_ID, SHOW_PALETTE_COMMAND_ID } from '../../host/workbench';
 import { confirmCode } from '../ExtensionsView';
+import { contributeToggleCommand, useKeyboardVisibility } from '../keyboard/controller';
+import { CUSTOMIZE_KEYS_COMMAND_ID, contributeCustomizeCommand } from '../keyboard/customize';
 import { finishCodeActions, presentCodeActions } from '../codeActions';
 import type { CodeActionDTO } from '../monaco/protocol';
-import type { ActivityId } from '../layout';
+import { toggleTerminalPanel, type ActivityId, type PanelTabId } from '../layout';
 import type { MonacoHandle } from '../MonacoEditor';
-import { toggleTerminalPanel, type PanelTabId } from '../panelHost';
 import { autoSaveMode } from './useAutoSave';
 import { DEBUG_UNAVAILABLE, type useWorkbenchFeeds } from './useWorkbenchFeeds';
 import type { NameKind, SymbolDialog, TaskDialog, VsixDialog } from './Dialogs';
@@ -96,7 +98,6 @@ type Context = {
   setSidebarOpen: (open: boolean) => void;
   setNameKind: (kind: NameKind) => void;
   setNameValue: (value: string) => void;
-  setDiffName: (name: string | null) => void;
   setPaletteOpen: (open: boolean) => void;
   setPaletteQuery: (query: string) => void;
   setDeviceCheckOpen: (open: boolean) => void;
@@ -108,9 +109,13 @@ type Context = {
   loadFile: (entry: { uri: string; name: string }, line?: number) => Promise<void>;
   onRunActive: () => Promise<void>;
   bumpFont: (delta: number) => void;
-  openSettings: () => void;
+  openSettings: (query?: string) => void;
   openLicenses: () => void;
+  openGuide: () => Promise<void>;
+  /** Undefined turns the shown Markdown file's preview over. */
+  previewShown: (on?: boolean) => void;
   openStatusItems: () => void;
+  openCustomizeKeys: () => void;
   fileAction: (kind: 'rename' | 'copy' | 'delete') => void;
 };
 
@@ -144,7 +149,7 @@ export function useWorkbenchCommands(ctx: Context) {
   const [symbolQuery, setSymbolQuery] = useState('');
   const [symbolHits, setSymbolHits] = useState<WorkspaceSymbolHit[]>([]);
   const symbolQueryRef = useRef('');
-  const dispatchRef = useRef<(id: string) => unknown>(() => {});
+  const dispatchRef = useRef<(id: string, args?: unknown[]) => unknown>(() => {});
   const loadFileRef = useRef<Context['loadFile']>(async () => {});
 
   const startWorkspaceTask = async (id: string) => {
@@ -154,7 +159,7 @@ export function useWorkbenchCommands(ctx: Context) {
       setError(lastTaskError() || 'No tasks');
       return;
     }
-    terminal.attach(session);
+    terminal.attach(session.id);
     setPanelOpen(true);
     setPanelTab('terminal');
     terminal.resize();
@@ -279,7 +284,7 @@ export function useWorkbenchCommands(ctx: Context) {
     monaco.current?.breakpoints(lines);
   };
 
-  const dispatchCommand = (id: string) => {
+  const dispatchCommand = (id: string, args: unknown[] = []) => {
     if (id === SAVE_FILE_COMMAND_ID) {
       ctx.onSave();
     } else if (id === 'workbench.action.files.newFile') {
@@ -401,7 +406,8 @@ export function useWorkbenchCommands(ctx: Context) {
     } else if (id === RESET_BUILDS_COMMAND_ID) {
       return resetBuildOverrides();
     } else if (id === 'workbench.action.openSettings' || id === 'workbench.action.selectTheme') {
-      ctx.openSettings();
+      // VS Code's openSettings takes the search query as its first argument.
+      ctx.openSettings(id === 'workbench.action.openSettings' && typeof args[0] === 'string' ? args[0] : '');
     } else if (VIEW_ACTIVITIES[id]) {
       setActiveActivity(VIEW_ACTIVITIES[id]);
       setSidebarOpen(true);
@@ -421,10 +427,17 @@ export function useWorkbenchCommands(ctx: Context) {
       ctx.fileAction(id === 'brcode.renameFile' ? 'rename' : id === 'brcode.copyFile' ? 'copy' : 'delete');
     } else if (id === 'brcode.statusBarItems') {
       ctx.openStatusItems();
+    } else if (id === CUSTOMIZE_KEYS_COMMAND_ID) {
+      ctx.openCustomizeKeys();
     } else if (id === 'brcode.openLicenses') {
       ctx.openLicenses();
+    } else if (id === DOCUMENTATION_COMMAND_ID) {
+      return ctx.openGuide();
+    } else if (id === 'markdown.showPreview' || id === 'markdown.showSource' || id === 'markdown.togglePreview') {
+      ctx.previewShown(id === 'markdown.togglePreview' ? undefined : id === 'markdown.showPreview');
     }
   };
+  useKeyboardVisibility();
   dispatchRef.current = dispatchCommand;
   loadFileRef.current = loadFile;
 
@@ -436,8 +449,8 @@ export function useWorkbenchCommands(ctx: Context) {
       if (cmd.id === SAVE_FILE_COMMAND_ID) {
         continue;
       }
-      bindCommand(cmd.id, async () => {
-        return dispatchRef.current(cmd.id);
+      bindCommand(cmd.id, async (args) => {
+        return dispatchRef.current(cmd.id, args);
       });
     }
     // Not in the palette: only the extension host calls these (src/host/workbench.ts).
@@ -449,10 +462,15 @@ export function useWorkbenchCommands(ctx: Context) {
       setActiveActivity('webviews');
       setSidebarOpen(true);
     });
-    bindCommand(SHOW_PALETTE_COMMAND_ID, async () => {
-      setPaletteQuery('');
-      setPaletteOpen(true);
-    });
+    // VS Code's id too: the editor's hold menu, Ctrl+Shift+P and the user's own shortcuts use it.
+    for (const id of [SHOW_PALETTE_COMMAND_ID, 'workbench.action.showCommands']) {
+      bindCommand(id, async () => {
+        setPaletteQuery('');
+        setPaletteOpen(true);
+      });
+    }
+    contributeToggleCommand();
+    contributeCustomizeCommand(async () => dispatchRef.current(CUSTOMIZE_KEYS_COMMAND_ID));
     return () => {
       setSaveBridge(null);
     };

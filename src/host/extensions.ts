@@ -46,7 +46,7 @@ const SNIPPETS_KEY = 'extensions.snippets';
 const CONTRIBUTES_KEY = 'extensions.contributes';
 const listeners = new Set<() => void>();
 const extraLang = new Map<string, string>();
-type ContributedView = {id: string; name: string; type: 'webview' | 'tree'; extensionId: string};
+type ContributedView = {id: string; name: string; type: 'webview' | 'tree'; extensionId: string; location?: string; when?: string};
 const views: ContributedView[] = [];
 const customPatterns: string[] = [];
 let installed: ExtensionDTO[] = [];
@@ -92,6 +92,35 @@ export function contributedLanguage(name: string): string | undefined {
     return undefined;
   }
   return extraLang.get(name.slice(i).toLowerCase()) ?? extraLang.get(name.slice(i + 1).toLowerCase());
+}
+
+// VS Code's built-in view containers (vs/workbench/common/views.ts ids) and where viewsContainers places the rest.
+const BUILT_IN_CONTAINERS: {[id: string]: string} = {
+  explorer: 'Side bar · Explorer',
+  scm: 'Side bar · Source Control',
+  debug: 'Side bar · Run and Debug',
+  test: 'Side bar · Testing',
+  remote: 'Side bar · Remote',
+};
+const CONTAINER_AREAS: {[key: string]: string} = {activitybar: 'Side bar', panel: 'Panel', secondarySidebar: 'Secondary side bar'};
+
+/** "Side bar · Codex": the area and title of the container a manifest puts a view in. */
+function viewLocation(container: string, containers: unknown): string | undefined {
+  if (BUILT_IN_CONTAINERS[container]) {
+    return BUILT_IN_CONTAINERS[container];
+  }
+  if (!isObj(containers)) {
+    return undefined;
+  }
+  for (const [area, list] of Object.entries(containers)) {
+    const found = Array.isArray(list) ? list.find(c => isObj(c) && c.id === container) : undefined;
+    if (isObj(found)) {
+      const label = CONTAINER_AREAS[area] ?? area;
+      // An unlocalized %key% title says nothing to the user.
+      return typeof found.title === 'string' && !found.title.startsWith('%') ? `${label} · ${found.title}` : label;
+    }
+  }
+  return undefined;
 }
 
 export function contributedViews(): ContributedView[] {
@@ -281,27 +310,54 @@ export async function readRowInfo(ext: ExtensionDTO): Promise<RowInfo> {
 
 /** contributes.commands of an installed extension, titles localized from package.nls.json; empty when unreadable. */
 export async function readManifestCommands(ext: ExtensionDTO): Promise<{command: string; title: string}[]> {
-  const dir = toAbs(ext.location);
-  try {
-    const raw = JSON.parse((await readText(`${dir}/package.json`)) ?? '');
-    const nls = await readText(`${dir}/package.nls.json`).then(
-      t => JSON.parse(t ?? ''),
-      () => ({}),
-    );
-    const manifest = localizeManifest(raw, isObj(nls) ? nls : {});
-    const commands = isObj(manifest) && isObj(manifest.contributes) ? manifest.contributes.commands : undefined;
-    const out: {command: string; title: string}[] = [];
-    for (const c of Array.isArray(commands) ? commands : []) {
-      // A title is a string or {value, original}.
-      const title = isObj(c) && isObj(c.title) ? c.title.value : isObj(c) ? c.title : undefined;
-      if (isObj(c) && typeof c.command === 'string' && typeof title === 'string') {
-        out.push({command: c.command, title});
-      }
+  return commandsOf(await readContributes(ext));
+}
+
+function commandsOf({commands}: Record<string, unknown>): {command: string; title: string}[] {
+  const out: {command: string; title: string}[] = [];
+  for (const c of Array.isArray(commands) ? commands : []) {
+    // A title is a string or {value, original}.
+    const title = isObj(c) && isObj(c.title) ? c.title.value : isObj(c) ? c.title : undefined;
+    if (isObj(c) && typeof c.command === 'string' && typeof title === 'string') {
+      out.push({command: c.command, title});
     }
-    return out;
-  } catch {
-    return [];
   }
+  return out;
+}
+
+export type TitleAction = {command: string; title: string; when?: string};
+
+/** The buttons an extension puts in the title bar of an editor (contributes.menus "editor/title"), in manifest order. */
+export async function readTitleActions(ext: ExtensionDTO): Promise<TitleAction[]> {
+  const contributes = await readContributes(ext);
+  const commands = commandsOf(contributes);
+  const entries = isObj(contributes.menus) ? contributes.menus['editor/title'] : undefined;
+  return (Array.isArray(entries) ? entries : []).flatMap(entry => {
+    const command = isObj(entry) ? commands.find(c => c.command === entry.command) : undefined;
+    return command ? [{...command, ...(typeof entry.when === 'string' ? {when: entry.when} : {})}] : [];
+  });
+}
+
+async function readContributes(ext: ExtensionDTO): Promise<Record<string, unknown>> {
+  try {
+    const manifest = await readManifest(toAbs(ext.location));
+    return isObj(manifest.contributes) ? manifest.contributes : {};
+  } catch {
+    return {};
+  }
+}
+
+/** package.json with its %key% strings in English; rejects when it cannot be read. */
+async function readManifest(dir: string): Promise<Record<string, unknown>> {
+  const raw = JSON.parse((await readText(`${dir}/package.json`)) ?? '');
+  let nls: Record<string, unknown> = {};
+  try {
+    const parsed = JSON.parse((await readText(`${dir}/package.nls.json`)) ?? '');
+    nls = isObj(parsed) ? parsed : {};
+  } catch {
+    // no English strings file: keep the placeholders
+  }
+  return localizeManifest(raw, nls) as Record<string, unknown>;
 }
 
 export async function discardDownload(path: string): Promise<void> {
@@ -429,16 +485,7 @@ async function runBackfill(): Promise<void> {
       continue;
     }
     try {
-      const dir = toAbs(dto.location);
-      const raw = JSON.parse((await readText(`${dir}/package.json`)) ?? '');
-      let nls: Record<string, unknown> = {};
-      try {
-        const parsed = JSON.parse((await readText(`${dir}/package.nls.json`)) ?? '');
-        nls = isObj(parsed) ? parsed : {};
-      } catch {
-        // no English strings file: keep the placeholders
-      }
-      const pkg = localizeManifest(raw, nls) as Record<string, unknown>;
+      const pkg = await readManifest(toAbs(dto.location));
       found[dto.id] = {publisher: pkg.publisher, name: pkg.name, contributes: pkg.contributes ?? {}};
     } catch {
       // unreadable manifest: leave it without contributions
@@ -481,13 +528,14 @@ export function applyContributes(pkg: Record<string, unknown>): void {
   const extensionId =
     typeof pkg.publisher === 'string' && typeof pkg.name === 'string' ? `${pkg.publisher}.${pkg.name}` : '';
   if (isObj(viewBags)) {
-    for (const list of Object.values(viewBags)) {
+    for (const [container, list] of Object.entries(viewBags)) {
       if (!Array.isArray(list)) {
         continue;
       }
+      const location = viewLocation(container, contributes.viewsContainers);
       for (const raw of list) {
         if (isObj(raw) && typeof raw.id === 'string' && typeof raw.name === 'string') {
-          views.push({id: raw.id, name: raw.name, type: raw.type === 'webview' ? 'webview' : 'tree', extensionId});
+          views.push({id: raw.id, name: raw.name, type: raw.type === 'webview' ? 'webview' : 'tree', extensionId, location, ...(typeof raw.when === 'string' ? {when: raw.when} : {})});
         }
       }
     }

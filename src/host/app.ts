@@ -12,6 +12,7 @@ function loadApp(): {
   openExternal(url: string, inApp: boolean): Promise<void>;
   moveTaskToBack(): void;
   setLightNavigationBar(light: boolean): void;
+  setStartColor(color: string): void;
   haptic?(kind: string): void;
 } {
   return require('../../specs/NativeBRCoreApp').default;
@@ -56,6 +57,11 @@ export function moveTaskToBack(): void {
 
 export function setLightNavigationBar(light: boolean): void {
   loadApp().setLightNavigationBar(light);
+}
+
+/** The window's colour until the app draws, on this start and the next ones. */
+export function setStartColor(color: string): void {
+  loadApp().setStartColor(color);
 }
 
 /** A short system haptic. Feedback only: a native build without it, or no activity, does nothing. */

@@ -40,7 +40,6 @@ test.each([
   '_workbench.open',
   'vscode.open',
   '_workbench.openWith',
-  '_workbench.diff',
   'workbench.action.openSettings',
   'workbench.action.reloadWindow',
   'workbench.action.showCommands',

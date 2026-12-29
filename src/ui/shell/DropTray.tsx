@@ -10,7 +10,7 @@ import {Pressable} from '../Pressable';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import type {ChromeTokens} from '../../host/themes';
 import {Icon} from '../Icon';
-import {GUIDE_WIDTH, TreeGuides} from '../TreeGuides';
+import {GUIDE_WIDTH, MenuConnector} from '../TreeGuides';
 import {SafeModal} from '../overlays/SafeModal';
 import {useShared} from './styles';
 import {useChrome} from './useChrome';
@@ -173,7 +173,7 @@ export function TrayRow({
       accessibilityRole="button"
       accessibilityLabel={title}
       accessibilityState={{disabled: !!disabled, ...(checked === undefined ? {} : {checked})}}>
-      {guide ? <TreeGuides rails={[]} x={z(GUIDE_X)} tickEnd={z(INSET) - z(6)} last={guide.last} /> : null}
+      {guide ? <MenuConnector x={z(GUIDE_X)} tickEnd={z(INSET) - z(6)} last={guide.last} /> : null}
       <Text numberOfLines={1} style={[shared.menuLabel, styles.grow, strong && styles.strong]}>
         {title}
       </Text>

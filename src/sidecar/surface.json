@@ -17,7 +17,8 @@
     "$sendDidChangeDynamicProviderInfo": "Promise<undefined>"
   },
   "MainThreadBulkEdits": {
-    "$tryApplyWorkspaceEdit": "Promise<false>"
+    "$tryApplyWorkspaceEdit": "Promise<false>",
+    "$tryApplyWorkspaceEditSequence": "Promise<false>"
   },
   "MainThreadLanguageModels": {
     "$registerLanguageModelProvider": "undefined",
@@ -201,6 +202,7 @@
   "MainThreadLanguageFeatures": {
     "$unregister": "undefined",
     "$registerDocumentSymbolProvider": "undefined",
+    "$registerStructuralDiffProvider": "undefined",
     "$registerCodeLensSupport": "undefined",
     "$emitCodeLensEvent": "undefined",
     "$registerDefinitionSupport": "undefined",
@@ -317,6 +319,7 @@
   },
   "MainThreadSpeechProvider": {
     "$registerProvider": "undefined",
+    "$registerVoiceLiveSessionProvider": "undefined",
     "$unregisterProvider": "undefined",
     "$emitSpeechToTextEvent": "undefined",
     "$emitTextToSpeechEvent": "undefined",
@@ -378,6 +381,8 @@
     "$show": "undefined"
   },
   "MainThreadCustomEditors": {
+    "$onDidChangeCustomTextEditorSelection": "undefined",
+    "$onDidChangeCustomEditorOutline": "undefined",
     "$registerTextEditorProvider": "undefined",
     "$registerCustomEditorProvider": "undefined",
     "$unregisterEditorProvider": "undefined",
@@ -398,6 +403,7 @@
     "$unregisterProfileContentHandler": "Promise<undefined>"
   },
   "MainThreadWorkspace": {
+    "$getWorkspaceFolderLocations": "undefined",
     "$startFileSearch": "Promise<undefined>",
     "$startTextSearch": "Promise<undefined>",
     "$checkExists": "Promise<false>",
@@ -445,7 +451,9 @@
     "$onExtensionActivationError": "Promise<undefined>",
     "$onExtensionRuntimeError": "undefined",
     "$setPerformanceMarks": "Promise<undefined>",
-    "$asBrowserUri": "Promise<uriArg0>"
+    "$asBrowserUri": "Promise<uriArg0>",
+    "$acquireExtensionLock": "Promise<undefined>",
+    "$releaseExtensionLock": "Promise<undefined>"
   },
   "MainThreadSCM": {
     "$registerSourceControl": "Promise<undefined>",
@@ -505,6 +513,26 @@
     "$startPowerSaveBlocker": "Promise<undefined>",
     "$stopPowerSaveBlocker": "Promise<false>",
     "$isPowerSaveBlockerStarted": "Promise<false>"
+  },
+  "MainThreadGitHub": {
+    "$getClient": "Promise<undefined>",
+    "$getAnonymousClient": "Promise<undefined>",
+    "$releaseClient": "undefined",
+    "$getGist": "Promise<undefined>",
+    "$createGist": "Promise<undefined>",
+    "$getGitHubUser": "Promise<undefined>",
+    "$getGitHubRepository": "Promise<undefined>",
+    "$listGitHubRepositories": "Promise<undefined>",
+    "$searchGitHubRepositories": "Promise<undefined>",
+    "$listGitHubBranches": "Promise<undefined>",
+    "$createGitHubRepository": "Promise<undefined>",
+    "$forkGitHubRepository": "Promise<undefined>",
+    "$listGitHubPullRequests": "Promise<undefined>",
+    "$createGitHubPullRequest": "Promise<undefined>",
+    "$getGitHubRepositoryViewerInfo": "Promise<undefined>",
+    "$listGitHubRulesetConnection": "Promise<undefined>",
+    "$listGitHubAssignableUsers": "Promise<undefined>",
+    "$getGitHubCommitAuthor": "Promise<undefined>"
   },
   "MainThreadLabelService": {
     "$registerResourceLabelFormatter": "undefined",
@@ -573,12 +601,30 @@
     "$onDidManagedSocketEnd": "undefined"
   },
   "MainThreadBrowserTunnelProxy": {
-    "$updateProxyInfo": "undefined"
+    "$openNetworkConnection": "Promise<undefined>",
+    "$readNetworkConnection": "Promise<undefined>",
+    "$writeNetworkConnection": "Promise<undefined>",
+    "$endNetworkConnection": "Promise<undefined>",
+    "$closeNetworkConnection": "undefined"
   },
   "MainThreadTimeline": {
     "$registerTimelineProvider": "undefined",
     "$unregisterTimelineProvider": "undefined",
-    "$emitTimelineChangeEvent": "undefined"
+    "$registerWorkspaceTimelineProvider": "undefined",
+    "$unregisterWorkspaceTimelineProvider": "undefined",
+    "$emitTimelineChangeEvent": "undefined",
+    "$emitWorkspaceTimelineChangeEvent": "undefined"
+  },
+  "MainThreadChatArtifactIntegrations": {
+    "$registerProvider": "undefined",
+    "$unregisterProvider": "undefined",
+    "$onDidChangeProvider": "undefined",
+    "$onDidChangeIntegration": "undefined",
+    "$onDidChangeDetails": "undefined",
+    "$runAutomation": "Promise<undefined>",
+    "$writeAutomationState": "Promise<undefined>",
+    "$reconcileAutomationRun": "Promise<undefined>",
+    "$disableAutomation": "Promise<undefined>"
   },
   "MainThreadTesting": {
     "$registerTestController": "undefined",
@@ -591,6 +637,7 @@
     "$publishTestRunProfile": "undefined",
     "$updateTestRunConfig": "undefined",
     "$removeTestProfile": "undefined",
+    "$applyTestRunUpdates": "undefined",
     "$runTests": "Promise<undefined>",
     "$addTestsToRun": "undefined",
     "$updateTestStateInRun": "undefined",
@@ -608,6 +655,7 @@
     "$fetchBundleContents": "Promise<undefined>"
   },
   "MainThreadMcpShape": {
+    "$checkMcpServerAllowed": "Promise<undefined>",
     "$onDidChangeState": "undefined",
     "$onDidPublishLog": "undefined",
     "$onDidReceiveMessage": "undefined",
@@ -615,9 +663,7 @@
     "$deleteMcpCollection": "undefined",
     "$getTokenFromServerMetadata": "Promise<undefined>",
     "$getTokenForProviderId": "Promise<undefined>",
-    "$logMcpAuthSetup": "undefined",
-    "$startMcpGateway": "Promise<undefined>",
-    "$disposeMcpGateway": "undefined"
+    "$logMcpAuthSetup": "undefined"
   },
   "MainThreadAiRelatedInformation": {
     "$getAiRelatedInformation": "Promise<array>",
@@ -644,7 +690,13 @@
     "$unregisterAiSettingsSearchProvider": "undefined",
     "$handleSearchResult": "undefined"
   },
-  "MainThreadDataChannels": {},
+  "MainThreadDataChannels": {
+    "$createLinkPresentationWatcher": "undefined",
+    "$disposeLinkPresentationWatcher": "undefined",
+    "$registerLinkPresentationProvider": "undefined",
+    "$unregisterLinkPresentationProvider": "undefined",
+    "$acceptLinkPresentationProviderData": "undefined"
+  },
   "MainThreadChatSessions": {
     "$registerChatSessionItemController": "undefined",
     "$updateChatSessionItemControllerCapabilities": "undefined",
@@ -686,5 +738,9 @@
     "$startCDPSession": "Promise<undefined>",
     "$closeCDPSession": "Promise<undefined>",
     "$sendCDPMessage": "Promise<undefined>"
+  },
+  "MainThreadRemoteAgentHosts": {
+    "$registerRemoteAgentHost": "undefined",
+    "$unregisterRemoteAgentHost": "undefined"
   }
 }

@@ -9,7 +9,7 @@
 // Extension state (globalState / workspaceState) through the real vendor MainThreadStorage and
 // ExtensionStorageService over our JSON-file storage. The vendor TS does not load under the RN
 // Jest preset, so state.ts is bundled with the vendor esbuild (as build-eh.js does) and run in
-// plain Node. Skips when the vendor build deps are absent, fails instead when BRCODE_REQUIRE_EH=1.
+// plain Node. Skips when the vendor submodule is absent, fails instead when BRCODE_REQUIRE_EH=1.
 
 import {execFileSync} from 'child_process';
 import * as fs from 'fs';
@@ -18,14 +18,14 @@ import * as path from 'path';
 import {pathToFileURL} from 'url';
 
 const ROOT = path.resolve(__dirname, '../../..');
-const ESBUILD = path.join(ROOT, 'vendor/vscode/build/node_modules/esbuild');
-const HAVE_ESBUILD = fs.existsSync(ESBUILD);
+const {loadEsbuild} = require('../../../scripts/eh-deps.js');
+const HAVE_VENDOR = fs.existsSync(path.join(ROOT, 'vendor/vscode/package.json'));
 
-if (!HAVE_ESBUILD && process.env.BRCODE_REQUIRE_EH === '1') {
-  throw new Error(`BRCODE_REQUIRE_EH=1 but ${ESBUILD} is absent (run vendor npm ci)`);
+if (!HAVE_VENDOR && process.env.BRCODE_REQUIRE_EH === '1') {
+  throw new Error('BRCODE_REQUIRE_EH=1 but vendor/vscode is absent (run git submodule update --init)');
 }
-if (!HAVE_ESBUILD) {
-  console.log(`extension state tests skipped: ${ESBUILD} is absent (run vendor npm ci)`);
+if (!HAVE_VENDOR) {
+  console.log('extension state tests skipped: vendor/vscode is absent (run git submodule update --init)');
 }
 
 let tmp = '';
@@ -49,11 +49,11 @@ ${body}`;
 
 const parse = (v: string | null) => v && JSON.parse(v);
 
-(HAVE_ESBUILD ? describe : describe.skip)('extension storage', () => {
+(HAVE_VENDOR ? describe : describe.skip)('extension storage', () => {
   beforeAll(() => {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'brs-'));
     bundle = path.join(tmp, 'state.mjs');
-    require(ESBUILD).buildSync({
+    loadEsbuild().buildSync({
       entryPoints: [path.join(ROOT, 'src/sidecar/state.ts')],
       outfile: bundle,
       bundle: true,
@@ -69,6 +69,14 @@ const parse = (v: string | null) => v && JSON.parse(v);
 
   const fresh = () => fs.mkdtempSync(path.join(tmp, 'd'));
   const workspaceDirs = (dir: string) => fs.readdirSync(path.join(dir, 'workspaceStorage'));
+
+  test('the storage hands out the dialog that extension messages use', () => {
+    const out = run(fresh(), `const {s} = await open('/w/ws1');
+const ran = s.dialog.withSource({id: 'pub.ext'}, () => 'ran');
+await s.storage.close();
+console.log(JSON.stringify(ran));`);
+    expect(out).toBe('ran');
+  });
 
   test('$setValue then $initializeExtensionStorage returns the written value', () => {
     const out = run(fresh(), `const {s, main} = await open('/w/ws1');
