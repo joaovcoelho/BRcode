@@ -125,7 +125,7 @@ import { StatusBar } from './shell/StatusBar';
 import { StatusItemsDialog } from './shell/StatusItemsDialog';
 import { useShared } from './shell/styles';
 import { closeAfterConfirm, copyTabPath, revealAncestors } from './shell/tabActions';
-import { dirtyNamesAmong, hasPreview, isHtml, tabsToClose, type CloseMode } from './shell/tabMenu';
+import { dirtyNamesAmong, hasPreview, isHtml, isSvg, tabsToClose, type CloseMode } from './shell/tabMenu';
 import { TitleBar } from './shell/TitleBar';
 import { useTrayAnchor } from './shell/DropTray';
 import { WorkbenchMenu, type MenuCommands } from './shell/WorkbenchMenu';
@@ -370,7 +370,8 @@ export function EditorShell() {
   }, [extPanelHandle, selectOpenView]);
   const sessionViews = sessions.filter((s) => s.kind === 'view').map((s) => s.id);
   useSessionLifecycle(webviewPanels, openViews.activeId ? null : extPanelHandle, sessionViews, openViews.close, setStatus);
-  const pictureShown = !!selectedUri && isPicture(tabs.find((t) => t.uri === selectedUri)?.name ?? '');
+  const shownName = tabs.find((t) => t.uri === selectedUri)?.name ?? '';
+  const pictureShown = !!selectedUri && (isPicture(shownName) || (isSvg(shownName) && !!previews[focusedGroup][selectedUri]));
   const editorCovered = pictureShown || !!activeWebview || !!extPanelHandle || !!openViews.activeId;
   const extDiffId = diff?.id && !editorCovered ? diff.id : undefined;
   const diffName = diff && (!diff.id || extDiffId) ? diff.name : null;
@@ -524,6 +525,8 @@ export function EditorShell() {
 
   restoreRef.current = restoreSession;
 
+  /** An SVG opens as a picture; from then on its tab keeps the view the user chose. */
+  const svgsSeen = useRef(new Set<string>());
   const loadFile = async (opened: { uri: string; name: string }, line?: number, groupArg?: GroupId) => {
     // Search, symbols, definitions and extensions name a mirrored file by its file:// uri; tabs, buffers and saves use the workspace uri when SAF has the file.
     const entry = { ...opened, uri: await resolveOpenUri(opened.uri, (uri) => editorTabs().tabs.some((t) => t.uri === uri)) };
@@ -537,6 +540,10 @@ export function EditorShell() {
       setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
       setQuickOpen(false);
       return;
+    }
+    if (isSvg(entry.name) && !line && !(svgsSeen.current.has(entry.uri) && editorTabs().tabs.some((t) => t.uri === entry.uri))) {
+      svgsSeen.current.add(entry.uri);
+      showPreview(entry.uri, group, true);
     }
     const outgoing = selectedUriRef.current;
     // A closed tab is discarded, not saved.
@@ -783,11 +790,11 @@ export function EditorShell() {
   const shownPage = () => {
     const tab = tabs.find((t) => t.uri === selectedUri);
     const covered = extPanelHandle || openViews.activeId || diffName || activeWebview;
-    return tab && !covered && hasPreview(tab.name) ? { uri: tab.uri, on: !!previews[focusedGroup][tab.uri] } : null;
+    return tab && !covered && hasPreview(tab.name) ? { uri: tab.uri, name: tab.name, on: !!previews[focusedGroup][tab.uri] } : null;
   };
   const leavePreview = () => {
     const shown = shownPage();
-    if (!shown?.on) {
+    if (!shown?.on || isSvg(shown.name)) {
       return false;
     }
     showPreview(shown.uri, focusedGroup, false);

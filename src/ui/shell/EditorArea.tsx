@@ -40,7 +40,7 @@ import {
   type SplitUi,
 } from './SplitEditor';
 import { middleEllipsis, tabLabels } from './tabLabels';
-import { hasPreview, isHtml, tabKind, tabMenuItems } from './tabMenu';
+import { hasPreview, isHtml, isSvg, tabKind, tabMenuItems } from './tabMenu';
 import { ToastStack } from './ToastStack';
 import { useChrome, type Chrome } from './useChrome';
 import { useTabInSight } from './useTabInSight';
@@ -225,7 +225,9 @@ export function EditorArea({
     const tab = preview && pageTab(group);
     return tab && previewed(tab.uri, group) ? (
       <View key={`${group}:${tab.uri}`} style={overGroup(group)}>
-        {isHtml(tab.name) ? (
+        {isSvg(tab.name) ? (
+          <ImagePreview tab={tab} group={group} onInfo={(info) => onPictureInfo?.(group, info)} />
+        ) : isHtml(tab.name) ? (
           <HtmlPreview tab={tab} group={group} onOpenLink={(uri) => preview.onOpenLink(uri, group)} onStuck={() => preview.onStuck(tab, group)} />
         ) : (
           <MarkdownPreview tab={tab} group={group} onOpenLink={(uri) => preview.onOpenLink(uri, group)} onChord={onChord} />

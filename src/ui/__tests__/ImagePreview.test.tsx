@@ -7,6 +7,7 @@
 import vm from 'vm';
 import {Text} from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
+import {useEditorTabs} from '../useEditorTabs';
 import {formatSize, ImagePreview, isPicture, picturePage, zoomPicture} from '../ImagePreview';
 
 const mockInject = jest.fn();
@@ -70,6 +71,17 @@ test('the app\'s copy is shown, reported to the status bar, and drawn again when
   expect(onInfo).toHaveBeenLastCalledWith(null);
 });
 
+test('US1-AC3: an SVG shows its unsaved text', async () => {
+  mockStat.mockResolvedValue({size: 60, mtime: 1});
+  const {tree, send} = await render();
+  send({ready: true});
+  await act(async () => useEditorTabs.setState({dirty: {[TAB.uri]: {text: '<svg fill="blue"/>'}}} as never));
+  expect(mockInject).toHaveBeenLastCalledWith('load("data:image/svg+xml;charset=utf-8,%3Csvg%20fill%3D%22blue%22%2F%3E");true;');
+  await act(async () => useEditorTabs.setState({dirty: {}}));
+  expect(mockInject.mock.calls.at(-1)[0]).toContain('load("file:///data/ws/');
+  act(() => tree.unmount());
+});
+
 test('a picture that cannot be shown says why', async () => {
   mockStat.mockResolvedValue(null);
   const missing = await render();
@@ -91,7 +103,7 @@ test('a picture that cannot be shown says why', async () => {
 
 test('the page fits the whole picture, zooms by fingers and by double tap, and stops at 10% and 2000%', async () => {
   const html = picturePage(false);
-  expect(html).toMatch(/default-src 'none'; img-src file:; script-src 'nonce-\w+'/);
+  expect(html).toMatch(/default-src 'none'; img-src file: data:; script-src 'nonce-\w+'/);
   const on: Record<string, (e: object) => void> = {};
   const view = {clientWidth: 400, clientHeight: 800, scrollLeft: 0, scrollTop: 0, scrollTo: () => {}, addEventListener: (type: string, run: (e: object) => void) => (on[type] = run)};
   const img = {style: {} as Record<string, string>, getBoundingClientRect: () => ({left: 0, top: 0, width: parseFloat(img.style.width) || 1, height: parseFloat(img.style.height) || 1})};

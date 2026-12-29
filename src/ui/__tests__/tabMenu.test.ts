@@ -9,7 +9,7 @@ import type {FileEntryDTO} from '../../host/files';
 import {parseHidden, withHidden} from '../../services/statusEntries';
 import {middleEllipsis, parentFolderName, tabLabels} from '../shell/tabLabels';
 import {closeAfterConfirm, copyTabPath, revealAncestors} from '../shell/tabActions';
-import {dirtyNamesAmong, discardMessage, tabKind, tabMenuItems, tabsToClose} from '../shell/tabMenu';
+import {dirtyNamesAmong, discardMessage, hasPreview, isSvg, tabKind, tabMenuItems, tabsToClose} from '../shell/tabMenu';
 
 describe('middleEllipsis', () => {
   test('a name of 20 characters or fewer is unchanged', () => {
@@ -260,4 +260,10 @@ describe('hidden status items setting', () => {
     expect(withHidden(['a', 'b'], 'a', false)).toEqual(['b']);
     expect(withHidden(['b'], 'a', false)).toEqual(['b']);
   });
+});
+
+test('Markdown, HTML and SVG files have a page and a source', () => {
+  expect(['a.md', 'b.htm', 'c.HTML', 'd.svg'].every(hasPreview)).toBe(true);
+  expect(['a.ts', 'b.png', 'svg', 'c.svg.txt'].some(hasPreview)).toBe(false);
+  expect([isSvg('d.SVG'), isSvg('b.htm')]).toEqual([true, false]);
 });

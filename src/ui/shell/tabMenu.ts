@@ -12,8 +12,10 @@ type TabRef = {uri: string; name: string};
 
 export const isMarkdown = (name: string): boolean => languageOf(name) === 'markdown';
 export const isHtml = (name: string): boolean => languageOf(name) === 'html';
+/** A picture that is text too: it opens as a picture, and its button shows the source. */
+export const isSvg = (name: string): boolean => /\.svg$/i.test(name);
 /** Files with a text and a page. */
-export const hasPreview = (name: string): boolean => isMarkdown(name) || isHtml(name);
+export const hasPreview = (name: string): boolean => isMarkdown(name) || isHtml(name) || isSvg(name);
 
 export const tabKind = (uri: string): TabKind => (uri.startsWith('untitled:') ? 'untitled' : 'file');
 
