@@ -5,6 +5,14 @@
 >
 > **No subscription, no hidden fee...**
 
+## The name
+
+<!--@include: ../README.md#story-->
+
+::: details Português (Brasil)
+<!--@include: ../README.md#historia-->
+:::
+
 ## Local models
 
 Local models on Ollama were tested with `Kiro`, and they do work.

@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - 'site/**'
+      - 'README.md'
       - 'docs/guide/GUIDE.md'
       - 'scripts/build-guide.js'
       - '.github/workflows/docs.yml'

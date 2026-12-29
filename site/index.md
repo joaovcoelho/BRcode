@@ -1,5 +1,7 @@
 ---
 layout: home
+title: BRcode
+titleTemplate: Your phone is enough to code
 hero:
   name: BRcode
   text: Your phone is enough to code
@@ -34,3 +36,5 @@ features:
     details: VS Code's own themes, and settings by their VS Code names.
     link: /use/themes-settings
 ---
+
+<!--@include: ./why.md-->

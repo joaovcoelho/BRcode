@@ -50,7 +50,7 @@ Xiaomi phones also get **Turn on Autostart**, and their battery setting is under
 
 ## Updates
 
-BRcode asks GitHub for a newer release when it starts. If there is one, a card shows what is new.
+BRcode asks GitHub for a newer release when it starts. If there is one, a card shows what is new. To turn this off, open **Settings**, search for **Update: Mode** and choose **manual**.
 
 1. Tap **Update**. BRcode downloads the APK and checks its checksum and signature.
 2. Confirm the install when Android asks.

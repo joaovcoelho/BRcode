@@ -57,6 +57,8 @@ A tray is a short menu that opens beside what you touched. Touch and hold these 
 
 Touching and holding **Run** runs the file at once.
 
+<!-- image: TRAY -->
+
 ## Next
 
 [Terminal](./terminal)

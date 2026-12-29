@@ -45,8 +45,32 @@
   margin: 24px 0;
 }
 
-.shots img {
+.shots img,
+.shots video {
   flex: 1 1 200px;
   max-width: 300px;
   border: 1px solid var(--vp-c-divider);
+  border-radius: 10px;
+}
+
+.shots.wide img,
+.shots.wide video {
+  flex-basis: 100%;
+  max-width: 100%;
+}
+
+/* The owner's own text on the home page: a reading column under the feature cards. */
+.VPHome .vp-doc.container {
+  max-width: 800px;
+  margin: 88px auto 0;
+}
+
+.VPHome .vp-doc h2 {
+  border-top: 0;
+  margin-top: 40px;
+  padding-top: 0;
+}
+
+.vp-doc blockquote > p {
+  color: var(--vp-c-text-1);
 }
