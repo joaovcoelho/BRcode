@@ -7,7 +7,8 @@
 import generated from './generated/themes.json';
 import used from './themeColors.json';
 
-type ColorUse = string | string[] | {color: string[]; over: string};
+/** With `min`, the first colour that reaches that contrast on `over`, else the last one. */
+type ColorUse = string | string[] | {color: string[]; over: string; min?: number};
 
 /** The VS Code colour behind each name is in themeColors.json. */
 export type ChromeTokens = Record<keyof typeof used.tokens, string> & {
@@ -15,8 +16,7 @@ export type ChromeTokens = Record<keyof typeof used.tokens, string> & {
   scrim: string;
   /** Android's press ripple. */
   ripple: string;
-  /** 1 dp outline on inputs where the field colour does not stand out from its card. */
-  fieldBorderWidth: number;
+  switchThumbOn: string;
 };
 
 export type Theme = {id: string; label: string; type: string; colors: {[id: string]: string}};
@@ -70,10 +70,16 @@ export function flatten(color: string, under: string): string {
   return `#${[0, 1, 2].map(i => Math.round(top[i] * alpha + below[i] * (1 - alpha)).toString(16).padStart(2, '0')).join('')}`;
 }
 
+/** `colors` drawn over `under`: the first that reaches `min` against it, else the last. */
+function firstReadable(colors: string[], under: string, min: number): string {
+  const drawn = colors.map(color => flatten(color, under));
+  return drawn.find(color => contrastRatio(color, under) >= min) ?? drawn[drawn.length - 1];
+}
+
 function pick({colors}: Theme, use: ColorUse): string {
-  const {color, over} = typeof use === 'object' && 'over' in use ? use : {color: use, over: undefined};
-  const found = [color].flat().map(id => colors[id]).find(Boolean)!;
-  return over ? flatten(found, colors[over]) : found;
+  const {color, over, min = 0} = typeof use === 'object' && 'over' in use ? use : {color: use, over: undefined};
+  const found = [color].flat().map(id => colors[id]).filter(Boolean);
+  return over ? firstReadable(found, colors[over], min) : found[0];
 }
 
 /** The colours of VS Code's charts, then of its terminal: foreground, background, cursor and the 16 ANSI colours, without transparency. */
@@ -87,12 +93,16 @@ const cache: {[id: string]: ChromeTokens} = {};
 
 export function chromeTokens(id?: string): ChromeTokens {
   const theme = themeOf(id);
-  return (cache[theme.id] ??= {
-    ...(Object.fromEntries(Object.entries(used.tokens).map(([name, use]) => [name, pick(theme, use)])) as Record<keyof typeof used.tokens, string>),
-    scrim: '#00000088',
-    ripple: isLightTheme(theme.id) ? '#0000001A' : '#FFFFFF1F',
-    fieldBorderWidth: theme.colors['input.border'] || isLightTheme(theme.id) ? 1 : 0,
-  });
+  const make = (): ChromeTokens => {
+    const t = Object.fromEntries(Object.entries(used.tokens).map(([name, use]) => [name, pick(theme, use)])) as Record<keyof typeof used.tokens, string>;
+    return {
+      ...t,
+      switchThumbOn: firstReadable([t.buttonFg, t.bg], t.switchOn, 3),
+      scrim: '#00000088',
+      ripple: isLightTheme(theme.id) ? '#0000001A' : '#FFFFFF1F',
+    };
+  };
+  return (cache[theme.id] ??= make());
 }
 
 function luminance(hex: string): number | undefined {

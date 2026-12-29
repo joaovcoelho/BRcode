@@ -35,16 +35,18 @@ const mockCopy = jest.fn();
 jest.mock('../../host/clipboard', () => ({clipboardWrite: (text: string) => mockCopy(text)}));
 jest.mock('../../host/app', () => ({openExternal: jest.fn(() => Promise.resolve()), haptic: jest.fn()}));
 
-import {StyleSheet, Switch, Text, TextInput} from 'react-native';
+import {Dimensions, Keyboard, StyleSheet, Text, TextInput, View} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import ReactTestRenderer from 'react-test-renderer';
 import {cachedSettingsModel, type SettingsModel} from '../../host/settingsModel';
 import {Pressable} from '../Pressable';
 import {filterSettings, settingLine} from '../settings/filter';
+import {refreshChrome} from '../shell/useChrome';
 import {SettingsView} from '../SettingsView';
 
 const METRICS = {frame: {x: 0, y: 0, width: 400, height: 800}, insets: {top: 0, left: 0, right: 0, bottom: 0}};
 const act = ReactTestRenderer.act;
+const nativeMethods = jest.requireActual('@react-native/jest-preset/jest/MockNativeMethods').default;
 
 const handlers = {
   onClose: jest.fn(),
@@ -122,6 +124,7 @@ const input = (tree: Tree, label: string) => tree.root.findAllByType(TextInput).
 const search = (tree: Tree, text: string) => act(async () => input(tree, 'Search settings').props.onChangeText(text));
 const submit = (tree: Tree, label: string, text: string) => act(async () => input(tree, label).props.onEndEditing({nativeEvent: {text}}));
 const texts = (tree: Tree) => tree.root.findAllByType(Text).map(t => [t.props.children].flat().join(''));
+const toggle = (tree: Tree) => tree.root.find(n => n.type === Pressable && n.props.accessibilityRole === 'switch');
 const keys = (query: string) => filterSettings(cachedSettingsModel(), query).map(def => def.key);
 
 beforeEach(() => {
@@ -131,6 +134,8 @@ beforeEach(() => {
   mockListeners.clear();
   Object.keys(mockValues).forEach(key => delete mockValues[key]);
   Object.keys(mockStorage).forEach(key => delete mockStorage[key]);
+  nativeMethods.measureInWindow.mockImplementation((done: (...box: number[]) => void) => done(12, 100, 376, 48));
+  refreshChrome();
 });
 
 const withHost = () => mockInvoke.mockImplementation(name => Promise.resolve(name === 'settingsModel' ? JSON.parse(JSON.stringify(MODEL)) : null));
@@ -159,7 +164,7 @@ test('without the extension host every setting of the old page is there with its
     await search(tree, `@id:${key}`);
     expect(byLabel(tree, `More actions for ${key}`)).toHaveLength(1);
     if (switches.includes(key)) {
-      expect(tree.root.findByType(Switch).props.accessibilityLabel).toBe(key);
+      expect(toggle(tree).props.accessibilityLabel).toBe(key);
     } else if (dropdowns.includes(key)) {
       expect(tree.root.findAll(n => typeof n.type !== 'string' && n.props.accessibilityLabel?.startsWith(`${key}: `))).not.toHaveLength(0);
     } else {
@@ -245,7 +250,7 @@ test('a colour that is not #rrggbb is refused', async () => {
 
 test('a switch writes its boolean', async () => {
   const tree = await render('window.autoDetectColorScheme');
-  await act(async () => tree.root.findByType(Switch).props.onValueChange(true));
+  await act(async () => toggle(tree).props.onPress());
   expect(mockUpdate).toHaveBeenLastCalledWith('window.autoDetectColorScheme', true, 'user');
 });
 
@@ -304,7 +309,7 @@ test('the About entries and the back control call their handlers', async () => {
 test('every control has an accessibility label', async () => {
   withHost();
   const tree = await render();
-  const controls = [...tree.root.findAllByType(Pressable), ...tree.root.findAllByType(Switch), ...tree.root.findAllByType(TextInput)];
+  const controls = [...tree.root.findAllByType(Pressable), ...tree.root.findAllByType(TextInput)];
   expect(controls.length).toBeGreaterThan(5);
   expect(controls.filter(control => !control.props.accessibilityLabel)).toEqual([]);
 });
@@ -313,4 +318,128 @@ test('settingLine finds a flat or nested key, 0 when unset', () => {
   expect(settingLine('{\n"files.exclude": {}\n}', 'files.exclude')).toBe(2);
   expect(settingLine('{\n  "files": {\n    "exclude": {}\n  }\n}', 'files.exclude')).toBe(3);
   expect(settingLine('{}', 'files.exclude')).toBe(0);
+});
+
+const flat = (node: {props: {style?: unknown}}) => (StyleSheet.flatten(node.props.style as object) ?? {}) as {[key: string]: unknown};
+const textStyle = (tree: Tree, text: string) => flat(tree.root.findAllByType(Text).find(t => [t.props.children].flat().join('') === text)!);
+const theme = (id: string) => {
+  mockValues['workbench.colorTheme'] = id;
+  refreshChrome();
+};
+const floating = (tree: Tree) => tree.root.findAll(n => n.type === View && flat(n).position === 'absolute' && flat(n).maxHeight !== undefined);
+
+test('US1-AC1: Dark 2026 names, text, hint and fields have the colours of the table', async () => {
+  const tree = await render('editor.tabSize');
+  expect(textStyle(tree, 'Settings').color).toBe('#ffffff');
+  expect(flat(tree.root.findAllByType(Text).find(t => [t.props.children].flat().includes('Tab Size'))!).color).toBe('#ffffff');
+  expect(textStyle(tree, 'Editor: ').color).toBe('#bfbfbf');
+  expect(textStyle(tree, 'editor.tabSize').color).toBe('#bfbfbf');
+  for (const label of ['Search settings', 'editor.tabSize']) {
+    expect(input(tree, label).props.placeholderTextColor).toBe('#8c8c8c');
+    expect(flat(input(tree, label))).toMatchObject({backgroundColor: '#191a1b', borderWidth: 1, borderColor: '#8c8c8c'});
+  }
+});
+
+test('US1-AC2: a switch is drawn with the theme colours and writes on and off', async () => {
+  const tree = await render('editor.minimap.enabled');
+  const pill = () => flat(toggle(tree).findAllByType(View).find(v => flat(v).width === 44)!);
+  const thumb = () => flat(toggle(tree).findAllByType(View).find(v => flat(v).width === 16)!);
+  expect(toggle(tree).props).toMatchObject({accessibilityLabel: 'editor.minimap.enabled', accessibilityState: {checked: false}});
+  expect(flat(toggle(tree))).toMatchObject({minWidth: 48, minHeight: 48});
+  expect(pill()).toMatchObject({borderColor: '#8c8c8c', borderWidth: 1});
+  expect(pill().backgroundColor).toBeUndefined();
+  expect(thumb().backgroundColor).toBe('#8c8c8c');
+  await act(async () => toggle(tree).props.onPress());
+  expect(mockUpdate).toHaveBeenLastCalledWith('editor.minimap.enabled', true, 'user');
+  expect(toggle(tree).props.accessibilityState.checked).toBe(true);
+  expect(pill().backgroundColor).toBe('#297aa0');
+  expect(thumb()).toMatchObject({backgroundColor: '#ffffff', alignSelf: 'flex-end'});
+  expect(texts(tree)).toContain('Modified');
+  await act(async () => toggle(tree).props.onPress());
+  expect(mockUpdate).toHaveBeenLastCalledWith('editor.minimap.enabled', false, 'user');
+  expect(toggle(tree).props.accessibilityState.checked).toBe(false);
+});
+
+test('US1-AC6: a value that is not allowed shows in a message box and is not written', async () => {
+  theme('Light Modern');
+  const tree = await render('editor.tabSize');
+  await submit(tree, 'editor.tabSize', '0');
+  expect(textStyle(tree, 'Value must be greater than or equal to 1.')).toMatchObject({backgroundColor: '#f2dede', color: '#3b3b3b'});
+  expect(flat(input(tree, 'editor.tabSize'))).toMatchObject({borderColor: '#f85149'});
+  expect(mockUpdate).not.toHaveBeenCalled();
+});
+
+test('US1-AC7: a refused save shows in the message box and the switch stays off', async () => {
+  const tree = await render('editor.minimap.enabled');
+  mockUpdate.mockImplementationOnce(() => Promise.reject(new Error('settings.json has errors; not saved')));
+  await act(async () => toggle(tree).props.onPress());
+  expect(textStyle(tree, 'settings.json has errors; not saved')).toMatchObject({backgroundColor: '#3a1d1d', color: '#bfbfbf', borderColor: '#be1100'});
+  expect(toggle(tree).props.accessibilityState.checked).toBe(false);
+});
+
+const OFFERED = ['Light 2026', 'Dark 2026', 'Dark+', 'Dark Modern', 'Light+', 'Light Modern'];
+const choices = (tree: Tree) => tree.root.findAll(n => n.type === Pressable && n.props.accessibilityRole === 'menuitem');
+const BOX = 'workbench.colorTheme: Dark 2026';
+
+test('US2-AC1: the choices float under the box, as wide as it, with the current one marked', async () => {
+  const tree = await render('workbench.colorTheme');
+  expect(choices(tree)).toHaveLength(0);
+  await press(tree, BOX);
+  expect(choices(tree).map(c => c.props.accessibilityLabel)).toEqual(OFFERED);
+  expect(choices(tree).filter(c => c.props.accessibilityState.selected).map(c => c.props.accessibilityLabel)).toEqual(['Dark 2026']);
+  expect(flat(floating(tree)[0])).toMatchObject({left: 12, top: 148, width: 376, backgroundColor: '#191a1b', borderColor: '#8c8c8c', borderWidth: 1});
+  const current = choices(tree)[1];
+  expect(flat(current)).toMatchObject({backgroundColor: '#297aa0'});
+  expect(flat(current.findByType(Text))).toMatchObject({color: '#ffffff'});
+});
+
+test('US2-AC2: a tap on a choice closes the list, writes once and repaints', async () => {
+  const tree = await render('workbench.colorTheme');
+  await press(tree, BOX);
+  await act(async () => {
+    byLabel(tree, 'Light 2026')[0].props.onPress();
+    refreshChrome();
+  });
+  expect(mockUpdate.mock.calls).toEqual([['workbench.colorTheme', 'Light 2026', 'user']]);
+  expect(choices(tree)).toHaveLength(0);
+  expect(byLabel(tree, 'workbench.colorTheme: Light 2026')).not.toHaveLength(0);
+  expect(textStyle(tree, 'Settings').color).toBe('#1f1f1f');
+  expect(texts(tree)).toContain('Modified');
+});
+
+test('US2-AC3, AC7: Back, a tap outside and a turned screen close only the list', async () => {
+  const tree = await render('workbench.colorTheme');
+  const window = Dimensions.get('window');
+  for (const leave of [
+    () => tree.root.findAll(n => typeof n.props.onRequestClose === 'function' && n.props.visible === true).at(-1)!.props.onRequestClose(),
+    () => byLabel(tree, 'Dismiss menu')[0].props.onPress(),
+    () => Dimensions.set({window: {...window, width: window.height, height: window.width}}),
+  ]) {
+    await press(tree, BOX);
+    await act(async () => leave());
+    expect(choices(tree)).toHaveLength(0);
+  }
+  await act(async () => Dimensions.set({window}));
+  expect(mockUpdate).not.toHaveBeenCalled();
+  expect(handlers.onClose).not.toHaveBeenCalled();
+});
+
+test('US2-AC6: with the keyboard up, the list opens after it has closed', async () => {
+  const tree = await render('workbench.colorTheme');
+  let hidden!: () => void;
+  const visible = jest.spyOn(Keyboard, 'isVisible').mockReturnValue(true);
+  const listen = jest.spyOn(Keyboard, 'addListener').mockImplementation(((event: string, run: () => void) => {
+    hidden = event === 'keyboardDidHide' ? run : hidden;
+    return {remove: jest.fn()};
+  }) as never);
+  const dismiss = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {});
+  await press(tree, BOX);
+  expect(dismiss).toHaveBeenCalled();
+  expect(choices(tree)).toHaveLength(0);
+  await act(async () => {
+    hidden();
+    jest.advanceTimersByTime(20);
+  });
+  expect(choices(tree)).toHaveLength(OFFERED.length);
+  [visible, listen, dismiss].forEach(spy => spy.mockRestore());
 });

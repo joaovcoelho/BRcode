@@ -24,8 +24,6 @@ import {
 const ROOT = path.resolve(__dirname, '../../..');
 // Pairs under 4.5:1 that are VS Code's own choice in that theme (spec section 11).
 const VS_CODE_BELOW: {[id: string]: string[]} = {
-  'Dark 2026': ['placeholder on inputBg 2.3'],
-  'Light 2026': ['placeholder on inputBg 2.8'],
   'Light Modern': ['error on bg 3.4'],
   'Light+': ['fgMuted on sidebar 4.4'],
   'Visual Studio Light': ['fgMuted on sidebar 4.4'],
@@ -56,8 +54,7 @@ describe.each(COLOR_THEME_IDS)('%s', id => {
   const t = chromeTokens(id);
 
   test('gives every colour the app uses', () => {
-    const colors = Object.fromEntries(Object.entries(t).filter(([name]) => name !== 'fieldBorderWidth')) as Record<string, string>;
-    expect(Object.entries(colors).filter(([, value]) => !HEX.test(value ?? ''))).toEqual([]);
+    expect(Object.entries(t).filter(([, value]) => !HEX.test(value ?? ''))).toEqual([]);
     expect([...terminalPalette(id), ...chartColors(id)].filter(c => !HEX.test(c))).toEqual([]);
     expect(terminalPalette(id)).toHaveLength(19);
     expect(terminalPalette(id).every(c => c.length === 7)).toBe(true);
@@ -80,6 +77,52 @@ describe.each(COLOR_THEME_IDS)('%s', id => {
     const low = pairs.map(([text, under]) => [`${text} on ${under}`, contrastRatio(flatten(t[text], solid(under)), solid(under))] as const).filter(([, ratio]) => ratio < 4.5);
     expect(low.map(([pair, ratio]) => `${pair} ${ratio.toFixed(1)}`)).toEqual(VS_CODE_BELOW[id] ?? []);
   });
+});
+
+// The colour table of the Settings spec (2026-12-29), with the drawn switch: [row, text or edge, behind, least].
+type Name = keyof ReturnType<typeof chromeTokens>;
+const TABLE: [string, Name, Name, number][] = [
+  ['names and titles', 'headerFg', 'bg', 4.5],
+  ['category, description, id, contents', 'fg', 'bg', 4.5],
+  ['settings found', 'fgMuted', 'bg', 4.5],
+  ['links', 'link', 'bg', 4.5],
+  ['gear', 'icon', 'bg', 3],
+  ['typed text', 'fg', 'inputBg', 4.5],
+  ['hint', 'placeholder', 'inputBg', 4.5],
+  ['field outline', 'fieldBorder', 'bg', 3],
+  ['box value', 'dropdownFg', 'dropdownBg', 4.5],
+  ['box and list outline', 'dropdownBorder', 'bg', 3],
+  ['choices', 'dropdownFg', 'dropdownList', 4.5],
+  ['current choice', 'optionSelectedFg', 'optionSelected', 4.5],
+  ['switch outline and off thumb', 'fieldBorder', 'bg', 3],
+  ['on thumb', 'switchThumbOn', 'switchOn', 3],
+  ['message text', 'messageFg', 'errorBg', 4.5],
+  ['bad field outline', 'error', 'bg', 3],
+];
+
+test.each(COLOR_THEME_IDS)('US1-AC3: every pair of the colour table passes in %s', id => {
+  const t = chromeTokens(id);
+  const rows: [string, Name, Name, number][] = themeOf(id).type.startsWith('hc') ? [...TABLE, ['current choice outline', 'optionSelectedBorder', 'dropdownList', 3]] : TABLE;
+  const low = rows.flatMap(([row, top, under, least]) => {
+    const behind = flatten(t[under], t.bg);
+    const ratio = contrastRatio(flatten(t[top], behind), behind);
+    return ratio < least ? [`${id}: ${row} (${top} on ${under}) ${ratio.toFixed(2)}`] : [];
+  });
+  expect(low).toEqual([]);
+});
+
+test('US1-AC4: a faint colour is replaced, a strong one stays', () => {
+  expect(chromeTokens('Dark 2026')).toMatchObject({placeholder: '#8c8c8c', fieldBorder: '#8c8c8c'});
+  expect(chromeTokens('Dark+').placeholder).toBe('#a6a6a6');
+});
+
+test.each(COLOR_THEME_IDS)('separators, and hints that were strong enough, keep their colour in %s', id => {
+  const {colors} = themeOf(id);
+  const t = chromeTokens(id);
+  expect([t.separator, t.outline]).toEqual([colors['widget.border'], colors['input.border'] ?? colors['widget.border']]);
+  if (id !== 'Dark 2026' && id !== 'Light 2026') {
+    expect(t.placeholder).toBe(flatten(colors['input.placeholderForeground'], colors['input.background']));
+  }
 });
 
 describe('resolveColorTheme', () => {

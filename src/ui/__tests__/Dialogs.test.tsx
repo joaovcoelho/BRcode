@@ -4,9 +4,10 @@
  * See LICENSE file in the project root for details.
  */
 
-import {Text, TextInput} from 'react-native';
+import {StyleSheet, Text, TextInput} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import ReactTestRenderer from 'react-test-renderer';
+import {Palette} from '../overlays/Palette';
 import {Pressable} from '../Pressable';
 import {ConfirmDialog, NameDialog, QuickOpenDialog, SymbolDialog, VsixDialog, type NameKind} from '../shell/Dialogs';
 
@@ -60,4 +61,14 @@ test.each([
   ReactTestRenderer.act(() => target.props.onPress());
   expect(onDelete).toHaveBeenCalledTimes(deletes);
   expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+  ['Type a command', <Palette visible query="" onQuery={jest.fn()} onClose={jest.fn()} onRun={jest.fn()} />],
+  ['File name', nameDialog('file')],
+])('US1-AC8: the "%s" field has the outline and hint colour of Dark 2026', (label, el) => {
+  const field = render(el).findByType(TextInput);
+  expect(field.props.accessibilityLabel).toBe(label);
+  expect(field.props.placeholderTextColor).toBe('#8c8c8c');
+  expect(StyleSheet.flatten(field.props.style)).toMatchObject({borderWidth: 1, borderColor: '#8c8c8c'});
 });
