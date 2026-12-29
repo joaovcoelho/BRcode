@@ -16,6 +16,10 @@ Tap **Source Control** in the activity bar. It shows your branch, the commits ah
 | Commit | Type a message and tap **Commit** |
 
 <!-- image: S5 -->
+<div class="shots">
+<img src="/media/brcode-S8-commit-a.png" alt="Two changed files, a message and the Commit button">
+<img src="/media/brcode-S8-commit-b.png" alt="The changed line in red and green">
+</div>
 
 **Commit** works only when at least one file is staged.
 

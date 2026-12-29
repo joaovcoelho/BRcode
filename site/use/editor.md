@@ -54,6 +54,9 @@ BRcode ships no language server. Support for a given language extension is not t
 On a landscape or wide screen, touch and hold a tab and choose **Split Editor**.
 
 <!-- image: S6 -->
+<div class="shots">
+<img class="wide" src="/media/brcode-S3-tablet.png" alt="A tablet in landscape with the Explorer, two files and the terminal">
+</div>
 
 ## What is missing
 

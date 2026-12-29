@@ -55,6 +55,10 @@ apk add make tmux openssh-client-default
 Linux programs for arm64 run, best when they are built for musl. Programs for x86 do not run.
 
 <!-- image: S8 -->
+<div class="shots">
+<img class="wide" src="/media/brcode-S6-terminal.png" alt="The terminal installing a package and running node and git">
+<video src="/media/brcode-C7-browser.mp4" poster="/media/brcode-C7-browser.jpg" aria-label="The phone browser shows the answer of a server that runs in the terminal of the same phone" controls muted loop playsinline preload="none"></video>
+</div>
 
 ## Long tasks
 

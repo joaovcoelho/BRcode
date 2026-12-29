@@ -15,6 +15,10 @@ BRcode runs VS Code extensions with VS Code's own extension host. It gets them f
 The confirmation warns you when the publisher is not verified.
 
 <!-- image: S2 -->
+<div class="shots">
+<img src="/media/brcode-S7-extension.png" alt="A VS Code extension from Open VSX">
+<video src="/media/brcode-C4-extension.mp4" poster="/media/brcode-C4-extension.jpg" aria-label="An extension is found on Open VSX and its pet walks on the phone" controls muted loop playsinline preload="none"></video>
+</div>
 
 ## Install a .vsix file
 

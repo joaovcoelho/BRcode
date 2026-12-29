@@ -54,6 +54,10 @@ In portrait, you can also swipe right from the left edge of the editor to open t
 To split the editor, turn the phone. Touch and hold a tab, then choose **Split Editor**.
 
 <!-- image: G5 -->
+<div class="shots">
+<img class="wide" src="/media/brcode-S3-tablet.png" alt="A tablet in landscape with the Explorer, two files and the terminal">
+<video src="/media/brcode-C8-peek.mp4" poster="/media/brcode-C8-peek.jpg" aria-label="A page shows while a button of the bottom bar is held, then the menus unfold" controls muted loop playsinline preload="none"></video>
+</div>
 
 ## Next
 

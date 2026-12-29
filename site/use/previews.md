@@ -24,6 +24,9 @@ A page's scripts do not run until you allow that file.
 4. Tap **Allow**.
 
 <!-- image: G4 -->
+<div class="shots">
+<video src="/media/brcode-C6-allow.mp4" poster="/media/brcode-C6-allow.jpg" aria-label="A page asks for permission, then its chart appears" controls muted loop playsinline preload="none"></video>
+</div>
 
 ::: warning
 An allowed page can read the files of the opened folder and send them to the internet. Allow only pages that you trust.

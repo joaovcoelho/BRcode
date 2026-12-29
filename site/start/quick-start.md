@@ -3,6 +3,9 @@
 After this page you have written a program, run it, and committed it, all on the phone.
 
 <!-- image: G1 -->
+<div class="shots">
+<video src="/media/brcode-C2-thumbs.mp4" poster="/media/brcode-C2-thumbs.jpg" aria-label="Ctrl and c stop a loop in the terminal, then a word is changed and the file runs" controls muted loop playsinline preload="none"></video>
+</div>
 
 ## 1. Make a folder
 
@@ -38,6 +41,9 @@ A short tap opens the run menu instead. Choose **Run File** there. Run works wit
 The terminal panel shows the three names. Drag the handle above the panel to make it taller.
 
 <!-- image: S1 -->
+<div class="shots">
+<img src="/media/brcode-S5-run.png" alt="JavaScript code above the terminal with its output">
+</div>
 
 ## 7. Start a repository
 

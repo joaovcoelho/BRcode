@@ -6,6 +6,9 @@ hero:
   name: BRcode
   text: Your phone is enough to code
   tagline: BRcode allows developers to keep working on mobile with whatever they have, however they want!
+  image:
+    src: /media/brcode-C1-api.gif
+    alt: An agent writes a small API, the file is changed by hand, then it runs and answers, on a phone
   actions:
     - theme: brand
       text: Get started
@@ -36,5 +39,11 @@ features:
     details: VS Code's own themes, and settings by their VS Code names.
     link: /use/themes-settings
 ---
+
+<div class="shots">
+<img src="/media/brcode-S1-keys.png" alt="Code keys on top of the phone keyboard, with a word selected in the editor">
+<img src="/media/brcode-C2-thumbs.gif" alt="Ctrl and c stop a loop in the terminal, then a word is changed and the file runs">
+<img src="/media/brcode-C4-extension.gif" alt="An extension is found on Open VSX, and its pet walks on the phone">
+</div>
 
 <!--@include: ./why.md-->

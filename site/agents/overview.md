@@ -14,6 +14,9 @@ The agent program runs on your phone. The model runs where the agent sends its r
 Trust the folder first. Extensions that run code do not start in [restricted mode](../use/extensions#restricted-mode-and-trust).
 
 <!-- image: G2 -->
+<div class="shots">
+<video src="/media/brcode-C1-api.mp4" poster="/media/brcode-C1-api.jpg" aria-label="An agent writes a small API, the file is changed by hand, it runs, answers, and is committed" controls muted loop playsinline preload="none"></video>
+</div>
 
 ## Several sessions
 
@@ -26,6 +29,9 @@ In the window, tap the title to see the list and switch. A session that needs yo
 **More** > **Close session** ends one. BRcode asks first if it may still be working.
 
 <!-- image: S3 -->
+<div class="shots">
+<img class="wide" src="/media/brcode-S4-agents.png" alt="The list of agent sessions beside a conversation">
+</div>
 
 Agents that work on real tasks in parallel are not tested yet. The list holds sessions of extensions, not agents that you run in the terminal.
 

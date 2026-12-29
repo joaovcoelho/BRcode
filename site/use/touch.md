@@ -26,6 +26,10 @@ The pages hold the arrows and Shift, then brackets, quotes and other signs.
 To change the keys, run **Customize Extra Keys** from the command palette, or tap **More** and then customize. You can also change the two colors of the bar in Settings.
 
 <!-- image: S7 -->
+<div class="shots">
+<img src="/media/brcode-S1-keys.png" alt="Two rows of code keys on top of the phone keyboard, with a word selected in the editor">
+<img src="/media/brcode-S9-more-keys.png" alt="A sheet with function keys, navigation, chords and editor actions">
+</div>
 
 ## Select text
 
@@ -58,6 +62,10 @@ A tray is a short menu that opens beside what you touched. Touch and hold these 
 Touching and holding **Run** runs the file at once.
 
 <!-- image: TRAY -->
+<div class="shots">
+<img src="/media/brcode-S2-tray.png" alt="The menu of a file, open beside the file in the Explorer">
+<video src="/media/brcode-C3-tidy.mp4" poster="/media/brcode-C3-tidy.jpg" aria-label="Files are dragged into a new folder and the other tabs are closed" controls muted loop playsinline preload="none"></video>
+</div>
 
 ## Next
 

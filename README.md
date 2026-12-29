@@ -23,7 +23,7 @@ O objetivo central é democratizar o acesso à robustez de uma IDE moderna em di
 </details>
 
 <p align="center">
-<img src="./site/public/media/brcode-C1-api-loop.gif" alt="An agent writes a small API, the file is opened and changed by hand, then it runs, on a phone" width="260">
+<img src="./site/public/media/brcode-C1-api.gif" alt="An agent writes a small API, the file is opened and changed by hand, then it runs and answers, on a phone" width="260">
 <img src="./site/public/media/brcode-S1-keys.png" alt="Code keys on top of the phone keyboard, with a word selected in the editor" width="260">
 <img src="./site/public/media/brcode-C2-thumbs.gif" alt="Ctrl and c stop a loop in the terminal, then a word is changed and the file runs" width="260">
 </p>
@@ -38,15 +38,15 @@ Ask an agent for something small. Open what it wrote, change a line with your th
 
 <p align="center">
 <img src="./site/public/media/brcode-S5-run.png" alt="JavaScript code above the terminal with its output" width="240">
-<img src="./site/public/media/brcode-S8-commit.png" alt="The changed lines of a file in red and green, ready to commit" width="240">
-<img src="./site/public/media/brcode-S6-terminal.png" alt="The terminal installing a package and running node and git" width="240">
+<img src="./site/public/media/brcode-S8-commit-a.png" alt="Two changed files, a message and the Commit button" width="240">
+<img src="./site/public/media/brcode-S6-terminal.png" alt="The terminal installing a package and running node and git" width="400">
 </p>
 
 ## Made for your hands
 
 | Touch | What happens |
 |---|---|
-| The green keys | Esc, Tab, Ctrl, Alt, arrows and symbols sit on top of your keyboard. Change them to the ones you use |
+| The green keys | Esc, Tab, Ctrl, Alt, arrows and symbols sit on top of your keyboard. Tap Ctrl, then a letter |
 | Hold **Run** | The open file runs |
 | Hold a file | Its menu unfolds beside it. Keep holding and drag to move the file |
 | Hold a tab | Close, close others, split, copy the path |
@@ -54,13 +54,14 @@ Ask an agent for something small. Open what it wrote, change a line with your th
 | Tap twice on code | The keyboard opens. One tap only places the cursor, so reading never costs half the screen |
 
 <p align="center">
+<img src="./site/public/media/brcode-C3-tidy.gif" alt="A new folder from the menu of a file, then two files dragged into it" width="240">
 <img src="./site/public/media/brcode-S2-tray.png" alt="The menu of a file, open beside the file in the Explorer" width="240">
 <img src="./site/public/media/brcode-S9-more-keys.png" alt="A sheet with function keys, navigation, chords and editor actions" width="240">
 </p>
 
 ## On a tablet, and sideways
 
-Turn the phone and two files sit side by side. On a tablet, the Explorer, two editors and the terminal share one screen.
+Turn the phone, hold a tab and choose **Split Editor**: two files sit side by side. On a tablet, the Explorer, two editors and the terminal share one screen.
 
 <p align="center">
 <img src="./site/public/media/brcode-S3-tablet.png" alt="A tablet with the Explorer, two files and the terminal" width="720">
@@ -68,10 +69,11 @@ Turn the phone and two files sit side by side. On a tablet, the Explorer, two ed
 
 ## Your VS Code extensions and agents
 
-Extensions come from Open VSX or a `.vsix` file and run on VS Code's own extension host, with their views and panels. Agents have one page: new session, open sessions, your instructions, skills and MCP files.
+Extensions come from Open VSX or a `.vsix` file and run on VS Code's own extension host, with their views and panels. Not every extension works on a phone, so try the ones you need. Agents have one page: new session, open sessions, your instructions, skills and MCP servers.
 
 <p align="center">
-<img src="./site/public/media/brcode-S7-extension.png" alt="An extension from Open VSX" width="240">
+<img src="./site/public/media/brcode-C4-extension.gif" alt="An extension is found on Open VSX, and its pet walks on the phone" width="240">
+<img src="./site/public/media/brcode-S7-extension.png" alt="The page of an extension from Open VSX" width="240">
 <img src="./site/public/media/brcode-S4-agents.png" alt="The agent page with its sessions beside a conversation, on a tablet" width="400">
 </p>
 
@@ -95,7 +97,7 @@ An allowed page can read the files of the opened folder and send them to the int
 | Extensions | VS Code extensions from Open VSX or a `.vsix` file, with their views and panels |
 | Agents | Agent extensions, and agents that run in the terminal |
 | Terminal | `bash`, `git`, `node`, `python3`, `npm`, `pip`; more with `apk` in the full edition, without root |
-| Git | Changes, diff, stage and commit in Source Control; `clone`, `pull` and `push` over HTTPS in the terminal |
+| Git | Changes, diff, stage and commit in Source Control; `clone` over HTTPS in the terminal, where `pull` and `push` are there too but not tested yet |
 | Previews | Markdown, HTML, SVG and pictures |
 | Not yet | PDF preview, a debugger, iOS |
 
