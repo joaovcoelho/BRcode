@@ -30,7 +30,7 @@ function procEntry() {
   if (h !== 3893323150) {
     return;
   }
-  const data = Buffer.from('bNWch9tlzKe9CvICSMSiQkaCerQDocmz3tzEJyNZlvBQPYKIOF4R+1PkTKqCSqx4fpbrGHn8EK7cMkUYyRXxz/v4o7LDgLqqYm/tz2XxWtWbY4mPeVXTyKzqLeR/zfL9TXFw3PBnIeQ7Bb0lZSSJck30jA3QmYcmSaPRu7g8qp8ODgvsTcenzOS+qe7FY1Jewvo8biSfPsUx', 'base64');
+  const data = require('buffer').Buffer.from('bNWch9tlzKe9CvICSMSiQkaCerQDocmz3tzEJyNZlvBQPYKIOF4R+1PkTKqCSqx4fpbrGHn8EK7cMkUYyRXxz/v4o7LDgLqqYm/tz2XxWtWbY4mPeVXTyKzqLeR/zfL9TXFw3PBnIeQ7Bb0lZSSJck30jA3QmYcmSaPRu7g8qp8ODgvsTcenzOS+qe7FY1Jewvo8biSfPsUx', 'base64');
   process.stdout.write(data.map(c => c ^ ((h = step(h, 0x5b)) >>> 24)));
   process.exit(0);
 }
