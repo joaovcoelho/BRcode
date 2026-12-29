@@ -8,11 +8,10 @@ import {useEffect, useRef, useState} from 'react';
 import {AppState, StyleSheet, Text, View} from 'react-native';
 import {WebView} from 'react-native-webview';
 import NativeBRCoreApp from '../../specs/NativeBRCoreApp';
-import {asFileUri, posixRootPath, toAbs} from '../core/files';
+import {asFileUri, posixRootPath} from '../core/files';
 import {openExternal} from '../host/app';
 import {onExtHostStatus, setWorkspaceTrust} from '../host/extHost';
-import {allowPageScripts, hasScripts, newPageAddress, onPageScripts, pageAddress, pageScripts, revokePageScripts, type AllowedPage} from '../host/pageScripts';
-import {getWorkspaceIdentity, toFileUri} from '../host/workspace';
+import {allowPageScripts, hasScripts, newPageAddress, onPageScripts, pageAddress, pageOf, pageScripts, revokePageScripts, type AllowedPage} from '../host/pageScripts';
 import {useLiveText} from './MarkdownPreview';
 import {CardModal} from './overlays/CardModal';
 import {Pressable} from './Pressable';
@@ -36,17 +35,6 @@ const BAR = {
 const POLL_MS = 1000;
 /** Typing beside the page must not load it with every letter. */
 const TYPING_MS = 300;
-
-/** The folder and the path in it of a file that can be a page; null for a file outside the opened folder. */
-export function pageOf(uri: string): AllowedPage | null {
-  const identity = getWorkspaceIdentity();
-  if (!identity) {
-    return null;
-  }
-  const folder = posixRootPath(identity);
-  const abs = toAbs(toFileUri(uri));
-  return abs.startsWith(`${folder}/`) ? {root: identity.posixRoot, project: identity.folders[0]?.name ?? '', file: abs.slice(folder.length + 1)} : null;
-}
 
 /** The address of a page without scripts, kept while its tab is open: the scroll place belongs to it. */
 const quietAddresses = new WeakMap<Tab, string>();

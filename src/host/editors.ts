@@ -15,6 +15,7 @@ import {isUserSettingsUri, refuseUserSettings} from './configuration';
 import {sendEditorEvent} from './extHost';
 import {read} from './files';
 import {baseStat} from './hotExit';
+import {hasScripts, pageOf, pageScripts, type PageScripts} from './pageScripts';
 import {isUntitled, saveActive} from './workingCopy';
 import {toFileUri} from './workspace';
 import {OPEN_FILE_COMMAND_ID} from './workbench';
@@ -168,6 +169,18 @@ export async function showDocumentRequest(args: unknown): Promise<boolean> {
     getEditorBridge().select(selection, true);
   }
   return true;
+}
+
+/** Answers what the user must still do before the page is whole (`brcode preview`). It never asks them by itself. */
+export async function previewFileRequest(args: unknown): Promise<PageScripts> {
+  const uri = parseUri(args);
+  await getEditorBridge().preview(uri);
+  const tab = findTab(uri);
+  const page = tab && pageOf(tab);
+  if (!page) {
+    throw new Error('file did not open');
+  }
+  return hasScripts((await read(tab)).text) ? pageScripts(page.root, page.file) : 'allowed';
 }
 
 export async function applyEditsRequest(args: unknown): Promise<boolean> {

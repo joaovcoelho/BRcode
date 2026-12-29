@@ -62,6 +62,7 @@ import {editorHandlers, isEditorMessage, isShownEditor, onEditorMessage, openDif
 import {featureHandlers, isFeatureRequest, isMirrored, languageCommands, learnLanguages, mirroredText, openLanguages, provide, syncDocument} from './features.js';
 import {parseProgramReport} from './callerTag.js';
 import {createHostRequests} from './hostRequest.js';
+import {watchPreviewRequests} from './previewRequests.js';
 import {IBulkEditService} from '../../vendor/vscode/src/vs/editor/browser/services/bulkEditService.js';
 import {IUriIdentityService} from '../../vendor/vscode/src/vs/platform/uriIdentity/common/uriIdentity.js';
 import {MainThreadBulkEdits, reviveWorkspaceEditDto} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadBulkEdits.js';
@@ -124,6 +125,8 @@ function log(text: string): void {
 }
 
 const hostRequests = createHostRequests(emit);
+/** Less than `brcode preview` waits. */
+const PREVIEW_TIMEOUT_MS = 8000;
 
 /** Asks Hermes (src/core/extHost.ts setHostRequestHandler) and waits for its answer. */
 export function hostRequest(name: string, args: unknown, timeoutMs: number): Promise<unknown> {
@@ -250,6 +253,11 @@ function start(dto: StartDTO): void {
   runnable.forEach(e => workbench.add(idOf(e), e));
   if (restricted.length) {
     log(`restricted mode: not activating ${restricted.join(', ')} until the folder is trusted`);
+  }
+  try {
+    watchPreviewRequests(path.join(path.dirname(process.env.HOME!), 'preview'), () => current?.posixRoot, uri => hostRequest('previewFile', {uri}, PREVIEW_TIMEOUT_MS));
+  } catch (err) {
+    log(`brcode preview is off: ${err instanceof Error ? err.message : String(err)}`);
   }
   const runDir = path.join(dto.stateDir, 'run');
   fs.mkdirSync(runDir, {recursive: true});

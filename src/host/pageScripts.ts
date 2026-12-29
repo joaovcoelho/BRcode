@@ -7,8 +7,10 @@
 // Which HTML files may run their scripts in the preview. Kept in app storage, so nothing in a project can grant it.
 
 import type {Json} from '../core/configuration';
+import {posixRootPath, toAbs} from '../core/files';
 import {storageGet, storageSet} from './configuration';
 import {isWorkspaceTrusted} from './extHost';
+import {getWorkspaceIdentity, toFileUri} from './workspace';
 
 const KEY = 'html.scripts';
 
@@ -17,6 +19,17 @@ type Folders = Record<string, {name: string; files: Record<string, string>}>;
 export type PageScripts = 'allowed' | 'off' | 'restricted';
 /** `root` is the folder as its trust is stored: WorkspaceIdentity.posixRoot. */
 export type AllowedPage = {root: string; project: string; file: string};
+
+/** The folder and the path in it of a file that can be a page; null for a file outside the opened folder. */
+export function pageOf(uri: string): AllowedPage | null {
+  const identity = getWorkspaceIdentity();
+  if (!identity) {
+    return null;
+  }
+  const folder = posixRootPath(identity);
+  const abs = toAbs(toFileUri(uri));
+  return abs.startsWith(`${folder}/`) ? {root: identity.posixRoot, project: identity.folders[0]?.name ?? '', file: abs.slice(folder.length + 1)} : null;
+}
 
 const listeners = new Set<() => void>();
 export function onPageScripts(fn: () => void): () => void {

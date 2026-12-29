@@ -738,6 +738,8 @@ export function EditorShell() {
       showPreview(entry.uri, group, false);
     }
   };
+  const openPreviewRef = useRef(openPreview);
+  openPreviewRef.current = openPreview;
   const openPreviewLink = async (link: string, group: GroupId) => {
     const uri = await openUriOf(link);
     const identity = getWorkspaceIdentity();
@@ -1459,6 +1461,7 @@ export function EditorShell() {
       }
     };
     setEditorBridge({
+      preview: (uri) => openPreviewRef.current({ uri, name: toAbs(uri).split('/').pop() ?? uri }),
       shownGroupOf: (uri) => {
         const shown = activeTextRef.current;
         if (!shown) {
