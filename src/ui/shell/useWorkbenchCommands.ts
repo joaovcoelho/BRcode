@@ -38,6 +38,7 @@ import { getWorkspaceIdentity, toFileUri } from '../../host/workspace';
 import { OPEN_FILE_COMMAND_ID, SHOW_EXTENSION_VIEWS_COMMAND_ID, SHOW_PALETTE_COMMAND_ID } from '../../host/workbench';
 import { confirmCode } from '../ExtensionsView';
 import { contributeToggleCommand, useKeyboardVisibility } from '../keyboard/controller';
+import { zoomPicture } from '../ImagePreview';
 import { CUSTOMIZE_KEYS_COMMAND_ID, contributeCustomizeCommand } from '../keyboard/customize';
 import { finishCodeActions, presentCodeActions } from '../codeActions';
 import type { CodeActionDTO } from '../monaco/protocol';
@@ -433,6 +434,10 @@ export function useWorkbenchCommands(ctx: Context) {
       ctx.openLicenses();
     } else if (id === DOCUMENTATION_COMMAND_ID) {
       return ctx.openGuide();
+    } else if (id === 'imagePreview.zoomIn' || id === 'imagePreview.zoomOut') {
+      if (!zoomPicture(id === 'imagePreview.zoomIn' ? 1 : -1)) {
+        setStatus('Open an image first');
+      }
     } else if (id === 'markdown.showPreview' || id === 'markdown.showSource' || id === 'markdown.togglePreview') {
       ctx.previewShown(id === 'markdown.togglePreview' ? undefined : id === 'markdown.showPreview');
     }

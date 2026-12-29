@@ -19,6 +19,7 @@ import { TAB_BAR_HEIGHT } from '../layout';
 import { OpenViewContent, type ViewRow } from '../WebviewViewsPane';
 import { FileIcon } from '../FileIcon';
 import { Icon } from '../Icon';
+import { ImagePreview, isPicture, type PictureInfo } from '../ImagePreview';
 import { MarkdownPreview, usePreviewButton } from '../MarkdownPreview';
 import type { RangeDTO, SaveAck } from '../monaco/protocol';
 import { MonacoEditor, type MonacoHandle } from '../MonacoEditor';
@@ -55,6 +56,8 @@ type Props = {
     onShow: (uri: string, group: GroupId, on: boolean) => void;
     onOpenLink: (uri: string, group: GroupId) => void;
   };
+  /** Pixel and file size of the picture a group shows, for the status bar; null when it shows none. */
+  onPictureInfo?: (group: GroupId, info: PictureInfo | null) => void;
   /** The comparison on screen, from source control or from an extension. */
   diffName: string | null;
   /** Comparisons extensions opened; each keeps its tab until it is answered or closed. */
@@ -119,6 +122,7 @@ export function EditorArea({
   tabs,
   opened,
   preview,
+  onPictureInfo,
   diffName,
   extDiffs,
   webviewPanels,
@@ -186,9 +190,12 @@ export function EditorArea({
     shownExtDiff?.id ??
     (diffName ? 'diff' : activeViewId ? `view:${activeViewId}` : extPanelHandle ? `panel:${extPanelHandle}` : activeUri0);
   const fileShown = !agents && !activeViewId && !extPanelHandle && !diffName && !activeWebview;
-  const markdownTab = (group: GroupId): Tab | undefined => {
+  const shownFile = (group: GroupId): Tab | undefined => {
     const uri = group === 0 ? activeUri0 : splitUi?.active[1];
-    const tab = fileShown ? (group === 0 ? tabs : splitUi?.tabs1)?.find((t) => t.uri === uri) : undefined;
+    return fileShown ? (group === 0 ? tabs : splitUi?.tabs1)?.find((t) => t.uri === uri) : undefined;
+  };
+  const markdownTab = (group: GroupId): Tab | undefined => {
+    const tab = shownFile(group);
     return tab && isMarkdown(tab.name) ? tab : undefined;
   };
   const previewed = (uri: string, group: GroupId) => !!preview?.on[group][uri];
@@ -202,10 +209,19 @@ export function EditorArea({
   const preview0 = previewOf(0);
   const previewButton = usePreviewButton(preview0.on, preview0.onPress);
   const strip = useTabInSight(shownTab, opened?.[0], previewButton.inset, (key) => tabRefs.current[key]);
+  const overGroup = (group: GroupId) => [styles.over, geo && (group === 0 ? { right: undefined, width: geo.first } : { left: geo.secondLeft })];
   const previewLayer = (group: GroupId) => {
+    const picture = shownFile(group);
+    if (picture && isPicture(picture.name)) {
+      return (
+        <View key={`${group}:${picture.uri}`} style={overGroup(group)}>
+          <ImagePreview tab={picture} group={group} onInfo={(info) => onPictureInfo?.(group, info)} />
+        </View>
+      );
+    }
     const tab = preview && markdownTab(group);
     return tab && previewed(tab.uri, group) ? (
-      <View key={`${group}:${tab.uri}`} style={[styles.over, geo && (group === 0 ? { right: undefined, width: geo.first } : { left: geo.secondLeft })]}>
+      <View key={`${group}:${tab.uri}`} style={overGroup(group)}>
         <MarkdownPreview tab={tab} group={group} onOpenLink={(uri) => preview.onOpenLink(uri, group)} onChord={onChord} />
       </View>
     ) : null;

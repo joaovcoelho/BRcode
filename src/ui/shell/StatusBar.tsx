@@ -10,6 +10,7 @@ import type { ChromeTokens } from '../../host/themes';
 import { SHOW_PALETTE_COMMAND_ID } from '../../host/workbench';
 import { BUILTIN_STATUS_ITEMS } from '../../services/statusEntries';
 import { STATUS_BAR_HEIGHT } from '../layout';
+import type { PictureInfo } from '../ImagePreview';
 import { languageLabel } from '../languageOf';
 import { StatusEntries } from '../StatusEntries';
 import { SyncStatus } from '../SyncStatus';
@@ -20,6 +21,8 @@ import { useHiddenStatusItems } from './useStatusHidden';
 type Props = {
   tokens: ChromeTokens;
   hasFile: boolean;
+  /** The picture on screen: its size in pixels and in bytes. */
+  picture?: PictureInfo | null;
   line: number;
   col: number;
   dirty: boolean;
@@ -32,7 +35,7 @@ type Props = {
 
 type BuiltinId = (typeof BUILTIN_STATUS_ITEMS)[number]['id'];
 
-export function StatusBar({ tokens, hasFile, line, col, dirty, wrapOn, fontSize, lang, branch, onCommand }: Props) {
+export function StatusBar({ tokens, hasFile, picture, line, col, dirty, wrapOn, fontSize, lang, branch, onCommand }: Props) {
   const { hidden, setItemHidden } = useHiddenStatusItems();
   const menu = useActionTray();
   const styles = useMemo(() => makeStyles(tokens), [tokens]);
@@ -69,6 +72,7 @@ export function StatusBar({ tokens, hasFile, line, col, dirty, wrapOn, fontSize,
   return (
     <View testID="part-status" style={styles.statusBar}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
+        {picture ? [picture.pixels, picture.size].map((text) => <StatusItem key={text} label={`Status: ${text}`} text={text} onMenu={() => {}} />) : null}
         {item('brcode.position')}
         {item('brcode.saved')}
         <StatusEntries alignLeft {...entries} />

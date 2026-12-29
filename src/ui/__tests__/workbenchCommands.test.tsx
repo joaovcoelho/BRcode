@@ -52,6 +52,7 @@ jest.mock('../../host/workbench', () => ({
   SHOW_PALETTE_COMMAND_ID: 'brcode.showPalette',
 }));
 jest.mock('../ExtensionsView', () => ({}));
+jest.mock('../ImagePreview', () => ({zoomPicture: jest.fn(() => true)}));
 jest.mock('../codeActions', () => ({}));
 jest.mock('../panelHost', () => ({}));
 jest.mock('../shell/useWorkbenchFeeds', () => ({}));
