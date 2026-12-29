@@ -21,7 +21,7 @@ Tap **Source Control** in the activity bar. It shows your branch, the commits ah
 <img src="/media/brcode-S8-commit-b.png" alt="The changed line in red and green">
 </div>
 
-**Commit** works only when at least one file is staged.
+If no file is staged, **Commit** asks if you want to stage and commit all of them.
 
 ::: warning
 Discard cannot be undone. It also deletes a new file that git does not track.

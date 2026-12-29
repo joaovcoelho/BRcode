@@ -4,7 +4,7 @@ After this page you can change the colors, the text size and how BRcode behaves.
 
 ## Change the theme
 
-Use the menu: **File** > **Color Theme**. BRcode has VS Code's built-in themes, dark and light. **Dark 2026** is the default. Themes that you install as extensions are not in the list yet.
+Use the menu: **File** > **Color Theme**. BRcode has VS Code's built-in themes, dark and light. **Dark 2026** is the default. Themes that you install as extensions are in the same list.
 
 <!-- image: THEMES -->
 <div class="shots">

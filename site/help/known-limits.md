@@ -13,8 +13,6 @@ This page lets you check what BRcode cannot do before you depend on it.
 | Google Play | Not published |
 | GitHub sign-in and SSH setup | None built in |
 | Pull and push buttons | None. Use the terminal. |
-| Themes installed as extensions | They install, but the theme list does not show them yet. |
-| Unsaved text in a new file | Lost when Android closes the app. Save new files early. |
 | Docker, root, x86 programs | Do not work |
 
 ## Not tested yet
