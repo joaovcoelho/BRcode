@@ -7,7 +7,7 @@
 import {bindCommand} from '../core/commands';
 import {getPublishedIdentity} from '../core/workspace';
 import {listTasks, runTask} from './tasks';
-import {replace, write, type TerminalEntry} from './terminals';
+import {replace, writeAtPrompt, type TerminalEntry} from './terminals';
 
 export const RUN_UNSUPPORTED = 'Run supports .js, .mjs, .cjs, .ts, .mts, .cts, .py and .sh files';
 
@@ -72,7 +72,7 @@ export async function runActive(uri?: string): Promise<TerminalEntry | undefined
       const {syncFile} = require('./mirror') as typeof import('./mirror');
       await syncFile(rel).catch(() => {});
       const terminal = await replace('Run', {cwd: identity.posixRoot});
-      await write(terminal.id, `${line}\n`);
+      await writeAtPrompt(terminal.id, `${line}\n`);
       return terminal;
     } catch (err) {
       lastError = err instanceof Error ? err.message : 'run failed';
