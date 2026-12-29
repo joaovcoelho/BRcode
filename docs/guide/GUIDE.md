@@ -66,6 +66,7 @@ Read this before you install software, start services or debug an error that loo
 
 - The user reads on a small screen and types with their thumbs. Keep answers short, and offer choices instead of long questions.
 - The user can open a terminal in the panel at the bottom, and extensions in the bar.
+- This guide is not in the "@" list of a chat, which shows the opened folder. The user can point any agent at it: menu, Help, "Copy Guide for Chat", then paste.
 
 ## Saved documentation
 

@@ -5,13 +5,15 @@
  */
 
 import {inAllowedFolder} from '../../core/files';
-import {documentation, guideText, homeSkills, registerAgentGuide} from '../agentGuide';
+import {copyGuideForChat, documentation, guideText, homeSkills, registerAgentGuide} from '../agentGuide';
 import {BRCODE_VERSION} from '../version';
 
 const mockWrite = jest.fn(async () => {});
 jest.mock('../../../specs/NativeBRCoreApp', () => ({__esModule: true, default: {appDirs: () => ({appRoot: '/data/files'})}}));
 jest.mock('../../../specs/NativeBRCoreFS', () => ({__esModule: true, default: {posixWriteTextAtomic: (...args: unknown[]) => (mockWrite as jest.Mock)(...args)}}));
 jest.mock('../app', () => ({capabilities: jest.fn(() => ({loader: true}))}));
+const mockCopy = jest.fn();
+jest.mock('../clipboard', () => ({clipboardWrite: (text: string) => mockCopy(text)}));
 jest.mock('../messages', () => ({showMessage: jest.fn(async () => undefined)}));
 jest.mock('../extHost', () => ({invokeMainThread: jest.fn(), onExtHostReady: jest.fn()}));
 
@@ -86,4 +88,23 @@ test('with the extension host down the guide still opens, and no home skills are
   await expect(documentation()).resolves.toBe('file:///data/files/guide/GUIDE.md');
   expect(showMessage).not.toHaveBeenCalled();
   await expect(homeSkills()).resolves.toEqual([]);
+});
+
+test('one line points any agent at the guide it can read, never at the user\'s own skill (spec 014 AC1, AC4, AC5)', async () => {
+  const line = (file: string) => `Before you start, read ${file}. It says where you are running and what does not work here.`;
+  await expect(copyGuideForChat()).resolves.toBe('Guide line copied. Paste it in a chat.');
+  expect(mockCopy).toHaveBeenLastCalledWith(line(SKILL));
+  for (const state of ['missing', 'foreign']) {
+    invokeMainThread.mockResolvedValueOnce({state, file: SKILL});
+    await copyGuideForChat();
+    expect(mockCopy).toHaveBeenLastCalledWith(line('/data/files/guide/GUIDE.md'));
+  }
+  expect(mockWrite.mock.calls.every(call => (call as unknown[])[0] === '/data/files/guide/GUIDE.md')).toBe(true);
+});
+
+test('a guide that cannot be written copies nothing (spec 014 AC6)', async () => {
+  invokeMainThread.mockResolvedValueOnce({state: 'foreign', file: SKILL});
+  mockWrite.mockRejectedValueOnce(new Error('ENOSPC'));
+  await expect(copyGuideForChat()).resolves.toBe('Could not copy the guide line.');
+  expect(mockCopy).not.toHaveBeenCalled();
 });

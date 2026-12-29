@@ -10,12 +10,14 @@
 import type {GuideStatus, HomeSkill} from '../sidecar/agentGuide';
 import {allowFolders} from '../core/files';
 import {capabilities} from './app';
+import {clipboardWrite} from './clipboard';
 import {invokeMainThread, onExtHostReady} from './extHost';
 import guide from './generated/guide.json';
 import {showMessage} from './messages';
 import {BRCODE_VERSION} from './version';
 
 export const DOCUMENTATION_COMMAND_ID = 'workbench.action.openDocumentationUrl';
+export const COPY_GUIDE_COMMAND_ID = 'brcode.copyGuideForChat';
 
 const SENDER = {severity: 1, extensionName: 'BRcode'};
 const KEEP = 0;
@@ -65,6 +67,17 @@ export async function documentation(): Promise<string> {
       .catch(() => {});
   }
   return `file://${copy}`;
+}
+
+/** One line that points any agent at the guide: a chat's "@" list shows only the opened folder. Returns what to tell the user. */
+export async function copyGuideForChat(): Promise<string> {
+  try {
+    const file = (await documentation()).slice('file://'.length);
+    clipboardWrite(`Before you start, read ${file}. It says where you are running and what does not work here.`);
+    return 'Guide line copied. Paste it in a chat.';
+  } catch {
+    return 'Could not copy the guide line.';
+  }
 }
 
 /** Skills in the home folder, which every project shares; none while the extension host is down. */
