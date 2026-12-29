@@ -75,7 +75,7 @@
   color: var(--vp-c-text-1);
 }
 
-/* The hero picture is a phone screen: tall, not a round logo. */
+/* The hero picture is a wide one, not a round logo. */
 .VPHero .image {
   margin: 0 auto 32px;
 }
@@ -89,18 +89,30 @@
 .VPHero .image-src {
   position: static;
   transform: none;
-  margin: 0 auto;
-  max-width: none;
-  max-height: 400px;
-  border: 1px solid var(--vp-c-divider);
+  width: 100%;
+  max-width: 640px;
+  max-height: none;
+  border-radius: 0;
 }
 
 @media (min-width: 960px) {
   .VPHero .image {
     margin: 0;
+    align-self: center;
+  }
+}
+
+/* The three clips under the cards use the width of the cards. */
+@media (min-width: 960px) {
+  .VPHome .shots {
+    width: min(1152px, 100vw - 128px);
+    margin-left: 50%;
+    transform: translateX(-50%);
+    justify-content: center;
+    gap: 32px;
   }
 
-  .VPHero .image-src {
-    max-height: 480px;
+  .VPHome .shots img {
+    max-width: 340px;
   }
 }
