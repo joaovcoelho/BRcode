@@ -68,7 +68,7 @@ export function Description(props: DescriptionLinks & {text: string; markdown: b
 
 const makeStyles = ({tokens, z}: Chrome) =>
   StyleSheet.create({
-    text: {color: tokens.fgMuted, fontSize: z(14), lineHeight: z(20)},
+    text: {color: tokens.fg, fontSize: z(14), lineHeight: z(20)},
     link: {color: tokens.link},
     pressed: {backgroundColor: tokens.ripple},
     code: {color: tokens.fgSoft, backgroundColor: tokens.hover, fontFamily: 'monospace'},

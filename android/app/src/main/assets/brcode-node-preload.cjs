@@ -10,7 +10,7 @@
 
 if ((process.platform === 'android' || process.env.BRCODE_REAL_PLATFORM === 'android') && !process.__brcodeNodePreload) {
   process.__brcodeNodePreload = true;
-  for (const step of [procEntry, xdgOpen, idCalls, androidShells, linuxMuslForInstalls, dnsProxy]) {
+  for (const step of [procEntry, xdgOpen, brcodeCommand, idCalls, androidShells, linuxMuslForInstalls, dnsProxy]) {
     try {
       step();
     } catch {
@@ -64,6 +64,14 @@ function xdgOpen() {
     process.exit(1);
   }
   process.exit(0);
+}
+
+/** `brcode` for programs that do not read the shell profile, such as an agent's shell: node itself, as xdg-open is. */
+function brcodeCommand() {
+  const args = require('fs').readFileSync('/proc/self/cmdline', 'utf8').split('\0').slice(0, -1);
+  if (require('path').basename(args[0]) === 'brcode') {
+    process.exit(require(require('path').join(appFiles(), 'bin', 'brcode-cli.js')).main(args.slice(1)));
+  }
 }
 
 /** Node for Android omits the POSIX id calls; programs compare them with stat uids (Codex's IPC check). */

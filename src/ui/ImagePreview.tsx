@@ -13,11 +13,11 @@ import {toFileUri} from '../host/workspace';
 import {syncOpened} from '../host/workingCopy';
 import {literal} from './MarkdownView';
 import {useChrome} from './shell/useChrome';
-import type {GroupId, Tab} from './useEditorTabs';
+import {useEditorTabs, type GroupId, type Tab} from './useEditorTabs';
 
 const AnyWebView = WebView as unknown as React.ComponentType<Record<string, unknown>>;
 
-/** VS Code's list (mediaPreview.ts) without svg, which is text that the editor can open. */
+/** VS Code's list (mediaPreview.ts) without svg, which has a source to show too (tabMenu.ts isSvg). */
 const PICTURE = /\.(jpg|jpe|jpeg|png|bmp|gif|ico|webp|avif)$/i;
 export const isPicture = (name: string): boolean => PICTURE.test(name);
 
@@ -47,7 +47,7 @@ export function picturePage(light: boolean): string {
   const check = light ? '230,230,230' : '20,20,20';
   return (
     '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">' +
-    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src file:; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'">` +
+    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src file: data:; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'">` +
     `<style nonce="${nonce}">html,body{margin:0;height:100%;background:transparent}` +
     '#v{display:flex;box-sizing:border-box;height:100%;overflow:auto;touch-action:pan-x pan-y;user-select:none;-webkit-user-select:none}' +
     `img{margin:auto;flex-shrink:0;visibility:hidden;background:conic-gradient(rgb(${check}) 25%,transparent 25% 50%,rgb(${check}) 50% 75%,transparent 75%) 0 0/16px 16px}</style></head>` +
@@ -100,8 +100,11 @@ export function ImagePreview({tab, group, onInfo}: Props) {
   const web = useRef<{injectJavaScript: (js: string) => void; requestFocus?: () => void} | null>(null);
   const abs = toAbs(toFileUri(tab.uri));
   const [ready, setReady] = useState(false);
+  const [starts, setStarts] = useState(0);
   const [stat, setStat] = useState<Stat | undefined>(undefined);
   const [broken, setBroken] = useState(false);
+  // Only an SVG can have unsaved text.
+  const unsaved = useEditorTabs(s => s.dirty[tab.uri]?.text);
   const info = useRef(onInfo);
   info.current = onInfo;
   const page = useMemo(() => picturePage(isLightTheme(themeId)), [themeId]);
@@ -124,9 +127,11 @@ export function ImagePreview({tab, group, onInfo}: Props) {
   useEffect(() => {
     if (ready && stat && !tooLarge) {
       setBroken(false);
-      web.current?.injectJavaScript(`load(${literal(`file://${encodeURI(abs).replace(/[?#]/g, encodeURIComponent)}?${stat.mtime}-${stat.size}`)});true;`);
+      const file = `file://${encodeURI(abs).replace(/[?#]/g, encodeURIComponent)}?${stat.mtime}-${stat.size}`;
+      const src = unsaved === undefined ? file : `data:image/svg+xml;charset=utf-8,${encodeURIComponent(unsaved)}`;
+      web.current?.injectJavaScript(`load(${literal(src)});true;`);
     }
-  }, [ready, stat, tooLarge, abs]);
+  }, [ready, stat, tooLarge, abs, unsaved]);
 
   useEffect(() => {
     const mine: Shown = {zoom: direction => web.current?.injectJavaScript(`step(${direction});true;`)};
@@ -140,8 +145,12 @@ export function ImagePreview({tab, group, onInfo}: Props) {
   return (
     <View testID={`image-preview-${group}`} style={[styles.fill, {backgroundColor: tokens.bg}]}>
       <AnyWebView
-        key={themeId}
+        key={`${themeId}${starts}`}
         ref={web}
+        onRenderProcessGone={() => {
+          setReady(false);
+          setStarts(n => n + 1);
+        }}
         testID="image-page"
         accessibilityLabel={`Image ${tab.name}`}
         style={[styles.page, !!message && styles.hidden]}

@@ -54,6 +54,7 @@ function mount(openTabs: string[] = [], selected: string | null = null, second: 
     editorTabs: () => tabs as never,
     loadFile: jest.fn(async () => {}),
     openPreview: jest.fn(async () => {}),
+    openInBrowser: jest.fn(async () => {}),
     deleteEverywhere: jest.fn(),
     cancelAutoSave: jest.fn(),
     setSelectedUri: jest.fn(),
@@ -89,6 +90,13 @@ test('a Markdown file, and only that, has an Open Preview row', async () => {
   expect(h.items(dir('root/docs.md') as never).map(i => i.label)).not.toContain('Open Preview');
   await h.press('Open Preview', file('root/notes.markdown'));
   expect(h.ctx.openPreview).toHaveBeenCalledWith(file('root/notes.markdown'));
+});
+
+test('an HTML file also has an Open in External Browser row', async () => {
+  const h = mount(['root/report.html', 'root/notes.md'], null as never);
+  expect(h.items(file('root/notes.md')).map(i => i.label)).not.toContain('Open in External Browser');
+  await h.press('Open in External Browser', file('root/report.html'));
+  expect(h.ctx.openInBrowser).toHaveBeenCalledWith(file('root/report.html'));
 });
 
 test('deleting a folder closes every open tab inside it', async () => {

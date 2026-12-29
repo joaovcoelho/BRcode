@@ -65,7 +65,7 @@ export function HintLayer({ onCommand }: { onCommand: (id: string, args?: Json[]
                 style={styles.more}
               >
                 <Text style={styles.moreText}>{expanded ? 'Less' : 'More'}</Text>
-                <Icon name={expanded ? 'chevron-up' : 'chevron-down'} size={14} />
+                <Icon name={expanded ? 'chevron-up' : 'chevron-down'} size={18} />
               </Pressable>
             ) : null}
           </View>

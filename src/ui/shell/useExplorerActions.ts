@@ -16,7 +16,7 @@ import type {GroupId, useEditorTabs} from '../useEditorTabs';
 import type {DeleteRequest, NameKind} from './Dialogs';
 import type {MenuItem} from './DropTray';
 import {copyTabPath} from './tabActions';
-import {isMarkdown} from './tabMenu';
+import {hasPreview, isHtml} from './tabMenu';
 import {transfer as transferEntry} from './transfer';
 import {isInside, movedUri} from './treeDrag';
 import type {useExplorer} from './useExplorer';
@@ -29,6 +29,7 @@ type Context = {
   editorTabs: typeof useEditorTabs.getState;
   loadFile: (entry: {uri: string; name: string}) => Promise<void>;
   openPreview: (entry: {uri: string; name: string}) => Promise<void>;
+  openInBrowser: (entry: {uri: string; name: string}) => Promise<void>;
   deleteEverywhere: (uri: string) => void;
   cancelAutoSave: () => void;
   setSelectedUri: (uri: string) => void;
@@ -52,6 +53,7 @@ export function useExplorerActions({
   editorTabs,
   loadFile,
   openPreview,
+  openInBrowser,
   deleteEverywhere,
   cancelAutoSave,
   setSelectedUri,
@@ -212,7 +214,10 @@ export function useExplorerActions({
       setStatus(`${cut ? 'Cut' : 'Copied'} ${entry.name}: long press a folder to paste`);
     };
     return [
-      ...(entry.type === 'file' && isMarkdown(entry.name) ? [[{ label: 'Open Preview', onPress: () => void openPreview(entry) }]] : []),
+      ...(entry.type === 'file' && hasPreview(entry.name) ? [[
+        { label: 'Open Preview', onPress: () => void openPreview(entry) },
+        ...(isHtml(entry.name) ? [{ label: 'Open in External Browser', onPress: () => void openInBrowser(entry) }] : []),
+      ]] : []),
       [
         { label: 'New File...', onPress: () => askName('file') },
         { label: 'New Folder...', onPress: () => askName('folder') },

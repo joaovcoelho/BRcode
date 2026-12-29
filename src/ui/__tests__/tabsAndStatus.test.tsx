@@ -50,6 +50,7 @@ jest.mock('../MarkdownPreview', () => {
     }),
   };
 });
+jest.mock('../HtmlPreview', () => ({HtmlPreview: () => null}));
 jest.mock('../ImagePreview', () => {
   const {View: Box} = jest.requireActual('react-native');
   return {isPicture: (name: string) => name.endsWith('.png'), ImagePreview: ({group}: {group: number}) => <Box testID={`picture-${group}`} />};
@@ -301,7 +302,7 @@ describe('tab menu', () => {
       const M = {uri: 'brcode-saf:/ws/f1.md', name: 'f1.md'};
       order = ['f0.ts', 'f1.md', 'f2.ts'];
       slid = 0;
-      const props = {tabs: [files[0], M, files[2]], preview: {on: [{}, {}] as [Record<string, true>, Record<string, true>], onShow: noop, onOpenLink: noop}};
+      const props = {tabs: [files[0], M, files[2]], preview: {on: [{}, {}] as [Record<string, true>, Record<string, true>], onShow: noop, onOpenLink: noop, onStuck: noop, onBrowser: noop}};
       const tree = render(area({...props, selectedUri: files[0].uri}));
       update(tree, {...props, selectedUri: M.uri});
       expect(scrollTo.mock.calls).toEqual([[{x: 2 * TAB - (BAR - 60), animated: true}]]);
@@ -337,7 +338,7 @@ describe('tab menu', () => {
 
   test('a picture covers the editor of its group, with no Preview button', () => {
     const P = {uri: 'brcode-saf:/ws/shot.png', name: 'shot.png'};
-    const preview = {on: [{}, {}] as [Record<string, true>, Record<string, true>], onShow: noop, onOpenLink: noop};
+    const preview = {on: [{}, {}] as [Record<string, true>, Record<string, true>], onShow: noop, onOpenLink: noop, onStuck: noop, onBrowser: noop};
     const tree = render(area({tabs: [A, P], selectedUri: P.uri, preview}));
     expect(tree.root.findAllByProps({testID: 'picture-0'}).length).toBeGreaterThan(0);
     expect(labels(tree)).not.toContain('Open Preview');
@@ -349,7 +350,7 @@ describe('tab menu', () => {
     const preview = (over: Partial<NonNullable<React.ComponentProps<typeof EditorArea>['preview']>> = {}) => ({
       on: [{}, {}] as [Record<string, true>, Record<string, true>],
       onShow: jest.fn(),
-      onOpenLink: jest.fn(),
+      onOpenLink: jest.fn(), onStuck: jest.fn(), onBrowser: jest.fn(),
       ...over,
     });
     const previewed = preview({on: [{[M.uri]: true}, {}]});

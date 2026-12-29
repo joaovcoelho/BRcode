@@ -29,11 +29,11 @@ export async function share(title: string, text: string): Promise<void> {
 const EXTERNAL_URL = /^(https?|mailto):/i;
 
 /** Only web and mail links: any other scheme could start an arbitrary app through an Android intent. */
-export async function openExternal(url: string): Promise<void> {
+export async function openExternal(url: string, inApp = openLinksInApp(url)): Promise<void> {
   if (!EXTERNAL_URL.test(url)) {
     throw new Error(`openExternal: '${url.split(':')[0]}' links are not allowed`);
   }
-  await loadApp().openExternal(url, openLinksInApp(url));
+  await loadApp().openExternal(url, inApp);
 }
 
 // A plain VIEW intent lets the Play Store app take its own links; a Custom Tab would show the web page.

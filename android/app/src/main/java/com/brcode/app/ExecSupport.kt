@@ -68,8 +68,9 @@ private val EXECUTABLES =
     "rg" to "rg",
     "jq" to "jq",
     "curl" to "curl_exec",
-    // A script cannot be exec'd, so xdg-open is node: brcode-node-preload.cjs answers it before node reads its argument.
+    // A script cannot be exec'd, so xdg-open and brcode are node: brcode-node-preload.cjs answers them before node reads its arguments.
     "xdg-open" to "node",
+    "brcode" to "node",
   )
 private val SCRIPTS = listOf("vsix-unpack.js", "glibc-unpack.js", "brcode-cli.js", "brcode-pip.py", NODE_PRELOAD)
 private const val PREFS = "brcode.exec"

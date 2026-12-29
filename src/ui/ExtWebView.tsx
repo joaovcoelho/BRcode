@@ -221,7 +221,9 @@ export function ExtHostWebView({handle}: {handle: string}) {
     }
     shownHtml.current = dto.html;
     setRegistered(true);
-    return () => NativeBRCoreApp.unregisterWebview(handle);
+    return () => {
+      NativeBRCoreApp.unregisterWebview(handle);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [handle, html, options]);
   useEffect(
@@ -236,6 +238,10 @@ export function ExtHostWebView({handle}: {handle: string}) {
     <AnyWebView
       key={reloads}
       ref={ref}
+      onRenderProcessGone={() => {
+        loaded.current = false;
+        setReloads(n => n + 1);
+      }}
       testID={`ext-webview-${handle}`}
       style={styles.web}
       // '*' so every navigation reaches onShouldStartLoadWithRequest; a whitelist miss would hand the url to Linking.openURL, any scheme.

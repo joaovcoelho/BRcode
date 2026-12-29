@@ -52,6 +52,8 @@ import { clipboard, moveTaskToBack } from '../host/app';
 import { DeviceCheck, deviceCheckWillAutoOpen } from './DeviceCheck';
 import { UpdateDialog } from './UpdateDialog';
 import { checkForUpdates } from '../host/updates';
+import { openPageInBrowser } from '../host/pageBrowser';
+import { hasScripts, OUTSIDE_FOLDER, pageOf, pageScripts, type AllowedPage } from '../host/pageScripts';
 import { baseStat, flushHotExit, loadHotExit, scheduleHotExit, staleUris } from '../host/hotExit';
 import { chromeTokens } from '../host/themes';
 import type { SaveAck } from './monaco/protocol';
@@ -62,6 +64,7 @@ import {
   formatFileError,
 } from './explorer';
 import { ActivityBar } from './ActivityBar';
+import { ScriptQuestion } from './HtmlPreview';
 import { isPicture, type PictureInfo } from './ImagePreview';
 import { GUIDE_NAME, languageOf } from './languageOf';
 import {
@@ -122,7 +125,7 @@ import { StatusBar } from './shell/StatusBar';
 import { StatusItemsDialog } from './shell/StatusItemsDialog';
 import { useShared } from './shell/styles';
 import { closeAfterConfirm, copyTabPath, revealAncestors } from './shell/tabActions';
-import { dirtyNamesAmong, isMarkdown, tabsToClose, type CloseMode } from './shell/tabMenu';
+import { dirtyNamesAmong, hasPreview, isHtml, isSvg, tabsToClose, type CloseMode } from './shell/tabMenu';
 import { TitleBar } from './shell/TitleBar';
 import { useTrayAnchor } from './shell/DropTray';
 import { WorkbenchMenu, type MenuCommands } from './shell/WorkbenchMenu';
@@ -367,7 +370,8 @@ export function EditorShell() {
   }, [extPanelHandle, selectOpenView]);
   const sessionViews = sessions.filter((s) => s.kind === 'view').map((s) => s.id);
   useSessionLifecycle(webviewPanels, openViews.activeId ? null : extPanelHandle, sessionViews, openViews.close, setStatus);
-  const pictureShown = !!selectedUri && isPicture(tabs.find((t) => t.uri === selectedUri)?.name ?? '');
+  const shownName = tabs.find((t) => t.uri === selectedUri)?.name ?? '';
+  const pictureShown = !!selectedUri && (isPicture(shownName) || (isSvg(shownName) && !!previews[focusedGroup][selectedUri]));
   const editorCovered = pictureShown || !!activeWebview || !!extPanelHandle || !!openViews.activeId;
   const extDiffId = diff?.id && !editorCovered ? diff.id : undefined;
   const diffName = diff && (!diff.id || extDiffId) ? diff.name : null;
@@ -521,6 +525,8 @@ export function EditorShell() {
 
   restoreRef.current = restoreSession;
 
+  /** An SVG opens as a picture; from then on its tab keeps the view the user chose. */
+  const svgsSeen = useRef(new Set<string>());
   const loadFile = async (opened: { uri: string; name: string }, line?: number, groupArg?: GroupId) => {
     // Search, symbols, definitions and extensions name a mirrored file by its file:// uri; tabs, buffers and saves use the workspace uri when SAF has the file.
     const entry = { ...opened, uri: await resolveOpenUri(opened.uri, (uri) => editorTabs().tabs.some((t) => t.uri === uri)) };
@@ -534,6 +540,10 @@ export function EditorShell() {
       setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
       setQuickOpen(false);
       return;
+    }
+    if (isSvg(entry.name) && !line && !(svgsSeen.current.has(entry.uri) && editorTabs().tabs.some((t) => t.uri === entry.uri))) {
+      svgsSeen.current.add(entry.uri);
+      showPreview(entry.uri, group, true);
     }
     const outgoing = selectedUriRef.current;
     // A closed tab is discarded, not saved.
@@ -738,6 +748,31 @@ export function EditorShell() {
       showPreview(entry.uri, group, false);
     }
   };
+  /** The page that waits for the user's yes before the phone's browser shows it. */
+  const [askPage, setAskPage] = useState<{ page: AllowedPage; uri: string } | null>(null);
+  const showInBrowser = (page: AllowedPage, uri: string) =>
+    openPageInBrowser(page, editorTabs().dirty[uri]?.text).catch((err: unknown) => setStatus(err instanceof Error ? err.message : String(err)));
+  const openInBrowser = async (entry: { uri: string; name: string }) => {
+    const uri = await openUriOf(entry.uri);
+    const page = pageOf(uri);
+    if (!page) {
+      setStatus(OUTSIDE_FOLDER);
+      return;
+    }
+    const state = pageScripts(page.root, page.file);
+    try {
+      if (state === 'off' && hasScripts(editorTabs().dirty[uri]?.text ?? (await read(uri)).text)) {
+        setAskPage({ page, uri });
+        return;
+      }
+    } catch (err) {
+      setStatus(formatFileError(err));
+      return;
+    }
+    await showInBrowser(page, uri);
+  };
+  const openPreviewRef = useRef(openPreview);
+  openPreviewRef.current = openPreview;
   const openPreviewLink = async (link: string, group: GroupId) => {
     const uri = await openUriOf(link);
     const identity = getWorkspaceIdentity();
@@ -749,17 +784,17 @@ export function EditorShell() {
       setStatus(err instanceof FileError && err.code === 'NOT_FOUND' ? `File not found: ${path}` : formatFileError(err));
       return;
     }
-    await (isMarkdown(entry.name) ? openPreview(entry, group) : loadFile(entry, undefined, group));
+    await (hasPreview(entry.name) ? openPreview(entry, group) : loadFile(entry, undefined, group));
   };
-  /** The Markdown file on screen in the focused group, or null when something else is. */
-  const shownMarkdown = () => {
+  /** The file with a page on screen in the focused group, or null when something else is. */
+  const shownPage = () => {
     const tab = tabs.find((t) => t.uri === selectedUri);
     const covered = extPanelHandle || openViews.activeId || diffName || activeWebview;
-    return tab && !covered && isMarkdown(tab.name) ? { uri: tab.uri, on: !!previews[focusedGroup][tab.uri] } : null;
+    return tab && !covered && hasPreview(tab.name) ? { uri: tab.uri, name: tab.name, on: !!previews[focusedGroup][tab.uri] } : null;
   };
   const leavePreview = () => {
-    const shown = shownMarkdown();
-    if (!shown?.on) {
+    const shown = shownPage();
+    if (!shown?.on || isSvg(shown.name)) {
       return false;
     }
     showPreview(shown.uri, focusedGroup, false);
@@ -1167,6 +1202,7 @@ export function EditorShell() {
     editorTabs,
     loadFile,
     openPreview,
+    openInBrowser,
     deleteEverywhere,
     cancelAutoSave: autoSave.cancel,
     setSelectedUri,
@@ -1283,11 +1319,19 @@ export function EditorShell() {
     openLicenses: settings.openLicenses,
     openGuide,
     previewShown: (on) => {
-      const shown = shownMarkdown();
+      const shown = shownPage();
       if (shown) {
         showPreview(shown.uri, focusedGroup, on ?? !shown.on);
       } else {
-        setStatus('Open a Markdown file first');
+        setStatus('Open a Markdown or HTML file first');
+      }
+    },
+    pageInBrowser: () => {
+      const tab = tabs.find((t) => t.uri === selectedUri);
+      if (tab && isHtml(tab.name)) {
+        void openInBrowser(tab);
+      } else {
+        setStatus('Open an HTML file first');
       }
     },
     openStatusItems: () => setStatusItemsOpen(true),
@@ -1459,6 +1503,7 @@ export function EditorShell() {
       }
     };
     setEditorBridge({
+      preview: (uri) => openPreviewRef.current({ uri, name: toAbs(uri).split('/').pop() ?? uri }),
       shownGroupOf: (uri) => {
         const shown = activeTextRef.current;
         if (!shown) {
@@ -1696,7 +1741,10 @@ export function EditorShell() {
           monacoRef={monaco}
           tabs={group0Tabs}
           opened={tabsOpened}
-          preview={{ on: previews, onShow: showPreview, onOpenLink: (uri, group) => void openPreviewLink(uri, group) }}
+          preview={{ on: previews, onShow: showPreview, onOpenLink: (uri, group) => void openPreviewLink(uri, group), onBrowser: (tab) => void openInBrowser(tab), onStuck: (tab, group) => {
+            showPreview(tab.uri, group, false);
+            setStatus(`${tab.name} stopped responding, so its preview was closed.`);
+          } }}
           splitUi={
             landscape
               ? {
@@ -1920,6 +1968,7 @@ export function EditorShell() {
       />
 
       <ConfirmDialog {...deleteDialogProps} />
+      <ScriptQuestion page={askPage?.page ?? null} onClose={() => setAskPage(null)} onAllowed={() => askPage && void showInBrowser(askPage.page, askPage.uri)} />
 
       <DeviceCheck
         forceOpen={deviceCheckOpen}

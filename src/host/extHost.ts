@@ -208,6 +208,7 @@ export function wireExtHostSidecar(): void {
   service.setHostRequestHandler('workbenchCommand', args => workbenchCommand(args));
   service.setHostRequestHandler('setContext', args => setContextRequest(args));
   service.setHostRequestHandler('showDocument', args => editors().showDocumentRequest(args));
+  service.setHostRequestHandler('previewFile', args => editors().previewFileRequest(args));
   service.setHostRequestHandler('applyEdits', args => editors().applyEditsRequest(args));
   service.setHostRequestHandler('setSelection', args => editors().setSelectionRequest(args));
   service.setHostRequestHandler('saveDocument', args => editors().saveDocumentRequest(args));

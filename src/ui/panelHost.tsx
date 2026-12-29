@@ -294,8 +294,8 @@ const makeStyles = ({tokens, z, tap, terminalFontSize}: Chrome) =>
     termInput: {
       flex: 1,
       backgroundColor: tokens.terminalInput,
-      borderWidth: tokens.fieldBorderWidth,
-      borderColor: tokens.outline,
+      borderWidth: 1,
+      borderColor: tokens.fieldBorder,
       color: tokens.fg,
       minHeight: tap,
       paddingHorizontal: z(10),

@@ -11,8 +11,11 @@ import {onConfigurationChange, type Json} from '../host/configuration';
 import {cachedSettingsModel, loadSettingsModel, writeSetting, type SettingDef} from '../host/settingsModel';
 import {onEscapeKey} from './overlays/CardModal';
 import {SafeModal} from './overlays/SafeModal';
+import {Icon} from './Icon';
 import {Pressable} from './Pressable';
 import {buildRows, type SettingsRow} from './settings/filter';
+import {Message} from './settings/Message';
+import {PageScripts} from './settings/PageScripts';
 import {SettingItem} from './settings/SettingItem';
 import {box} from './shell/box';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
@@ -20,8 +23,13 @@ import {TextInput} from './TextInput';
 
 const OPEN_SETTINGS = 'workbench.action.openSettings';
 const ABOUT = 'about';
+const HTML_PREVIEW = 'HTML Preview';
+const PAGES = 'Pages that may run scripts';
 
-type ListRow = SettingsRow | {kind: 'action'; section: string; label: string; testID: string; onPress: () => void};
+type ListRow =
+  | SettingsRow
+  | {kind: 'pages'; section: string; label: string}
+  | {kind: 'action'; section: string; label: string; testID: string; onPress: () => void};
 
 const sectionOf = (row: ListRow) => (row.kind === 'header' ? row.id : row.section);
 
@@ -39,7 +47,7 @@ export function SettingsView(props: {
   // Bumped by every configuration write: the rows read the settings.
   const [version, bump] = useReducer((n: number) => n + 1, 0);
   useEffect(() => onConfigurationChange(bump), []);
-  const {tokens} = useChrome();
+  const {tokens, z} = useChrome();
   const styles = useStyles(makeStyles);
   const window = useWindowDimensions();
   const landscape = window.width > window.height;
@@ -76,8 +84,9 @@ export function SettingsView(props: {
   const rows = useMemo<ListRow[]>(() => {
     // `version` is a dependency only: @modified and the deprecated filter read the settings.
     const settings: ListRow[] = visible && version >= 0 ? buildRows(model, query) : [];
+    const pages: ListRow[] = [{kind: 'header', id: HTML_PREVIEW, label: HTML_PREVIEW, depth: 0}, {kind: 'pages', section: HTML_PREVIEW, label: PAGES}];
     if (query.trim()) {
-      return settings;
+      return `${HTML_PREVIEW} ${PAGES}`.toLowerCase().includes(query.trim().toLowerCase()) ? [...settings, ...pages] : settings;
     }
     const leave = (then: () => void) => () => {
       onClose();
@@ -85,6 +94,7 @@ export function SettingsView(props: {
     };
     return [
       ...settings,
+      ...pages,
       {kind: 'header', id: ABOUT, label: 'About', depth: 0},
       {kind: 'action', section: ABOUT, label: 'Open-source licenses', testID: 'settings-licenses', onPress: leave(onOpenLicenses)},
       {kind: 'action', section: ABOUT, label: 'Check for updates', testID: 'settings-check-updates', onPress: leave(onCheckUpdates)},
@@ -125,6 +135,9 @@ export function SettingsView(props: {
   const renderRow = ({item}: {item: ListRow}) => {
     if (item.kind === 'header') {
       return <Text style={[styles.section, item.depth > 0 && styles.subsection]} accessibilityRole="header">{item.label}</Text>;
+    }
+    if (item.kind === 'pages') {
+      return <PageScripts />;
     }
     if (item.kind === 'action') {
       return (
@@ -167,7 +180,7 @@ export function SettingsView(props: {
       <View style={styles.page}>
         <View style={styles.header}>
           <Pressable style={styles.icon} onPress={props.onClose} accessibilityRole="button" accessibilityLabel="Close settings">
-            <Text style={styles.title}>←</Text>
+            <Icon name="arrow-left" size={z(24)} color={tokens.headerFg} />
           </Pressable>
           <Text style={[styles.title, styles.grow]}>Settings</Text>
           <Pressable
@@ -188,8 +201,8 @@ export function SettingsView(props: {
           accessibilityLabel="Search settings"
           style={styles.search}
         />
-        {query.trim() ? <Text style={styles.count}>{found === 1 ? '1 Setting Found' : `${found || 'No'} Settings Found`}</Text> : null}
-        {error ? <Text style={styles.error}>{error}</Text> : null}
+        {query.trim() && (found || !rows.some(row => row.kind === 'pages')) ? <Text style={styles.count}>{found === 1 ? '1 Setting Found' : `${found || 'No'} Settings Found`}</Text> : null}
+        {error ? <View style={styles.error}><Message text={error} /></View> : null}
         {landscape ? null : (
           <Pressable
             style={styles.tocToggle}
@@ -197,7 +210,8 @@ export function SettingsView(props: {
             accessibilityRole="button"
             accessibilityState={{expanded: tocOpen}}
             accessibilityLabel="Table of contents">
-            <Text style={styles.tocText}>{`Table of Contents ${tocOpen ? '▴' : '▾'}`}</Text>
+            <Text style={styles.tocText}>Table of Contents</Text>
+            <Icon name={tocOpen ? 'chevron-up' : 'chevron-down'} size={z(18)} color={tokens.fg} />
           </Pressable>
         )}
         <View style={[styles.content, landscape && styles.side]}>
@@ -232,11 +246,11 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     header: {flexDirection: 'row', alignItems: 'center', paddingHorizontal: z(4)},
     icon: {minWidth: tap, minHeight: tap, alignItems: 'center', justifyContent: 'center'},
     grow: {flex: 1},
-    title: {color: tokens.fg, fontSize: z(18), fontWeight: '600'},
+    title: {color: tokens.headerFg, fontSize: z(18), fontWeight: '600'},
     search: {
-      backgroundColor: tokens.card,
-      borderWidth: tokens.fieldBorderWidth,
-      borderColor: tokens.outline,
+      backgroundColor: tokens.inputBg,
+      borderWidth: 1,
+      borderColor: tokens.fieldBorder,
       color: tokens.fg,
       minHeight: tap,
       marginHorizontal: z(12),
@@ -244,16 +258,16 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
       borderRadius: 4,
     },
     count: {color: tokens.fgMuted, fontSize: z(12), paddingHorizontal: z(12), paddingTop: z(4)},
-    error: {color: tokens.error, paddingHorizontal: z(12), paddingVertical: z(4), fontSize: z(14)},
+    error: {paddingHorizontal: z(12), paddingVertical: z(4)},
     content: {flex: 1},
     side: {flexDirection: 'row'},
-    tocToggle: {minHeight: tap, justifyContent: 'center', paddingHorizontal: z(12)},
+    tocToggle: {minHeight: tap, paddingHorizontal: z(12), flexDirection: 'row', alignItems: 'center', gap: z(4)},
     tocSide: {flexGrow: 0, width: z(200), borderRightWidth: 1, borderRightColor: tokens.card},
     tocTop: {flexGrow: 0, maxHeight: '50%', borderBottomWidth: 1, borderBottomColor: tokens.card},
     tocItem: {minHeight: tap, justifyContent: 'center', paddingLeft: z(12)},
-    tocText: {color: tokens.fgMuted, fontSize: z(14)},
-    tocTextOn: {color: tokens.fg, fontWeight: '700'},
-    section: {color: tokens.fg, fontSize: z(20), fontWeight: '700', paddingHorizontal: z(12), paddingTop: z(16), paddingBottom: z(4)},
+    tocText: {color: tokens.fg, fontSize: z(14)},
+    tocTextOn: {color: tokens.headerFg, fontWeight: '700'},
+    section: {color: tokens.headerFg, fontSize: z(20), fontWeight: '700', paddingHorizontal: z(12), paddingTop: z(16), paddingBottom: z(4)},
     subsection: {fontSize: z(16)},
     label: {color: tokens.fgSoft, fontSize: z(16)},
     link: {

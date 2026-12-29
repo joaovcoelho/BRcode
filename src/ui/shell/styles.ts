@@ -17,8 +17,8 @@ function makeShared({ tokens, z, tap }: Chrome) {
     menuLabel: { color: tokens.menuFg, fontSize: z(16) },
     input: {
       backgroundColor: tokens.inputBg,
-      borderWidth: tokens.fieldBorderWidth,
-      borderColor: tokens.outline,
+      borderWidth: 1,
+      borderColor: tokens.fieldBorder,
       color: tokens.fg,
       minHeight: tap,
       paddingHorizontal: z(10),

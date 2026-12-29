@@ -4,7 +4,8 @@
  * See LICENSE file in the project root for details.
  */
 
-jest.mock('../extHost', () => ({sendEditorEvent: jest.fn()}));
+const mockTrusted = jest.fn(() => true);
+jest.mock('../extHost', () => ({sendEditorEvent: jest.fn(), isWorkspaceTrusted: () => mockTrusted()}));
 jest.mock('../commands', () => ({executeCommand: jest.fn()}));
 jest.mock('../files', () => ({read: jest.fn()}));
 jest.mock('../hotExit', () => ({
@@ -16,7 +17,10 @@ jest.mock('../workingCopy', () => ({
   isUntitled: (uri: string) => uri.startsWith('untitled:'),
   saveActive: jest.fn(),
 }));
-jest.mock('../workspace', () => ({toFileUri: (uri: string) => uri.replace('content://tree', 'file:///w')}));
+jest.mock('../workspace', () => ({
+  toFileUri: (uri: string) => uri.replace('content://tree', 'file:///w'),
+  getWorkspaceIdentity: () => ({posixRoot: 'file:///w', folders: [{name: 'w'}]}),
+}));
 
 import {bootServices, disposeServices} from '../../core';
 import {memoryFs, registerConfiguration} from '../../core/configuration';
@@ -30,6 +34,7 @@ import {
   publishEditor,
   saveDocumentRequest,
   setSelectionRequest,
+  previewFileRequest,
   showDocumentRequest,
   watchEditorTabs,
 } from '../editors';
@@ -57,6 +62,7 @@ const bridge = {
   applyEdits: jest.fn(),
   select: jest.fn(),
   saveActive: jest.fn(async () => true),
+  preview: jest.fn(async (_uri: string) => {}),
 } satisfies EditorBridge;
 
 beforeEach(() => {
@@ -147,6 +153,27 @@ describe('showDocumentRequest', () => {
     await expect(showDocumentRequest({uri: 'file:///w/none.ts'})).rejects.toThrow('did not open');
     await expect(showDocumentRequest({uri: FILE_A, selection: {startLine: 1}})).rejects.toThrow('bad range');
     expect(executeCommand).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('previewFileRequest', () => {
+  test('opens the page and answers what the user must still do, without asking', async () => {
+    bridge.preview.mockImplementation(async uri => tabs().open({uri, name: 'r.html'}));
+    const ask = (text: string) => {
+      (read as jest.Mock).mockResolvedValue({text});
+      return previewFileRequest({uri: 'file:///w/r.html'});
+    };
+    await expect(ask('<h1>Notes</h1>')).resolves.toBe('allowed');
+    await expect(ask('<script>x()</script>')).resolves.toBe('off');
+    mockTrusted.mockReturnValue(false);
+    await expect(ask('<script>x()</script>')).resolves.toBe('restricted');
+    mockTrusted.mockReturnValue(true);
+    expect(bridge.preview).toHaveBeenLastCalledWith('file:///w/r.html');
+  });
+
+  test('fails when no tab opened', async () => {
+    bridge.preview.mockImplementation(async () => {});
+    await expect(previewFileRequest({uri: 'file:///w/none.html'})).rejects.toThrow('did not open');
   });
 });
 

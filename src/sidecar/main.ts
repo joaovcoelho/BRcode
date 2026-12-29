@@ -62,6 +62,8 @@ import {editorHandlers, isEditorMessage, isShownEditor, onEditorMessage, openDif
 import {featureHandlers, isFeatureRequest, isMirrored, languageCommands, learnLanguages, mirroredText, openLanguages, provide, syncDocument} from './features.js';
 import {parseProgramReport} from './callerTag.js';
 import {createHostRequests} from './hostRequest.js';
+import {createPageServer, type ServedPage} from './pageServer.js';
+import {watchPreviewRequests} from './previewRequests.js';
 import {IBulkEditService} from '../../vendor/vscode/src/vs/editor/browser/services/bulkEditService.js';
 import {IUriIdentityService} from '../../vendor/vscode/src/vs/platform/uriIdentity/common/uriIdentity.js';
 import {MainThreadBulkEdits, reviveWorkspaceEditDto} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadBulkEdits.js';
@@ -124,6 +126,9 @@ function log(text: string): void {
 }
 
 const hostRequests = createHostRequests(emit);
+const pageServer = createPageServer();
+/** Less than `brcode preview` waits. */
+const PREVIEW_TIMEOUT_MS = 8000;
 
 /** Asks Hermes (src/core/extHost.ts setHostRequestHandler) and waits for its answer. */
 export function hostRequest(name: string, args: unknown, timeoutMs: number): Promise<unknown> {
@@ -250,6 +255,11 @@ function start(dto: StartDTO): void {
   runnable.forEach(e => workbench.add(idOf(e), e));
   if (restricted.length) {
     log(`restricted mode: not activating ${restricted.join(', ')} until the folder is trusted`);
+  }
+  try {
+    watchPreviewRequests(path.join(path.dirname(process.env.HOME!), 'preview'), () => current?.posixRoot, uri => hostRequest('previewFile', {uri}, PREVIEW_TIMEOUT_MS));
+  } catch (err) {
+    log(`brcode preview is off: ${err instanceof Error ? err.message : String(err)}`);
   }
   const runDir = path.join(dto.stateDir, 'run');
   fs.mkdirSync(runDir, {recursive: true});
@@ -452,6 +462,15 @@ async function handleRpc(msg: {id: number; name: string; args?: unknown}): Promi
       const {action, text, home, stateFile} = msg.args as {action: 'setup' | 'install' | 'status'; text: string; home: string; stateFile: string};
       const guide = createAgentGuide(home, stateFile);
       emit({type: 'rpcResult', id: msg.id, result: action === 'status' ? guide.status() : guide[action](text)});
+      return;
+    }
+    if (msg.name === 'openPage') {
+      emit({type: 'rpcResult', id: msg.id, result: await pageServer.open(msg.args as ServedPage)});
+      return;
+    }
+    if (msg.name === 'closePage') {
+      pageServer.close(msg.args as ServedPage);
+      emit({type: 'rpcResult', id: msg.id, result: null});
       return;
     }
     if (msg.name === 'homeSkills') {

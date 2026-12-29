@@ -11,6 +11,11 @@ export type CloseMode = 'others' | 'right';
 type TabRef = {uri: string; name: string};
 
 export const isMarkdown = (name: string): boolean => languageOf(name) === 'markdown';
+export const isHtml = (name: string): boolean => languageOf(name) === 'html';
+/** A picture that is text too: it opens as a picture, and its button shows the source. */
+export const isSvg = (name: string): boolean => /\.svg$/i.test(name);
+/** Files with a text and a page. */
+export const hasPreview = (name: string): boolean => isMarkdown(name) || isHtml(name) || isSvg(name);
 
 export const tabKind = (uri: string): TabKind => (uri.startsWith('untitled:') ? 'untitled' : 'file');
 
@@ -18,13 +23,13 @@ const CLOSE_SET = ['Close', 'Close Others', 'Close to the Right', 'Keep Open'];
 
 /**
  * Menu rows per tab kind. Diff, panel and view tabs only close; an untitled file has no path to copy or reveal.
- * `code` (landscape code mode, where the editor can split) adds Split Editor to file tabs; `preview` is the row of a Markdown tab.
+ * `browser` adds Open in External Browser, for HTML files. `code` (landscape code mode, where the editor can split) adds Split Editor to file tabs; `preview` is the row of a tab that has a page.
  */
-export function tabMenuItems(kind: TabKind, code = false, preview?: 'Open Preview' | 'Open Source File'): string[] {
+export function tabMenuItems(kind: TabKind, code = false, preview?: 'Open Preview' | 'Open Source File', browser = false): string[] {
   if (kind === 'other') {
     return ['Close'];
   }
-  const rows = [...CLOSE_SET, ...(code ? ['Split Editor'] : []), ...(preview ? [preview] : [])];
+  const rows = [...CLOSE_SET, ...(code ? ['Split Editor'] : []), ...(preview ? [preview] : []), ...(browser ? ['Open in External Browser'] : [])];
   return kind === 'untitled' ? rows : [...rows, 'Copy Path', 'Reveal in Explorer'];
 }
 

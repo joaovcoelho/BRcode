@@ -15,6 +15,8 @@ export type EditorBridge = {
   select(range: RangeDTO, reveal: boolean, group?: Group): void;
   /** Runs the save path of the tab shown in `group` (default the focused one); true when the file was written. */
   saveActive(group?: Group): Promise<boolean>;
+  /** Opens the file as a page, as "Open Preview" does. */
+  preview(uri: string): Promise<void>;
 };
 
 let current: EditorBridge | null = null;

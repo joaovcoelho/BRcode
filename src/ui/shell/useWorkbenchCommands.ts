@@ -29,7 +29,7 @@ import { installExtension } from '../../host/extensions';
 import { RESET_BUILDS_COMMAND_ID, resetBuildOverrides } from '../../host/glibcBuilds';
 import { definitionAt, hoverAt, workspaceSymbols, type WorkspaceSymbolHit } from '../../host/languageFeatures';
 import { setMarketplaceConsent } from '../../host/marketplace';
-import { DOCUMENTATION_COMMAND_ID } from '../../host/agentGuide';
+import { COPY_GUIDE_COMMAND_ID, copyGuideForChat, DOCUMENTATION_COMMAND_ID } from '../../host/agentGuide';
 import { syncWorkspace } from '../../host/mirror';
 import { clearOutput, getOutput } from '../../host/output';
 import { initScm, refreshScm } from '../../host/scm';
@@ -115,6 +115,7 @@ type Context = {
   openGuide: () => Promise<void>;
   /** Undefined turns the shown Markdown file's preview over. */
   previewShown: (on?: boolean) => void;
+  pageInBrowser: () => void;
   openStatusItems: () => void;
   openCustomizeKeys: () => void;
   fileAction: (kind: 'rename' | 'copy' | 'delete') => void;
@@ -434,10 +435,14 @@ export function useWorkbenchCommands(ctx: Context) {
       ctx.openLicenses();
     } else if (id === DOCUMENTATION_COMMAND_ID) {
       return ctx.openGuide();
+    } else if (id === COPY_GUIDE_COMMAND_ID) {
+      return copyGuideForChat().then(setStatus);
     } else if (id === 'imagePreview.zoomIn' || id === 'imagePreview.zoomOut') {
       if (!zoomPicture(id === 'imagePreview.zoomIn' ? 1 : -1)) {
         setStatus('Open an image first');
       }
+    } else if (id === 'workbench.action.browser.openExternal') {
+      ctx.pageInBrowser();
     } else if (id === 'markdown.showPreview' || id === 'markdown.showSource' || id === 'markdown.togglePreview') {
       ctx.previewShown(id === 'markdown.togglePreview' ? undefined : id === 'markdown.showPreview');
     }
