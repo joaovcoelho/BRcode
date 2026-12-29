@@ -523,6 +523,8 @@ require(['vs/editor/editor.main'], function () {
   }
   var refocusing = false;
   var modifiers = { held: false, locked: false };
+  // The own shortcuts of the app, as ctrl+shift+p: on a hardware keyboard they go to the app, every other key to Monaco.
+  var appChords = [];
   // Hot exit (R2): stream the dirty model's text, debounced, with a versionId that
   // increases on every change for the whole page lifetime (KTD9).
   function flushBuffer(g) {
@@ -663,6 +665,13 @@ require(['vs/editor/editor.main'], function () {
       modifiers.held = modifiers.locked;
       post({ type: 'chord', key: key }, g);
     }
+    g.input.addEventListener('keydown', function (e) {
+      var mods = [e.ctrlKey || e.metaKey ? 'ctrl' : '', e.shiftKey ? 'shift' : '', e.altKey ? 'alt' : ''].filter(Boolean);
+      if (!e.isTrusted || !e.key || appChords.indexOf(mods.concat(e.key.toLowerCase()).join('+')) < 0) { return; }
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      post({ type: 'chord', key: e.key, mods: mods }, g);
+    }, true);
     g.input.addEventListener('beforeinput', function (e) { takeChord(e, e.inputType === 'insertLineBreak' ? 'Enter' : e.data); }, true);
     g.input.addEventListener('keydown', function (e) {
       if (e.isTrusted && e.keyCode !== 229 && !/^(Control|Alt|Shift|Meta|Unidentified)$/.test(e.key)) { takeChord(e, e.key); }
@@ -1177,6 +1186,8 @@ require(['vs/editor/editor.main'], function () {
       }
     } else if (msg.type === 'modifiers') {
       modifiers = { held: msg.held === true, locked: msg.locked === true };
+    } else if (msg.type === 'appChords') {
+      appChords = msg.chords;
     } else if (msg.type === 'openOn') {
       openOn = msg.value;
     } else if (msg.type === 'diff') {

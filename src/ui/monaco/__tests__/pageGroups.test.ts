@@ -192,6 +192,17 @@ describe('Monaco page groups', () => {
     expect(page.editors[0].press('beforeinput', letter)).toBe(false);
   });
 
+  test('an app shortcut of a hardware keyboard goes to the app; other keys stay with Monaco', () => {
+    const page = startPage();
+    const chord = {key: 'P', keyCode: 80, ctrlKey: true, shiftKey: true};
+    expect(page.editors[0].press('keydown', chord)).toBe(false);
+    page.send({type: 'appChords', chords: ['ctrl+shift+p']});
+    expect(page.editors[0].press('keydown', chord)).toBe(true);
+    expect(page.editors[0].press('keydown', {key: 'z', keyCode: 90, ctrlKey: true})).toBe(false);
+    expect(page.editors[0].press('keydown', {key: 'p', keyCode: 80})).toBe(false);
+    expect(only(page.posted, 'chord')).toEqual([{type: 'chord', key: 'P', mods: ['ctrl', 'shift'], group: 0}]);
+  });
+
   test('a locked modifier takes every key, Enter and Backspace too', () => {
     const page = startPage();
     page.send({type: 'modifiers', held: true, locked: true});

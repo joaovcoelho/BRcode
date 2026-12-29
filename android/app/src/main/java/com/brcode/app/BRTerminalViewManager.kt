@@ -261,7 +261,14 @@ class BRTerminalViewManager :
 
     override fun copyModeChanged(copyMode: Boolean) {}
 
-    override fun onKeyDown(keyCode: Int, e: KeyEvent, session: TerminalSession) = false
+    /** VS Code's paste in a Linux terminal; plain Ctrl+V belongs to the shell. */
+    override fun onKeyDown(keyCode: Int, e: KeyEvent, session: TerminalSession): Boolean {
+      val paste = keyCode == KeyEvent.KEYCODE_V && e.isCtrlPressed && e.isShiftPressed
+      if (paste) {
+        bridge?.onPasteTextFromClipboard(session)
+      }
+      return paste
+    }
 
     override fun onKeyUp(keyCode: Int, e: KeyEvent) = false
 

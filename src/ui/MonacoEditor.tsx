@@ -90,6 +90,8 @@ type Props = {
   onFocusGroup?: (group: Group) => void;
   /** Runs the app's command for a chord such as `ctrl+s`; false when the app has none. */
   onChord?: (chord: string) => boolean;
+  /** The chords `onChord` has a command for. */
+  chords?: string[];
 };
 
 export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEditor(
@@ -105,6 +107,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     onFocusChange,
     onFocusGroup,
     onChord,
+    chords,
   },
   ref,
 ) {
@@ -268,6 +271,13 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     // eslint-disable-next-line react-hooks/exhaustive-deps -- send only reads refs
   }, []);
 
+  useEffect(() => {
+    if (ready && chords) {
+      send({type: 'appChords', chords});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- send only reads refs
+  }, [ready, chords]);
+
   // The page reads the first value before it loads; only changes are sent.
   const sentOpenOn = useRef(openOn);
   useEffect(() => {
@@ -381,7 +391,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
       onFocusChange?.(msg.focused, msg.group);
     }
     if (msg.type === 'chord') {
-      pressChord(msg.key, takeModifiers());
+      pressChord(msg.key, msg.mods ?? takeModifiers());
       return;
     }
     if (msg.type === 'keyboardAllowed') {

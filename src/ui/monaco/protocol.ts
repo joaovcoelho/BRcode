@@ -5,6 +5,7 @@
  */
 
 import type {EditorTheme} from '../../host/themes';
+import {MODIFIERS, type Modifier} from '../keyboard/keys';
 
 export type MarkerSeverity = 'error' | 'warning' | 'info' | 'hint';
 
@@ -144,6 +145,8 @@ type HostToWebMessage =
   // passive: the keyboard is already up, so no refocus and no answer.
   | {type: 'keyboard'; allowed: boolean; passive?: boolean}
   | {type: 'openOn'; value: OpenOn}
+  // Shortcuts of the app, as `ctrl+shift+p`: the page hands them over instead of giving them to Monaco.
+  | {type: 'appChords'; chords: string[]}
   // Ctrl, Alt or Shift is on in the extra keys bar: the next typed key comes back as `chord`. `locked`: every key does.
   | {type: 'modifiers'; held: boolean; locked: boolean}
   // The editor was resized (keyboard inset, panel clamp): scroll the caret back into view (KTD14).
@@ -197,8 +200,8 @@ type WebToHostMessage =
   | {type: 'tapHint'; y: number}
   // Monaco's text input gained or lost focus; the extra-keys row shows only while focused (U7).
   | {type: 'focus'; focused: boolean}
-  // A key typed while a modifier of the extra keys bar was on; it was not inserted.
-  | {type: 'chord'; key: string}
+  // A key typed while a modifier of the extra keys bar was on, or (with `mods`) an app shortcut of a hardware keyboard; it was not inserted.
+  | {type: 'chord'; key: string; mods?: Modifier[]}
   // Debounced full text of a dirty model; versionId increases on every change (KTD9).
   | {type: 'bufferText'; uri: string; text: string; versionId: number};
 
@@ -325,7 +328,8 @@ function parseTyped(parsed: object): WebToHostMessage | {type: 'focusGroup'} | n
     return {type: 'requestFocus'};
   }
   if (msg.type === 'chord' && typeof (msg as {key?: unknown}).key === 'string') {
-    return {type: 'chord', key: (msg as unknown as {key: string}).key};
+    const {key, mods} = msg as unknown as {key: string; mods?: unknown};
+    return {type: 'chord', key, ...(Array.isArray(mods) ? {mods: MODIFIERS.filter(m => mods.includes(m))} : {})};
   }
   if (msg.type === 'keyboardAllowed') {
     return {type: 'keyboardAllowed'};

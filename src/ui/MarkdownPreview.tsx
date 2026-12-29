@@ -10,6 +10,7 @@ import {WebView} from 'react-native-webview';
 import {posixRootPath, toAbs} from '../core/files';
 import {openExternal} from '../host/app';
 import {read} from '../host/files';
+import {chordFromNativeEvent} from '../host/keybindings';
 import {isLightTheme, type ChromeTokens} from '../host/themes';
 import {getWorkspaceIdentity, toFileUri} from '../host/workspace';
 import {ASSET_BASE, EXTERNAL, RAW_NOTICE, SCRIPT_ASSET, STYLE_ASSET, literal, themeCss} from './MarkdownView';
@@ -42,6 +43,7 @@ export function previewPage({text, file, root, scrollY}: Doc, {tokens, fontPx, l
     `var n=document.createElement("p"),r=document.createElement("pre");n.textContent=${literal(RAW_NOTICE)};r.textContent=t;document.body.replaceChildren(n,r)}` +
     `show(${literal(text)});function back(){scrollTo(0,${scrollY})}back();addEventListener("load",back);var w;` +
     `addEventListener("scroll",function(){clearTimeout(w);w=setTimeout(function(){window.ReactNativeWebView.postMessage(JSON.stringify({scrollY:scrollY}))},100)});` +
+    `addEventListener("keydown",function(e){if(e.ctrlKey||e.metaKey){window.ReactNativeWebView.postMessage(JSON.stringify({key:e.key,ctrlKey:true,shiftKey:e.shiftKey,altKey:e.altKey}))}});` +
     `</script></body></html>`
   );
 }
@@ -70,10 +72,10 @@ function useLiveText(uri: string): string | null {
   return text;
 }
 
-type Props = {tab: Tab; group: GroupId; onOpenLink: (uri: string) => void};
+type Props = {tab: Tab; group: GroupId; onOpenLink: (uri: string) => void; onChord?: (chord: string) => boolean};
 
 /** A Markdown tab as a formatted page. Mount it with the tab's uri as key. */
-export function MarkdownPreview({tab, group, onOpenLink}: Props) {
+export function MarkdownPreview({tab, group, onOpenLink, onChord}: Props) {
   const {tokens, z, themeId} = useChrome();
   const text = useLiveText(tab.uri);
   const web = useRef<{injectJavaScript: (js: string) => void; requestFocus?: () => void} | null>(null);
@@ -118,12 +120,14 @@ export function MarkdownPreview({tab, group, onOpenLink}: Props) {
           onLoadEnd={() => web.current?.requestFocus?.()}
           onShouldStartLoadWithRequest={(req: {url: string}) => req.url === ASSET_BASE || req.url === 'about:blank'}
           onMessage={(e: {nativeEvent: {data: string}}) => {
-            const message = JSON.parse(e.nativeEvent.data) as {scrollY?: number; link?: string};
+            const message = JSON.parse(e.nativeEvent.data) as {scrollY?: number; link?: string; key?: string; ctrlKey?: boolean; shiftKey?: boolean; altKey?: boolean};
             if (message.scrollY !== undefined) {
               place.current = message.scrollY;
               const both = places.get(tab) ?? [0, 0];
               both[group] = message.scrollY;
               places.set(tab, both);
+            } else if (message.key) {
+              onChord?.(chordFromNativeEvent(message));
             } else if (message.link && EXTERNAL.test(message.link)) {
               openExternal(message.link).catch(() => {});
             } else if (message.link?.startsWith('file:')) {

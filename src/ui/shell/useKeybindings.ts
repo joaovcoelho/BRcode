@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { executeCommand } from '../../host/commands';
 import { read } from '../../host/files';
 import {
@@ -60,5 +60,6 @@ export function useKeybindings(workspaceUri: string | null) {
     }
     return !!id;
   };
-  return {runChord, onHardwareKey: (event: HardwareKeyEvent) => void runChord(chordFromNativeEvent(event.nativeEvent))};
+  const chords = useMemo(() => bindings.map(row => row.key.trim().toLowerCase()), [bindings]);
+  return {runChord, chords, onHardwareKey: (event: HardwareKeyEvent) => void runChord(chordFromNativeEvent(event.nativeEvent))};
 }

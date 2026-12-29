@@ -100,11 +100,18 @@ type Props = {
   onFocusChange: (focused: boolean, group?: GroupId) => void;
   onFocusGroup?: (group: GroupId) => void;
   onChord?: (chord: string) => boolean;
+  chords?: string[];
   onReady: () => void;
   onOpenConflict: (entry: { uri: string; name: string }) => void;
   /** The Agents Window: no tab strip; `empty` covers the area when no session is open. */
   agents?: { empty: ReactNode | null };
 };
+
+const STALE_TEXT = 'This file changed on disk since your unsaved edits.';
+/** The whole sentence and both buttons fit from here on. */
+const WIDE_BANNER_DP = 600;
+/** The buttons look small and still take a 48 dp finger. */
+const BANNER_SLOP = { top: 10, bottom: 10 };
 
 export function EditorArea({
   tokens,
@@ -154,6 +161,7 @@ export function EditorArea({
   onFocusChange,
   onFocusGroup,
   onChord,
+  chords,
   onReady,
   onOpenConflict,
   agents,
@@ -163,9 +171,9 @@ export function EditorArea({
   const retained = webviewPanels.filter((p) => p.retain);
   const shownPanel = activeViewId ? null : extPanelHandle;
   const covered = !!agents?.empty || !!activeViewId || retained.some((p) => p.handle === shownPanel);
-  const { z, zb, tap } = useChrome();
+  const { zb } = useChrome();
   const shared = useShared();
-  const styles = useMemo(() => makeStyles(tokens, z, zb, tap), [tokens, z, zb, tap]);
+  const styles = useMemo(() => makeStyles(tokens, zb), [tokens, zb]);
   const tabRefs = useRef<Record<string, HostInstance | null>>({});
   const labels = tabLabels(tabs);
   const isDirty = (uri: string) => (uri === selectedUri ? dirty : !!dirtyBuffers[uri]);
@@ -198,7 +206,7 @@ export function EditorArea({
     const tab = preview && markdownTab(group);
     return tab && previewed(tab.uri, group) ? (
       <View key={`${group}:${tab.uri}`} style={[styles.over, geo && (group === 0 ? { right: undefined, width: geo.first } : { left: geo.secondLeft })]}>
-        <MarkdownPreview tab={tab} group={group} onOpenLink={(uri) => preview.onOpenLink(uri, group)} />
+        <MarkdownPreview tab={tab} group={group} onOpenLink={(uri) => preview.onOpenLink(uri, group)} onChord={onChord} />
       </View>
     ) : null;
   };
@@ -385,12 +393,14 @@ export function EditorArea({
       {error ? <Text style={shared.err}>{error}</Text> : null}
       {selectedUri && stale[selectedUri] ? (
         <View testID="stale-banner" style={styles.banner}>
-          <Text style={styles.bannerText}>This file changed on disk since your unsaved edits.</Text>
-          <Pressable style={styles.bannerBtn} onPress={() => onKeepEdits(selectedUri)}>
+          <Text style={styles.bannerText} numberOfLines={1} accessibilityLabel={STALE_TEXT}>
+            {areaWidth >= WIDE_BANNER_DP ? STALE_TEXT : 'Changed on disk'}
+          </Text>
+          <Pressable style={styles.bannerBtn} hitSlop={BANNER_SLOP} onPress={() => onKeepEdits(selectedUri)}>
             <Text style={styles.bannerBtnLabel}>Keep my edits</Text>
           </Pressable>
-          <Pressable style={styles.bannerBtn} onPress={() => onReloadFromDisk(selectedUri)}>
-            <Text style={styles.bannerBtnLabel}>Reload from disk</Text>
+          <Pressable style={styles.bannerBtn} hitSlop={BANNER_SLOP} accessibilityLabel="Reload from disk" onPress={() => onReloadFromDisk(selectedUri)}>
+            <Text style={styles.bannerBtnLabel}>{areaWidth >= WIDE_BANNER_DP ? 'Reload from disk' : 'Reload'}</Text>
           </Pressable>
         </View>
       ) : null}
@@ -454,6 +464,7 @@ export function EditorArea({
               onFocusChange={onFocusChange}
               onFocusGroup={onFocusGroup}
               onChord={onChord}
+              chords={chords}
               onReady={onReady}
             />
           )}
@@ -472,21 +483,20 @@ export function EditorArea({
 }
 
 // The tab strip keeps its height and tab sizes at every zoom level: only the labels and glyphs grow.
-const makeStyles = (tokens: ChromeTokens, z: Chrome['z'], zb: Chrome['zb'], tap: number) =>
+const makeStyles = (tokens: ChromeTokens, zb: Chrome['zb']) =>
   StyleSheet.create({
     editorCol: { flex: 1, minWidth: 0 },
     banner: {
       flexDirection: 'row',
-      flexWrap: 'wrap',
       alignItems: 'center',
-      gap: z(8),
-      paddingHorizontal: z(12),
-      paddingVertical: z(6),
+      gap: 8,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
       backgroundColor: tokens.bannerBg,
     },
-    bannerText: { color: tokens.fg, flexBasis: '100%', fontSize: z(14) },
-    bannerBtn: { minHeight: tap, justifyContent: 'center', paddingHorizontal: z(12), backgroundColor: tokens.buttonBg },
-    bannerBtnLabel: { color: tokens.buttonFg, fontWeight: '600', fontSize: z(14) },
+    bannerText: { color: tokens.fg, flex: 1, fontSize: zb(13) },
+    bannerBtn: { minHeight: 28, justifyContent: 'center', paddingHorizontal: 10, borderRadius: 4, backgroundColor: tokens.buttonBg },
+    bannerBtnLabel: { color: tokens.buttonFg, fontSize: zb(12) },
     editor: { flex: 1, minWidth: 0 },
     closeGroup0: { position: 'absolute', top: 0 },
     viewShown: { flex: 1 },

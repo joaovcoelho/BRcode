@@ -321,6 +321,16 @@ describe('tab menu', () => {
     });
   });
 
+  test('the notice of a file changed on disk is one short row on a phone and whole where it fits', () => {
+    const tree = render(area({stale: {[A.uri]: true}}));
+    const texts = () => tree.root.findByProps({testID: 'stale-banner'}).findAllByType(Text).map(textOf);
+    act(() => tree.root.findByProps({testID: 'part-editor'}).props.onLayout({nativeEvent: {layout: {width: 411}}}));
+    expect(texts()).toEqual(['Changed on disk', 'Keep my edits', 'Reload']);
+    expect(labels(tree)).toEqual(expect.arrayContaining(['This file changed on disk since your unsaved edits.', 'Reload from disk']));
+    act(() => tree.root.findByProps({testID: 'part-editor'}).props.onLayout({nativeEvent: {layout: {width: 800}}}));
+    expect(texts()).toEqual(['This file changed on disk since your unsaved edits.', 'Keep my edits', 'Reload from disk']);
+  });
+
   describe('Markdown preview', () => {
     const M = {uri: 'brcode-saf:/ws/README.md', name: 'README.md'};
     const preview = (over: Partial<NonNullable<React.ComponentProps<typeof EditorArea>['preview']>> = {}) => ({

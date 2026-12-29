@@ -18,6 +18,8 @@ export const TextInput = forwardRef<TextInputInstance, TextInputProps>(function 
       autoCorrect={false}
       autoComplete="off"
       spellCheck={false}
+      // In landscape Android would cover the whole screen with the field.
+      disableFullscreenUI
       // Android's plain keyboard: each key arrives by itself, never as a word in progress.
       keyboardType={props.secureTextEntry ? undefined : 'visible-password'}
       {...props}

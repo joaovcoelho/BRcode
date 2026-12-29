@@ -269,7 +269,7 @@ export function EditorShell() {
   const [quickQuery, setQuickQuery] = useState('');
   const [quickFiles, setQuickFiles] = useState<Array<FileEntry>>([]);
   const search = useWorkspaceSearch(workspaceUri, setError);
-  const { runChord, onHardwareKey } = useKeybindings(workspaceUri);
+  const { runChord, chords, onHardwareKey } = useKeybindings(workspaceUri);
   const wrapSetting = wordWrapSetting();
   const [wrapOn, setWrapOn] = useState(() => wrapStateFor(wrapSetting));
   const [customizeOpen, setCustomizeOpen] = useState(false);
@@ -1765,6 +1765,7 @@ export function EditorShell() {
           }}
           onFocusGroup={onFocusGroup}
           onChord={runChord}
+          chords={chords}
           onReady={() => {
             // A fresh page starts with one editor: say again if the groups are split.
             splitSent.current = false;
