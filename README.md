@@ -23,9 +23,7 @@ O objetivo central é democratizar o acesso à robustez de uma IDE moderna em di
 </details>
 
 <p align="center">
-<img src="./site/public/media/brcode-C1-api.gif" alt="An agent writes a small API, the file is opened and changed by hand, then it runs and answers, on a phone" width="260">
-<img src="./site/public/media/brcode-S1-keys.png" alt="Code keys on top of the phone keyboard, with a word selected in the editor" width="260">
-<img src="./site/public/media/brcode-C2-thumbs.gif" alt="Ctrl and c stop a loop in the terminal, then a word is changed and the file runs" width="260">
+<img src="./site/public/media/brcode-hero.png" alt="BRcode on a tablet and on a phone: the Explorer, two Python files and the terminal, and code keys on top of the phone keyboard" width="100%">
 </p>
 
 **[Documentation](https://joaovcoelho.github.io/BRcode/)** · **[Download](https://github.com/joaovcoelho/BRcode/releases)** · **[Why BRcode](https://joaovcoelho.github.io/BRcode/why)**
@@ -35,6 +33,11 @@ O objetivo central é democratizar o acesso à robustez de uma IDE moderna em di
 ## The whole loop, on the phone
 
 Ask an agent for something small. Open what it wrote, change a line with your thumb, run it, read the diff, commit. The editor, the terminal, the extensions and the agent run on the device itself. BRcode needs no cloud machine, account or subscription of its own.
+
+<p align="center">
+<img src="./site/public/media/brcode-C1-api.gif" alt="An agent writes a small API, the file is opened and changed by hand, then it runs and answers, on a phone" width="400">
+<img src="./site/public/media/brcode-C2-thumbs.gif" alt="Ctrl and c stop a loop in the terminal, then a word is changed and the file runs" width="400">
+</p>
 
 <p align="center">
 <img src="./site/public/media/brcode-S5-run.png" alt="JavaScript code above the terminal with its output" width="240">
