@@ -55,7 +55,7 @@ export function Dropdown({name, options, value, onChoose}: {name: string; option
         <Icon name="chevron-down" size={z(18)} color={tokens.dropdownFg} />
       </Pressable>
       {anchor ? (
-        <SafeModal visible onRequestClose={close}>
+        <SafeModal visible fade={false} onRequestClose={close}>
           <Pressable feedback={false} style={styles.outside} onPress={close} accessibilityRole="button" accessibilityLabel="Dismiss menu">
             <View style={[styles.list, {width: anchor.width}, placeTray(anchor, anchor.width, screen, insets.bottom, insets.top)]}>
               <ScrollView ref={list} style={styles.scroll} keyboardShouldPersistTaps="handled">

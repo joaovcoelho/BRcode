@@ -16,7 +16,7 @@ import {useThemeTokens} from '../shell/useChrome';
  * flags make the dialog window edge to edge: otherwise RN wraps it in a fitsSystemWindows frame that already
  * subtracts the bars and the resized keyboard, and the padding below counts them a second time.
  */
-export function SafeModal(props: {visible: boolean; onRequestClose: () => void; children: ReactNode}) {
+export function SafeModal(props: {visible: boolean; onRequestClose: () => void; fade?: boolean; children: ReactNode}) {
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardInset();
   const {scrim} = useThemeTokens();
@@ -24,7 +24,7 @@ export function SafeModal(props: {visible: boolean; onRequestClose: () => void; 
   return (
     <Modal
       visible={props.visible}
-      animationType="fade"
+      animationType={props.fade === false ? 'none' : 'fade'}
       transparent
       statusBarTranslucent
       navigationBarTranslucent

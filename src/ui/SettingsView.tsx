@@ -261,7 +261,7 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     error: {paddingHorizontal: z(12), paddingVertical: z(4)},
     content: {flex: 1},
     side: {flexDirection: 'row'},
-    tocToggle: {minHeight: tap, justifyContent: 'center', paddingHorizontal: z(12), flexDirection: 'row', alignItems: 'center', gap: z(4)},
+    tocToggle: {minHeight: tap, paddingHorizontal: z(12), flexDirection: 'row', alignItems: 'center', gap: z(4)},
     tocSide: {flexGrow: 0, width: z(200), borderRightWidth: 1, borderRightColor: tokens.card},
     tocTop: {flexGrow: 0, maxHeight: '50%', borderBottomWidth: 1, borderBottomColor: tokens.card},
     tocItem: {minHeight: tap, justifyContent: 'center', paddingLeft: z(12)},

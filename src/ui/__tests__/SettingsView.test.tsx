@@ -403,6 +403,12 @@ test('US2-AC1: the choices float under the box, as wide as it, with the current 
   expect(flat(current.findByType(Text))).toMatchObject({color: '#ffffff'});
 });
 
+test('the contents toggle starts at the left edge of the page, as the fields do', async () => {
+  const toggle = byLabel(await render(''), 'Table of contents').find(n => flat(n).flexDirection === 'row')!;
+  expect(flat(toggle)).toMatchObject({flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12});
+  expect(flat(toggle).justifyContent).toBeUndefined();
+});
+
 test('US2-AC2: a tap on a choice closes the list, writes once and repaints', async () => {
   const tree = await render('workbench.colorTheme');
   await press(tree, BOX);
