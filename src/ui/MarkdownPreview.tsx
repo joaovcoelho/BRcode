@@ -5,7 +5,7 @@
  */
 
 import {useEffect, useMemo, useRef, useState} from 'react';
-import {StyleSheet, Text, View} from 'react-native';
+import {Animated, Easing, StyleSheet, Text, View} from 'react-native';
 import {WebView} from 'react-native-webview';
 import {posixRootPath, toAbs} from '../core/files';
 import {openExternal} from '../host/app';
@@ -16,6 +16,7 @@ import {ASSET_BASE, EXTERNAL, RAW_NOTICE, SCRIPT_ASSET, STYLE_ASSET, literal, th
 import {Pressable} from './Pressable';
 import {useChrome} from './shell/useChrome';
 import {useEditorTabs, type GroupId, type Tab} from './useEditorTabs';
+import {useReducedMotion} from './useReducedMotion';
 
 const AnyWebView = WebView as unknown as React.ComponentType<Record<string, unknown>>;
 
@@ -135,24 +136,51 @@ export function MarkdownPreview({tab, group, onOpenLink}: Props) {
   );
 }
 
-/** At the fixed end of a tab bar. It says a word: touch has no hover to explain an icon. */
-export function PreviewButton({on, onPress}: {on: boolean; onPress: () => void}) {
+/**
+ * The button at the fixed end of a tab bar: it slides in over the tabs when `on` stops being null, and out again.
+ * `inset` is the room the tabs leave for it. It says a word: touch has no hover to explain an icon.
+ */
+export function usePreviewButton(on: boolean | null, onPress: () => void) {
   const {tokens, zb} = useChrome();
-  return (
-    <Pressable
-      onPress={onPress}
-      hitSlop={{top: 4, bottom: 4}}
-      accessibilityRole="button"
-      accessibilityLabel={on ? 'Open Source File' : 'Open Preview'}
-      style={[styles.button, {backgroundColor: tokens.tabBar}]}
+  const still = useReducedMotion();
+  const shown = on !== null;
+  const [width, setWidth] = useState(0);
+  const [slide] = useState(() => new Animated.Value(0));
+  // On its way out it keeps its last word.
+  const last = useRef(false);
+  last.current = on ?? last.current;
+  useEffect(() => {
+    if (width) {
+      Animated.timing(slide, {toValue: shown ? 1 : 0, duration: still.current ? 0 : 180, easing: Easing.out(Easing.cubic), useNativeDriver: true}).start();
+    }
+  }, [shown, width, slide, still]);
+  const button = (
+    <Animated.View
+      onLayout={e => setWidth(Math.ceil(e.nativeEvent.layout.width))}
+      pointerEvents={shown ? 'auto' : 'none'}
+      importantForAccessibility={shown ? 'auto' : 'no-hide-descendants'}
+      style={[
+        styles.slot,
+        {backgroundColor: tokens.tabBar, opacity: width ? 1 : 0, transform: [{translateX: slide.interpolate({inputRange: [0, 1], outputRange: [width, 0]})}]},
+      ]}
     >
-      <Text style={{color: tokens.link, fontSize: zb(13)}}>{on ? 'Source' : 'Preview'}</Text>
-    </Pressable>
+      <Pressable
+        onPress={onPress}
+        hitSlop={{top: 4, bottom: 4}}
+        accessibilityRole="button"
+        accessibilityLabel={last.current ? 'Open Source File' : 'Open Preview'}
+        style={styles.button}
+      >
+        <Text style={{color: tokens.link, fontSize: zb(13)}}>{last.current ? 'Source' : 'Preview'}</Text>
+      </Pressable>
+    </Animated.View>
   );
+  return {inset: shown ? width : 0, button};
 }
 
 const styles = StyleSheet.create({
-  button: {minWidth: 48, alignSelf: 'stretch', justifyContent: 'center', alignItems: 'center', paddingHorizontal: 12},
+  slot: {position: 'absolute', top: 0, bottom: 0, right: 0},
+  button: {flex: 1, minWidth: 48, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 12},
   fill: {flex: 1},
   page: {flex: 1, backgroundColor: 'transparent'},
 });

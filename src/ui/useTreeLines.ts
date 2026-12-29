@@ -4,10 +4,11 @@
  * See LICENSE file in the project root for details.
  */
 
-import {useEffect, useRef, useState} from 'react';
-import {AccessibilityInfo, Animated, AppState, type ScrollViewProps} from 'react-native';
+import {useEffect, useState} from 'react';
+import {Animated, AppState, type ScrollViewProps} from 'react-native';
 import {getConfiguration, onConfigurationChange} from '../host/configuration';
 import {TREE} from './treeValues';
+import {useReducedMotion} from './useReducedMotion';
 
 const SETTING = 'workbench.tree.renderIndentGuides';
 /** VS Code hides the other folders' lines when the pointer leaves the list. A finger leaves after every tap, so they stay a moment. */
@@ -31,12 +32,7 @@ export function useTreeLines(): {lines: TreeLines; touch: Partial<ScrollViewProp
   useEffect(() => onConfigurationChange(() => setMode(readMode())), []);
   const [hover] = useState(() => new Animated.Value(0));
   const [always] = useState(() => new Animated.Value(1));
-  const still = useRef(false);
-  useEffect(() => {
-    void AccessibilityInfo.isReduceMotionEnabled().then(on => (still.current = on));
-    const listener = AccessibilityInfo.addEventListener('reduceMotionChanged', on => (still.current = on));
-    return () => listener.remove();
-  }, []);
+  const still = useReducedMotion();
 
   const [touch] = useState(() => {
     const on = {finger: false, scroll: false};

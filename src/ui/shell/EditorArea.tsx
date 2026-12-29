@@ -19,7 +19,7 @@ import { TAB_BAR_HEIGHT } from '../layout';
 import { OpenViewContent, type ViewRow } from '../WebviewViewsPane';
 import { FileIcon } from '../FileIcon';
 import { Icon } from '../Icon';
-import { MarkdownPreview, PreviewButton } from '../MarkdownPreview';
+import { MarkdownPreview, usePreviewButton } from '../MarkdownPreview';
 import type { RangeDTO, SaveAck } from '../monaco/protocol';
 import { MonacoEditor, type MonacoHandle } from '../MonacoEditor';
 import { SyncConflictToast } from '../SyncStatus';
@@ -177,7 +177,6 @@ export function EditorArea({
   const shownTab =
     shownExtDiff?.id ??
     (diffName ? 'diff' : activeViewId ? `view:${activeViewId}` : extPanelHandle ? `panel:${extPanelHandle}` : activeUri0);
-  const strip = useTabInSight(shownTab, opened?.[0], (key) => tabRefs.current[key]);
   const fileShown = !agents && !activeViewId && !extPanelHandle && !diffName && !activeWebview;
   const markdownTab = (group: GroupId): Tab | undefined => {
     const uri = group === 0 ? activeUri0 : splitUi?.active[1];
@@ -185,12 +184,16 @@ export function EditorArea({
     return tab && isMarkdown(tab.name) ? tab : undefined;
   };
   const previewed = (uri: string, group: GroupId) => !!preview?.on[group][uri];
-  const previewButton = (group: GroupId) => {
+  const previewOf = (group: GroupId) => {
     const tab = preview && markdownTab(group);
-    return tab ? (
-      <PreviewButton on={previewed(tab.uri, group)} onPress={() => preview.onShow(tab.uri, group, !previewed(tab.uri, group))} />
-    ) : null;
+    return {
+      on: tab ? previewed(tab.uri, group) : null,
+      onPress: () => tab && preview.onShow(tab.uri, group, !previewed(tab.uri, group)),
+    };
   };
+  const preview0 = previewOf(0);
+  const previewButton = usePreviewButton(preview0.on, preview0.onPress);
+  const strip = useTabInSight(shownTab, opened?.[0], previewButton.inset, (key) => tabRefs.current[key]);
   const previewLayer = (group: GroupId) => {
     const tab = preview && markdownTab(group);
     return tab && previewed(tab.uri, group) ? (
@@ -243,111 +246,112 @@ export function EditorArea({
             focus0?.style,
           ]}
         >
-          <ScrollView
-            horizontal
-            ref={strip}
-            style={styles.tabScroll}
-            contentContainerStyle={styles.tabRow}
-          >
-            {/* First, so the transient tab is on screen however many tabs are open. */}
-            {extDiffs?.list.map((d) => (
-              <View key={d.id} ref={tabRef(d.id)} style={[styles.tab, d === shownExtDiff && styles.tabActive]}>
-                <Pressable
-                  onPress={() => extDiffs.onShow(d)}
-                  accessibilityLabel={d.title}
-                  style={styles.tabHit}
-                  {...menuProps(d.id, closeOnly(() => extDiffs.onClose(d.id)))}
-                >
-                  <Text style={styles.tabLabel} numberOfLines={1}>
-                    {middleEllipsis(d.title)}
-                  </Text>
-                </Pressable>
-                <Pressable onPress={() => extDiffs.onClose(d.id)} accessibilityLabel={`Close ${d.title}`} style={styles.tabClose}>
-                  <Icon name="close" size={zb(16)} color={tokens.iconMuted} />
-                </Pressable>
-              </View>
-            ))}
-            {diffName && !shownExtDiff ? (
-              <View ref={tabRef('diff')} style={[styles.tab, styles.tabActive]}>
-                <Pressable style={styles.tabHit} {...menuProps('diff', closeOnly(onCloseDiff))}>
-                  <Text style={styles.tabLabel} numberOfLines={1}>
-                    {middleEllipsis(diffName)}
-                  </Text>
-                </Pressable>
-                <Pressable onPress={onCloseDiff} accessibilityLabel={`Close ${diffName}`} style={styles.tabClose}>
-                  <Icon name="close" size={zb(16)} color={tokens.iconMuted} />
-                </Pressable>
-              </View>
-            ) : null}
-            {webviewPanels.map((p) => (
-              <View key={p.handle} ref={tabRef(`panel:${p.handle}`)} style={[styles.tab, p.handle === extPanelHandle && styles.tabActive]}>
-                <Pressable
-                  onPress={() => onSelectPanel(p.handle)}
-                  style={styles.tabHit}
-                  {...menuProps(`panel:${p.handle}`, closeOnly(() => onClosePanel(p.handle)))}
-                >
-                  <Text style={styles.tabLabel} numberOfLines={1}>
-                    {middleEllipsis(p.title)}
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => onClosePanel(p.handle)}
-                  accessibilityLabel={`Close ${p.title}`}
-                  style={styles.tabClose}
-                >
-                  <Icon name="close" size={zb(16)} color={tokens.iconMuted} />
-                </Pressable>
-              </View>
-            ))}
-            {openViews.map((v) => (
-              <View key={v.viewType} ref={tabRef(`view:${v.viewType}`)} style={[styles.tab, v.viewType === activeViewId && styles.tabActive]}>
-                <Pressable
-                  onPress={() => onSelectView(v.viewType)}
-                  accessibilityLabel={v.title}
-                  style={styles.tabHit}
-                  {...menuProps(`view:${v.viewType}`, closeOnly(() => onCloseView(v.viewType)))}
-                >
-                  <Text style={styles.tabLabel} numberOfLines={1}>
-                    {middleEllipsis(v.title)}
-                  </Text>
-                </Pressable>
-                <Pressable onPress={() => onCloseView(v.viewType)} accessibilityLabel={`Close ${v.title}`} style={styles.tabClose}>
-                  <Icon name="close" size={zb(16)} color={tokens.iconMuted} />
-                </Pressable>
-              </View>
-            ))}
-            {tabs.map((tab) => {
-              const tabDirty = isDirty(tab.uri);
-              const closeName = labels[tab.uri] !== middleEllipsis(tab.name) ? labels[tab.uri] : tab.name;
-              return (
-                <View key={tab.uri} ref={tabRef(tab.uri)} style={[styles.tab, !diffName && !extPanelHandle && !activeViewId && tab.uri === activeUri0 && styles.tabActive]}>
+          <View style={styles.tabScroll}>
+            <ScrollView
+              horizontal
+              ref={strip}
+              contentContainerStyle={[styles.tabRow, { paddingRight: 4 + previewButton.inset }]}
+            >
+              {/* First, so the transient tab is on screen however many tabs are open. */}
+              {extDiffs?.list.map((d) => (
+                <View key={d.id} ref={tabRef(d.id)} style={[styles.tab, d === shownExtDiff && styles.tabActive]}>
                   <Pressable
-                    onPress={() => {
-                      onSelectPanel(null);
-                      onOpenTab(tab, 0);
-                    }}
-                    accessibilityLabel={`${tab.name}${previewed(tab.uri, 0) ? ', preview' : ''}${tabDirty ? ', unsaved' : ''}`}
-                    style={[styles.tabHit, styles.tabLabelRow]}
-                    {...menuProps(tab.uri, fileItems(tab, 0))}
+                    onPress={() => extDiffs.onShow(d)}
+                    accessibilityLabel={d.title}
+                    style={styles.tabHit}
+                    {...menuProps(d.id, closeOnly(() => extDiffs.onClose(d.id)))}
                   >
-                    <FileIcon bar name={tab.name} />
-                    <Text style={[styles.tabLabel, styles.tabLabelText, pinned[tab.uri] && styles.tabPinned]} numberOfLines={1}>
-                      {labels[tab.uri]}
+                    <Text style={styles.tabLabel} numberOfLines={1}>
+                      {middleEllipsis(d.title)}
                     </Text>
-                    {tabDirty ? <Text style={styles.tabLabel}> •</Text> : null}
+                  </Pressable>
+                  <Pressable onPress={() => extDiffs.onClose(d.id)} accessibilityLabel={`Close ${d.title}`} style={styles.tabClose}>
+                    <Icon name="close" size={zb(16)} color={tokens.iconMuted} />
+                  </Pressable>
+                </View>
+              ))}
+              {diffName && !shownExtDiff ? (
+                <View ref={tabRef('diff')} style={[styles.tab, styles.tabActive]}>
+                  <Pressable style={styles.tabHit} {...menuProps('diff', closeOnly(onCloseDiff))}>
+                    <Text style={styles.tabLabel} numberOfLines={1}>
+                      {middleEllipsis(diffName)}
+                    </Text>
+                  </Pressable>
+                  <Pressable onPress={onCloseDiff} accessibilityLabel={`Close ${diffName}`} style={styles.tabClose}>
+                    <Icon name="close" size={zb(16)} color={tokens.iconMuted} />
+                  </Pressable>
+                </View>
+              ) : null}
+              {webviewPanels.map((p) => (
+                <View key={p.handle} ref={tabRef(`panel:${p.handle}`)} style={[styles.tab, p.handle === extPanelHandle && styles.tabActive]}>
+                  <Pressable
+                    onPress={() => onSelectPanel(p.handle)}
+                    style={styles.tabHit}
+                    {...menuProps(`panel:${p.handle}`, closeOnly(() => onClosePanel(p.handle)))}
+                  >
+                    <Text style={styles.tabLabel} numberOfLines={1}>
+                      {middleEllipsis(p.title)}
+                    </Text>
                   </Pressable>
                   <Pressable
-                    onPress={() => onCloseTab(tab.uri, tabDirty, 0)}
-                    accessibilityLabel={`Close ${closeName}`}
+                    onPress={() => onClosePanel(p.handle)}
+                    accessibilityLabel={`Close ${p.title}`}
                     style={styles.tabClose}
                   >
                     <Icon name="close" size={zb(16)} color={tokens.iconMuted} />
                   </Pressable>
                 </View>
-              );
-            })}
-          </ScrollView>
-          {previewButton(0)}
+              ))}
+              {openViews.map((v) => (
+                <View key={v.viewType} ref={tabRef(`view:${v.viewType}`)} style={[styles.tab, v.viewType === activeViewId && styles.tabActive]}>
+                  <Pressable
+                    onPress={() => onSelectView(v.viewType)}
+                    accessibilityLabel={v.title}
+                    style={styles.tabHit}
+                    {...menuProps(`view:${v.viewType}`, closeOnly(() => onCloseView(v.viewType)))}
+                  >
+                    <Text style={styles.tabLabel} numberOfLines={1}>
+                      {middleEllipsis(v.title)}
+                    </Text>
+                  </Pressable>
+                  <Pressable onPress={() => onCloseView(v.viewType)} accessibilityLabel={`Close ${v.title}`} style={styles.tabClose}>
+                    <Icon name="close" size={zb(16)} color={tokens.iconMuted} />
+                  </Pressable>
+                </View>
+              ))}
+              {tabs.map((tab) => {
+                const tabDirty = isDirty(tab.uri);
+                const closeName = labels[tab.uri] !== middleEllipsis(tab.name) ? labels[tab.uri] : tab.name;
+                return (
+                  <View key={tab.uri} ref={tabRef(tab.uri)} style={[styles.tab, !diffName && !extPanelHandle && !activeViewId && tab.uri === activeUri0 && styles.tabActive]}>
+                    <Pressable
+                      onPress={() => {
+                        onSelectPanel(null);
+                        onOpenTab(tab, 0);
+                      }}
+                      accessibilityLabel={`${tab.name}${previewed(tab.uri, 0) ? ', preview' : ''}${tabDirty ? ', unsaved' : ''}`}
+                      style={[styles.tabHit, styles.tabLabelRow]}
+                      {...menuProps(tab.uri, fileItems(tab, 0))}
+                    >
+                      <FileIcon bar name={tab.name} />
+                      <Text style={[styles.tabLabel, styles.tabLabelText, pinned[tab.uri] && styles.tabPinned]} numberOfLines={1}>
+                        {labels[tab.uri]}
+                      </Text>
+                      {tabDirty ? <Text style={styles.tabLabel}> •</Text> : null}
+                    </Pressable>
+                    <Pressable
+                      onPress={() => onCloseTab(tab.uri, tabDirty, 0)}
+                      accessibilityLabel={`Close ${closeName}`}
+                      style={styles.tabClose}
+                    >
+                      <Icon name="close" size={zb(16)} color={tokens.iconMuted} />
+                    </Pressable>
+                  </View>
+                );
+              })}
+            </ScrollView>
+            {previewButton.button}
+          </View>
         </View>
       ) : null}
       {geo && splitUi ? (
@@ -367,7 +371,7 @@ export function EditorArea({
             pinned={pinned}
             isDirty={isDirty}
             isPreviewed={(uri) => previewed(uri, 1)}
-            end={previewButton(1)}
+            preview={previewOf(1)}
             onOpen={(tab) => {
               onSelectPanel(null);
               onOpenTab(tab, 1);
@@ -488,7 +492,7 @@ const makeStyles = (tokens: ChromeTokens, z: Chrome['z'], zb: Chrome['zb'], tap:
     viewShown: { flex: 1 },
     viewHidden: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0 },
     over: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
-    tabScroll: { flex: 1 },
+    tabScroll: { flex: 1, overflow: 'hidden' },
     tabBar: {
       flexDirection: 'row',
       maxHeight: TAB_BAR_HEIGHT,

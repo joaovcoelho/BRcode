@@ -24,9 +24,10 @@ export function slideTo(tab: Span, bar: Span): number | null {
 
 /**
  * Slides the bar to the shown tab when that tab changes, is opened again or the bar's width changes.
+ * `inset`: room at the bar's right end that something covers.
  * A bar the user slid stays, but a tab that was in sight stays in sight when its title or a neighbour changes.
  */
-export function useTabInSight(shown: string | null, opened: number | undefined, node: (key: string) => HostInstance | null | undefined) {
+export function useTabInSight(shown: string | null, opened: number | undefined, inset: number, node: (key: string) => HostInstance | null | undefined) {
   const barRef = useRef<ScrollViewInstance>(null);
   const last = useRef<{shown: string; opened?: number; width: number; tab: Span} | null>(null);
   // Runs on every render: nothing else says that a neighbour closed or a title grew.
@@ -37,7 +38,7 @@ export function useTabInSight(shown: string | null, opened: number | undefined, 
       last.current = null;
       return;
     }
-    const bar = {x: strip.scrollLeft, width: strip.clientWidth};
+    const bar = {x: strip.scrollLeft, width: strip.clientWidth - inset};
     const tab = {x: tabNode.offsetLeft, width: tabNode.offsetWidth};
     const was = last.current;
     last.current = {shown, opened, width: bar.width, tab};

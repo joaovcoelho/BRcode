@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-import { useRef, type ReactNode } from 'react';
+import { useRef } from 'react';
 import {
   PanResponder,
   ScrollView,
@@ -19,6 +19,7 @@ import { useTouched } from './useTouched';
 import type { ChromeTokens } from '../../host/themes';
 import { FileIcon } from '../FileIcon';
 import { Icon } from '../Icon';
+import { usePreviewButton } from '../MarkdownPreview';
 import {
   SPLIT_GAP,
   clampSplitFirst,
@@ -139,8 +140,8 @@ type StripProps = {
   onClose: (tab: Tab, dirty: boolean) => void;
   onMenu: (tab: Tab, node: HostInstance | null) => void;
   onCloseGroup: () => void;
-  /** The Preview button, when the shown tab has one. */
-  end?: ReactNode;
+  /** The Preview button's state; null when the shown tab has none. */
+  preview: { on: boolean | null; onPress: () => void };
 };
 
 /** Group 1's tab strip: file tabs only, with the same open, close and long-press menu as group 0's. */
@@ -160,10 +161,11 @@ export function SecondStrip({
   onClose,
   onMenu,
   onCloseGroup,
-  end,
+  preview,
 }: StripProps) {
   const refs = useRef<Record<string, HostInstance | null>>({});
-  const strip = useTabInSight(activeUri, opened, (uri) => refs.current[uri]);
+  const { inset, button } = usePreviewButton(preview.on, preview.onPress);
+  const strip = useTabInSight(activeUri, opened, inset, (uri) => refs.current[uri]);
   const focus = stripFocus(tokens, focused);
   return (
     <View
@@ -171,43 +173,45 @@ export function SecondStrip({
       accessibilityState={focus.accessibilityState}
       style={[styles.strip, { left, width, backgroundColor: tokens.tabBar }, focus.style]}
     >
-      <ScrollView horizontal ref={strip} style={styles.stripScroll} contentContainerStyle={styles.stripRow}>
-        {tabs.map((tab) => {
-          const dirty = isDirty(tab.uri);
-          return (
-            <View
-              key={tab.uri}
-              ref={(node) => {
-                refs.current[tab.uri] = node;
-              }}
-              style={[
-                styles.tab,
-                { backgroundColor: tokens.tabInactive, borderColor: tokens.tabBorder },
-                tab.uri === activeUri && { backgroundColor: tokens.tabActive, borderColor: tokens.accent },
-              ]}
-            >
-              <Pressable
-                onPress={() => onOpen(tab)}
-                onLongPress={() => onMenu(tab, refs.current[tab.uri] ?? null)}
-                accessibilityLabel={`${tab.name}${isPreviewed(tab.uri) ? ', preview' : ''}${dirty ? ', unsaved' : ''}`}
-                accessibilityActions={[{ name: 'tabMenu', label: 'Tab menu' }]}
-                onAccessibilityAction={() => onMenu(tab, refs.current[tab.uri] ?? null)}
-                style={styles.tabHit}
+      <View style={styles.stripScroll}>
+        <ScrollView horizontal ref={strip} contentContainerStyle={[styles.stripRow, { paddingRight: 4 + inset }]}>
+          {tabs.map((tab) => {
+            const dirty = isDirty(tab.uri);
+            return (
+              <View
+                key={tab.uri}
+                ref={(node) => {
+                  refs.current[tab.uri] = node;
+                }}
+                style={[
+                  styles.tab,
+                  { backgroundColor: tokens.tabInactive, borderColor: tokens.tabBorder },
+                  tab.uri === activeUri && { backgroundColor: tokens.tabActive, borderColor: tokens.accent },
+                ]}
               >
-                <FileIcon bar name={tab.name} />
-                <Text style={[styles.tabLabel, { color: tokens.tabFg }, pinned[tab.uri] && styles.tabPinned]} numberOfLines={1}>
-                  {labels[tab.uri] ?? middleEllipsis(tab.name)}
-                  {dirty ? ' •' : ''}
-                </Text>
-              </Pressable>
-              <Pressable onPress={() => onClose(tab, dirty)} accessibilityLabel={`Close ${tab.name}`} style={styles.tabClose}>
-                <Icon name="close" size={16} />
-              </Pressable>
-            </View>
-          );
-        })}
-      </ScrollView>
-      {end}
+                <Pressable
+                  onPress={() => onOpen(tab)}
+                  onLongPress={() => onMenu(tab, refs.current[tab.uri] ?? null)}
+                  accessibilityLabel={`${tab.name}${isPreviewed(tab.uri) ? ', preview' : ''}${dirty ? ', unsaved' : ''}`}
+                  accessibilityActions={[{ name: 'tabMenu', label: 'Tab menu' }]}
+                  onAccessibilityAction={() => onMenu(tab, refs.current[tab.uri] ?? null)}
+                  style={styles.tabHit}
+                >
+                  <FileIcon bar name={tab.name} />
+                  <Text style={[styles.tabLabel, { color: tokens.tabFg }, pinned[tab.uri] && styles.tabPinned]} numberOfLines={1}>
+                    {labels[tab.uri] ?? middleEllipsis(tab.name)}
+                    {dirty ? ' •' : ''}
+                  </Text>
+                </Pressable>
+                <Pressable onPress={() => onClose(tab, dirty)} accessibilityLabel={`Close ${tab.name}`} style={styles.tabClose}>
+                  <Icon name="close" size={16} />
+                </Pressable>
+              </View>
+            );
+          })}
+        </ScrollView>
+        {button}
+      </View>
       <CloseGroupButton group={1} onPress={onCloseGroup} />
     </View>
   );
@@ -223,7 +227,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
-  stripScroll: { flex: 1 },
+  stripScroll: { flex: 1, alignSelf: 'stretch', overflow: 'hidden' },
   stripRow: { alignItems: 'center', paddingHorizontal: 4 },
   closeGroup: { width: CLOSE_GROUP_WIDTH, minHeight: TAB_STRIP_HEIGHT, alignItems: 'center', justifyContent: 'center' },
   tab: {

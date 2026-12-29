@@ -44,9 +44,10 @@ jest.mock('../MarkdownPreview', () => {
   const {View: Box, Pressable: Button} = jest.requireActual('react-native');
   return {
     MarkdownPreview: ({group}: {group: number}) => <Box testID={`page-${group}`} />,
-    PreviewButton: ({on, onPress}: {on: boolean; onPress: () => void}) => (
-      <Button accessibilityLabel={on ? 'Open Source File' : 'Open Preview'} onPress={onPress} />
-    ),
+    usePreviewButton: (on: boolean | null, onPress: () => void) => ({
+      inset: on === null ? 0 : 60,
+      button: on === null ? null : <Button accessibilityLabel={on ? 'Open Source File' : 'Open Preview'} onPress={onPress} />,
+    }),
   };
 });
 jest.mock('../WebviewViewsPane', () => ({OpenViewContent: () => null}));
@@ -289,6 +290,16 @@ describe('tab menu', () => {
       expect(scrollTo).not.toHaveBeenCalled();
       update(tree, {selectedUri: files[0].uri, opened: [2, 0]});
       expect(scrollTo.mock.calls).toEqual([[{x: 0, animated: true}]]);
+    });
+
+    test('the bar leaves room for the Preview button when it comes', () => {
+      const M = {uri: 'brcode-saf:/ws/f1.md', name: 'f1.md'};
+      order = ['f0.ts', 'f1.md', 'f2.ts'];
+      slid = 0;
+      const props = {tabs: [files[0], M, files[2]], preview: {on: [{}, {}] as [Record<string, true>, Record<string, true>], onShow: noop, onOpenLink: noop}};
+      const tree = render(area({...props, selectedUri: files[0].uri}));
+      update(tree, {...props, selectedUri: M.uri});
+      expect(scrollTo.mock.calls).toEqual([[{x: 2 * TAB - (BAR - 60), animated: true}]]);
     });
 
     test('a tab in sight stays in sight when its title grows', () => {

@@ -5,11 +5,12 @@
  */
 
 import vm from 'vm';
+import {Animated} from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import {openExternal} from '../../host/app';
 import {read} from '../../host/files';
 import {chromeTokens} from '../../host/themes';
-import {MarkdownPreview, previewPage} from '../MarkdownPreview';
+import {MarkdownPreview, previewPage, usePreviewButton} from '../MarkdownPreview';
 import {useEditorTabs} from '../useEditorTabs';
 
 const mockInject = jest.fn();
@@ -89,6 +90,35 @@ test('it comes back where it was left while the tab stays open', async () => {
   first.send({scrollY: 420});
   act(() => first.tree.unmount());
   expect((await render()).props().source.html).toContain('scrollTo(0,420)');
+});
+
+test('the button slides in, keeps its word on the way out, and takes no touch while it is away', () => {
+  jest.useFakeTimers();
+  const timing = jest.spyOn(Animated, 'timing');
+  const onPress = jest.fn();
+  let inset = -1;
+  function Bar({on}: {on: boolean | null}) {
+    const slot = usePreviewButton(on, onPress);
+    inset = slot.inset;
+    return slot.button;
+  }
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  act(() => {
+    tree = ReactTestRenderer.create(<Bar on={null} />);
+  });
+  const slot = () => tree.root.find(n => n.props.onLayout && n.props.pointerEvents !== undefined).props;
+  act(() => slot().onLayout({nativeEvent: {layout: {width: 63.4}}}));
+  expect(slot().pointerEvents).toBe('none');
+  expect(inset).toBe(0);
+  act(() => tree.update(<Bar on />));
+  expect(slot().pointerEvents).toBe('auto');
+  expect(inset).toBe(64);
+  expect(timing).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({toValue: 1, duration: 180, useNativeDriver: true}));
+  act(() => tree.update(<Bar on={null} />));
+  expect(timing).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({toValue: 0}));
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Open Source File'}).length).toBeGreaterThan(0);
+  act(() => tree.unmount());
+  jest.useRealTimers();
 });
 
 test('links go to the browser or to the app, and the page itself never moves', async () => {
