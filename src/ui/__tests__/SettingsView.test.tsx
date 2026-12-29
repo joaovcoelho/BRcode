@@ -428,6 +428,7 @@ test('US2-AC3, AC7: Back, a tap outside and a turned screen close only the list'
 test('spec 012 US3-AC7: the pages that may run scripts are listed with their project, and each can be revoked', async () => {
   const none = await render('html preview');
   expect(texts(none)).toContain('No page may run scripts.');
+  expect(texts(none)).not.toContain('No Settings Found');
   mockStorage['html.scripts'] = {'file:///data/a': {name: 'project A', files: {'dash/index.html': 'x', 'report.html': 'y'}}};
   const tree = await render('scripts');
   expect(texts(tree)).toEqual(expect.arrayContaining(['HTML Preview', 'Pages that may run scripts', 'dash/index.html', 'report.html', 'project A']));

@@ -200,7 +200,7 @@ export function SettingsView(props: {
           accessibilityLabel="Search settings"
           style={styles.search}
         />
-        {query.trim() ? <Text style={styles.count}>{found === 1 ? '1 Setting Found' : `${found || 'No'} Settings Found`}</Text> : null}
+        {query.trim() && (found || !rows.some(row => row.kind === 'pages')) ? <Text style={styles.count}>{found === 1 ? '1 Setting Found' : `${found || 'No'} Settings Found`}</Text> : null}
         {error ? <View style={styles.error}><Message text={error} /></View> : null}
         {landscape ? null : (
           <Pressable
