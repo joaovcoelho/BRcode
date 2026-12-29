@@ -50,6 +50,10 @@ jest.mock('../MarkdownPreview', () => {
     }),
   };
 });
+jest.mock('../ImagePreview', () => {
+  const {View: Box} = jest.requireActual('react-native');
+  return {isPicture: (name: string) => name.endsWith('.png'), ImagePreview: ({group}: {group: number}) => <Box testID={`picture-${group}`} />};
+});
 jest.mock('../WebviewViewsPane', () => ({OpenViewContent: () => null}));
 jest.mock('../shell/ToastStack', () => ({ToastStack: () => null}));
 jest.mock('../WelcomeEditor', () => ({WelcomeEditor: () => null}));
@@ -329,6 +333,15 @@ describe('tab menu', () => {
     expect(labels(tree)).toEqual(expect.arrayContaining(['This file changed on disk since your unsaved edits.', 'Reload from disk']));
     act(() => tree.root.findByProps({testID: 'part-editor'}).props.onLayout({nativeEvent: {layout: {width: 800}}}));
     expect(texts()).toEqual(['This file changed on disk since your unsaved edits.', 'Keep my edits', 'Reload from disk']);
+  });
+
+  test('a picture covers the editor of its group, with no Preview button', () => {
+    const P = {uri: 'brcode-saf:/ws/shot.png', name: 'shot.png'};
+    const preview = {on: [{}, {}] as [Record<string, true>, Record<string, true>], onShow: noop, onOpenLink: noop};
+    const tree = render(area({tabs: [A, P], selectedUri: P.uri, preview}));
+    expect(tree.root.findAllByProps({testID: 'picture-0'}).length).toBeGreaterThan(0);
+    expect(labels(tree)).not.toContain('Open Preview');
+    expect(render(area({tabs: [A, P], selectedUri: A.uri, preview})).root.findAllByProps({testID: 'picture-0'})).toHaveLength(0);
   });
 
   describe('Markdown preview', () => {

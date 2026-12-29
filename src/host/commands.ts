@@ -74,6 +74,8 @@ const VIEW_COMMANDS: Array<CommandDTO> = [
   {id: 'brcode.statusBarItems', title: 'Status Bar Items'},
   {id: 'brcode.openLicenses', title: 'Open Source Licenses'},
   {id: 'workbench.action.openDocumentationUrl', title: 'Documentation'},
+  {id: 'imagePreview.zoomIn', title: 'Image Preview: Zoom In'},
+  {id: 'imagePreview.zoomOut', title: 'Image Preview: Zoom Out'},
   {id: 'markdown.showPreview', title: 'Markdown: Open Preview'},
   {id: 'markdown.showSource', title: 'Markdown: Open Source File'},
   {id: 'markdown.togglePreview', title: 'Markdown: Toggle Preview'},

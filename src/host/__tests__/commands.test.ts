@@ -135,6 +135,8 @@ describe('G-CMD', () => {
       'brcode.statusBarItems',
       'brcode.openLicenses',
       'workbench.action.openDocumentationUrl',
+      'imagePreview.zoomIn',
+      'imagePreview.zoomOut',
       'markdown.showPreview',
       'markdown.showSource',
       'markdown.togglePreview',

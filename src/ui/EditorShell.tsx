@@ -62,6 +62,7 @@ import {
   formatFileError,
 } from './explorer';
 import { ActivityBar } from './ActivityBar';
+import { isPicture, type PictureInfo } from './ImagePreview';
 import { GUIDE_NAME, languageOf } from './languageOf';
 import {
   DEFAULT_PANEL_FRACTION,
@@ -294,6 +295,7 @@ export function EditorShell() {
   const [diff, setDiff] = useState<{ name: string; id?: string; show: (m: MonacoHandle) => void } | null>(null);
   const diffRef = useRef(diff);
   diffRef.current = diff;
+  const [pictures, setPictures] = useState<[PictureInfo | null, PictureInfo | null]>([null, null]);
   const [activeWebview, setActiveWebview] = useState<WebviewDTO | null>(null);
   const lineRef = useRef(1);
   const colRef = useRef(1);
@@ -365,7 +367,8 @@ export function EditorShell() {
   }, [extPanelHandle, selectOpenView]);
   const sessionViews = sessions.filter((s) => s.kind === 'view').map((s) => s.id);
   useSessionLifecycle(webviewPanels, openViews.activeId ? null : extPanelHandle, sessionViews, openViews.close, setStatus);
-  const editorCovered = !!activeWebview || !!extPanelHandle || !!openViews.activeId;
+  const pictureShown = !!selectedUri && isPicture(tabs.find((t) => t.uri === selectedUri)?.name ?? '');
+  const editorCovered = pictureShown || !!activeWebview || !!extPanelHandle || !!openViews.activeId;
   const extDiffId = diff?.id && !editorCovered ? diff.id : undefined;
   const diffName = diff && (!diff.id || extDiffId) ? diff.name : null;
   // The tab Monaco shows; the extension host sees no editor for the welcome page, a webview or a source control diff.
@@ -539,6 +542,19 @@ export function EditorShell() {
     }
     clearExtTabs();
     setDiff(null); // the page drops its diff on the next load
+    if (isPicture(entry.name) && !matchesCustomEditor(entry.name, customEditorPatterns())) {
+      hideKeyboard();
+      setActiveWebview(null);
+      focusGroup(group);
+      dirtyGroups.current[group] = false;
+      setDirty(false);
+      setSelectedUri(entry.uri);
+      setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
+      setQuickOpen(false);
+      editorTabs().open(editorTab(entry), group);
+      setError(null);
+      return;
+    }
     try {
       const buffered = editorTabs().dirty[entry.uri];
       const isSettings = isUserSettingsUri(entry.uri);
@@ -822,6 +838,10 @@ export function EditorShell() {
 
   /** Fills a group without taking focus or changing the selection (the other group stays as it is). */
   const showInGroup = async (tab: Tab, group: GroupId) => {
+    if (isPicture(tab.name)) {
+      editorTabs().open(tab, group);
+      return;
+    }
     try {
       const buffered = editorTabs().dirty[tab.uri];
       const loaded = buffered ?? (isUserSettingsUri(tab.uri) ? { text: readUserSettings() } : await read(tab.uri));
@@ -1706,6 +1726,7 @@ export function EditorShell() {
           toasts={toasts}
           onDismissToast={dismissToast}
           activeWebview={activeWebview}
+          onPictureInfo={(group, info) => setPictures((was) => (group === 0 ? [info, was[1]] : [was[0], info]))}
           onCloseDiff={closeDiff}
           onSelectPanel={setExtPanelHandle}
           onSelectView={(viewType) => {
@@ -1826,7 +1847,8 @@ export function EditorShell() {
         {inAgents ? null : (
         <StatusBar
           tokens={tokens}
-          hasFile={!!selectedUri}
+          hasFile={!!selectedUri && !pictureShown}
+          picture={pictureShown ? pictures[focusedGroup] : null}
           line={line}
           col={col}
           dirty={dirty}
