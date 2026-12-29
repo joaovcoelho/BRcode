@@ -19,6 +19,13 @@ Android Storage Access Framework (`OPEN_DOCUMENT_TREE`) with persistable permiss
 
 Product terminal is a C-PTY session in the panel Terminal tab (`cwd = posixRoot`); the `sh -c` probe is fallback only. Problems lists Host `MarkerDTO`s; Output shows a named utf8 channel buffer.
 
+## HTML preview
+
+- `src/ui/HtmlPreview.tsx` shows the page; `src/host/pageScripts.ts` keeps which files may run scripts, in app storage and per folder, so nothing in a project can grant it. A folder in restricted mode runs none.
+- Each allowed page has a random address, `https://p<hex>.brcode.invalid`, that `BrcodeWebViewClient` answers from the opened folder (`PreviewPages.kt`). It refuses hidden files, files outside the folder (also through links), `http` and the phone's own servers. The page has no bridge to the app.
+- "Open in External Browser" serves the same page from the extension host on `127.0.0.1` with a secret in the address (`src/sidecar/pageServer.ts`). Revoking the permission closes it.
+- `brcode preview <file.html>` (`src/host/brcode-cli.js`) writes a request into `files/preview`, which the extension host watches (`src/sidecar/previewRequests.ts`), because agents run commands without a terminal. It is also a program in `bin`, so shells that do not read the profile find it.
+
 ## Version
 
 `src/host/version.ts` holds both versions: `VSCODE_VERSION` (the pinned engine, for extension compatibility) and `BRCODE_VERSION` (the app).

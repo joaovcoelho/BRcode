@@ -403,6 +403,16 @@ test('US2-AC1: the choices float under the box, as wide as it, with the current 
   expect(flat(current.findByType(Text))).toMatchObject({color: '#ffffff'});
 });
 
+test('a search ends with the visit: Settings opens with every setting again', async () => {
+  const tree = await render();
+  await act(async () => input(tree, 'Search settings').props.onChangeText('scriptsscripts'));
+  expect(texts(tree)).toContain('No Settings Found');
+  await act(async () => tree.update(page({visible: false})));
+  await act(async () => tree.update(page({visible: true})));
+  expect(input(tree, 'Search settings').props.value).toBe('');
+  expect(texts(tree)).toContain('Commonly Used');
+});
+
 test('the contents toggle starts at the left edge of the page, as the fields do', async () => {
   const toggle = byLabel(await render(''), 'Table of contents').find(n => flat(n).flexDirection === 'row')!;
   expect(flat(toggle)).toMatchObject({flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12});
