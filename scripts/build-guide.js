@@ -35,22 +35,22 @@ const sha = text => createHash('sha256').update(text).digest('hex').slice(0, 16)
 const MARK = /\n*<!-- made from docs\/guide\/GUIDE\.md, ([0-9a-f]{16}) -->\n$/;
 const NOTE = '\n\n---\nThis page is made from the guide that BRcode gives to agents. Change `docs/guide/GUIDE.md`, not this page.';
 
-/** File name -> page: Home and one page for each section. A limit of one edition says which. */
+/** File name -> page: the sidebar and one page for each section. A limit of one edition says which. Home is written by hand. */
 function wikiPages(source) {
   const text = source
     .replace(BLOCK, (_, only, body) => body.replace(/^- /gm, `- **${only === 'full' ? 'Full edition' : 'Play Store edition'}:** `))
     .replace(/^BRcode \{\{version\}\}, \{\{edition\}\}, on Android\. /m, '');
-  const [intro, ...sections] = text.split(/^## /m);
+  const [, ...sections] = text.split(/^## /m);
   const pages = sections.map(section => {
     const title = section.slice(0, section.indexOf('\n'));
     return {file: `${title.replace(/[^A-Za-z0-9]+/g, '-')}.md`, title, body: section.slice(title.length).trim()};
   });
-  const home = `${intro.trim().replace(/^# .*/, '# BRcode')}\n\n${pages.map(p => `- [${p.title}](${p.file.slice(0, -3)})`).join('\n')}`;
-  const seal = body => {
-    const page = body + NOTE;
+  const sidebar = `**[BRcode](Home)**\n\n**The guide**\n\n${pages.map(p => `- [${p.title}](${p.file.slice(0, -3)})`).join('\n')}`;
+  const seal = (body, note = NOTE) => {
+    const page = body + note;
     return `${page}\n\n<!-- made from docs/guide/GUIDE.md, ${sha(page)} -->\n`;
   };
-  return Object.fromEntries([['Home.md', seal(home)], ...pages.map(p => [p.file, seal(`# ${p.title}\n\n${p.body}`)])]);
+  return Object.fromEntries([['_Sidebar.md', seal(sidebar, '')], ...pages.map(p => [p.file, seal(`# ${p.title}\n\n${p.body}`)])]);
 }
 
 /** Pages that someone changed by hand, or that this script did not make. */
