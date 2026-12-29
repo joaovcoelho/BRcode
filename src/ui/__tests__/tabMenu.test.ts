@@ -107,6 +107,8 @@ describe('tab menu items per kind', () => {
     expect(tabMenuItems('file', false, 'Open Preview')).toContain('Open Preview');
     expect(tabMenuItems('untitled', false, 'Open Source File')).toContain('Open Source File');
     expect(tabMenuItems('other', false, 'Open Preview')).toEqual(['Close']);
+    expect(tabMenuItems('file', false, 'Open Preview', true)).toEqual(expect.arrayContaining(['Open Preview', 'Open in External Browser']));
+    expect(tabMenuItems('file', false, 'Open Preview')).not.toContain('Open in External Browser');
   });
 
   test('diff, panel and view tabs only close', () => {

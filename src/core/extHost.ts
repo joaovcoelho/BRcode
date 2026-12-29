@@ -105,6 +105,8 @@ const LANG_METHODS = new Set([
 export const RPC_METHODS = new Set([
   'agentGuide',
   'homeSkills',
+  'openPage',
+  'closePage',
   ...LANG_METHODS,
   'debugLaunch',
   'executeContributedCommand',

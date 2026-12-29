@@ -52,6 +52,8 @@ import { clipboard, moveTaskToBack } from '../host/app';
 import { DeviceCheck, deviceCheckWillAutoOpen } from './DeviceCheck';
 import { UpdateDialog } from './UpdateDialog';
 import { checkForUpdates } from '../host/updates';
+import { openPageInBrowser } from '../host/pageBrowser';
+import { hasScripts, OUTSIDE_FOLDER, pageOf, pageScripts, type AllowedPage } from '../host/pageScripts';
 import { baseStat, flushHotExit, loadHotExit, scheduleHotExit, staleUris } from '../host/hotExit';
 import { chromeTokens } from '../host/themes';
 import type { SaveAck } from './monaco/protocol';
@@ -62,6 +64,7 @@ import {
   formatFileError,
 } from './explorer';
 import { ActivityBar } from './ActivityBar';
+import { ScriptQuestion } from './HtmlPreview';
 import { isPicture, type PictureInfo } from './ImagePreview';
 import { GUIDE_NAME, languageOf } from './languageOf';
 import {
@@ -122,7 +125,7 @@ import { StatusBar } from './shell/StatusBar';
 import { StatusItemsDialog } from './shell/StatusItemsDialog';
 import { useShared } from './shell/styles';
 import { closeAfterConfirm, copyTabPath, revealAncestors } from './shell/tabActions';
-import { dirtyNamesAmong, hasPreview, tabsToClose, type CloseMode } from './shell/tabMenu';
+import { dirtyNamesAmong, hasPreview, isHtml, tabsToClose, type CloseMode } from './shell/tabMenu';
 import { TitleBar } from './shell/TitleBar';
 import { useTrayAnchor } from './shell/DropTray';
 import { WorkbenchMenu, type MenuCommands } from './shell/WorkbenchMenu';
@@ -738,6 +741,29 @@ export function EditorShell() {
       showPreview(entry.uri, group, false);
     }
   };
+  /** The page that waits for the user's yes before the phone's browser shows it. */
+  const [askPage, setAskPage] = useState<{ page: AllowedPage; uri: string } | null>(null);
+  const showInBrowser = (page: AllowedPage, uri: string) =>
+    openPageInBrowser(page, editorTabs().dirty[uri]?.text).catch((err: unknown) => setStatus(err instanceof Error ? err.message : String(err)));
+  const openInBrowser = async (entry: { uri: string; name: string }) => {
+    const uri = await openUriOf(entry.uri);
+    const page = pageOf(uri);
+    if (!page) {
+      setStatus(OUTSIDE_FOLDER);
+      return;
+    }
+    const state = pageScripts(page.root, page.file);
+    try {
+      if (state === 'off' && hasScripts(editorTabs().dirty[uri]?.text ?? (await read(uri)).text)) {
+        setAskPage({ page, uri });
+        return;
+      }
+    } catch (err) {
+      setStatus(formatFileError(err));
+      return;
+    }
+    await showInBrowser(page, uri);
+  };
   const openPreviewRef = useRef(openPreview);
   openPreviewRef.current = openPreview;
   const openPreviewLink = async (link: string, group: GroupId) => {
@@ -1169,6 +1195,7 @@ export function EditorShell() {
     editorTabs,
     loadFile,
     openPreview,
+    openInBrowser,
     deleteEverywhere,
     cancelAutoSave: autoSave.cancel,
     setSelectedUri,
@@ -1290,6 +1317,14 @@ export function EditorShell() {
         showPreview(shown.uri, focusedGroup, on ?? !shown.on);
       } else {
         setStatus('Open a Markdown or HTML file first');
+      }
+    },
+    pageInBrowser: () => {
+      const tab = tabs.find((t) => t.uri === selectedUri);
+      if (tab && isHtml(tab.name)) {
+        void openInBrowser(tab);
+      } else {
+        setStatus('Open an HTML file first');
       }
     },
     openStatusItems: () => setStatusItemsOpen(true),
@@ -1699,7 +1734,7 @@ export function EditorShell() {
           monacoRef={monaco}
           tabs={group0Tabs}
           opened={tabsOpened}
-          preview={{ on: previews, onShow: showPreview, onOpenLink: (uri, group) => void openPreviewLink(uri, group), onStuck: (tab, group) => {
+          preview={{ on: previews, onShow: showPreview, onOpenLink: (uri, group) => void openPreviewLink(uri, group), onBrowser: (tab) => void openInBrowser(tab), onStuck: (tab, group) => {
             showPreview(tab.uri, group, false);
             setStatus(`${tab.name} stopped responding, so its preview was closed.`);
           } }}
@@ -1926,6 +1961,7 @@ export function EditorShell() {
       />
 
       <ConfirmDialog {...deleteDialogProps} />
+      <ScriptQuestion page={askPage?.page ?? null} onClose={() => setAskPage(null)} onAllowed={() => askPage && void showInBrowser(askPage.page, askPage.uri)} />
 
       <DeviceCheck
         forceOpen={deviceCheckOpen}

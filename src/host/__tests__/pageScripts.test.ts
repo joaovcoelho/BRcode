@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-import {allowPageScripts, allowedPages, hasScripts, onPageScripts, pageAddress, pageScripts, revokePageScripts} from '../pageScripts';
+import {allowPageScripts, allowedPages, hasScripts, onPageScripts, pageAddress, pageOf, pageScripts, revokePageScripts} from '../pageScripts';
 
 const mockStore: Record<string, unknown> = {};
 const mockTrusted = new Set<string>();
@@ -14,6 +14,7 @@ jest.mock('../configuration', () => ({
     mockStore[`${scope}:${key}`] = JSON.parse(JSON.stringify(value));
   },
 }));
+jest.mock('../workspace', () => ({toFileUri: (uri: string) => uri, getWorkspaceIdentity: () => ({posixRoot: 'file:///data/my%20ws', folders: [{name: 'my ws'}]})}));
 jest.mock('../extHost', () => ({isWorkspaceTrusted: (root: string) => mockTrusted.has(root)}));
 
 const A = {root: '/data/a', project: 'A', file: 'report.html'};
@@ -66,4 +67,9 @@ test('US3-AC7: a revoked page leaves the list and never gets its address back', 
 test('a page is asked about only when it has something to run', () => {
   expect(['<script>x</script>', '<SCRIPT src=a.js>', '<b onclick = "x()">', '<a href="javascript:x()">', '<iframe src=a.html>'].every(hasScripts)).toBe(true);
   expect(['<h1>Notes</h1>', '<p>one = two</p>', '<b class="once">', ''].some(hasScripts)).toBe(false);
+});
+
+test('a page is a file of the opened folder, named as the folder\'s trust is', () => {
+  expect(pageOf('file:///data/my%20ws/dash/a b.html')).toEqual({root: 'file:///data/my%20ws', project: 'my ws', file: 'dash/a b.html'});
+  expect([pageOf('file:///data/my%20ws2/a.html'), pageOf('file:///data/x.html')]).toEqual([null, null]);
 });

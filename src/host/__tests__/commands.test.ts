@@ -137,6 +137,7 @@ describe('G-CMD', () => {
       'workbench.action.openDocumentationUrl',
       'imagePreview.zoomIn',
       'imagePreview.zoomOut',
+      'workbench.action.browser.openExternal',
       'markdown.showPreview',
       'markdown.showSource',
       'markdown.togglePreview',

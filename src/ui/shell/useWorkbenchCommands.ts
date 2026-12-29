@@ -115,6 +115,7 @@ type Context = {
   openGuide: () => Promise<void>;
   /** Undefined turns the shown Markdown file's preview over. */
   previewShown: (on?: boolean) => void;
+  pageInBrowser: () => void;
   openStatusItems: () => void;
   openCustomizeKeys: () => void;
   fileAction: (kind: 'rename' | 'copy' | 'delete') => void;
@@ -438,6 +439,8 @@ export function useWorkbenchCommands(ctx: Context) {
       if (!zoomPicture(id === 'imagePreview.zoomIn' ? 1 : -1)) {
         setStatus('Open an image first');
       }
+    } else if (id === 'workbench.action.browser.openExternal') {
+      ctx.pageInBrowser();
     } else if (id === 'markdown.showPreview' || id === 'markdown.showSource' || id === 'markdown.togglePreview') {
       ctx.previewShown(id === 'markdown.togglePreview' ? undefined : id === 'markdown.showPreview');
     }

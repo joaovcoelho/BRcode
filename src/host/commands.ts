@@ -76,6 +76,7 @@ const VIEW_COMMANDS: Array<CommandDTO> = [
   {id: 'workbench.action.openDocumentationUrl', title: 'Documentation'},
   {id: 'imagePreview.zoomIn', title: 'Image Preview: Zoom In'},
   {id: 'imagePreview.zoomOut', title: 'Image Preview: Zoom Out'},
+  {id: 'workbench.action.browser.openExternal', title: 'Open in External Browser'},
   {id: 'markdown.showPreview', title: 'Markdown: Open Preview'},
   {id: 'markdown.showSource', title: 'Markdown: Open Source File'},
   {id: 'markdown.togglePreview', title: 'Markdown: Toggle Preview'},

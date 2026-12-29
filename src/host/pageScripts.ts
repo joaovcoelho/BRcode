@@ -20,6 +20,8 @@ export type PageScripts = 'allowed' | 'off' | 'restricted';
 /** `root` is the folder as its trust is stored: WorkspaceIdentity.posixRoot. */
 export type AllowedPage = {root: string; project: string; file: string};
 
+export const OUTSIDE_FOLDER = 'Only a file of the opened folder can be previewed.';
+
 /** The folder and the path in it of a file that can be a page; null for a file outside the opened folder. */
 export function pageOf(uri: string): AllowedPage | null {
   const identity = getWorkspaceIdentity();

@@ -57,6 +57,7 @@ type Props = {
     onShow: (uri: string, group: GroupId, on: boolean) => void;
     onOpenLink: (uri: string, group: GroupId) => void;
     onStuck: (tab: Tab, group: GroupId) => void;
+    onBrowser: (tab: Tab) => void;
   };
   /** Pixel and file size of the picture a group shows, for the status bar; null when it shows none. */
   onPictureInfo?: (group: GroupId, info: PictureInfo | null) => void;
@@ -245,12 +246,13 @@ export function EditorArea({
         preview?.onShow(tab.uri, group, true);
       },
       'Open Source File': () => preview?.onShow(tab.uri, group, false),
+      'Open in External Browser': () => preview?.onBrowser(tab),
       'Copy Path': () => onCopyPath(tab.uri),
       'Reveal in Explorer': () => onRevealTab(tab.uri),
     };
     // A tab already in group 1 has nowhere to split to.
     const row = preview && hasPreview(tab.name) ? (previewed(tab.uri, group) ? 'Open Source File' : 'Open Preview') : undefined;
-    return tabMenuItems(tabKind(tab.uri), !!splitUi && group === 0, row).map((label) => ({
+    return tabMenuItems(tabKind(tab.uri), !!splitUi && group === 0, row, !!preview && isHtml(tab.name)).map((label) => ({
       label,
       onPress: actions[label],
       checked: label === 'Keep Open' ? !!pinned[tab.uri] : undefined,

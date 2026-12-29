@@ -11,7 +11,7 @@ import NativeBRCoreApp from '../../specs/NativeBRCoreApp';
 import {asFileUri, posixRootPath} from '../core/files';
 import {openExternal} from '../host/app';
 import {onExtHostStatus, setWorkspaceTrust} from '../host/extHost';
-import {allowPageScripts, hasScripts, newPageAddress, onPageScripts, pageAddress, pageOf, pageScripts, revokePageScripts, type AllowedPage} from '../host/pageScripts';
+import {allowPageScripts, hasScripts, OUTSIDE_FOLDER, newPageAddress, onPageScripts, pageAddress, pageOf, pageScripts, revokePageScripts, type AllowedPage} from '../host/pageScripts';
 import {useLiveText} from './MarkdownPreview';
 import {CardModal} from './overlays/CardModal';
 import {Pressable} from './Pressable';
@@ -21,7 +21,6 @@ import type {GroupId, Tab} from './useEditorTabs';
 
 const AnyWebView = WebView as unknown as React.ComponentType<Record<string, unknown>>;
 
-const OUTSIDE = 'Only a file of the opened folder can be previewed.';
 export const SCRIPT_WARNING =
   'This page wants to run code. It can read the files of this project folder and send them to the internet. ' +
   'You are responsible for what it does. Allow it only if you trust where it came from.';
@@ -68,7 +67,7 @@ export function HtmlPreview({tab, group, onOpenLink, onStuck}: Props) {
   if (!page) {
     return (
       <View testID={`html-preview-${group}`} style={[styles.fill, styles.center, {backgroundColor: tokens.bg}]}>
-        <Text style={{color: tokens.fg, fontSize: zb(14)}}>{OUTSIDE}</Text>
+        <Text style={{color: tokens.fg, fontSize: zb(14)}}>{OUTSIDE_FOLDER}</Text>
       </View>
     );
   }
