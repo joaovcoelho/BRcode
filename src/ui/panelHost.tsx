@@ -49,7 +49,6 @@ type Props = {
   termShiftArmed?: boolean;
   termLockedMods?: number;
   onTermCtrlUsed?: () => void;
-  termCwd?: string;
   showRestart?: boolean;
   onRestart?: () => void;
   onNewTerminal?: () => void;
@@ -108,7 +107,6 @@ function PanelPage(props: Props & {tab: PanelTabId}) {
     onTermCmd,
     onRun,
     termPlaceholder = '',
-    termCwd = '',
     showRestart = false,
     onRestart,
     markers = [],
@@ -134,11 +132,6 @@ function PanelPage(props: Props & {tab: PanelTabId}) {
   return tab === 'terminal' ? (
       <View testID="panel-terminal" style={styles.term}>
         <TerminalTabs onNew={() => props.onNewTerminal?.()} />
-        {termCwd ? (
-          <Text testID="term-cwd" style={styles.cwd} numberOfLines={1}>
-            {termCwd}
-          </Text>
-        ) : null}
         <TerminalView
           // A new view per session, so none inherits another shell's screen.
           key={props.termNativeId ?? 'line'}
@@ -287,7 +280,6 @@ const makeStyles = ({tokens, z, tap, terminalFontSize}: Chrome) =>
     tabLabel: {color: tokens.fgDim, fontSize: z(13)},
     iconBtn: {minWidth: tap, minHeight: tap, alignItems: 'center', justifyContent: 'center'},
     term: {flex: 1},
-    cwd: {color: tokens.fgMuted, fontSize: z(12), paddingHorizontal: z(12), paddingTop: z(4)},
     termLog: {flex: 1, paddingHorizontal: z(12)},
     termText: {color: tokens.terminalFg, fontFamily: 'monospace', fontSize: z(terminalFontSize)},
     termInputRow: {flexDirection: 'row', gap: z(8), padding: z(8), alignItems: 'center'},

@@ -12,6 +12,7 @@ jest.mock('../../host/pty', () => ({resize: jest.fn(() => Promise.resolve())}));
 jest.mock('../../host/configuration', () => ({getConfiguration: jest.fn(), onConfigurationChange: () => () => undefined}));
 jest.mock('../../host/workspace', () => ({getWorkspaceIdentity: jest.fn()}));
 jest.mock('../../host/mirror', () => ({syncPosix: jest.fn()}));
+jest.mock('../../../specs/NativeBRCoreApp', () => ({__esModule: true, default: {showKeyboard: jest.fn(), hideKeyboard: jest.fn()}}));
 jest.mock('../../host/files', () => ({FileError: class extends Error {}}));
 
 import {getConfiguration} from '../../host/configuration';
@@ -165,4 +166,21 @@ test('in double-tap mode the open gesture opens a hidden keyboard', () => {
   expect(hidden).not.toHaveBeenCalled();
   shown.mockRestore();
   hidden.mockRestore();
+});
+
+test.each([[true, 1], [false, 0]])('a new tab takes over an open keyboard: visible %s', (visible, times) => {
+  config.mockReturnValue(undefined);
+  const spies = [
+    jest.spyOn(keyboard, 'getKeyboardState').mockReturnValue({surface: 'terminal', visible, modifiers: {ctrl: 'off', alt: 'off', shift: 'off'}}),
+    jest.spyOn(keyboard, 'show').mockImplementation(() => {}),
+    jest.spyOn(Commands, 'focus').mockImplementation(() => {}),
+  ];
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  ReactTestRenderer.act(() => {
+    tree = ReactTestRenderer.create(<TerminalView text="" nativeSessionId="s2" />, {createNodeMock: () => ({})});
+  });
+  expect(keyboard.show).toHaveBeenCalledTimes(times);
+  expect(Commands.focus).toHaveBeenCalledTimes(times);
+  ReactTestRenderer.act(() => tree.unmount());
+  spies.forEach(spy => spy.mockRestore());
 });

@@ -178,7 +178,7 @@ val BASHRC =
     __pn= __pd=${'$'}{PWD/#"${'$'}HOME"/\~}; __pd=${'$'}{__pd/#"${'$'}__bh"/\~}
   }
   [[ ${'$'}PROMPT_COMMAND == *__brcode_ps1* ]] || PROMPT_COMMAND="__brcode_ps1${'$'}{PROMPT_COMMAND:+;${'$'}PROMPT_COMMAND}"
-  PS1='\[\r\e]633;D\a\e[1;32m\]${'$'}{__pn}\[\e[1;34m\]${'$'}{__pd}\[\e[0m\] \${'$'} '
+  PS1='\[\e]633;D\a\e[1;32m\]${'$'}{__pn}\[\e[1;34m\]${'$'}{__pd}\[\e[0m\] \${'$'} '
   alias ls='ls --color=auto' grep='grep --color=auto'
   brcode() { node "${'$'}{BRCODE_RC%/etc/bashrc}/bin/brcode-cli.js" "${'$'}@"; }
   BRCODE_BIN="${'$'}{BRCODE_RC%/etc/bashrc}/bin"

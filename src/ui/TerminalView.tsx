@@ -82,7 +82,17 @@ export function TerminalView({
     following.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - 24;
   };
   // Unmounting and closing the panel send no blur (line mode) or an unheard one (native).
-  useEffect(() => () => clearFocus('terminal'), []);
+  useEffect(() => {
+    // Another tab's view held the open keyboard and is gone: this one takes it over.
+    const {surface, visible} = getKeyboardState();
+    if (native.current && visible && surface === 'terminal') {
+      focusSelf();
+      Commands.focus(native.current);
+      show();
+    }
+    return () => clearFocus('terminal');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per view: it only reads refs
+  }, []);
   useEffect(() => {
     if (editable === false) {
       clearFocus('terminal');

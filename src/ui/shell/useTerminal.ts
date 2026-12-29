@@ -7,7 +7,6 @@
 import { useCallback, useEffect, useRef, useState, type ComponentProps, type MutableRefObject } from 'react';
 import { write as ptyWrite } from '../../host/pty';
 import { feedTerm, get, list, setVisible, subscribe } from '../../host/terminals';
-import { getWorkspaceIdentity } from '../../host/workspace';
 import { TERM_CHROME_HEIGHT, type PanelTabId } from '../layout';
 import type { PanelHost } from '../panelHost';
 import { releaseArmed, takeModifiers, useKeyboardState, type Stroke } from '../keyboard/controller';
@@ -43,7 +42,6 @@ type PanelTerminalProps = Pick<
   | 'termShiftArmed'
   | 'termLockedMods'
   | 'onTermCtrlUsed'
-  | 'termCwd'
   | 'showRestart'
   | 'onRestart'
   | 'onNewTerminal'
@@ -254,7 +252,6 @@ export function useTerminal({
     termLockedMods:
       (modifiers.ctrl === 'locked' ? 1 : 0) | (modifiers.alt === 'locked' ? 2 : 0) | (modifiers.shift === 'locked' ? 4 : 0),
     onTermCtrlUsed: releaseArmed,
-    termCwd: term.current.session?.cwd ?? getWorkspaceIdentity()?.posixRoot ?? '',
     showRestart: termMode === 'exited',
     onRestart: () => void onRestartTerm(),
     onNewTerminal: openNew,

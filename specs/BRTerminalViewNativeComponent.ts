@@ -34,6 +34,7 @@ export interface NativeProps extends ViewProps {
 }
 
 interface NativeCommands {
+  focus: (viewRef: React.ElementRef<HostComponent<NativeProps>>) => void;
   /** A key through Termux's handleKeyCode. `keyCode`: Android KeyEvent; `mods`: the lockedMods bits. */
   sendKey: (
     viewRef: React.ElementRef<HostComponent<NativeProps>>,
@@ -42,6 +43,6 @@ interface NativeCommands {
   ) => void;
 }
 
-export const Commands = codegenNativeCommands<NativeCommands>({supportedCommands: ['sendKey']});
+export const Commands = codegenNativeCommands<NativeCommands>({supportedCommands: ['focus', 'sendKey']});
 
 export default codegenNativeComponent<NativeProps>('BRTerminalView') as HostComponent<NativeProps>;

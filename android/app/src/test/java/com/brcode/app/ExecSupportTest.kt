@@ -75,6 +75,8 @@ class ExecSupportTest {
   @Test
   fun bashrcKeepsTheCommandEndMarker() {
     assertTrue(BASHRC.contains("633;D"))
+    // A carriage return would put the prompt over output that has no newline at its end.
+    assertFalse(BASHRC.contains("\\r"))
     assertTrue(BASHRC.contains("brcode()"))
     assertTrue(BASHRC.contains("BRCODE_PROMPT_NAME"))
     assertTrue(BASHRC.contains("ls --color=auto"))
