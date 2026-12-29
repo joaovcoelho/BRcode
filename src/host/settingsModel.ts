@@ -37,11 +37,13 @@ export type SettingsModel = {toc: TocNode[]; settings: SettingDef[]};
 
 const CACHE_KEY = 'settings.model';
 
+// shortcut: without the two old Visual Studio themes and high contrast, until high contrast has its outlines.
+export const OFFERED_THEMES = COLOR_THEME_IDS.filter(id => !/Visual Studio|High Contrast/.test(id));
+
 // The ranges the app keeps (src/ui/shell/useChrome.ts) and the labels of the old page.
 const APP_SCHEMA: {[key: string]: Partial<SettingDef>} = {
   'editor.fontSize': {minimum: 6, maximum: 40},
-  // shortcut: without the two old Visual Studio themes and high contrast, until high contrast has its outlines.
-  'workbench.colorTheme': {default: DEFAULT_COLOR_THEME, enum: COLOR_THEME_IDS.filter(id => !/Visual Studio|High Contrast/.test(id))},
+  'workbench.colorTheme': {default: DEFAULT_COLOR_THEME, enum: OFFERED_THEMES},
   'window.zoomLevel': {minimum: -3, maximum: 5},
   'brcode.keyboard.openOn': {title: 'Open keyboard with'},
   'brcode.extraKeys.background': {title: 'Extra keys: Background colour (#rrggbb)'},

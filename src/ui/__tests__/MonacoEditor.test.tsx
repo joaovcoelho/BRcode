@@ -485,3 +485,19 @@ describe('keys typed with a modifier of the extra keys bar', () => {
     expect(await type('c')).toContain(sent({type: 'getSelectionText', cut: false, line: true}));
   });
 });
+
+test('focus reported by a covered group does not bring up the key bar', async () => {
+  const onFocusChange = jest.fn();
+  await ReactTestRenderer.act(() => {
+    ReactTestRenderer.create(<MonacoEditor covered={[0]} onFocusChange={onFocusChange} />);
+  });
+  const focus = (group: number) =>
+    ReactTestRenderer.act(() => webProps?.onMessage({nativeEvent: {data: JSON.stringify({type: 'focus', focused: true, group})}}));
+  const set = jest.spyOn(controller, 'setFocus');
+  await focus(0);
+  expect(set).not.toHaveBeenCalled();
+  expect(onFocusChange).not.toHaveBeenCalled();
+  await focus(1);
+  expect(set).toHaveBeenCalledTimes(1);
+  set.mockRestore();
+});

@@ -132,6 +132,30 @@ export async function write(id: number, bytes: string): Promise<void> {
   }
 }
 
+// shortcut: a shell that needs longer than this for its first prompt shows the line twice again.
+const PROMPT_WAIT_MS = 2000;
+
+/** Types a command once the shell shows its prompt: typed earlier, the TTY echoes it and the shell prints it again. */
+export async function writeAtPrompt(id: number, bytes: string): Promise<void> {
+  const entry = entries.get(id);
+  if (entry && entry.exitCode === undefined && !entry.screen.cur) {
+    await new Promise<void>(resolve => {
+      const done = () => {
+        clearTimeout(timer);
+        off();
+        resolve();
+      };
+      const timer = setTimeout(done, PROMPT_WAIT_MS);
+      const off = subscribe(event => {
+        if (event.id === id && (event.type !== 'output' || entry.screen.cur)) {
+          done();
+        }
+      });
+    });
+  }
+  await write(id, bytes);
+}
+
 export async function resize(id: number, cols: number, rows: number): Promise<void> {
   const entry = entries.get(id);
   if (entry && entry.exitCode === undefined) {

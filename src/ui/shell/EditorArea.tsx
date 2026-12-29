@@ -491,6 +491,10 @@ export function EditorArea({
               onFocusGroup={onFocusGroup}
               onChord={onChord}
               chords={chords}
+              covered={([0, 1] as const).filter((group) => {
+                const file = shownFile(group);
+                return !!file && (isPicture(file.name) || previewed(file.uri, group));
+              })}
               onReady={onReady}
             />
           )}

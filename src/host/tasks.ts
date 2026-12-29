@@ -59,7 +59,7 @@ export async function runTask(id: string): Promise<TerminalEntry | undefined> {
   }
   const terminals = loadTerminals();
   const terminal = await terminals.replace(task.label, {cwd: identity.posixRoot});
-  await terminals.write(terminal.id, `${task.cmdline}\n`);
+  await terminals.writeAtPrompt(terminal.id, `${task.cmdline}\n`);
   return terminal;
 }
 

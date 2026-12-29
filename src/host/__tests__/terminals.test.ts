@@ -118,6 +118,8 @@ test('kill removes the entry and calls the native kill once', async () => {
 
 test('a second Run kills the old Run entry only, also when both are still starting', async () => {
   const shell = await create({name: 'Run', extHostTerminalId: 'ext'});
+  output.p2 = [{type: 'data', bytes: '$ '}];
+  output.p3 = [{type: 'data', bytes: '$ '}];
   const first = await runActive('file:///w/app.js');
   const second = await runActive('file:///w/app.js');
   expect(second!.name).toBe('Run');
@@ -313,4 +315,17 @@ test('a terminal still spawning when the host goes away is killed', async () => 
   killExtensionTerminals();
   await pending;
   expect(list()).toEqual([]);
+});
+
+test('Run types its line only after the prompt, so it shows once', async () => {
+  const running = runActive('content://saf/app.js');
+  for (let i = 0; i < 5; i++) {
+    await tick();
+  }
+  expect(nativeWrite).not.toHaveBeenCalled();
+  output.p1 = [{type: 'data', bytes: '$ '}];
+  setVisible(list()[0].id);
+  await running;
+  expect(nativeWrite).toHaveBeenCalledWith('p1', 'node app.js\n');
+  setVisible(null);
 });
