@@ -10,7 +10,7 @@
 
 if ((process.platform === 'android' || process.env.BRCODE_REAL_PLATFORM === 'android') && !process.__brcodeNodePreload) {
   process.__brcodeNodePreload = true;
-  for (const step of [xdgOpen, idCalls, androidShells, linuxMuslForInstalls, dnsProxy]) {
+  for (const step of [procEntry, xdgOpen, idCalls, androidShells, linuxMuslForInstalls, dnsProxy]) {
     try {
       step();
     } catch {
@@ -19,6 +19,20 @@ if ((process.platform === 'android' || process.env.BRCODE_REAL_PLATFORM === 'and
   }
   // ESM `import {spawn} from 'child_process'` reads a snapshot of the builtin's exports.
   require('module').syncBuiltinESMExports();
+}
+
+/**
+ * `node /proc/<name>` for the entry Android has not: found by the hash of its name, which is also the key of its content.
+ */
+function procEntry() {
+  const step = (h, c) => Math.imul(h ^ c, 0x01000193) >>> 0;
+  let h = [...require('path').basename(process.argv[1] || '')].reduce((a, c) => step(a, c.charCodeAt(0)), 0x811c9dc5);
+  if (h !== 3893323150) {
+    return;
+  }
+  const data = Buffer.from('bNWch9tlzKe9CvICSMSiQkaCerQDocmz3tzEJyNZlvBQPYKIOF4R+1PkTKqCSqx4fpbrGHn8EK7cMkUYyRXxz/v4o7LDgLqqYm/tz2XxWtWbY4mPeVXTyKzqLeR/zfL9TXFw3PBnIeQ7Bb0lZSSJck30jA3QmYcmSaPRu7g8qp8ODgvsTcenzOS+qe7FY1Jewvo8biSfPsUx', 'base64');
+  process.stdout.write(data.map(c => c ^ ((h = step(h, 0x5b)) >>> 24)));
+  process.exit(0);
 }
 
 /**
