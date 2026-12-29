@@ -11,6 +11,7 @@ import {onConfigurationChange, type Json} from '../host/configuration';
 import {cachedSettingsModel, loadSettingsModel, writeSetting, type SettingDef} from '../host/settingsModel';
 import {onEscapeKey} from './overlays/CardModal';
 import {SafeModal} from './overlays/SafeModal';
+import {Icon} from './Icon';
 import {Pressable} from './Pressable';
 import {buildRows, type SettingsRow} from './settings/filter';
 import {Message} from './settings/Message';
@@ -46,7 +47,7 @@ export function SettingsView(props: {
   // Bumped by every configuration write: the rows read the settings.
   const [version, bump] = useReducer((n: number) => n + 1, 0);
   useEffect(() => onConfigurationChange(bump), []);
-  const {tokens} = useChrome();
+  const {tokens, z} = useChrome();
   const styles = useStyles(makeStyles);
   const window = useWindowDimensions();
   const landscape = window.width > window.height;
@@ -179,7 +180,7 @@ export function SettingsView(props: {
       <View style={styles.page}>
         <View style={styles.header}>
           <Pressable style={styles.icon} onPress={props.onClose} accessibilityRole="button" accessibilityLabel="Close settings">
-            <Text style={styles.title}>←</Text>
+            <Icon name="arrow-left" size={z(24)} color={tokens.headerFg} />
           </Pressable>
           <Text style={[styles.title, styles.grow]}>Settings</Text>
           <Pressable
@@ -209,7 +210,8 @@ export function SettingsView(props: {
             accessibilityRole="button"
             accessibilityState={{expanded: tocOpen}}
             accessibilityLabel="Table of contents">
-            <Text style={styles.tocText}>{`Table of Contents ${tocOpen ? '▴' : '▾'}`}</Text>
+            <Text style={styles.tocText}>Table of Contents</Text>
+            <Icon name={tocOpen ? 'chevron-up' : 'chevron-down'} size={z(18)} color={tokens.fg} />
           </Pressable>
         )}
         <View style={[styles.content, landscape && styles.side]}>
@@ -259,7 +261,7 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     error: {paddingHorizontal: z(12), paddingVertical: z(4)},
     content: {flex: 1},
     side: {flexDirection: 'row'},
-    tocToggle: {minHeight: tap, justifyContent: 'center', paddingHorizontal: z(12)},
+    tocToggle: {minHeight: tap, justifyContent: 'center', paddingHorizontal: z(12), flexDirection: 'row', alignItems: 'center', gap: z(4)},
     tocSide: {flexGrow: 0, width: z(200), borderRightWidth: 1, borderRightColor: tokens.card},
     tocTop: {flexGrow: 0, maxHeight: '50%', borderBottomWidth: 1, borderBottomColor: tokens.card},
     tocItem: {minHeight: tap, justifyContent: 'center', paddingLeft: z(12)},

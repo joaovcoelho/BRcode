@@ -49,7 +49,7 @@ export function AgentsBar(props: {
   return (
     <View testID="agents-bar" style={styles.bar}>
       <Pressable testID="agents-back" accessibilityRole="button" accessibilityLabel="Back to editor" style={styles.icon} onPress={onBack}>
-        <Icon name="arrow-left" size={zb(20)} />
+        <Icon name="arrow-left" size={zb(24)} />
       </Pressable>
       <Pressable
         testID="agents-title"
@@ -61,7 +61,7 @@ export function AgentsBar(props: {
         <Text numberOfLines={1} style={styles.title}>
           {session?.title ?? 'Agents'}
         </Text>
-        <Icon name="chevron-down" size={zb(14)} color={tokens.fgMuted} />
+        <Icon name="chevron-down" size={zb(18)} color={tokens.fgMuted} />
       </Pressable>
       <Pressable testID="agents-changes" accessibilityRole="button" accessibilityLabel={`Changes in the workspace, ${files}`} style={styles.changes} onPress={onChanges}>
         <Icon name="source-control" size={zb(18)} />
@@ -167,7 +167,7 @@ export function BackToAgents({onPress}: {onPress: () => void}) {
   const styles = useStyles(makeStyles);
   return (
     <Pressable testID="back-to-agents" accessibilityRole="button" accessibilityLabel="Back to Agents" style={styles.backStrip} onPress={onPress}>
-      <Icon name="arrow-left" size={zb(16)} />
+      <Icon name="arrow-left" size={zb(24)} />
       <Text style={styles.backText}>Back to Agents</Text>
     </Pressable>
   );

@@ -13,6 +13,7 @@ import {useExtensionFocus} from '../../services/extensionFocus';
 import {safeName, shortName} from '../../services/extensionName';
 import {hideChip, showRequest, usePanels} from '../../services/panels';
 import {ExtensionName} from '../ExtensionName';
+import {Icon} from '../Icon';
 import {useBarVisible} from '../keyboard/controller';
 import {ACTIVITY_BAR_SIZE, EXTRA_KEYS_HEIGHT, STATUS_BAR_HEIGHT, useKeyboardInset} from '../layout';
 import {useLayoutMode} from '../layout/policy';
@@ -357,7 +358,7 @@ export function ExtensionRequests() {
       </Pressable>
       {count === 1 && shortened ? (
         <Pressable style={styles.dismiss} onPress={() => setExpanded(e => !e)} accessibilityRole="button" accessibilityLabel="Show full name">
-          <Text style={styles.chipLabel}>{expanded ? '▾' : '▸'}</Text>
+          <Icon name={expanded ? 'chevron-down' : 'chevron-right'} size={z(18)} color={tokens.buttonFg} />
         </Pressable>
       ) : null}
       <Pressable style={styles.dismiss} onPress={hideChip} accessibilityRole="button" accessibilityLabel="Dismiss">

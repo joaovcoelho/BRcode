@@ -338,7 +338,7 @@ export function WebviewViewsPane({onOpen, onShowExtensions}: {onOpen: (view: Vie
                   </Text>
                 ) : null}
               </View>
-              <Icon name="chevron-right" size={z(16)} />
+              <Icon name="chevron-right" size={z(18)} />
             </Pressable>
           ))}
         </View>

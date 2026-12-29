@@ -315,6 +315,15 @@ test('every control has an accessibility label', async () => {
   expect(controls.filter(control => !control.props.accessibilityLabel)).toEqual([]);
 });
 
+test('the page draws its arrows and chevrons as icons, never as typed characters', async () => {
+  withHost();
+  const tree = await render();
+  const typed = /[←▴▾▸]/;
+  expect(texts(tree).filter(text => typed.test(text))).toEqual([]);
+  await press(tree, 'Table of contents');
+  expect(texts(tree).filter(text => typed.test(text))).toEqual([]);
+});
+
 test('settingLine finds a flat or nested key, 0 when unset', () => {
   expect(settingLine('{\n"files.exclude": {}\n}', 'files.exclude')).toBe(2);
   expect(settingLine('{\n  "files": {\n    "exclude": {}\n  }\n}', 'files.exclude')).toBe(3);

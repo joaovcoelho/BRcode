@@ -52,7 +52,7 @@ export function Dropdown({name, options, value, onChoose}: {name: string; option
         accessibilityState={{expanded: !!anchor}}
         accessibilityLabel={`${name}: ${shown}`}>
         <Text style={styles.value}>{shown}</Text>
-        <Icon name="chevron-down" size={z(16)} color={tokens.dropdownFg} />
+        <Icon name="chevron-down" size={z(18)} color={tokens.dropdownFg} />
       </Pressable>
       {anchor ? (
         <SafeModal visible onRequestClose={close}>

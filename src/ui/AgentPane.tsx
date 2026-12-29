@@ -217,7 +217,7 @@ export function AgentPane(props: Props) {
                   {g.name}
                 </Text>
                 <Text style={styles.muted}>{statusOf(g)}</Text>
-                <Icon name={open ? 'chevron-down' : 'chevron-right'} size={z(16)} color={tokens.fgMuted} />
+                <Icon name={open ? 'chevron-down' : 'chevron-right'} size={z(18)} color={tokens.fgMuted} />
               </Pressable>
               {open && views.length > 1
                 ? views.map(v => (

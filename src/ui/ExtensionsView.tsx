@@ -465,7 +465,7 @@ export function ExtensionsView(): React.JSX.Element {
                 >
                   <Text style={styles.desc}>Sort by </Text>
                   <Text style={styles.descStrong}>{sortLabel}</Text>
-                  <Icon name="chevron-down" size={z(14)} color={tokens.fgMuted} />
+                  <Icon name="chevron-down" size={z(18)} color={tokens.fgMuted} />
                 </Pressable>
                 <Pressable
                   hitSlop={SLOP}

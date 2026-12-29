@@ -50,7 +50,7 @@ export function WorkbenchMenu({anchor, onClose, commands}: {anchor: TrayAnchor |
               accessibilityLabel={menu.title}
               accessibilityState={{expanded: open}}>
               <Text style={[shared.menuLabel, styles.grow, open && styles.strong]}>{menu.title}</Text>
-              <Icon name={open ? 'chevron-down' : 'chevron-right'} size={z(16)} color={tokens.fgMuted} />
+              <Icon name={open ? 'chevron-down' : 'chevron-right'} size={z(18)} color={tokens.fgMuted} />
             </Pressable>
             {open
               ? menu.groups.map((group, i) => (
