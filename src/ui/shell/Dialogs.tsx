@@ -12,7 +12,7 @@ import type { WorkspaceSymbolHit } from '../../host/languageFeatures';
 import type { CodeActionDTO } from '../monaco/protocol';
 import { filterFiles } from '../commands';
 import { LicensesView } from '../LicensesView';
-import { CardModal, onEscapeKey } from '../overlays/CardModal';
+import { CardField, CardModal, onEscapeKey } from '../overlays/CardModal';
 import { useShared } from './styles';
 import { FileIcon } from '../FileIcon';
 import { useChrome } from './useChrome';
@@ -91,25 +91,31 @@ export function NameDialog(props: {
       onClose={props.onClose}
       title={props.kind ? NAME_TITLE[props.kind] : undefined}
     >
-      <TextInput
-        value={props.value}
-        onChangeText={props.onValue}
-        onKeyPress={onEscapeKey(props.onClose)}
-        autoFocus
-        returnKeyType="done"
-        onSubmitEditing={props.onOk}
-        accessibilityLabel={props.kind ? NAME_LABEL[props.kind] : undefined}
-        style={shared.input}
-        placeholderTextColor={placeholder}
+      <CardField
+        field={
+          <TextInput
+            value={props.value}
+            onChangeText={props.onValue}
+            onKeyPress={onEscapeKey(props.onClose)}
+            autoFocus
+            returnKeyType="done"
+            onSubmitEditing={props.onOk}
+            accessibilityLabel={props.kind ? NAME_LABEL[props.kind] : undefined}
+            style={shared.input}
+            placeholderTextColor={placeholder}
+          />
+        }
+        buttons={
+          <>
+            <Pressable onPress={props.onClose} style={shared.cardBtn}>
+              <Text style={shared.menuLabel}>Cancel</Text>
+            </Pressable>
+            <Pressable onPress={props.onOk} style={[shared.cardBtn, shared.cardOk]}>
+              <Text style={shared.primaryLabel}>OK</Text>
+            </Pressable>
+          </>
+        }
       />
-      <View style={shared.cardRow}>
-        <Pressable onPress={props.onClose} style={shared.cardBtn}>
-          <Text style={shared.menuLabel}>Cancel</Text>
-        </Pressable>
-        <Pressable onPress={props.onOk} style={[shared.cardBtn, shared.cardOk]}>
-          <Text style={shared.primaryLabel}>OK</Text>
-        </Pressable>
-      </View>
     </CardModal>
   );
 }

@@ -234,7 +234,8 @@ export function SidebarPane({
       style={[
         styles.sidebarPane,
         { backgroundColor: tokens.sidebar },
-        landscape ? (sidebarOpen ? { width } : styles.sidebarShut) : styles.sidebarPortrait,
+        styles.grow,
+        landscape && (sidebarOpen ? { width } : styles.sidebarShut),
       ]}
     >
       <View style={styles.drawerHead}>
@@ -449,7 +450,6 @@ export function SidebarPane({
 const makeStyles = ({ tokens, z }: Chrome) =>
   StyleSheet.create({
     sidebarPane: { backgroundColor: tokens.sidebar, paddingTop: z(12), overflow: 'hidden' },
-    sidebarPortrait: { flex: 1 },
     agentsWindow: { minWidth: 48, minHeight: 48 },
     grow: { flex: 1 },
     // Sits above and left of the finger so the row under it stays visible.
@@ -472,7 +472,8 @@ const makeStyles = ({ tokens, z }: Chrome) =>
     rootTarget: { borderWidth: 1, borderColor: tokens.accent },
     ghostText: { color: tokens.menuFg, fontSize: z(13), maxWidth: z(200) },
     sidebarShut: { width: 0 },
-    landscapeWrap: { zIndex: 1 },
+    // flex: its parent is a column, and without a height the lists collapse.
+    landscapeWrap: { flex: 1, zIndex: 1 },
     // shortcut: 28 dp touch target instead of 44 dp so the sash never covers editor or header controls; TalkBack users resize with the adjustable actions.
     handle: {
       position: 'absolute',
