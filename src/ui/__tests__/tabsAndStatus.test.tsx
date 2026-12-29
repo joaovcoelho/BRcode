@@ -240,6 +240,7 @@ describe('tab menu', () => {
       geometry(ScrollView.prototype, {
         scrollLeft: () => slid,
         clientWidth: () => BAR,
+        scrollWidth: () => order.length * TAB,
       });
       jest.spyOn(global, 'requestAnimationFrame').mockImplementation(run => {
         run(0);
@@ -247,7 +248,7 @@ describe('tab menu', () => {
       });
     });
     afterAll(() => {
-      for (const [proto, name] of [[View.prototype, 'offsetLeft'], [View.prototype, 'offsetWidth'], [ScrollView.prototype, 'scrollLeft'], [ScrollView.prototype, 'clientWidth']] as const) {
+      for (const [proto, name] of [[View.prototype, 'offsetLeft'], [View.prototype, 'offsetWidth'], [ScrollView.prototype, 'scrollLeft'], [ScrollView.prototype, 'clientWidth'], [ScrollView.prototype, 'scrollWidth']] as const) {
         delete (proto as unknown as Record<string, unknown>)[name];
       }
       jest.mocked(global.requestAnimationFrame).mockRestore();
@@ -300,6 +301,14 @@ describe('tab menu', () => {
       const tree = render(area({...props, selectedUri: files[0].uri}));
       update(tree, {...props, selectedUri: M.uri});
       expect(scrollTo.mock.calls).toEqual([[{x: 2 * TAB - (BAR - 60), animated: true}]]);
+    });
+
+    test('a bar left past its end glides back to it', () => {
+      const tree = render(area({tabs: files, selectedUri: files[7].uri}));
+      scrollTo.mockClear();
+      slid = 8 * TAB - BAR + 60;
+      update(tree, {selectedUri: files[7].uri});
+      expect(scrollTo.mock.calls).toEqual([[{x: 8 * TAB - BAR, animated: true}]]);
     });
 
     test('a tab in sight stays in sight when its title grows', () => {

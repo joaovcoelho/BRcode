@@ -42,10 +42,10 @@ export function useTabInSight(shown: string | null, opened: number | undefined, 
     const tab = {x: tabNode.offsetLeft, width: tabNode.offsetWidth};
     const was = last.current;
     last.current = {shown, opened, width: bar.width, tab};
-    if (was?.shown === shown && was.opened === opened && was.width === bar.width && !inside(was.tab, bar)) {
-      return;
-    }
-    const x = slideTo(tab, bar);
+    const stays = was?.shown === shown && was.opened === opened && was.width === bar.width && !inside(was.tab, bar);
+    // The content got shorter: Android leaves the bar past its end until the next touch, and then it jumps.
+    const end = Math.max(0, strip.scrollWidth - strip.clientWidth);
+    const x = (stays ? null : slideTo(tab, bar)) ?? (bar.x > end + 1 ? end : null);
     if (x !== null) {
       // Android runs a command before the layout of the same commit, when a new tab is not there yet.
       requestAnimationFrame(() => barRef.current?.scrollTo({x, animated: true}));
