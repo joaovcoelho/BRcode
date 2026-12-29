@@ -4,7 +4,7 @@ This page answers the common questions before and after you install.
 
 ## Is BRcode open source?
 
-No. It is source-available (BSL 1.1). Each version becomes Apache 2.0 after four years. See [Contribute](./contribute#licence).
+The source is open: you can read it, change it and share it. It is not "free software": the licence is BSL 1.1, which limits production use above a yearly revenue. The Open Source Initiative does not count such licences as open source. Each version becomes Apache 2.0 after four years. See [Contribute](./contribute#licence).
 
 ## Is it free?
 
