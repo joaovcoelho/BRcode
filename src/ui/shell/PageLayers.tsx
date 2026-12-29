@@ -32,7 +32,7 @@ export function PageLayers<Id extends string>({page, shown, beside, children}: L
           <View
             key={id}
             testID={`page-${id}`}
-            style={[inUse ? !beside && styles.fill : beside ? styles.overBeside : styles.over, id !== shown && styles.hidden]}>
+            style={[inUse ? styles.fill : beside ? styles.overBeside : styles.over, id !== shown && styles.hidden]}>
             <Preview.Provider value={id !== page}>{children(id)}</Preview.Provider>
           </View>
         );

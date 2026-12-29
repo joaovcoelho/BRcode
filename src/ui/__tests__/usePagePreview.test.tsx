@@ -165,3 +165,12 @@ test('the Explorer keeps its closed section and the file waiting to be shown (US
   h.fire('explorer', 'onPressIn', 'onPressOut');
   expect(storageSet).not.toHaveBeenCalled();
 });
+
+test('a page beside the editor takes the full height, or its list has no room', () => {
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  ReactTestRenderer.act(() => {
+    tree = ReactTestRenderer.create(<PageLayers page="explorer" shown="explorer" beside={{open: true}}>{() => null}</PageLayers>);
+  });
+  expect(StyleSheet.flatten(tree.root.findByProps({testID: 'page-explorer'}).props.style)).toMatchObject({flex: 1});
+  ReactTestRenderer.act(() => tree.unmount());
+});
