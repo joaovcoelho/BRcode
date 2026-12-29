@@ -19,7 +19,11 @@ export type ChromeTokens = Record<keyof typeof used.tokens, string> & {
   switchThumbOn: string;
 };
 
-export type Theme = {id: string; label: string; type: string; colors: {[id: string]: string}};
+/** A Monaco token rule: how one kind of syntax is drawn. */
+export type TokenRule = {token: string; foreground?: string; fontStyle?: string};
+
+/** `rules`: an extension theme's own syntax colours. A built-in theme keeps Monaco's. */
+export type Theme = {id: string; label: string; type: string; colors: {[id: string]: string}; rules?: TokenRule[]};
 
 const THEMES: {[id: string]: Omit<Theme, 'id'>} = generated.themes;
 const RENAMED: {[id: string]: string} = generated.renamed;
@@ -28,8 +32,32 @@ export const COLOR_THEME_IDS = Object.keys(THEMES);
 export const DEFAULT_COLOR_THEME = generated.defaults.dark;
 export const LIGHT_COLOR_THEME = generated.defaults.light;
 
+// The themes of installed extensions (src/host/extensionThemes.ts). Every one has its name; one that is not
+// resolved yet (only the chosen one is kept over a restart) has no colours.
+let listed: Array<{id: string; label: string}> = [];
+let resolved: {[id: string]: Theme} = {};
+
+/** A built-in id stays built in. A theme that did not change stays the same object, so nothing draws again. */
+export function setExtensionThemes(list: Array<{id: string; label: string}>, themes: Theme[]): void {
+  listed = list.filter(({id}, index) => !Object.hasOwn(THEMES, id) && list.findIndex(other => other.id === id) === index);
+  resolved = Object.fromEntries(
+    themes
+      .filter(theme => listed.some(({id}) => id === theme.id))
+      .map(theme => [theme.id, JSON.stringify(resolved[theme.id]) === JSON.stringify(theme) ? resolved[theme.id] : theme]),
+  );
+}
+
+export const extensionThemeList = () => listed;
+
+/** An extension theme with its colours; undefined for a built-in one or one that is not there. */
+export const extensionTheme = (id: string): Theme | undefined => (Object.hasOwn(resolved, id) ? resolved[id] : undefined);
+
 /** The theme a settings value names, old names included (VS Code's migrateThemeSettingsId); the default for one BRcode does not have. */
 export function themeOf(id: string = DEFAULT_COLOR_THEME): Theme {
+  const added = extensionTheme(id);
+  if (added) {
+    return added;
+  }
   const now = RENAMED[id] ?? id;
   const known = Object.hasOwn(THEMES, now) ? now : DEFAULT_COLOR_THEME;
   return {id: known, ...THEMES[known]};
@@ -42,11 +70,11 @@ export function isLightTheme(id?: string): boolean {
 /** Monaco's own theme of each kind: it gives the syntax colours under VS Code's colours. */
 const MONACO_BASE: {[type: string]: string} = {light: 'vs', dark: 'vs-dark', hcDark: 'hc-black', hcLight: 'hc-light'};
 
-export type EditorTheme = {base: string; colors: Theme['colors']};
+export type EditorTheme = {base: string; colors: Theme['colors']; rules?: TokenRule[]};
 
 export function editorTheme(id: string): EditorTheme {
-  const {type, colors} = themeOf(id);
-  return {base: MONACO_BASE[type], colors};
+  const {type, colors, rules} = themeOf(id);
+  return {base: MONACO_BASE[type], colors, ...(rules && {rules})};
 }
 
 /** window.autoDetectColorScheme on: the OS scheme picks the theme; off: workbench.colorTheme applies. */
@@ -89,7 +117,8 @@ export function terminalPalette(id: string): string[] {
   return [fg, bg, ...rest].map(color => flatten(color, bg));
 }
 
-const cache: {[id: string]: ChromeTokens} = {};
+// By the colours, not the id: an updated extension theme is a new object.
+const cache = new WeakMap<Theme['colors'], ChromeTokens>();
 
 export function chromeTokens(id?: string): ChromeTokens {
   const theme = themeOf(id);
@@ -102,7 +131,11 @@ export function chromeTokens(id?: string): ChromeTokens {
       ripple: isLightTheme(theme.id) ? '#0000001A' : '#FFFFFF1F',
     };
   };
-  return (cache[theme.id] ??= make());
+  let tokens = cache.get(theme.colors);
+  if (!tokens) {
+    cache.set(theme.colors, (tokens = make()));
+  }
+  return tokens;
 }
 
 function luminance(hex: string): number | undefined {

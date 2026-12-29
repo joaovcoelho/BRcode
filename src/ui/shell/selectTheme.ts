@@ -6,8 +6,8 @@
 
 import {getConfiguration, updateConfiguration} from '../../host/configuration';
 import {useExtensionPrompts} from '../../host/quickInput';
-import {OFFERED_THEMES} from '../../host/settingsModel';
-import {themeOf} from '../../host/themes';
+import {offeredThemes} from '../../host/settingsModel';
+import {extensionThemeList, themeOf} from '../../host/themes';
 
 // Below zero: the extension host's card ids never are.
 let lastId = 0;
@@ -18,6 +18,9 @@ export function selectTheme(): void {
     return;
   }
   const current = themeOf(getConfiguration('workbench.colorTheme') as string | undefined).id;
+  const ids = offeredThemes();
+  // By the list's label: an extension theme that is not resolved yet still has its name.
+  const labelOf = (id: string) => extensionThemeList().find(theme => theme.id === id)?.label ?? themeOf(id).label;
   const close = () => useExtensionPrompts.setState({prompt: undefined});
   useExtensionPrompts.setState({
     prompt: {
@@ -29,11 +32,11 @@ export function selectTheme(): void {
       busy: false,
       enabled: true,
       canPickMany: false,
-      items: OFFERED_THEMES.map((id, handle) => ({handle, label: themeOf(id).label, description: id === current ? 'current' : undefined})),
+      items: ids.map((id, handle) => ({handle, label: labelOf(id), description: id === current ? 'current' : undefined})),
       selected: [],
       send: event => {
         if (event.event === 'selection') {
-          void updateConfiguration('workbench.colorTheme', OFFERED_THEMES[event.handles[0]], 'user').catch(() => {});
+          void updateConfiguration('workbench.colorTheme', ids[event.handles[0]], 'user').catch(() => {});
         } else if (event.event === 'accept') {
           close();
         }

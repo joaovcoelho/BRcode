@@ -19,6 +19,7 @@ import {openExternal} from './app';
 import {authConsent, authContinue, authDeviceCode} from './auth';
 import {clipboardRead, clipboardWrite} from './clipboard';
 import {isUserSettingsUri, storageGet, storageSet} from './configuration';
+import {receiveExtensionThemes} from './extensionThemes';
 import {getBuildOverrides} from './glibcBuilds';
 import {handleWebviewEvent, resetExtWebviews} from './extWebviews';
 import {handleTreeViewEvent, resetTreeViews} from './extTreeViews';
@@ -207,6 +208,7 @@ export function wireExtHostSidecar(): void {
   service.setHostRequestHandler('folderChanged', () => mirror().syncPosix().then(() => undefined));
   service.setHostRequestHandler('workbenchCommand', args => workbenchCommand(args));
   service.setHostRequestHandler('setContext', args => setContextRequest(args));
+  service.setHostRequestHandler('extensionThemes', args => receiveExtensionThemes(args));
   service.setHostRequestHandler('showDocument', args => editors().showDocumentRequest(args));
   service.setHostRequestHandler('previewFile', args => editors().previewFileRequest(args));
   service.setHostRequestHandler('applyEdits', args => editors().applyEditsRequest(args));

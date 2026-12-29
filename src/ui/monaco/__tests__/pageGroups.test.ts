@@ -180,6 +180,10 @@ describe('Monaco page groups', () => {
     page.send({type: 'theme', theme: light});
     expect(page.themes.at(-1)).toEqual(['brcode', {...light, inherit: true, rules: []}]);
     expect(page.variables['--vscode-editor-background']).toBe('#ffffff');
+    // An extension theme brings its syntax colours: nothing is taken from Monaco's own.
+    const rules = [{token: 'comment', foreground: '#607080'}];
+    page.send({type: 'theme', theme: {...light, rules}});
+    expect(page.themes.at(-1)).toEqual(['brcode', {...light, inherit: false, rules}]);
   });
 
   test('a letter typed while Ctrl is on in the extra keys bar is a shortcut, not text; the next one is text', () => {

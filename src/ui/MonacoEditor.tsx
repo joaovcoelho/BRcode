@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-import React, {forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState} from 'react';
+import React, {forwardRef, useEffect, useImperativeHandle, useRef, useState} from 'react';
 import {Keyboard, StyleSheet, View} from 'react-native';
 import {WebView} from 'react-native-webview';
 import type {WebViewMessageEvent} from 'react-native-webview';
@@ -117,7 +117,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
   const {themeId} = useChrome();
   const styles = useStyles(makeStyles);
   const openOn = useOpenOn();
-  const theme = useMemo(() => editorTheme(themeId), [themeId]);
+  const theme = editorTheme(themeId);
   // Set once: a new address would load the page again. Later themes are messages.
   const [address] = useState(() => `file:///android_asset/monaco/index.html#${theme.base},${theme.colors['editor.background'].slice(1)}`);
   /** The page's window y, for the tap hint. */
@@ -259,7 +259,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
   useEffect(
     () => send({type: 'theme', theme}),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- send only reads refs
-    [themeId],
+    [theme.colors], // one object per theme, new when its extension updates it
   );
 
   useEffect(() => {

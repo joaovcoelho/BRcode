@@ -7,6 +7,7 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import { Appearance } from 'react-native';
 import { getConfiguration, onConfigurationChange } from '../../host/configuration';
+import { keepColorTheme, loadExtensionThemes, onExtensionThemes } from '../../host/extensionThemes';
 import { chromeTokens, DEFAULT_COLOR_THEME, resolveColorTheme, type ChromeTokens } from '../../host/themes';
 
 export const MIN_ZOOM_LEVEL = -3;
@@ -72,6 +73,8 @@ function recompute(): boolean {
       return undefined;
     }
   };
+  // Before the first resolve, so the first frame has the chosen extension theme.
+  loadExtensionThemes();
   const configured = read('workbench.colorTheme');
   const themeId = resolveColorTheme(
     read('window.autoDetectColorScheme') === true,
@@ -90,8 +93,10 @@ function recompute(): boolean {
     typeof editorFont === 'number' && Number.isFinite(editorFont)
       ? Math.min(MAX_EDITOR_FONT, Math.max(MIN_EDITOR_FONT, Math.round(editorFont)))
       : DEFAULT_EDITOR_FONT;
+  keepColorTheme(themeId);
   const key = `${themeId}|${factor}|${terminalFontSize}|${editorFontSize}`;
-  if (snapshot && key === snapshotKey) {
+  // The same id has new tokens when its extension's theme arrives or changes.
+  if (snapshot && key === snapshotKey && snapshot.tokens === chromeTokens(themeId)) {
     return false;
   }
   snapshotKey = key;
@@ -113,6 +118,7 @@ function current(): Chrome {
     // Attached on first use, before the first read, so no change slips between the two.
     listening = true;
     onConfigurationChange(refreshChrome);
+    onExtensionThemes(refreshChrome);
     Appearance.addChangeListener(refreshChrome);
   }
   if (!snapshot || !ready) {
