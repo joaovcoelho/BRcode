@@ -16,7 +16,7 @@ import type {GroupId, useEditorTabs} from '../useEditorTabs';
 import type {DeleteRequest, NameKind} from './Dialogs';
 import type {MenuItem} from './DropTray';
 import {copyTabPath} from './tabActions';
-import {isMarkdown} from './tabMenu';
+import {hasPreview} from './tabMenu';
 import {transfer as transferEntry} from './transfer';
 import {isInside, movedUri} from './treeDrag';
 import type {useExplorer} from './useExplorer';
@@ -212,7 +212,7 @@ export function useExplorerActions({
       setStatus(`${cut ? 'Cut' : 'Copied'} ${entry.name}: long press a folder to paste`);
     };
     return [
-      ...(entry.type === 'file' && isMarkdown(entry.name) ? [[{ label: 'Open Preview', onPress: () => void openPreview(entry) }]] : []),
+      ...(entry.type === 'file' && hasPreview(entry.name) ? [[{ label: 'Open Preview', onPress: () => void openPreview(entry) }]] : []),
       [
         { label: 'New File...', onPress: () => askName('file') },
         { label: 'New Folder...', onPress: () => askName('folder') },

@@ -123,6 +123,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     null,
   );
   const [ready, setReady] = useState(false);
+  const [starts, setStarts] = useState(0);
   const [menu, setMenu] = useState<SelectionMenu | null>(null);
   const [height, setHeight] = useState(0);
   const versions = useRef<Record<string, number>>({});
@@ -420,7 +421,15 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
   return (
     <View style={styles.web} onLayout={e => setHeight(e.nativeEvent.layout.height)}>
       <AnyWebView
+        key={starts}
         ref={web}
+        // The process of all web views ended (memory, or a previewed page that never stops): a new page gets the text again.
+        onRenderProcessGone={() => {
+          queued.current = [];
+          splitOn.current = false;
+          setReady(false);
+          setStarts(n => n + 1);
+        }}
         style={styles.web}
         onLayout={(e?: {currentTarget?: {measureInWindow?: (cb: (x: number, y: number) => void) => void}}) => {
           sendAll({type: 'revealCaret'});

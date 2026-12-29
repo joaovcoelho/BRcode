@@ -100,6 +100,7 @@ export function ImagePreview({tab, group, onInfo}: Props) {
   const web = useRef<{injectJavaScript: (js: string) => void; requestFocus?: () => void} | null>(null);
   const abs = toAbs(toFileUri(tab.uri));
   const [ready, setReady] = useState(false);
+  const [starts, setStarts] = useState(0);
   const [stat, setStat] = useState<Stat | undefined>(undefined);
   const [broken, setBroken] = useState(false);
   const info = useRef(onInfo);
@@ -140,8 +141,12 @@ export function ImagePreview({tab, group, onInfo}: Props) {
   return (
     <View testID={`image-preview-${group}`} style={[styles.fill, {backgroundColor: tokens.bg}]}>
       <AnyWebView
-        key={themeId}
+        key={`${themeId}${starts}`}
         ref={web}
+        onRenderProcessGone={() => {
+          setReady(false);
+          setStarts(n => n + 1);
+        }}
         testID="image-page"
         accessibilityLabel={`Image ${tab.name}`}
         style={[styles.page, !!message && styles.hidden]}

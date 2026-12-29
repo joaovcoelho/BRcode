@@ -137,6 +137,16 @@ class NativeBRCoreAppModule(reactContext: ReactApplicationContext) :
     WebviewRegistry.remove(handle)
   }
 
+  override fun registerPage(host: String, root: String, file: String, html: String, scripts: Boolean) {
+    PreviewPages.put(host, PreviewPages.Page(root, file, html, scripts))
+  }
+
+  override fun unregisterPage(host: String) {
+    PreviewPages.remove(host)
+  }
+
+  override fun pageStamp(host: String): String = PreviewPages.stamp(host)
+
   override fun capabilities(): WritableMap =
     Arguments.createMap().apply {
       putBoolean("loader", BuildConfig.LOADER)

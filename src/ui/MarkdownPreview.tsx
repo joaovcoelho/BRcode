@@ -51,8 +51,8 @@ export function previewPage({text, file, root, scrollY}: Doc, {tokens, fontPx, l
 /** Where each open tab's preview was left, per group. A tab opened again is a new object, so it starts at the top. */
 const places = new WeakMap<Tab, [number, number]>();
 
-/** The text on screen: the unsaved buffer, else the file. Null until the first read ends. */
-function useLiveText(uri: string): string | null {
+/** The text on screen: the unsaved buffer, else the file, read again with each `version`. Null until the first read ends. */
+export function useLiveText(uri: string, version = 0): string | null {
   const unsaved = useEditorTabs(s => s.dirty[uri]?.text);
   const [text, setText] = useState<string | null>(unsaved ?? null);
   useEffect(() => {
@@ -68,7 +68,7 @@ function useLiveText(uri: string): string | null {
     return () => {
       live = false;
     };
-  }, [uri, unsaved]);
+  }, [uri, unsaved, version]);
   return text;
 }
 
@@ -81,6 +81,7 @@ export function MarkdownPreview({tab, group, onOpenLink, onChord}: Props) {
   const web = useRef<{injectJavaScript: (js: string) => void; requestFocus?: () => void} | null>(null);
   const place = useRef(places.get(tab)?.[group] ?? 0);
   const drawn = useRef<string | null>(null);
+  const [starts, setStarts] = useState(0);
   const fontPx = z(14);
   const ready = text !== null;
   const identity = getWorkspaceIdentity();
@@ -95,7 +96,7 @@ export function MarkdownPreview({tab, group, onOpenLink, onChord}: Props) {
       {tokens, fontPx, light: isLightTheme(themeId)},
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
-  }, [ready, tokens, fontPx, themeId]);
+  }, [ready, tokens, fontPx, themeId, starts]);
   useEffect(() => {
     if (text !== null && text !== drawn.current) {
       drawn.current = text;
@@ -106,7 +107,9 @@ export function MarkdownPreview({tab, group, onOpenLink, onChord}: Props) {
     <View testID={`markdown-preview-${group}`} style={[styles.fill, {backgroundColor: tokens.bg}]}>
       {html === null ? null : (
         <AnyWebView
+          key={starts}
           ref={web}
+          onRenderProcessGone={() => setStarts(n => n + 1)}
           testID="markdown-page"
           style={styles.page}
           originWhitelist={['file://*']}

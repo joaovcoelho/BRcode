@@ -122,7 +122,7 @@ import { StatusBar } from './shell/StatusBar';
 import { StatusItemsDialog } from './shell/StatusItemsDialog';
 import { useShared } from './shell/styles';
 import { closeAfterConfirm, copyTabPath, revealAncestors } from './shell/tabActions';
-import { dirtyNamesAmong, isMarkdown, tabsToClose, type CloseMode } from './shell/tabMenu';
+import { dirtyNamesAmong, hasPreview, tabsToClose, type CloseMode } from './shell/tabMenu';
 import { TitleBar } from './shell/TitleBar';
 import { useTrayAnchor } from './shell/DropTray';
 import { WorkbenchMenu, type MenuCommands } from './shell/WorkbenchMenu';
@@ -749,16 +749,16 @@ export function EditorShell() {
       setStatus(err instanceof FileError && err.code === 'NOT_FOUND' ? `File not found: ${path}` : formatFileError(err));
       return;
     }
-    await (isMarkdown(entry.name) ? openPreview(entry, group) : loadFile(entry, undefined, group));
+    await (hasPreview(entry.name) ? openPreview(entry, group) : loadFile(entry, undefined, group));
   };
-  /** The Markdown file on screen in the focused group, or null when something else is. */
-  const shownMarkdown = () => {
+  /** The file with a page on screen in the focused group, or null when something else is. */
+  const shownPage = () => {
     const tab = tabs.find((t) => t.uri === selectedUri);
     const covered = extPanelHandle || openViews.activeId || diffName || activeWebview;
-    return tab && !covered && isMarkdown(tab.name) ? { uri: tab.uri, on: !!previews[focusedGroup][tab.uri] } : null;
+    return tab && !covered && hasPreview(tab.name) ? { uri: tab.uri, on: !!previews[focusedGroup][tab.uri] } : null;
   };
   const leavePreview = () => {
-    const shown = shownMarkdown();
+    const shown = shownPage();
     if (!shown?.on) {
       return false;
     }
@@ -1283,11 +1283,11 @@ export function EditorShell() {
     openLicenses: settings.openLicenses,
     openGuide,
     previewShown: (on) => {
-      const shown = shownMarkdown();
+      const shown = shownPage();
       if (shown) {
         showPreview(shown.uri, focusedGroup, on ?? !shown.on);
       } else {
-        setStatus('Open a Markdown file first');
+        setStatus('Open a Markdown or HTML file first');
       }
     },
     openStatusItems: () => setStatusItemsOpen(true),
@@ -1696,7 +1696,10 @@ export function EditorShell() {
           monacoRef={monaco}
           tabs={group0Tabs}
           opened={tabsOpened}
-          preview={{ on: previews, onShow: showPreview, onOpenLink: (uri, group) => void openPreviewLink(uri, group) }}
+          preview={{ on: previews, onShow: showPreview, onOpenLink: (uri, group) => void openPreviewLink(uri, group), onStuck: (tab, group) => {
+            showPreview(tab.uri, group, false);
+            setStatus(`${tab.name} stopped responding, so its preview was closed.`);
+          } }}
           splitUi={
             landscape
               ? {

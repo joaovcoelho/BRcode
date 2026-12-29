@@ -52,7 +52,9 @@ class BrcodeWebViewManager : RNCWebViewManager() {
 
   // The super call only sets a plain RNCWebViewClient, so it is skipped.
   override fun addEventEmitters(reactContext: ThemedReactContext, view: RNCWebViewWrapper) {
-    view.webView.webViewClient = BrcodeWebViewClient()
+    val client = BrcodeWebViewClient()
+    view.webView.webViewClient = client
+    client.endWhenStuck(view.webView)
     // Older system WebViews (Chromium < 119, e.g. many emulator images) lack APIs that extension pages and
     // their loopback frames call (Antigravity: Promise.withResolvers); every frame gets them before its scripts.
     if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {

@@ -57,6 +57,11 @@ export interface Spec extends TurboModule {
   registerWebview(handle: string, html: string, roots: Array<string>): void;
   /** Drops what registerWebview stored for this handle. */
   unregisterWebview(handle: string): void;
+  /** An HTML file of the opened folder as a page at https://<host>/<file>: `html` is its text now, `scripts` the user's yes. */
+  registerPage(host: string, root: string, file: string, html: string, scripts: boolean): void;
+  unregisterPage(host: string): void;
+  /** Another value when a file the page uses changed. */
+  pageStamp(host: string): string;
   /** Extension secrets (vscode.SecretStorage): AES-GCM under an Android Keystore key, app-private, not backed up. */
   secretGet(extensionId: string, key: string): Promise<string | null>;
   secretSet(extensionId: string, key: string, value: string): Promise<void>;

@@ -19,6 +19,7 @@ import { TAB_BAR_HEIGHT } from '../layout';
 import { OpenViewContent, type ViewRow } from '../WebviewViewsPane';
 import { FileIcon } from '../FileIcon';
 import { Icon } from '../Icon';
+import { HtmlPreview } from '../HtmlPreview';
 import { ImagePreview, isPicture, type PictureInfo } from '../ImagePreview';
 import { MarkdownPreview, usePreviewButton } from '../MarkdownPreview';
 import type { RangeDTO, SaveAck } from '../monaco/protocol';
@@ -39,7 +40,7 @@ import {
   type SplitUi,
 } from './SplitEditor';
 import { middleEllipsis, tabLabels } from './tabLabels';
-import { isMarkdown, tabKind, tabMenuItems } from './tabMenu';
+import { hasPreview, isHtml, tabKind, tabMenuItems } from './tabMenu';
 import { ToastStack } from './ToastStack';
 import { useChrome, type Chrome } from './useChrome';
 import { useTabInSight } from './useTabInSight';
@@ -50,11 +51,12 @@ type Props = {
   tabs: Tab[];
   /** Opens counted per group, see useEditorTabs. */
   opened?: [number, number];
-  /** Markdown tabs shown as a formatted page, per group. */
+  /** Markdown and HTML tabs shown as a page, per group. */
   preview?: {
     on: [Record<string, true>, Record<string, true>];
     onShow: (uri: string, group: GroupId, on: boolean) => void;
     onOpenLink: (uri: string, group: GroupId) => void;
+    onStuck: (tab: Tab, group: GroupId) => void;
   };
   /** Pixel and file size of the picture a group shows, for the status bar; null when it shows none. */
   onPictureInfo?: (group: GroupId, info: PictureInfo | null) => void;
@@ -194,13 +196,13 @@ export function EditorArea({
     const uri = group === 0 ? activeUri0 : splitUi?.active[1];
     return fileShown ? (group === 0 ? tabs : splitUi?.tabs1)?.find((t) => t.uri === uri) : undefined;
   };
-  const markdownTab = (group: GroupId): Tab | undefined => {
+  const pageTab = (group: GroupId): Tab | undefined => {
     const tab = shownFile(group);
-    return tab && isMarkdown(tab.name) ? tab : undefined;
+    return tab && hasPreview(tab.name) ? tab : undefined;
   };
   const previewed = (uri: string, group: GroupId) => !!preview?.on[group][uri];
   const previewOf = (group: GroupId) => {
-    const tab = preview && markdownTab(group);
+    const tab = preview && pageTab(group);
     return {
       on: tab ? previewed(tab.uri, group) : null,
       onPress: () => tab && preview.onShow(tab.uri, group, !previewed(tab.uri, group)),
@@ -219,10 +221,14 @@ export function EditorArea({
         </View>
       );
     }
-    const tab = preview && markdownTab(group);
+    const tab = preview && pageTab(group);
     return tab && previewed(tab.uri, group) ? (
       <View key={`${group}:${tab.uri}`} style={overGroup(group)}>
-        <MarkdownPreview tab={tab} group={group} onOpenLink={(uri) => preview.onOpenLink(uri, group)} onChord={onChord} />
+        {isHtml(tab.name) ? (
+          <HtmlPreview tab={tab} group={group} onOpenLink={(uri) => preview.onOpenLink(uri, group)} onStuck={() => preview.onStuck(tab, group)} />
+        ) : (
+          <MarkdownPreview tab={tab} group={group} onOpenLink={(uri) => preview.onOpenLink(uri, group)} onChord={onChord} />
+        )}
       </View>
     ) : null;
   };
@@ -243,7 +249,7 @@ export function EditorArea({
       'Reveal in Explorer': () => onRevealTab(tab.uri),
     };
     // A tab already in group 1 has nowhere to split to.
-    const row = preview && isMarkdown(tab.name) ? (previewed(tab.uri, group) ? 'Open Source File' : 'Open Preview') : undefined;
+    const row = preview && hasPreview(tab.name) ? (previewed(tab.uri, group) ? 'Open Source File' : 'Open Preview') : undefined;
     return tabMenuItems(tabKind(tab.uri), !!splitUi && group === 0, row).map((label) => ({
       label,
       onPress: actions[label],
