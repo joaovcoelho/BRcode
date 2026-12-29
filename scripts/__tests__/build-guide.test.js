@@ -71,6 +71,11 @@ BRcode {{version}}, {{edition}}, on Android. It is an app.
     expect(pages['The-opened-folder.md']).toContain('This page is made from the guide');
   });
 
+  test('a folder that does not exist yet is made', () => {
+    writeWiki(path.join(folder, 'phone'), SAMPLE);
+    expect(fs.readdirSync(path.join(folder, 'phone'))).toContain('_Sidebar.md');
+  });
+
   test('the wiki is written again over its own pages, never over a page edited by hand (US5-AC2)', () => {
     fs.writeFileSync(path.join(folder, 'Home.md'), 'my own words');
     writeWiki(folder, SAMPLE);

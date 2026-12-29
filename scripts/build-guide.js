@@ -72,6 +72,7 @@ function writeWiki(folder, source) {
   if (edited.length) {
     throw new Error(`edited by hand, nothing was changed: ${edited.join(', ')}`);
   }
+  fs.mkdirSync(folder, {recursive: true});
   Object.entries(pages).forEach(([file, text]) => fs.writeFileSync(path.join(folder, file), text));
   return Object.keys(pages);
 }
