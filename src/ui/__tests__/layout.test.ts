@@ -214,6 +214,8 @@ describe('layout', () => {
     // A tablet on its side: too low for both, so the one in use stays.
     expect(clampPanelHeight(400, 750, 340)).toBeLessThan(PANEL_MIN_HEIGHT);
     expect(clampPanelHeight(400, 750, 340, true)).toBeGreaterThanOrEqual(PANEL_MIN_HEIGHT);
+    // Room for both: typing in the panel does not take the editor's.
+    expect(clampPanelHeight(400, 866, 300, true)).toBe(clampPanelHeight(400, 866, 300));
     // Room to spare: the default height is kept.
     expect(clampPanelHeight(DEFAULT_PANEL_HEIGHT, 866, 300)).toBe(DEFAULT_PANEL_HEIGHT);
     // Keyboard hidden: the plain clamp applies.

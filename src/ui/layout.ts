@@ -39,6 +39,8 @@ export const ACTIVITY_IDS: readonly ActivityId[] = [
 ];
 
 export const PANEL_MIN_HEIGHT = 80;
+/** The terminal's two tab rows and a few lines. */
+export const PANEL_TYPING_HEIGHT = 180;
 export const DEFAULT_PANEL_HEIGHT = 160;
 export const PANEL_MAX_FRACTION = 0.75;
 /** Initial panel height as a share of the usable window height; the drag handle changes it. */
@@ -98,7 +100,7 @@ export function asActivityId(value: string): ActivityId {
 /**
  * `windowHeight` is the safe-area content height. With the keyboard shown the panel also yields
  * to a minimum editor height plus the extra-keys bar (KTD14), even below PANEL_MIN_HEIGHT.
- * While the user types in the panel (`typing`) the editor yields instead.
+ * While the user types in the panel (`typing`) it keeps room for some lines, and the editor yields.
  */
 export function clampPanelHeight(px: number, windowHeight: number, keyboardHeight = 0, typing = false): number {
   if (!Number.isFinite(px) || !Number.isFinite(windowHeight) || windowHeight <= 0) {
@@ -109,8 +111,8 @@ export function clampPanelHeight(px: number, windowHeight: number, keyboardHeigh
   if (!(keyboardHeight > 0)) {
     return height;
   }
-  const room =
-    windowHeight - keyboardHeight - WORKBENCH_CHROME_HEIGHT - (typing ? 0 : EDITOR_MIN_HEIGHT) - EXTRA_KEYS_HEIGHT;
+  const free = windowHeight - keyboardHeight - WORKBENCH_CHROME_HEIGHT - EXTRA_KEYS_HEIGHT;
+  const room = Math.max(free - EDITOR_MIN_HEIGHT, typing ? Math.min(free, PANEL_TYPING_HEIGHT) : 0);
   return Math.max(0, Math.min(height, Math.floor(room)));
 }
 
