@@ -31,7 +31,7 @@ export async function openPageInBrowser(page: AllowedPage, html?: string): Promi
   if (scripts) {
     served.set(`${page.root}\n${page.file}`, page);
   }
-  await openExternal(url).catch(() => {
+  await openExternal(url, false).catch(() => {
     throw new Error(NO_BROWSER);
   });
 }

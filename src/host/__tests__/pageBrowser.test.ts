@@ -8,8 +8,8 @@ import {openPageInBrowser} from '../pageBrowser';
 
 const mockInvoke = jest.fn(async (_name: string, _args: unknown) => 'http://127.0.0.1:5/s/report.html');
 jest.mock('../extHost', () => ({invokeMainThread: (name: string, args: unknown) => mockInvoke(name, args)}));
-const mockOpen = jest.fn(async (_url: string) => {});
-jest.mock('../app', () => ({openExternal: (url: string) => mockOpen(url)}));
+const mockOpen = jest.fn(async (_url: string, _inApp?: boolean) => {});
+jest.mock('../app', () => ({openExternal: (url: string, inApp?: boolean) => mockOpen(url, inApp)}));
 let mockState = 'off';
 let mockChanged!: () => void;
 jest.mock('../pageScripts', () => ({
@@ -27,7 +27,7 @@ test('a page without its yes is served with scripts off', async () => {
   mockState = 'off';
   await openPageInBrowser(PAGE, 'unsaved');
   expect(mockInvoke).toHaveBeenCalledWith('openPage', {root: '/data/my ws', file: 'report.html', scripts: false, html: 'unsaved'});
-  expect(mockOpen).toHaveBeenCalledWith('http://127.0.0.1:5/s/report.html');
+  expect(mockOpen).toHaveBeenCalledWith('http://127.0.0.1:5/s/report.html', false);
 });
 
 test('US3-AC14: a revoked page is no longer served', async () => {

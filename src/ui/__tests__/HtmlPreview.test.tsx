@@ -59,12 +59,14 @@ jest.mock('../../host/configuration', () => ({
 const act = ReactTestRenderer.act;
 const CHART = '<h1>Build</h1><script>draw()</script>';
 
-async function render(html: string, uri = 'saf:/ws/dash/my report.html') {
+const TWICE = {uri: 'saf:/ws/twice.html', name: 'twice.html'};
+
+async function render(html: string, uri = 'saf:/ws/dash/my report.html', tab = {uri, name: 'my report.html'}) {
   mockRead.mockResolvedValue({text: html});
   const props = {onOpenLink: jest.fn(), onStuck: jest.fn()};
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await act(async () => {
-    tree = ReactTestRenderer.create(<HtmlPreview tab={{uri, name: 'my report.html'}} group={0} {...props} />);
+    tree = ReactTestRenderer.create(<HtmlPreview tab={tab} group={0} {...props} />);
   });
   mounted.push(tree);
   const page = () => tree.root.findAllByProps({testID: 'html-page'})[0].props;
@@ -98,6 +100,15 @@ test('US3-AC1: a page that was never allowed runs nothing and says so', async ()
   expect(texts()).toContain('Scripts are off in this page.\nAllow...');
   expect(console.warn).toHaveBeenCalledWith('BRcode: scripts are off in dash/my report.html. The user can allow them in BRcode: tap "Allow..." above the page.');
   act(() => tree.unmount());
+  expect(mockNative.unregisterPage).toHaveBeenCalledTimes(1);
+});
+
+test('the same file in both groups keeps its page until the last one closes', async () => {
+  const first = await render('<h1>Notes</h1>', TWICE.uri, TWICE);
+  const second = await render('<h1>Notes</h1>', TWICE.uri, TWICE);
+  act(() => first.tree.unmount());
+  expect(mockNative.unregisterPage).not.toHaveBeenCalled();
+  act(() => second.tree.unmount());
   expect(mockNative.unregisterPage).toHaveBeenCalledTimes(1);
 });
 

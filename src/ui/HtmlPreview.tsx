@@ -113,6 +113,9 @@ export function HtmlPreview({tab, group, onOpenLink, onStuck}: Props) {
   );
 }
 
+/** Both groups can show the same file: its address goes with the last one. */
+const open = new Map<string, number>();
+
 function Page(props: {
   host: string;
   page: AllowedPage;
@@ -155,6 +158,7 @@ function Page(props: {
   }, [host, folder, page.file, text, scripts]);
 
   useEffect(() => {
+    open.set(host, (open.get(host) ?? 0) + 1);
     let was: string[] = [];
     const timer = setInterval(() => {
       if (AppState.currentState === 'background') {
@@ -170,7 +174,13 @@ function Page(props: {
     }, POLL_MS);
     return () => {
       clearInterval(timer);
-      NativeBRCoreApp.unregisterPage(host);
+      const left = open.get(host)! - 1;
+      if (left) {
+        open.set(host, left);
+      } else {
+        open.delete(host);
+        NativeBRCoreApp.unregisterPage(host);
+      }
     };
   }, [host]);
 
@@ -260,7 +270,8 @@ const styles = StyleSheet.create({
   fill: {flex: 1},
   center: {alignItems: 'center', justifyContent: 'center', padding: 24},
   hidden: {opacity: 0},
-  bar: {flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 4},
+  // The button looks small and still takes a 48 dp finger, which cannot reach past the bar.
+  bar: {flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, minHeight: 48},
   barText: {flex: 1},
   barButton: {minHeight: 28, justifyContent: 'center', paddingHorizontal: 10, borderRadius: 4},
 });
