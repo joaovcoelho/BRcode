@@ -11,7 +11,6 @@ import type {MainThreadHandlers} from './protocol';
 // The message always holds the full set for the shown document; the page replaces what it drew.
 // Range is 1-based {startLine, startColumn, endLine, endColumn}.
 
-type Handler = (...args: any[]) => unknown;
 type Range = {startLine: number; startColumn: number; endLine: number; endColumn: number};
 type IRange = {startLineNumber: number; startColumn: number; endLineNumber: number; endColumn: number};
 type Ranges = {range: Range; renderOptions?: unknown}[];
