@@ -59,10 +59,9 @@ export function SettingsView(props: {
   const list = useRef<FlatList<ListRow>>(null);
 
   useEffect(() => {
-    // A link's filter is for that visit only; a typed search stays.
-    if (props.initialQuery) {
-      setQuery(props.visible ? props.initialQuery : '');
-    }
+    // A search is for one visit: one that is left behind would hide every other setting the next time.
+    setQuery((props.visible && props.initialQuery) || '');
+    setTocOpen(false);
   }, [props.visible, props.initialQuery]);
   useEffect(() => {
     if (!props.visible) {
