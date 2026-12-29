@@ -4,11 +4,11 @@ This page answers the common questions before and after you install.
 
 ## Is BRcode open source?
 
-Yes, the source is open: you can read it, change it and share it. It is not "free software": the licence is BSL 1.1, which limits production use above a yearly revenue. The Open Source Initiative does not count such licences as open source. Each version becomes Apache 2.0 after four years. See [Contribute](./contribute#licence).
+Yes, the source is open: you can read it, change it and share it. It is not "free software": the licence is BSL 1.1, which limits production use above a yearly revenue. The Open Source Initiative does not count such licences as open source. Each version becomes GPL 3.0 after four years. See [Contribute](./contribute#licence).
 
 ## Is it free?
 
-Non-production use is free. Production use is also free if your yearly revenue is at most 5 million US dollars. Above that, you need a commercial licence. Agents and models can need their own paid accounts.
+Non-production use is free. Production use is also free if your yearly revenue is at most 5 million US dollars. Above that, or to offer BRcode as your own product, you need a commercial licence. Agents and models can need their own paid accounts.
 
 ## Is there an iPhone version?
 

@@ -33,4 +33,4 @@ To remove the official app first deletes its home folder. Save your work before 
 
 ## Licence
 
-The source of BRcode is open, under the [Business Source License 1.1](https://github.com/joaovcoelho/BRcode/blob/main/LICENSE). Production use is free up to 5 million US dollars of yearly revenue, and each version becomes Apache 2.0 after four years.
+The source of BRcode is open, under the [Business Source License 1.1](https://github.com/joaovcoelho/BRcode/blob/main/LICENSE). Production use is free up to 5 million US dollars of yearly revenue, and each version becomes GPL 3.0 after four years. To offer BRcode, or a changed version of it, as your own product, you need a commercial licence: write to [the author](https://github.com/joaovcoelho).
