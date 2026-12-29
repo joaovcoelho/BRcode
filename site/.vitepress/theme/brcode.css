@@ -1,0 +1,106 @@
+/* BRcode's own colours: the blue of Dark 2026 and Light 2026 and the green of the key bar. The dark side is one step
+   lighter than the app. */
+:root {
+  --vp-c-brand-1: #0069cc;
+  --vp-c-brand-2: #0a78dd;
+  --vp-c-brand-3: #0069cc;
+  --vp-c-brand-soft: rgba(0, 105, 204, 0.12);
+  --vp-c-tip-1: #1f7a45;
+  --vp-c-tip-soft: rgba(46, 160, 96, 0.14);
+  --vp-home-hero-name-color: transparent;
+  --vp-home-hero-name-background: linear-gradient(100deg, #0069cc 20%, #1f8a4f);
+}
+
+.dark {
+  --vp-c-bg: #1e2225;
+  --vp-c-bg-alt: #191c1f;
+  --vp-c-bg-elv: #262b2f;
+  --vp-c-bg-soft: #262b2f;
+  --vp-c-divider: #343a3f;
+  --vp-c-gutter: #15181a;
+  --vp-c-border: #434a50;
+  --vp-c-text-1: #e3e6e8;
+  --vp-c-text-2: #b3babf;
+  --vp-c-text-3: #8b949a;
+  --vp-c-brand-1: #6cbfe4;
+  --vp-c-brand-2: #48a0c7;
+  --vp-c-brand-3: #297aa0;
+  --vp-c-brand-soft: rgba(72, 160, 199, 0.18);
+  --vp-c-tip-1: #86d9a3;
+  --vp-c-tip-soft: rgba(87, 211, 140, 0.14);
+  --vp-code-block-bg: #171a1c;
+  --vp-home-hero-name-background: linear-gradient(100deg, #6cbfe4 20%, #86d9a3);
+}
+
+.vp-doc img,
+.VPHero .VPImage {
+  border-radius: 10px;
+}
+
+/* Phone screenshots are tall: two or three side by side on a wide screen. */
+.shots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 24px 0;
+}
+
+.shots img,
+.shots video {
+  flex: 1 1 200px;
+  min-width: 0;
+  max-width: 300px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 10px;
+}
+
+.shots .wide {
+  flex-basis: 100%;
+  max-width: 100%;
+}
+
+/* The owner's own text on the home page: a reading column under the feature cards. */
+.VPHome .vp-doc.container {
+  max-width: 800px;
+  margin: 88px auto 0;
+}
+
+.VPHome .vp-doc h2 {
+  border-top: 0;
+  margin-top: 40px;
+  padding-top: 0;
+}
+
+.vp-doc blockquote > p {
+  color: var(--vp-c-text-1);
+}
+
+/* The hero picture is a phone screen: tall, not a round logo. */
+.VPHero .image {
+  margin: 0 auto 32px;
+}
+
+.VPHero .image-container {
+  width: auto;
+  height: auto;
+  transform: none;
+}
+
+.VPHero .image-src {
+  position: static;
+  transform: none;
+  margin: 0 auto;
+  max-width: none;
+  max-height: 400px;
+  border: 1px solid var(--vp-c-divider);
+}
+
+@media (min-width: 960px) {
+  .VPHero .image {
+    margin: 0;
+  }
+
+  .VPHero .image-src {
+    max-height: 480px;
+  }
+}

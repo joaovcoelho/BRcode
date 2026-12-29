@@ -1,0 +1,86 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file in the project root for details.
+ */
+
+import {readdirSync, readFileSync} from 'node:fs';
+import {defineConfig} from 'vitepress';
+
+const REPO = 'https://github.com/joaovcoelho/BRcode';
+const PHONE = new URL('../phone/', import.meta.url);
+
+/** The pages that scripts/build-guide.js makes from the agents' guide, in the guide's order. */
+const phonePages = () => {
+  const order = readFileSync(new URL('_Sidebar.md', PHONE), 'utf8');
+  return readdirSync(PHONE)
+    .filter(file => file.endsWith('.md') && !file.startsWith('_'))
+    .map(file => file.slice(0, -3))
+    .sort((a, b) => order.indexOf(`(${a})`) - order.indexOf(`(${b})`))
+    .map(name => ({text: name.replaceAll('-', ' '), link: `/phone/${name}`}));
+};
+
+export default defineConfig({
+  title: 'BRcode',
+  description: 'A code editor app for Android phones and tablets that runs VS Code extensions, a terminal and coding agents on the device.',
+  lang: 'en',
+  base: '/BRcode/',
+  cleanUrls: true,
+  lastUpdated: true,
+  srcExclude: ['phone/_Sidebar.md', 'README.md'],
+  themeConfig: {
+    search: {provider: 'local'},
+    outline: {level: [2, 3], label: 'On this page'},
+    nav: [
+      {text: 'Get started', link: '/start/install', activeMatch: '/start/'},
+      {text: 'Use it', link: '/use/editor', activeMatch: '/use/'},
+      {text: 'Agents', link: '/agents/overview', activeMatch: '/agents/'},
+      {text: 'Why BRcode', link: '/why'},
+      {text: 'Releases', link: `${REPO}/releases`},
+    ],
+    sidebar: [
+      {
+        text: 'Get started',
+        items: [
+          {text: 'Install', link: '/start/install'},
+          {text: 'Quick start', link: '/start/quick-start'},
+          {text: 'The screen', link: '/start/screen'},
+          {text: 'Why BRcode', link: '/why'},
+        ],
+      },
+      {
+        text: 'Use it',
+        items: [
+          {text: 'Editor', link: '/use/editor'},
+          {text: 'Touch and keys', link: '/use/touch'},
+          {text: 'Terminal', link: '/use/terminal'},
+          {text: 'Git', link: '/use/git'},
+          {text: 'Previews', link: '/use/previews'},
+          {text: 'Extensions', link: '/use/extensions'},
+          {text: 'Themes and settings', link: '/use/themes-settings'},
+        ],
+      },
+      {
+        text: 'Agents',
+        items: [
+          {text: 'Overview', link: '/agents/overview'},
+          {text: 'A model on your computer', link: '/agents/local-model'},
+          {text: 'What agents know', link: '/agents/guide-line'},
+        ],
+      },
+      {text: 'What works on a phone', collapsed: true, items: phonePages()},
+      {
+        text: 'Help',
+        items: [
+          {text: 'FAQ', link: '/help/faq'},
+          {text: 'Safety', link: '/help/safety'},
+          {text: 'Known limits', link: '/help/known-limits'},
+          {text: 'Contribute', link: '/help/contribute'},
+        ],
+      },
+    ],
+    socialLinks: [{icon: 'github', link: REPO}],
+    editLink: {pattern: `${REPO}/edit/main/site/:path`, text: 'Edit this page on GitHub'},
+    footer: {message: 'The source is open, under the Business Source License 1.1', copyright: 'Copyright 2025-2026 João Vitor Coelho'},
+  },
+});

@@ -5,86 +5,119 @@
 
 ---
 
-### English
+<!-- #region story -->
 The **BRcode** project (*BUS Reinforced development*) literally stands for "development reinforced by bus travel". This nomenclature reflects the critical mission of improving the mobile software development experience for people who are constantly commuting in large metropolises.
 
 The central objective is to democratize access to the robustness of a modern IDE on mobile devices—which already possess full hardware capacity to offer an excellent development experience—to everyone who needs it, for whatever reason.
+<!-- #endregion story -->
 
-### Português
+<details>
+<summary><b>Português (Brasil)</b></summary>
+
+<!-- #region historia -->
 O projeto **BRcode** (*Bus Reinforced development*) significa, literalmente, "Desenvolvimento reforçado por ônibus". Esta nomenclatura reflete a missão crítica de melhorar a experiência de desenvolvimento de software em ambiente mobile para pessoas que estão, constantemente, em deslocamento em grandes metrópoles.
 
 O objetivo central é democratizar o acesso à robustez de uma IDE moderna em dispositivos móveis — que já possuem plena capacidade de hardware para oferecer uma excelente experiência de desenvolvimento — a todos que dela precisem, por quaisquer razões que sejam.
+<!-- #endregion historia -->
+
+</details>
+
+<p align="center">
+<img src="./site/public/media/brcode-C1-api.gif" alt="An agent writes a small API, the file is opened and changed by hand, then it runs and answers, on a phone" width="260">
+<img src="./site/public/media/brcode-S1-keys.png" alt="Code keys on top of the phone keyboard, with a word selected in the editor" width="260">
+<img src="./site/public/media/brcode-C2-thumbs.gif" alt="Ctrl and c stop a loop in the terminal, then a word is changed and the file runs" width="260">
+</p>
+
+**[Documentation](https://joaovcoelho.github.io/BRcode/)** · **[Download](https://github.com/joaovcoelho/BRcode/releases)** · **[Why BRcode](https://joaovcoelho.github.io/BRcode/why)**
+
+---
+
+## The whole loop, on the phone
+
+Ask an agent for something small. Open what it wrote, change a line with your thumb, run it, read the diff, commit. The editor, the terminal, the extensions and the agent run on the device itself. BRcode needs no cloud machine, account or subscription of its own.
+
+<p align="center">
+<img src="./site/public/media/brcode-S5-run.png" alt="JavaScript code above the terminal with its output" width="240">
+<img src="./site/public/media/brcode-S8-commit-a.png" alt="Two changed files, a message and the Commit button" width="240">
+<img src="./site/public/media/brcode-S6-terminal.png" alt="The terminal installing a package and running node and git" width="400">
+</p>
+
+## Made for your hands
+
+| Touch | What happens |
+|---|---|
+| The green keys | Esc, Tab, Ctrl, Alt, arrows and symbols sit on top of your keyboard. Tap Ctrl, then a letter |
+| Hold **Run** | The open file runs |
+| Hold a file | Its menu unfolds beside it. Keep holding and drag to move the file |
+| Hold a tab | Close, close others, split, copy the path |
+| Hold a button of the bottom bar | Peek at a page. Slide away and you are back |
+| Tap twice on code | The keyboard opens. One tap only places the cursor, so reading never costs half the screen |
+
+<p align="center">
+<img src="./site/public/media/brcode-C3-tidy.gif" alt="A new folder from the menu of a file, then two files dragged into it" width="240">
+<img src="./site/public/media/brcode-S2-tray.png" alt="The menu of a file, open beside the file in the Explorer" width="240">
+<img src="./site/public/media/brcode-S9-more-keys.png" alt="A sheet with function keys, navigation, chords and editor actions" width="240">
+</p>
+
+## On a tablet, and sideways
+
+Turn the phone, hold a tab and choose **Split Editor**: two files sit side by side. On a tablet, the Explorer, two editors and the terminal share one screen.
+
+<p align="center">
+<img src="./site/public/media/brcode-S3-tablet.png" alt="A tablet with the Explorer, two files and the terminal" width="720">
+</p>
+
+## Your VS Code extensions and agents
+
+Extensions come from Open VSX or a `.vsix` file and run on VS Code's own extension host, with their views and panels. Not every extension works on a phone, so try the ones you need. Agents have one page: new session, open sessions, your instructions, skills and MCP servers.
+
+<p align="center">
+<img src="./site/public/media/brcode-C4-extension.gif" alt="An extension is found on Open VSX, and its pet walks on the phone" width="240">
+<img src="./site/public/media/brcode-S7-extension.png" alt="The page of an extension from Open VSX" width="240">
+<img src="./site/public/media/brcode-S4-agents.png" alt="The agent page with its sessions beside a conversation, on a tablet" width="400">
+</p>
+
+## See the result
+
+Markdown, HTML pages and pictures open in a tab. The scripts of an HTML page stay off until you allow that file.
+
+<p align="center">
+<img src="./site/public/media/brcode-C6-allow.gif" alt="A page asks for permission, then its chart appears" width="240">
+</p>
+
+An allowed page can read the files of the opened folder and send them to the internet, so allow only pages you trust: you are responsible for what they do. Take the permission back above the page, or in Settings under "HTML Preview". Agents and scripts can open a page with [`brcode preview`](https://joaovcoelho.github.io/BRcode/use/previews); they cannot give the permission.
+
+---
+
+## What works today
+
+| Area | What you get |
+|---|---|
+| Editor | Tabs, two files side by side, search in files, quick open, command palette, VS Code's themes and settings |
+| Extensions | VS Code extensions from Open VSX or a `.vsix` file, with their views and panels |
+| Agents | Agent extensions, and agents that run in the terminal |
+| Terminal | `bash`, `git`, `node`, `python3`, `npm`, `pip`; more with `apk` in the full edition, without root |
+| Git | Changes, diff, stage and commit in Source Control; `clone` over HTTPS in the terminal, where `pull` and `push` are there too but not tested yet |
+| Previews | Markdown, HTML, SVG and pictures |
+| Not yet | PDF preview, a debugger, iOS |
 
 ---
 
 ## Documentation
-For a deep dive into the engineering decisions and architecture:
-**[Read the full Technical Design Document (PDF)](./TDD%20-%20BRcode.pdf)**
 
----
-
-## Previews
-
-Pictures open as pictures. For Markdown and HTML, tap **Preview** to see the page. **Source** shows the text of a page or of an SVG.
-
-| File | What you see |
-|---|---|
-| Markdown | The formatted page |
-| HTML | The page, with its styles and pictures from the opened folder |
-| SVG, PNG, JPEG, GIF, WebP, BMP, ICO, AVIF | The picture, with zoom |
-
-**Scripts of an HTML page are off** until you tap "Allow..." for that file. An allowed page can read the files of the opened folder and send them to the internet, so allow only pages you trust: you are responsible for what they do. The permission stays when the file changes. Take it back above the page, or in Settings under "HTML Preview".
-
-**For agents and scripts:** `brcode preview <file.html>` opens the page in BRcode from a terminal. It cannot give the permission.
-
-| Exit code | Meaning |
-|---|---|
-| 0 | The page is open and complete |
-| 3 | The page is open and its scripts are off; the message says what the user must tap |
-| 1 | The page is not open; the message says why |
-| 2 | No file was named |
-
-What else agents should know about the phone is in the [agents' guide](./docs/guide/GUIDE.md), which BRcode installs for them and shows under Help > Documentation.
+- **[Guide](https://joaovcoelho.github.io/BRcode/):** install, first steps, every feature, and what does not work on a phone.
+- **[Technical Design Document (PDF)](./TDD%20-%20BRcode.pdf):** the engineering decisions.
+- **[Architecture](./docs/ARCHITECTURE.md)** and **[development](./docs/DEVELOPMENT.md):** how the code is organised, and how to build it.
 
 ---
 
 ## Technical Architecture
+
 BRcode utilizes a **Headless Core Architecture** to overcome the limitations of mobile environments, decoupling the VS Code logic from Electron.
 
-
-
-* **Core Layer:** The VS Code business logic runs in a background thread.
-* **UI Layer:** A Native Android interface built with **React Native (Fabric)**.
-* **JSI Bridge:** High-performance synchronous communication between logic and native modules.
-
----
-
-## Project Roadmap & Status
-Current development progress:
-
-- [x] Technical Design Document (TDD) completed
-- [x] Governance and AI Coding Instructions established
-- [x] Repository structure and CI/CD pipelines initialized
-- [x] **MVP host:** Bare RN 0.87, C++ TurboModule ping, SAF folder, Monaco edit/save (Android)
-- [x] **Portrait chrome:** burger file tree, syntax highlighting, command menu, in-app terminal probe
-- [x] **Mobile IDE slice:** resume last folder, tabs, command palette, quick open, find, status bar
-- [x] **Editor power tools:** search in files, go to line, replace, word wrap, font size
-- [x] Palette / quick open / search dismiss on outside tap, Escape, and back
-- [ ] Git, debugger, Extension Host, Termux/PTY, iOS — later
-
----
-
-## Developer setup (macOS)
-
-1. Node.js `>= 22.13.0`
-2. JDK 17 (`brew install openjdk@17`) and `JAVA_HOME`
-3. Android Studio or command-line SDK: platform 37, build-tools 37, NDK `27.1.12297006`, CMake `3.30.5`, emulator API 34+
-4. `ANDROID_HOME` pointing at the SDK
-5. `npm install && npm run copy-monaco && npm run android`
-
-Debug APK: `cd android && ./gradlew :app:assembleDebug` → `android/app/build/outputs/apk/debug/app-debug.apk`
-
-Not shipping yet: the vendor VS Code extension host (in progress), a full-screen terminal renderer and iOS. The terminal runs a real PTY shell with bundled Node, Python and git.
+* **Core Layer:** VS Code's own extension host, built from its source (1.151.1), runs in a separate Node process.
+* **UI Layer:** A Native Android interface built with **React Native (Fabric)**, with the Monaco editor in a web view.
+* **Native Layer:** Kotlin modules for files, terminals, programs and secrets.
 
 ---
 
@@ -101,15 +134,5 @@ BRcode is licensed under the **Business Source License 1.1 (BSL 1.1)**.
 
 * **Free for Non-Production:** Students, hobbyists, and personal use.
 * **Free for Small Business:** Entities with **< $5M USD** annual revenue.
-* **Commercial License Required:** Entities with **> $5M USD** annual revenue.
-* **Future Open Source:** Converts to **Apache 2.0** after 4 years.
-
-### Source Code Header
-Every new file in this repository must include the following header:
-
-```typescript
-/*
- * Copyright (c) 2025 João Vitor Coelho
- * Licensed under the Business Source License 1.1 (BSL 1.1).
- * See LICENSE file for details.
- */
+* **Commercial License Required:** Entities with **> $5M USD** annual revenue, and anyone who offers BRcode, or a changed version of it, as their own product. Write to [the author](https://github.com/joaovcoelho).
+* **Future Open Source:** Each version converts to **GPL 3.0** after 4 years.

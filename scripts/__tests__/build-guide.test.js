@@ -60,21 +60,24 @@ BRcode {{version}}, {{edition}}, on Android. It is an app.
   let folder;
   beforeEach(() => (folder = fs.mkdtempSync(path.join(os.tmpdir(), 'brwiki-'))));
 
-  test('Home links every section, sections keep the guide text, and edition limits say which (US5-AC1)', () => {
+  test('the sidebar links Home and every section, sections keep the guide text, and edition limits say which (US5-AC1)', () => {
     const pages = wikiPages(SAMPLE);
-    expect(Object.keys(pages)).toEqual(['Home.md', 'The-opened-folder.md', 'Names.md']);
-    expect(pages['Home.md']).toContain('- [The opened folder](The-opened-folder)\n- [Names](Names)');
-    expect(pages['Home.md']).not.toContain('{{');
+    expect(Object.keys(pages)).toEqual(['_Sidebar.md', 'The-opened-folder.md', 'Names.md']);
+    expect(pages['_Sidebar.md']).toContain('[BRcode](Home)');
+    expect(pages['_Sidebar.md']).toContain('- [The opened folder](The-opened-folder)\n- [Names](Names)');
+    expect(pages['_Sidebar.md']).not.toContain('{{');
     expect(pages['The-opened-folder.md']).toContain('# The opened folder\n\n- It is a copy.');
     expect(pages['Names.md']).toContain('- **Full edition:** Use apk.\n- **Play Store edition:** No downloads.');
-    Object.values(pages).forEach(page => expect(page).toContain('This page is made from the guide'));
+    expect(pages['The-opened-folder.md']).toContain('This page is made from the guide');
   });
 
   test('the wiki is written again over its own pages, never over a page edited by hand (US5-AC2)', () => {
+    fs.writeFileSync(path.join(folder, 'Home.md'), 'my own words');
     writeWiki(folder, SAMPLE);
     writeWiki(folder, SAMPLE.replace('It is a copy.', 'It is a second copy.'));
     const page = path.join(folder, 'The-opened-folder.md');
     expect(fs.readFileSync(page, 'utf8')).toContain('second copy');
+    expect(fs.readFileSync(path.join(folder, 'Home.md'), 'utf8')).toBe('my own words');
     fs.writeFileSync(page, fs.readFileSync(page, 'utf8').replace('second', 'my'));
     const before = fs.readdirSync(folder).map(f => fs.readFileSync(path.join(folder, f), 'utf8'));
     expect(() => writeWiki(folder, SAMPLE)).toThrow('nothing was changed: The-opened-folder.md');

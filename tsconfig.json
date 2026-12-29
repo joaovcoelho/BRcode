@@ -8,5 +8,5 @@
     }
   },
   "include": ["**/*.ts", "**/*.tsx"],
-  "exclude": ["**/node_modules", "**/Pods", "vendor/vscode", "build", "src/sidecar/*.ts", "src/markdown"]
+  "exclude": ["**/node_modules", "**/Pods", "vendor/vscode", "build", "src/sidecar/*.ts", "src/markdown", "site"]
 }

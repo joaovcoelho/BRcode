@@ -3,7 +3,7 @@
   "version": "0.94.0",
   "private": true,
   "description": "High-performance native Android port of VS Code using React Native and JSI.",
-  "license": "BSL-1.1",
+  "license": "BUSL-1.1",
   "author": "João Vitor Coelho",
   "scripts": {
     "android": "react-native run-android --mode fullDebug",

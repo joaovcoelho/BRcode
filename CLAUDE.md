@@ -16,8 +16,7 @@ Read these in this order of authority:
    - Hybrid version `v{VSCODE}-r{N}`.
    - Release by git tag, then GitHub Actions and Fastlane build a signed APK and publish it to GitHub Releases.
    - BSL 1.1 for BRcode code, MIT for vendor.
-2. **`docs/plans/BRcode_e2e/master-plan.md`** turns the TDD into frozen DTO contracts (`C-*`), gates (`G-*`) and waves. Per-gate status is in `docs/plans/BRcode_e2e/progress.md`.
-3. The active implementation plan under `docs/plans/` (newest date).
+2. **`docs/ARCHITECTURE.md`** says how the code is organised today. The old plans (`docs/plans/BRcode_e2e`, with the `C-*` contracts and `G-*` gates that comments still name) are in the git history.
 
 ## Commands
 
@@ -104,6 +103,6 @@ Filesystem model (C-URI / C-MIRROR):
 
 ## Known reality vs. progress.md
 
-An on-device audit (2026-10-13, API 34 emulator) found that progress.md overstated Waves 1–8. Fixed since, with emulator receipts in `docs/receipts/`: a per-workspace `posixRoot`, Monaco tap-to-cursor, a bundled git, a real PTY, and the vendor extension host with desktop integration tests (`src/sidecar/__tests__`). Most Jest tests still mock native modules. `progress.md` is updated in Phase E (U10).
+An on-device audit (2026-10-13, API 34 emulator) found that progress.md overstated Waves 1–8. Fixed since: a per-workspace `posixRoot`, Monaco tap-to-cursor, a bundled git, a real PTY, and the vendor extension host with desktop integration tests (`src/sidecar/__tests__`). Most Jest tests still mock native modules.
 
-Treat a gate as done only with an emulator receipt. The re-plan lives under `docs/plans/`.
+Treat work as done only when it was seen on an emulator or a device.

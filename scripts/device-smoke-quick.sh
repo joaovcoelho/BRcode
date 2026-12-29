@@ -15,7 +15,7 @@ set -euo pipefail
 APP="${APP:-com.brcode.app}"
 SER="${ANDROID_SERIAL:?set ANDROID_SERIAL to the emulator serial}"
 ADB_BIN="${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools/adb"
-EXT_SRC="${EXT_SRC:-/Users/jcoelho/Developer/BRcode/build/test-extensions/brcode-annotation}"
+EXT_SRC="${EXT_SRC:-$(cd "$(dirname "$0")/.." && pwd)/build/test-extensions/brcode-annotation}"
 EXT_REL="files/extensions/brcode.brcode-annotation-0.2.1"
 PW=smokepw1234
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
