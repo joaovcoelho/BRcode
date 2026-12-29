@@ -180,8 +180,8 @@ export function ExtensionViewGroups(props: {
   emptyActionLabel?: string;
   accept?: (info: RowInfo | undefined) => boolean;
   renderGroup: (group: ViewGroup) => React.ReactNode;
-  /** Above the groups, only when some are shown. */
-  renderHeader?: (groups: ViewGroup[]) => React.ReactNode;
+  /** Above the groups, only when some are shown. `loading`: a manifest is unread, so `groups` may grow. */
+  renderHeader?: (groups: ViewGroup[], loading: boolean) => React.ReactNode;
   /** Below the groups, or below the empty state. */
   footer?: React.ReactNode;
 }) {
@@ -226,6 +226,7 @@ export function ExtensionViewGroups(props: {
     group.views.push(row);
   }
   const shown = groups.filter(g => !accept || accept(g.info));
+  const loading = !!accept && groups.some(g => !g.info && installed.some(e => e.id === g.extensionId));
 
   const note = restricted ? (
     <View testID="webview-restricted" style={styles.note}>
@@ -260,7 +261,7 @@ export function ExtensionViewGroups(props: {
           <Text testID="webview-crashed" style={[styles.text, styles.row]}>
             {describeExtHostStatus(hostStatus)}
           </Text>
-        ) : (
+        ) : loading ? null : (
           <View testID="webview-empty">
             <Text style={[styles.text, styles.row]}>{emptyText}</Text>
             <Pressable
@@ -285,7 +286,7 @@ export function ExtensionViewGroups(props: {
           {error}
         </Text>
       ) : null}
-      {renderHeader?.(shown)}
+      {renderHeader?.(shown, loading)}
       {shown.map(g => (
         <React.Fragment key={g.extensionId}>{renderGroup(g)}</React.Fragment>
       ))}

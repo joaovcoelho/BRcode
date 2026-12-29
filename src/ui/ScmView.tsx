@@ -4,9 +4,10 @@
  * See LICENSE file for details.
  */
 
-import {useEffect, useState} from 'react';
+import {useEffect, useReducer, useState} from 'react';
 import {ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {Pressable} from './Pressable';
+import {getPublishedIdentity} from '../core/workspace';
 import {
   ScmError,
   commit,
@@ -47,6 +48,9 @@ export function confirmDiscard(names: string[]): Promise<boolean> {
   );
 }
 
+// Unsent commit messages by repository folder, for the life of the app.
+const drafts = new Map<string, string>();
+
 /** Source Control sidebar (U5): status groups, stage/unstage/discard, commit, identity prompt, log. */
 export function ScmView({
   scm,
@@ -59,7 +63,13 @@ export function ScmView({
 }) {
   const {tokens, z} = useChrome();
   const styles = useStyles(makeStyles);
-  const [message, setMessage] = useState('');
+  const repo = getPublishedIdentity()?.posixRoot ?? '';
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  const message = drafts.get(repo) ?? '';
+  const setMessage = (text: string) => {
+    drafts.set(repo, text);
+    redraw();
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [needsIdentity, setNeedsIdentity] = useState(false);
