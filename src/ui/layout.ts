@@ -98,8 +98,9 @@ export function asActivityId(value: string): ActivityId {
 /**
  * `windowHeight` is the safe-area content height. With the keyboard shown the panel also yields
  * to a minimum editor height plus the extra-keys bar (KTD14), even below PANEL_MIN_HEIGHT.
+ * While the user types in the panel (`typing`) the editor yields instead.
  */
-export function clampPanelHeight(px: number, windowHeight: number, keyboardHeight = 0): number {
+export function clampPanelHeight(px: number, windowHeight: number, keyboardHeight = 0, typing = false): number {
   if (!Number.isFinite(px) || !Number.isFinite(windowHeight) || windowHeight <= 0) {
     return PANEL_MIN_HEIGHT;
   }
@@ -109,7 +110,7 @@ export function clampPanelHeight(px: number, windowHeight: number, keyboardHeigh
     return height;
   }
   const room =
-    windowHeight - keyboardHeight - WORKBENCH_CHROME_HEIGHT - EDITOR_MIN_HEIGHT - EXTRA_KEYS_HEIGHT;
+    windowHeight - keyboardHeight - WORKBENCH_CHROME_HEIGHT - (typing ? 0 : EDITOR_MIN_HEIGHT) - EXTRA_KEYS_HEIGHT;
   return Math.max(0, Math.min(height, Math.floor(room)));
 }
 
