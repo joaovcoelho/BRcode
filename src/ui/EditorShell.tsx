@@ -68,6 +68,8 @@ import { ScriptQuestion } from './HtmlPreview';
 import { isPicture, type PictureInfo } from './ImagePreview';
 import { GUIDE_NAME, languageOf } from './languageOf';
 import {
+  ACTIVITY_BAR_SIZE,
+  WORKBENCH_CHROME_HEIGHT,
   DEFAULT_PANEL_FRACTION,
   DEFAULT_PANEL_HEIGHT,
   type ActivityId,
@@ -200,6 +202,7 @@ export function EditorShell() {
     usableHeight - barRoom,
     keyboard,
     typingIn === 'terminal',
+    orientation === 'landscape' ? WORKBENCH_CHROME_HEIGHT - ACTIVITY_BAR_SIZE : WORKBENCH_CHROME_HEIGHT,
   );
   const menuTray = useTrayAnchor();
   const menuOpen = !!menuTray.anchor;
