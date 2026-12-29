@@ -18,7 +18,7 @@ const OUT = path.join(ROOT, 'src', 'host', 'generated', 'guide.json');
 
 const EDITIONS = {full: 'full edition', play: 'Play Store edition'};
 const DESCRIPTION =
-  'Facts about the machine you are on: BRcode, a code editor app on an Android phone. Read it before you install software, start a server, use Docker, sudo, /tmp, npm, pip or apk, run long tasks, or debug an error that looks strange. Lists what does not work here and what to do instead.';
+  'Facts about the machine you are on: BRcode, a code editor app on an Android phone. Read it before you install software, start a server, use Docker, sudo, /tmp, npm, pip or apk, run long tasks, show an HTML page or a dashboard to the user, or debug an error that looks strange. Lists what does not work here and what to do instead.';
 
 const BLOCK = /^<!-- (full|play) -->\n([\s\S]*?)^<!-- \/\1 -->\n/gm;
 

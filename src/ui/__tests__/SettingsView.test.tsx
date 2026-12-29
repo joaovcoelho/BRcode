@@ -31,6 +31,7 @@ jest.mock('../../host/configuration', () => ({
 }));
 const mockInvoke = jest.fn((_name: string, _args?: unknown): Promise<unknown> => Promise.resolve(undefined));
 jest.mock('../../host/extHost', () => ({invokeMainThread: (name: string, args?: unknown) => mockInvoke(name, args)}));
+jest.mock('../../host/workspace', () => ({getWorkspaceIdentity: () => null}));
 const mockCopy = jest.fn();
 jest.mock('../../host/clipboard', () => ({clipboardWrite: (text: string) => mockCopy(text)}));
 jest.mock('../../host/app', () => ({openExternal: jest.fn(() => Promise.resolve()), haptic: jest.fn()}));
@@ -422,6 +423,17 @@ test('US2-AC3, AC7: Back, a tap outside and a turned screen close only the list'
   await act(async () => Dimensions.set({window}));
   expect(mockUpdate).not.toHaveBeenCalled();
   expect(handlers.onClose).not.toHaveBeenCalled();
+});
+
+test('spec 012 US3-AC7: the pages that may run scripts are listed with their project, and each can be revoked', async () => {
+  const none = await render('html preview');
+  expect(texts(none)).toContain('No page may run scripts.');
+  mockStorage['html.scripts'] = {'file:///data/a': {name: 'project A', files: {'dash/index.html': 'x', 'report.html': 'y'}}};
+  const tree = await render('scripts');
+  expect(texts(tree)).toEqual(expect.arrayContaining(['HTML Preview', 'Pages that may run scripts', 'dash/index.html', 'report.html', 'project A']));
+  await press(tree, 'Revoke report.html in project A');
+  expect(mockStorage['html.scripts']).toEqual({'file:///data/a': {name: 'project A', files: {'dash/index.html': 'x'}}});
+  expect(texts(tree)).not.toContain('report.html');
 });
 
 test('US2-AC6: with the keyboard up, the list opens after it has closed', async () => {

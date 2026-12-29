@@ -42,7 +42,7 @@ export function PageScripts() {
 const makeStyles = ({tokens, z, tap}: Chrome) =>
   StyleSheet.create({
     row: {paddingHorizontal: z(12), paddingVertical: z(10), gap: z(4)},
-    title: {color: tokens.fg, fontSize: z(16), fontWeight: '700'},
+    title: {color: tokens.headerFg, fontSize: z(16), fontWeight: '700'},
     about: {color: tokens.fg, fontSize: z(12)},
     page: {flexDirection: 'row', alignItems: 'center', gap: z(8)},
     names: {flex: 1},

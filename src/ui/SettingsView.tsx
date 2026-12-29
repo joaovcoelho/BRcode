@@ -14,6 +14,7 @@ import {SafeModal} from './overlays/SafeModal';
 import {Pressable} from './Pressable';
 import {buildRows, type SettingsRow} from './settings/filter';
 import {Message} from './settings/Message';
+import {PageScripts} from './settings/PageScripts';
 import {SettingItem} from './settings/SettingItem';
 import {box} from './shell/box';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
@@ -21,8 +22,13 @@ import {TextInput} from './TextInput';
 
 const OPEN_SETTINGS = 'workbench.action.openSettings';
 const ABOUT = 'about';
+const HTML_PREVIEW = 'HTML Preview';
+const PAGES = 'Pages that may run scripts';
 
-type ListRow = SettingsRow | {kind: 'action'; section: string; label: string; testID: string; onPress: () => void};
+type ListRow =
+  | SettingsRow
+  | {kind: 'pages'; section: string; label: string}
+  | {kind: 'action'; section: string; label: string; testID: string; onPress: () => void};
 
 const sectionOf = (row: ListRow) => (row.kind === 'header' ? row.id : row.section);
 
@@ -77,8 +83,9 @@ export function SettingsView(props: {
   const rows = useMemo<ListRow[]>(() => {
     // `version` is a dependency only: @modified and the deprecated filter read the settings.
     const settings: ListRow[] = visible && version >= 0 ? buildRows(model, query) : [];
+    const pages: ListRow[] = [{kind: 'header', id: HTML_PREVIEW, label: HTML_PREVIEW, depth: 0}, {kind: 'pages', section: HTML_PREVIEW, label: PAGES}];
     if (query.trim()) {
-      return settings;
+      return `${HTML_PREVIEW} ${PAGES}`.toLowerCase().includes(query.trim().toLowerCase()) ? [...settings, ...pages] : settings;
     }
     const leave = (then: () => void) => () => {
       onClose();
@@ -86,6 +93,7 @@ export function SettingsView(props: {
     };
     return [
       ...settings,
+      ...pages,
       {kind: 'header', id: ABOUT, label: 'About', depth: 0},
       {kind: 'action', section: ABOUT, label: 'Open-source licenses', testID: 'settings-licenses', onPress: leave(onOpenLicenses)},
       {kind: 'action', section: ABOUT, label: 'Check for updates', testID: 'settings-check-updates', onPress: leave(onCheckUpdates)},
@@ -126,6 +134,9 @@ export function SettingsView(props: {
   const renderRow = ({item}: {item: ListRow}) => {
     if (item.kind === 'header') {
       return <Text style={[styles.section, item.depth > 0 && styles.subsection]} accessibilityRole="header">{item.label}</Text>;
+    }
+    if (item.kind === 'pages') {
+      return <PageScripts />;
     }
     if (item.kind === 'action') {
       return (

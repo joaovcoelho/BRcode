@@ -38,7 +38,18 @@ Read this before you install software, start services or debug an error that loo
 - No `systemd` or `cron`. Start a server in a terminal and leave it running.
 - Ports below 1024 are refused. Use a higher one, such as 3000. `http://127.0.0.1:<port>` opens in a browser on this phone.
 - The clock of processor use in `/proc` is empty, so tools that read it show 0. `/system/bin/top` works.
-- There is no desktop window and no graphical browser to control. Workaround: test pages with a tool that needs no browser, or ask the user to look.
+- There is no desktop window and no graphical browser to control. Workaround: test pages with a tool that needs no browser, or show the page to the user with `brcode preview` and ask what they see.
+
+## Show a result to the user
+
+- `brcode preview <file.html>` opens an HTML file of the opened folder as a page, in a tab of BRcode. Use it for a dashboard or a report. If the command is not found, ask the user to open the file and tap "Preview".
+- The scripts of a page are off until the user allows that file. Only the user can do this, with "Allow..." above the page. They are asked once for each file, and can take it back in Settings, "HTML Preview". Do not look for a way around it: tell the user what the page does and what to tap.
+- The answer of `brcode preview`: exit code 0, the page is open and complete. 3, it is open and its scripts are off: the message says what the user must tap. 1, it is not open: the message says why.
+- A page with no script needs no permission. Prefer plain HTML with CSS or an inline SVG chart when that is enough.
+- An allowed page can read files of the opened folder with a relative address (`fetch("data.json")`), and can load libraries from `https`. It keeps its own `localStorage`. It cannot read files or folders whose name starts with a dot, files outside the folder, `http` addresses or servers on this phone, and it cannot use the camera, the microphone or the location. A blocked file gets the answer 403 and a line in the page's console.
+- The page loads again when the file, or a file that it uses, changes. An endless loop in a page closes its preview.
+- For a page that a local server makes, run `xdg-open http://127.0.0.1:<port>`: BRcode asks the user, then opens the phone's browser.
+- Markdown files have the same "Preview" button. PNG, JPEG, GIF, WebP, BMP, ICO and AVIF pictures open as pictures. Text files over 2 MB and pictures over 25 MB do not open.
 
 ## Network
 
