@@ -49,7 +49,7 @@ class PreviewPagesTest {
 
   @Test
   fun hiddenFilesAndFilesOutsideAreRefusedAlsoThroughLinks() {
-    for (path in listOf("/.env", "/.git/config", "/dash/../.env", "/../${outside.name}/secret.txt", "/link.txt", "/env.txt")) {
+    for (path in listOf("/.env", "/.git/config", "/dash/../.env", "/../${outside.name}/secret.txt", "/link.txt", "/env.txt", "/dash/\u0000")) {
       assertTrue(path, pageFile(root.path, path) is PageFile.Refused)
     }
   }
@@ -81,7 +81,7 @@ class PreviewPagesTest {
 
   @Test
   fun thePhonesOwnServersAreLocal() {
-    for (host in listOf("127.0.0.1", "localhost", "0.0.0.0", "[::1]", "127.8.8.8", "app.localhost")) assertTrue(host, isThisPhone(host))
+    for (host in listOf("127.0.0.1", "localhost", "0.0.0.0", "[::1]", "127.8.8.8", "[::ffff:7f00:1]", "app.localhost")) assertTrue(host, isThisPhone(host))
     assertFalse(isThisPhone("example.com"))
   }
 }

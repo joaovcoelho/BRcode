@@ -60,7 +60,7 @@ internal const val PAGE_REFUSAL =
 /** Only files under [root], also through links, and none that is hidden: .env and .git hold secrets. */
 fun pageFile(root: String, path: String): PageFile {
   val rel = path.trimStart('/')
-  if (rel.split('/').any { it.startsWith(".") }) {
+  if ('\u0000' in rel || rel.split('/').any { it.startsWith(".") }) {
     return PageFile.Refused(PAGE_REFUSAL)
   }
   val base = File(root).canonicalFile
@@ -70,6 +70,9 @@ fun pageFile(root: String, path: String): PageFile {
   }
   return if (file.isFile) PageFile.Found(file) else PageFile.Missing(file)
 }
+
+/** Files that run their own scripts when a page shows them in a frame. The user said yes to the page, not to them. */
+fun isDocument(type: String) = type == "text/html" || type == "image/svg+xml" || type == "application/xml"
 
 /** What a page may load. Scripts, and reading files as data, need the user's yes; styles, pictures and fonts do not. */
 fun pageHeaders(scripts: Boolean): Map<String, String> =

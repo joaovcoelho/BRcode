@@ -53,13 +53,16 @@ export interface Spec extends TurboModule {
    * Rejects with CHECKSUM, SIGNATURE, PERMISSION, NETWORK or UNSUPPORTED (always in the play flavor).
    */
   installUpdate(url: string, sha256: string): Promise<void>;
-  /** Hands a webview's HTML and its allowed local folders to the native interceptor. */
-  registerWebview(handle: string, html: string, roots: Array<string>): void;
+  /**
+   * Hands a webview's HTML and its allowed local folders to the native interceptor. These four return a value only to
+   * run at once: a void call waits in a queue, and the web view could ask for the page before it is there.
+   */
+  registerWebview(handle: string, html: string, roots: Array<string>): boolean;
   /** Drops what registerWebview stored for this handle. */
-  unregisterWebview(handle: string): void;
+  unregisterWebview(handle: string): boolean;
   /** An HTML file of the opened folder as a page at https://<host>/<file>: `html` is its text now, `scripts` the user's yes. */
-  registerPage(host: string, root: string, file: string, html: string, scripts: boolean): void;
-  unregisterPage(host: string): void;
+  registerPage(host: string, root: string, file: string, html: string, scripts: boolean): boolean;
+  unregisterPage(host: string): boolean;
   /** Another value when a file the page uses changed. */
   pageStamp(host: string): string;
   /** Extension secrets (vscode.SecretStorage): AES-GCM under an Android Keystore key, app-private, not backed up. */

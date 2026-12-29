@@ -160,7 +160,7 @@ test('US2-AC4, US3-AC11: a tapped link opens a file or the browser, and nothing 
   const {page, onOpenLink, onStuck} = await render('<h1>Links</h1>');
   const origin = page().source.uri.split('/dash')[0];
   const go = (url: string) => page().onShouldStartLoadWithRequest({url});
-  expect([`${origin}/about%20us.html#end`, 'https://example.com/a', 'tel:123', 'intent://x', `${origin}/%zz`, 'file:///data/ws/a'].map(go)).toEqual(Array(6).fill(false));
+  expect([`${origin}/about%20us.html#end`, 'https://example.com/a', 'tel:123', 'intent://x', `${origin}/%zz`, `${origin}/..%2F..%2Fx`, `${origin}/.env`, 'file:///data/ws/a'].map(go)).toEqual(Array(8).fill(false));
   expect(onOpenLink.mock.calls).toEqual([['file:///data/ws/about us.html']]);
   expect(mockOpenExternal.mock.calls).toEqual([['https://example.com/a']]);
   expect(page().originWhitelist).toEqual(['*']);

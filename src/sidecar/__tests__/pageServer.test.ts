@@ -69,6 +69,8 @@ test('FR-14: scripts run only with the yes, unsaved text shows, and a closed pag
   expect((await get(await pages.open(page()))).csp).toMatch(/^default-src 'none'/);
   const url = await pages.open({...page(), scripts: true, html: 'unsaved'});
   expect(await get(url)).toMatchObject({text: 'unsaved', csp: expect.stringMatching(/^default-src 'self' https:/)});
+  fs.writeFileSync(path.join(root, 'dash/frame.html'), 'frame');
+  expect((await get(url.replace('my%20page', 'frame'))).csp).toMatch(/^default-src 'none'/);
   pages.close(page());
   await expect(get(url)).rejects.toThrow('ECONNREFUSED');
 });

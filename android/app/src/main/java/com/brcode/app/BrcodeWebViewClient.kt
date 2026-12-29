@@ -85,7 +85,7 @@ internal fun isLoopback(host: String) = host == "127.0.0.1" || host == "localhos
 
 /** Servers on the phone itself: a previewed page may reach none, also not one that another app runs. */
 internal fun isThisPhone(host: String) =
-  isLoopback(host) || host.startsWith("127.") || host == "0.0.0.0" || host == "[::1]" || host.endsWith(".localhost")
+  isLoopback(host) || host.startsWith("127.") || host == "0.0.0.0" || host == "[::1]" || host.startsWith("[::ffff:7f") || host.endsWith(".localhost")
 
 /** WebViewClient for every react-native-webview WebView: serves vscode-resource URLs from extension files. */
 class BrcodeWebViewClient : RNCWebViewClient() {
@@ -159,7 +159,7 @@ class BrcodeWebViewClient : RNCWebViewClient() {
       is PageFile.Found -> {
         page.used += found.file.path
         val type = mimeOf(found.file.extension)
-        WebResourceResponse(type, if (type.startsWith("text/") || type.endsWith("json") || type.endsWith("javascript")) "utf-8" else null, 200, "OK", pageHeaders(page.scripts), FileInputStream(found.file))
+        WebResourceResponse(type, if (type.startsWith("text/") || type.endsWith("json") || type.endsWith("javascript")) "utf-8" else null, 200, "OK", pageHeaders(page.scripts && !isDocument(type)), FileInputStream(found.file))
       }
     }
   }

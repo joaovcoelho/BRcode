@@ -129,20 +129,24 @@ class NativeBRCoreAppModule(reactContext: ReactApplicationContext) :
     }
   }
 
-  override fun registerWebview(handle: String, html: String, roots: ReadableArray) {
+  override fun registerWebview(handle: String, html: String, roots: ReadableArray): Boolean {
     WebviewRegistry.put(handle, WebviewRegistry.Entry(html, List(roots.size()) { roots.getString(it) ?: "" }))
+    return true
   }
 
-  override fun unregisterWebview(handle: String) {
+  override fun unregisterWebview(handle: String): Boolean {
     WebviewRegistry.remove(handle)
+    return true
   }
 
-  override fun registerPage(host: String, root: String, file: String, html: String, scripts: Boolean) {
+  override fun registerPage(host: String, root: String, file: String, html: String, scripts: Boolean): Boolean {
     PreviewPages.put(host, PreviewPages.Page(root, file, html, scripts))
+    return true
   }
 
-  override fun unregisterPage(host: String) {
+  override fun unregisterPage(host: String): Boolean {
     PreviewPages.remove(host)
+    return true
   }
 
   override fun pageStamp(host: String): String = PreviewPages.stamp(host)

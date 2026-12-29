@@ -221,7 +221,9 @@ export function ExtHostWebView({handle}: {handle: string}) {
     }
     shownHtml.current = dto.html;
     setRegistered(true);
-    return () => NativeBRCoreApp.unregisterWebview(handle);
+    return () => {
+      NativeBRCoreApp.unregisterWebview(handle);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [handle, html, options]);
   useEffect(

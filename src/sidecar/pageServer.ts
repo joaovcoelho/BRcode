@@ -91,7 +91,8 @@ export function createPageServer() {
         if (typeof file === 'number') {
           return end(file, file === 403 ? 'Forbidden. A previewed page cannot read hidden files or files outside the opened folder.' : 'Not found');
         }
-        res.writeHead(200, {...headers(page.scripts), 'Content-Type': type});
+        // The user said yes to the page, not to another document that it shows in a frame.
+        res.writeHead(200, {...headers(page.scripts && (rel === page.file || !/html|svg|xml/.test(type))), 'Content-Type': type});
         return fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
       });
       await new Promise<void>((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));

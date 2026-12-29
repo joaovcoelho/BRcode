@@ -184,7 +184,11 @@ function Page(props: {
   const follow = (url: string) => {
     if (url.startsWith(`https://${host}/`)) {
       try {
-        props.onOpenLink(asFileUri(folder + decodeURIComponent(url.slice(`https://${host}`.length).split(/[?#]/)[0])));
+        const path = decodeURIComponent(url.slice(`https://${host}`.length).split(/[?#]/)[0]);
+        // "%2e%2e%2f" would leave the folder.
+        if (!path.split('/').some(part => part.startsWith('.'))) {
+          props.onOpenLink(asFileUri(folder + path));
+        }
       } catch {
         // not an address of a file
       }
