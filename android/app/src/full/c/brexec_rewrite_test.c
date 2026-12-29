@@ -367,6 +367,18 @@ int main(void) {
       }
       if (f) fclose(f);
     }
+    const char *extra = getenv("BRCODE_VPROC_NAME");
+    if (extra) {
+      const char *got = brcode_vproc_path(extra, out, sizeof out);
+      FILE *f = got != extra ? fopen(got, "r") : NULL;
+      char line[256] = "";
+      if (!f || !fgets(line, sizeof line, f)) {
+        fprintf(stderr, "FAIL vproc %s has no content\n", extra);
+        fails++;
+      }
+      if (f) fclose(f);
+      fputs(line, stdout);
+    }
     char here[4096];
     if (getcwd(here, sizeof here) && chdir("/proc") == 0) {
       snprintf(w, sizeof w, "%s/run/vproc/stat", files);
