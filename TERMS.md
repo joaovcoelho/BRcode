@@ -1,6 +1,6 @@
 # BRcode Terms of Use
 
-Last updated: 2026-10-18
+Last updated: 2026-12-29
 
 BRcode is an evolving open-source project. By installing or using BRcode, you accept these terms. If you do not accept them, do not use BRcode. The app asks you to accept them on first launch.
 
@@ -27,7 +27,7 @@ BRcode can run code you choose to install or run: VS Code extensions, pip and np
 
 ## 5. Network and third-party services
 
-BRcode works offline. Features that are inherently online, such as git remotes, extension downloads, AI model providers and deploy services, connect only when you use them. Your use of third-party services is governed by their own terms and privacy policies.
+BRcode works offline. Features that are inherently online, such as git remotes, extension downloads, AI model providers and deploy services, connect only when you use them. There is one exception: when it starts, BRcode reads the list of its versions from GitHub, to tell you about a new one. The setting "Update: Mode" turns this off. Your use of third-party services is governed by their own terms and privacy policies.
 
 ## 6. Privacy
 

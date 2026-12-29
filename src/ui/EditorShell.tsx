@@ -127,6 +127,7 @@ import { useShared } from './shell/styles';
 import { closeAfterConfirm, copyTabPath, revealAncestors } from './shell/tabActions';
 import { dirtyNamesAmong, hasPreview, isHtml, isSvg, tabsToClose, type CloseMode } from './shell/tabMenu';
 import { TitleBar } from './shell/TitleBar';
+import { WorkbenchFrame } from './shell/WorkbenchFrame';
 import { useTrayAnchor } from './shell/DropTray';
 import { WorkbenchMenu, type MenuCommands } from './shell/WorkbenchMenu';
 import { useKeybindings } from './shell/useKeybindings';
@@ -292,8 +293,10 @@ export function EditorShell() {
   const [deviceCheckOpen, setDeviceCheckOpen] = useState(false);
   const [launchCardsDone, setLaunchCardsDone] = useState(() => !deviceCheckWillAutoOpen());
   useEffect(() => {
-    void checkForUpdates({manual: false});
-  }, []);
+    if (bootDone) {
+      void checkForUpdates({manual: false});
+    }
+  }, [bootDone]);
   // The comparison over the buffer editor: a transient "<file> (Diff)" tab that Back closes, or (with an id) an extension's.
   const [diff, setDiff] = useState<{ name: string; id?: string; show: (m: MonacoHandle) => void } | null>(null);
   const diffRef = useRef(diff);
@@ -1928,15 +1931,15 @@ export function EditorShell() {
       focusable
       onKeyDown={onHardwareKey}
     >
-      {landscape ? (
-        <View style={styles.landscapeRow}>
-          {activityPart}
-          <PageLayers page={activeActivity} shown={sidebarShown} beside={{ open: layout.sidebarOpen }}>{sidebarPage}</PageLayers>
-          {mainColumn}
-        </View>
-      ) : (
-        mainColumn
-      )}
+      <WorkbenchFrame
+        beside={landscape ? (
+          <>
+            {activityPart}
+            <PageLayers page={activeActivity} shown={sidebarShown} beside={{ open: layout.sidebarOpen }}>{sidebarPage}</PageLayers>
+          </>
+        ) : null}>
+        {mainColumn}
+      </WorkbenchFrame>
       {closeQuestion}
       <WorkbenchMenu anchor={menuTray.anchor} onClose={menuTray.close} commands={menuCommands} />
 
@@ -1997,7 +2000,6 @@ export function EditorShell() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  landscapeRow: { flex: 1, flexDirection: 'row' },
   mainCol: { flex: 1, minWidth: 0 },
   centralRow: { flex: 1, flexDirection: 'row' },
   agentsDock: { width: AGENTS_DOCK_WIDTH },

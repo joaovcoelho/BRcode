@@ -23,6 +23,7 @@ jest.mock('../../host/commands', () => ({
     {id: 'editor.action.quickOutline', title: 'Go to Symbol in Editor'},
     {id: 'workbench.action.showAllSymbols', title: 'Go to Symbol in Workspace'},
     {id: 'workbench.action.openSettings', title: 'Open Settings'},
+    {id: 'workbench.action.selectTheme', title: 'Color Theme'},
     {id: 'markdown.showPreview', title: 'Markdown: Open Preview'},
     {id: 'markdown.showSource', title: 'Markdown: Open Source File'},
     {id: 'markdown.togglePreview', title: 'Markdown: Toggle Preview'},
@@ -177,4 +178,32 @@ test('openSettings passes its first string argument as the search query, like VS
   expect(openSettings).toHaveBeenLastCalledWith('brcode.keyboard.openOn');
   await mockHandlers['workbench.action.openSettings']([]);
   expect(openSettings).toHaveBeenLastCalledWith('');
+});
+
+test('Color Theme lists the themes with the current one marked and applies the pick', async () => {
+  const {useExtensionPrompts} = require('../../host/quickInput') as typeof import('../../host/quickInput');
+  const openSettings = jest.fn();
+  function Probe() {
+    useWorkbenchCommands({monaco: {current: null}, openSettings} as unknown as Parameters<typeof useWorkbenchCommands>[0]);
+    return null;
+  }
+  await ReactTestRenderer.act(async () => {
+    ReactTestRenderer.create(<Probe />);
+  });
+  mockConfig['workbench.colorTheme'] = 'Light 2026';
+  await mockHandlers['workbench.action.selectTheme']();
+  const prompt = useExtensionPrompts.getState().prompt;
+  if (prompt?.kind !== 'pick') {
+    throw new Error('no pick');
+  }
+  const rows = prompt.items as {handle: number; label: string; description?: string}[];
+  expect(rows.filter(r => r.description === 'current')).toHaveLength(1);
+  const other = rows.find(r => r.description !== 'current')!;
+  prompt.send({event: 'selection', handles: [other.handle]});
+  prompt.send({event: 'accept'});
+  expect(mockUpdate).toHaveBeenLastCalledWith('workbench.colorTheme', expect.any(String), 'user');
+  expect(mockUpdate.mock.lastCall![1]).not.toBe('Light 2026');
+  expect(useExtensionPrompts.getState().prompt).toBeUndefined();
+  expect(openSettings).not.toHaveBeenCalled();
+  delete mockConfig['workbench.colorTheme'];
 });

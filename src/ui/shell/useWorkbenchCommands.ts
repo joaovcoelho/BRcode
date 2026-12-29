@@ -25,6 +25,7 @@ import {
   setWorkspaceTrust,
 } from '../../host/extHost';
 import { getConfiguration, updateConfiguration, type Json } from '../../host/configuration';
+import { selectTheme } from './selectTheme';
 import { installExtension } from '../../host/extensions';
 import { RESET_BUILDS_COMMAND_ID, resetBuildOverrides } from '../../host/glibcBuilds';
 import { definitionAt, hoverAt, workspaceSymbols, type WorkspaceSymbolHit } from '../../host/languageFeatures';
@@ -407,9 +408,16 @@ export function useWorkbenchCommands(ctx: Context) {
       return setMarketplaceConsent(id === 'brcode.marketplace.allowNetwork' ? 'allow' : 'deny');
     } else if (id === RESET_BUILDS_COMMAND_ID) {
       return resetBuildOverrides();
-    } else if (id === 'workbench.action.openSettings' || id === 'workbench.action.selectTheme') {
+    } else if (id === 'workbench.action.selectTheme') {
+      // With auto detect on, the picked theme would not show: Settings has both switches.
+      if (getConfiguration('window.autoDetectColorScheme') === true) {
+        ctx.openSettings('workbench.colorTheme');
+      } else {
+        selectTheme();
+      }
+    } else if (id === 'workbench.action.openSettings') {
       // VS Code's openSettings takes the search query as its first argument.
-      ctx.openSettings(id === 'workbench.action.openSettings' && typeof args[0] === 'string' ? args[0] : '');
+      ctx.openSettings(typeof args[0] === 'string' ? args[0] : '');
     } else if (VIEW_ACTIVITIES[id]) {
       setActiveActivity(VIEW_ACTIVITIES[id]);
       setSidebarOpen(true);

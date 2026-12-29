@@ -65,3 +65,12 @@ test('US1-AC8: the Source Control field has the outline and hint colour of Dark 
   expect(field.props.placeholderTextColor).toBe('#8c8c8c');
   expect(StyleSheet.flatten(field.props.style)).toMatchObject({borderWidth: 1, borderColor: '#8c8c8c'});
 });
+
+test('a commit message survives closing the view', async () => {
+  const first = await render(base);
+  await ReactTestRenderer.act(async () => first.root.findByProps({testID: 'scm-message'}).props.onChangeText('wip: parser'));
+  await ReactTestRenderer.act(async () => first.unmount());
+  const second = await render(base);
+  expect(second.root.findByProps({testID: 'scm-message'}).props.value).toBe('wip: parser');
+  await ReactTestRenderer.act(async () => second.root.findByProps({testID: 'scm-message'}).props.onChangeText(''));
+});

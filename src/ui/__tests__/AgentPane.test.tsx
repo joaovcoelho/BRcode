@@ -430,3 +430,13 @@ test('Customizations counts AGENTS.md, a workspace and a user skill, and two MCP
   await press('customization-file-.claude/skills/x/SKILL.md');
   expect(onOpenFile).toHaveBeenCalledWith(expect.objectContaining({uri: 'saf://root/.claude/skills/x/SKILL.md'}));
 });
+
+test('the list does not say "No sessions yet" while a manifest is still being read', async () => {
+  const {readRowInfo} = jest.requireMock('../../host/extensions');
+  const real = readRowInfo.getMockImplementation();
+  // The agent's manifest is read, the other one not yet: the header shows, and the list may still grow.
+  readRowInfo.mockImplementation((e: {id: string}) => (e.id === 'pub.ai' ? real(e) : new Promise(() => {})));
+  await render();
+  expect(texts('agent-sessions')).toEqual(['Sessions']);
+  readRowInfo.mockImplementation(real);
+});

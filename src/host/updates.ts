@@ -6,6 +6,7 @@
 
 import {create} from 'zustand';
 import {capabilities, installUpdate} from './app';
+import {getConfiguration} from './configuration';
 import {BRCODE_VERSION} from './version';
 
 export const UPDATE_REPO = 'joaovcoelho/BRcode';
@@ -110,8 +111,11 @@ export function pickUpdate(releases: Release[], flavor: 'FULL' | 'PLAY', abi: st
   };
 }
 
-/** Automatic: silent unless a newer version exists. Manual: always shows a result. */
+/** Automatic: silent unless a newer version exists, and off with VS Code's update.mode. Manual: always shows a result. */
 export async function checkForUpdates({manual}: {manual: boolean}): Promise<UpdateResult> {
+  if (!manual && ['none', 'manual'].includes(getConfiguration('update.mode') as string)) {
+    return {kind: 'current'};
+  }
   let result: UpdateResult;
   try {
     const caps = capabilities();
