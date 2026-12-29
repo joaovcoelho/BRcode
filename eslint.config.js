@@ -17,6 +17,7 @@ module.exports = [
       '**/ios/',
       '**/build/',
       '**/node_modules/',
+      'site/',
     ],
   },
 ];

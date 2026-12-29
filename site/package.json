@@ -1,0 +1,14 @@
+{
+  "name": "brcode-docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "guide": "node ../scripts/build-guide.js --wiki phone",
+    "dev": "npm run guide && vitepress dev",
+    "build": "npm run guide && vitepress build",
+    "preview": "vitepress preview"
+  },
+  "devDependencies": {
+    "vitepress": "1.6.4"
+  }
+}

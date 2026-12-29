@@ -30,7 +30,3 @@ Product terminal is a C-PTY session in the panel Terminal tab (`cwd = posixRoot`
 
 `src/host/version.ts` holds both versions: `VSCODE_VERSION` (the pinned engine, for extension compatibility) and `BRCODE_VERSION` (the app).
 Upgrade VS Code with `node scripts/upgrade-vscode.js <tag>`.
-
-## Full-IDE program
-
-The shipped host is Waves 0–8 of `docs/plans/BRcode_e2e/master-plan.md` (Host kernel, URI/file/commands, Node EH, languages/PTY, git SCM, fixture debug, local vsix, second WebView, tasks, testing panel, settings, telemetry off). Gate receipts: `docs/plans/BRcode_e2e/progress.md`. UI still must not import `vs/*`. User settings still live in an in-memory C-CFG map (`ponytail:` disk `ConfigFs` when a sync posix adapter exists). Emmet is the vscode built-in on EH, not a second expander.
