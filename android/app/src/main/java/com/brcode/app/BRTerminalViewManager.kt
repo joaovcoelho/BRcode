@@ -154,10 +154,6 @@ class BRTerminalViewManager :
   }
 
   /** handleKeyCode applies application cursor mode; it has no code for letters, which are typed instead. */
-  override fun focus(view: TerminalView) {
-    view.requestFocus()
-  }
-
   override fun sendKey(view: TerminalView, keyCode: Int, mods: Int) {
     if (view.currentSession == null) {
       return

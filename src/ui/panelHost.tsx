@@ -133,8 +133,8 @@ function PanelPage(props: Props & {tab: PanelTabId}) {
       <View testID="panel-terminal" style={styles.term}>
         <TerminalTabs onNew={() => props.onNewTerminal?.()} />
         <TerminalView
-          // A new view per session, so none inherits another shell's screen.
-          key={props.termNativeId ?? 'line'}
+          // One native view for every tab: it changes its shell itself, and keeps the focus and the keyboard.
+          key={props.termNativeId ? 'native' : 'line'}
           text={termLog || termPlaceholder}
           nativeSessionId={props.termNativeId}
           editable={editable}
