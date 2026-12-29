@@ -14,6 +14,9 @@ jest.mock('../../../specs/NativeBRCoreFS', () => ({
   default: {posixReadText: jest.fn(async () => null)},
 }));
 
+const mockSettings: {[key: string]: string} = {};
+jest.mock('../configuration', () => ({getConfiguration: (key: string) => mockSettings[key]}));
+
 import releases from './fixtures/releases.json';
 import {capabilities} from '../app';
 import {checkForUpdates, pickUpdate, useUpdateStore} from '../updates';
@@ -27,25 +30,35 @@ beforeEach(() => {
   useUpdateStore.setState({result: null, manual: false});
 });
 
-test('full flavor picks v0.94-FULL with its assets; tooling and drafts are ignored', async () => {
+test('full flavor picks v0.95-FULL with its assets; tooling and drafts are ignored', async () => {
   feed(200);
   const result = await checkForUpdates({manual: false});
-  expect(result).toMatchObject({kind: 'available', update: {version: '0.94', current: '0.93.5', flavor: 'FULL'}});
+  expect(result).toMatchObject({kind: 'available', update: {version: '0.95', current: '0.94.0', flavor: 'FULL'}});
   expect(useUpdateStore.getState().result).toBe(result);
   const update = (result as {update: {asset: {url: string}}}).update;
-  expect(update.asset.url).toMatch(/BRcode-v0\.94-FULL-arm64-v8a\.apk$/);
+  expect(update.asset.url).toMatch(/BRcode-v0\.95-FULL-arm64-v8a\.apk$/);
 });
 
-test('play flavor picks v0.94-PLAY', () => {
-  expect(pickUpdate(releases as never, 'PLAY', 'arm64-v8a')).toMatchObject({version: '0.94', body: 'Play notes'});
+test('play flavor picks v0.95-PLAY', () => {
+  expect(pickUpdate(releases as never, 'PLAY', 'arm64-v8a')).toMatchObject({version: '0.95', body: 'Play notes'});
 });
 
 test('same version is up to date; automatic check stays silent', async () => {
-  feed(200, [{tag_name: 'v0.93.5-FULL', draft: false, prerelease: false, body: '', assets: []}]);
+  feed(200, [{tag_name: 'v0.94.0-FULL', draft: false, prerelease: false, body: '', assets: []}]);
   await expect(checkForUpdates({manual: false})).resolves.toEqual({kind: 'current'});
   expect(useUpdateStore.getState().result).toBeNull();
   await checkForUpdates({manual: true});
   expect(useUpdateStore.getState().result).toEqual({kind: 'current'});
+});
+
+test('update.mode manual turns off the check at the start, not the one in Settings', async () => {
+  mockSettings['update.mode'] = 'manual';
+  feed(200);
+  await checkForUpdates({manual: false});
+  expect(fetch).not.toHaveBeenCalled();
+  await checkForUpdates({manual: true});
+  expect(fetch).toHaveBeenCalled();
+  delete mockSettings['update.mode'];
 });
 
 test('404 is a failure and does not throw', async () => {
@@ -55,7 +68,7 @@ test('404 is a failure and does not throw', async () => {
 });
 
 test('a missing asset for the abi keeps the update without a download', () => {
-  expect(pickUpdate(releases as never, 'FULL', 'x86_64')).toMatchObject({version: '0.94', abi: 'x86_64', asset: undefined});
+  expect(pickUpdate(releases as never, 'FULL', 'x86_64')).toMatchObject({version: '0.95', abi: 'x86_64', asset: undefined});
 });
 
 test('the body is capped at 20000 characters', () => {

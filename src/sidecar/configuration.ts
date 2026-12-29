@@ -124,6 +124,18 @@ registry.registerConfiguration({
   },
 });
 registry.registerConfiguration({
+  id: 'update',
+  title: 'Update',
+  properties: {
+    // platform/update/common/update.config.contribution.ts. BRcode checks only at the start, on GitHub.
+    'update.mode': {
+      type: 'string', enum: ['manual', 'start'], default: 'start', scope: ConfigurationScope.APPLICATION,
+      enumDescriptions: ['Disable automatic update checks. Updates are available if you check for them in Settings.', 'Check for updates only on startup.'],
+      description: 'Configure whether BRcode looks for a new version. The list of versions is read from GitHub.',
+    },
+  },
+});
+registry.registerConfiguration({
   id: 'terminal',
   title: 'Terminal',
   properties: {
