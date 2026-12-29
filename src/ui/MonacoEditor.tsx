@@ -92,6 +92,8 @@ type Props = {
   onChord?: (chord: string) => boolean;
   /** The chords `onChord` has a command for. */
   chords?: string[];
+  /** Groups a page covers: their editor is out of sight and takes no keys. */
+  covered?: readonly Group[];
 };
 
 export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEditor(
@@ -108,6 +110,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     onFocusGroup,
     onChord,
     chords,
+    covered,
   },
   ref,
 ) {
@@ -376,6 +379,10 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
       delete codeActionRequests.current[msg.requestId];
     }
     if (msg.type === 'focus') {
+      // Android gives a covered editor the focus when the page over it goes away (a dialog, a reload).
+      if (msg.focused && covered?.includes(msg.group ?? 0)) {
+        return;
+      }
       if (msg.focused) {
         setFocus(
           'editor',
