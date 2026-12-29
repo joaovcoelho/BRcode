@@ -13,6 +13,7 @@ import {onEscapeKey} from './overlays/CardModal';
 import {SafeModal} from './overlays/SafeModal';
 import {Pressable} from './Pressable';
 import {buildRows, type SettingsRow} from './settings/filter';
+import {Message} from './settings/Message';
 import {SettingItem} from './settings/SettingItem';
 import {box} from './shell/box';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
@@ -189,7 +190,7 @@ export function SettingsView(props: {
           style={styles.search}
         />
         {query.trim() ? <Text style={styles.count}>{found === 1 ? '1 Setting Found' : `${found || 'No'} Settings Found`}</Text> : null}
-        {error ? <Text style={styles.error}>{error}</Text> : null}
+        {error ? <View style={styles.error}><Message text={error} /></View> : null}
         {landscape ? null : (
           <Pressable
             style={styles.tocToggle}
@@ -232,11 +233,11 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     header: {flexDirection: 'row', alignItems: 'center', paddingHorizontal: z(4)},
     icon: {minWidth: tap, minHeight: tap, alignItems: 'center', justifyContent: 'center'},
     grow: {flex: 1},
-    title: {color: tokens.fg, fontSize: z(18), fontWeight: '600'},
+    title: {color: tokens.headerFg, fontSize: z(18), fontWeight: '600'},
     search: {
-      backgroundColor: tokens.card,
-      borderWidth: tokens.fieldBorderWidth,
-      borderColor: tokens.outline,
+      backgroundColor: tokens.inputBg,
+      borderWidth: 1,
+      borderColor: tokens.fieldBorder,
       color: tokens.fg,
       minHeight: tap,
       marginHorizontal: z(12),
@@ -244,16 +245,16 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
       borderRadius: 4,
     },
     count: {color: tokens.fgMuted, fontSize: z(12), paddingHorizontal: z(12), paddingTop: z(4)},
-    error: {color: tokens.error, paddingHorizontal: z(12), paddingVertical: z(4), fontSize: z(14)},
+    error: {paddingHorizontal: z(12), paddingVertical: z(4)},
     content: {flex: 1},
     side: {flexDirection: 'row'},
     tocToggle: {minHeight: tap, justifyContent: 'center', paddingHorizontal: z(12)},
     tocSide: {flexGrow: 0, width: z(200), borderRightWidth: 1, borderRightColor: tokens.card},
     tocTop: {flexGrow: 0, maxHeight: '50%', borderBottomWidth: 1, borderBottomColor: tokens.card},
     tocItem: {minHeight: tap, justifyContent: 'center', paddingLeft: z(12)},
-    tocText: {color: tokens.fgMuted, fontSize: z(14)},
-    tocTextOn: {color: tokens.fg, fontWeight: '700'},
-    section: {color: tokens.fg, fontSize: z(20), fontWeight: '700', paddingHorizontal: z(12), paddingTop: z(16), paddingBottom: z(4)},
+    tocText: {color: tokens.fg, fontSize: z(14)},
+    tocTextOn: {color: tokens.headerFg, fontWeight: '700'},
+    section: {color: tokens.headerFg, fontSize: z(20), fontWeight: '700', paddingHorizontal: z(12), paddingTop: z(16), paddingBottom: z(4)},
     subsection: {fontSize: z(16)},
     label: {color: tokens.fgSoft, fontSize: z(16)},
     link: {

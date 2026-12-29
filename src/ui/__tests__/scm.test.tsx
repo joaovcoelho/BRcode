@@ -5,7 +5,7 @@
  */
 
 import ReactTestRenderer from 'react-test-renderer';
-import {Alert} from 'react-native';
+import {Alert, StyleSheet, TextInput} from 'react-native';
 import {ScmView} from '../ScmView';
 
 jest.mock('../../host/scm', () => ({
@@ -58,4 +58,10 @@ test('Commit is disabled without a message, and the log shows the subject', asyn
   const tree = await render(base);
   expect(tree.root.findByProps({testID: 'scm-commit'}).props.disabled).toBe(true);
   expect(tree.root.findByProps({testID: 'scm-log-abc1234'}).props.children[1]).toBe('docs');
+});
+
+test('US1-AC8: the Source Control field has the outline and hint colour of Dark 2026', async () => {
+  const field = (await render(base)).root.findByType(TextInput);
+  expect(field.props.placeholderTextColor).toBe('#8c8c8c');
+  expect(StyleSheet.flatten(field.props.style)).toMatchObject({borderWidth: 1, borderColor: '#8c8c8c'});
 });

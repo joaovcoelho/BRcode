@@ -375,8 +375,8 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     reason: {color: tokens.fgMuted, fontSize: z(13), marginBottom: z(12)},
     input: {
       backgroundColor: tokens.inputBg,
-      borderWidth: tokens.fieldBorderWidth,
-      borderColor: tokens.outline,
+      borderWidth: 1,
+      borderColor: tokens.fieldBorder,
       color: tokens.fg,
       minHeight: tap,
       paddingHorizontal: z(10),

@@ -5,7 +5,7 @@
  */
 
 import {useState} from 'react';
-import {StyleSheet, Switch, Text, View} from 'react-native';
+import {StyleSheet, Text, View} from 'react-native';
 import {clipboardWrite} from '../../host/clipboard';
 import type {Json} from '../../host/configuration';
 import {userValueOf, type SettingDef} from '../../host/settingsModel';
@@ -14,7 +14,10 @@ import {Pressable} from '../Pressable';
 import {box} from '../shell/box';
 import {useChrome, useStyles, type Chrome} from '../shell/useChrome';
 import {Description, type DescriptionLinks} from './Description';
+import {Dropdown} from './Dropdown';
 import {isModified} from './filter';
+import {Message} from './Message';
+import {Toggle} from './Toggle';
 import {TextInput} from '../TextInput';
 
 type ControlProps = {def: SettingDef; onWrite: (value: Json | undefined) => void; onEditJson: (key: string) => void};
@@ -79,49 +82,7 @@ function TextControl({def, onWrite, value}: Omit<ControlProps, 'onEditJson'> & {
         accessibilityLabel={def.key}
         style={[styles.input, !!error && styles.inputError]}
       />
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-    </View>
-  );
-}
-
-function EnumControl({def, onWrite, value}: Omit<ControlProps, 'onEditJson'> & {value: Json | undefined}) {
-  const styles = useStyles(makeStyles);
-  const [open, setOpen] = useState(false);
-  const options = def.enum!;
-  const label = (option: Json | undefined) => {
-    const at = options.indexOf(option as Json);
-    return def.enumItemLabels?.[at] ?? (option === undefined || option === '' ? 'Default' : String(option));
-  };
-  return (
-    <View style={styles.dropdown}>
-      <Pressable
-        style={styles.btn}
-        onPress={() => setOpen(!open)}
-        accessibilityRole="button"
-        accessibilityState={{expanded: open}}
-        accessibilityLabel={`${def.key}: ${label(value)}`}>
-        <Text style={styles.label}>{`${label(value)} ▾`}</Text>
-      </Pressable>
-      {open
-        ? options.map((option, i) => {
-            const about = (def.enumDescriptions ?? def.markdownEnumDescriptions)?.[i];
-            return (
-              <Pressable
-                key={String(option)}
-                style={[styles.option, option === value && styles.optionOn]}
-                onPress={() => {
-                  setOpen(false);
-                  onWrite(option);
-                }}
-                accessibilityRole="menuitem"
-                accessibilityState={{selected: option === value}}
-                accessibilityLabel={label(option)}>
-                <Text style={[styles.label, option === value && styles.labelOn]}>{label(option)}</Text>
-                {about ? <Text style={[styles.about, option === value && styles.labelOn]}>{about}</Text> : null}
-              </Pressable>
-            );
-          })
-        : null}
+      {error ? <Message text={error} /> : null}
     </View>
   );
 }
@@ -130,11 +91,16 @@ function Control({def, onWrite, onEditJson}: ControlProps) {
   const styles = useStyles(makeStyles);
   const value = userValueOf(def) ?? def.default;
   if (def.enum) {
-    return <EnumControl def={def} value={value} onWrite={onWrite} />;
+    const options = def.enum.map((option, i) => ({
+      value: option,
+      label: def.enumItemLabels?.[i] ?? (option === '' ? 'Default' : String(option)),
+      about: (def.enumDescriptions ?? def.markdownEnumDescriptions)?.[i],
+    }));
+    return <Dropdown name={def.key} options={options} value={value} onChoose={onWrite} />;
   }
   const type = simpleType(def);
   if (type === 'boolean') {
-    return <Switch style={styles.switch} value={value === true} onValueChange={onWrite} accessibilityLabel={def.key} />;
+    return <Toggle name={def.key} value={value === true} onChange={onWrite} />;
   }
   if (type === 'string' || type === 'number' || type === 'integer') {
     return <TextControl def={def} value={value} onWrite={onWrite} />;
@@ -189,7 +155,7 @@ export function SettingItem(props: ControlProps & DescriptionLinks) {
           {action('Copy Setting as JSON', () => clipboardWrite(`${JSON.stringify(def.key)}: ${JSON.stringify(userValueOf(def) ?? def.default ?? null, null, 2)}`))}
         </View>
       ) : null}
-      {deprecation ? <Text style={styles.error}>{deprecation}</Text> : null}
+      {deprecation ? <Message text={deprecation} /> : null}
       <Description
         text={def.markdownDescription ?? def.description ?? ''}
         markdown={def.markdownDescription !== undefined}
@@ -204,26 +170,19 @@ export function SettingItem(props: ControlProps & DescriptionLinks) {
 
 const makeStyles = ({tokens, z, tap}: Chrome) =>
   StyleSheet.create({
-    row: {paddingVertical: z(10), paddingHorizontal: z(12), borderLeftWidth: z(3), borderLeftColor: 'transparent', gap: z(4)},
+    row: {paddingVertical: z(10), paddingLeft: z(12) - z(3), paddingRight: z(12), borderLeftWidth: z(3), borderLeftColor: 'transparent', gap: z(4)},
     rowModified: {borderLeftColor: tokens.accent},
     titleRow: {flexDirection: 'row', alignItems: 'center', gap: z(8)},
-    title: {flex: 1, color: tokens.fg, fontSize: z(16), fontWeight: '700'},
-    category: {color: tokens.fgMuted, fontWeight: '400'},
+    title: {flex: 1, color: tokens.headerFg, fontSize: z(16), fontWeight: '700'},
+    category: {color: tokens.fg, fontWeight: '400'},
     chip: {color: tokens.link, fontSize: z(12)},
     more: {minWidth: tap, minHeight: tap, alignItems: 'center', justifyContent: 'center'},
     menu: {alignSelf: 'flex-end', ...box(tokens), borderRadius: 4, backgroundColor: tokens.card},
-    key: {color: tokens.fgMuted, fontSize: z(12)},
-    dropdown: {alignSelf: 'flex-start', minWidth: z(200), maxWidth: '100%', gap: z(2)},
-    btn: {minHeight: tap, justifyContent: 'center', paddingHorizontal: z(12), ...box(tokens), borderRadius: 4, backgroundColor: tokens.card},
+    key: {color: tokens.fg, fontSize: z(12)},
     option: {minHeight: tap, justifyContent: 'center', paddingHorizontal: z(12), paddingVertical: z(4)},
-    optionOn: {backgroundColor: tokens.accent},
     label: {color: tokens.fgSoft, fontSize: z(15)},
-    labelOn: {color: tokens.buttonFg},
-    about: {color: tokens.fgMuted, fontSize: z(12)},
-    switch: {alignSelf: 'flex-start', minHeight: tap},
-    input: {backgroundColor: tokens.card, borderWidth: tokens.fieldBorderWidth, borderColor: tokens.outline, color: tokens.fg, minHeight: tap, paddingHorizontal: z(10), borderRadius: 4},
+    input: {backgroundColor: tokens.inputBg, borderWidth: 1, borderColor: tokens.fieldBorder, color: tokens.fg, minHeight: tap, paddingHorizontal: z(10), borderRadius: 4},
     inputError: {borderWidth: 1, borderColor: tokens.error},
-    error: {color: tokens.error, fontSize: z(13)},
     jsonLink: {alignSelf: 'flex-start', minHeight: tap, justifyContent: 'center'},
     link: {color: tokens.link, fontSize: z(15)},
   });

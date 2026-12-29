@@ -441,7 +441,7 @@ export function ExtensionsView(): React.JSX.Element {
                 onChangeText={setQuery}
                 onSubmitEditing={(e) => search(e.nativeEvent.text ?? query)}
                 placeholder="Search Open VSX"
-                placeholderTextColor={tokens.iconMuted}
+                placeholderTextColor={tokens.placeholder}
                 returnKeyType="search"
               />
               <Text testID="compat-notice" style={styles.notice}>
@@ -526,7 +526,7 @@ export function ExtensionsView(): React.JSX.Element {
                 value={filter}
                 onChangeText={setFilter}
                 placeholder="Filter installed extensions"
-                placeholderTextColor={tokens.iconMuted}
+                placeholderTextColor={tokens.placeholder}
               />
               <Pressable
                 testID="install-vsix"
@@ -850,8 +850,8 @@ const makeStyles = ({ tokens, z, tap }: Chrome) =>
       minHeight: tap,
       color: tokens.fgSoft,
       backgroundColor: tokens.fieldBg,
-      borderWidth: tokens.fieldBorderWidth,
-      borderColor: tokens.outline,
+      borderWidth: 1,
+      borderColor: tokens.fieldBorder,
       paddingHorizontal: z(8),
       fontSize: z(16),
       marginVertical: z(4),
