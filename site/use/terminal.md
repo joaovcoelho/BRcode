@@ -1,3 +1,8 @@
+---
+title: Android terminal for development
+description: Use BRcode's Android terminal to run bash, Git, Node.js, Python, npm and development tools on your device.
+---
+
 # Terminal
 
 After this page you can run programs on the phone, use several terminals and add packages.

@@ -3,6 +3,8 @@
 # BRcode
 ### Bus Reinforced Development
 
+BRcode brings VS Code technology to Android phones and tablets. It runs VS Code's own extension host built from source, with the Monaco editor, a native Android interface, a terminal and coding agents on the device.
+
 > **"Development reinforced by the reality of metropolitan commuting."**
 
 ---

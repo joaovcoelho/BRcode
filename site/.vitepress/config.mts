@@ -22,13 +22,27 @@ const phonePages = () => {
 
 export default defineConfig({
   title: 'BRcode',
-  description: 'A code editor app for Android phones and tablets that runs VS Code extensions, a terminal and coding agents on the device.',
+  description: "BRcode brings VS Code's extension host and Monaco to Android, with a native interface, terminal and coding agents on your phone or tablet.",
   lang: 'en',
   base: '/BRcode/',
+  sitemap: {hostname: 'https://joaovcoelho.github.io/BRcode/'},
   cleanUrls: true,
   lastUpdated: true,
   srcExclude: ['phone/_Sidebar.md', 'README.md'],
   head: [['link', {rel: 'icon', type: 'image/svg+xml', href: '/BRcode/logo.svg'}]],
+  transformHead({pageData}) {
+    if (pageData.relativePath !== 'index.md') return [];
+    return [['script', {type: 'application/ld+json'}, JSON.stringify({
+      '@context': 'https://schema.org',
+      '@type': 'SoftwareApplication',
+      name: 'BRcode',
+      applicationCategory: 'DeveloperApplication',
+      operatingSystem: 'Android',
+      url: 'https://joaovcoelho.github.io/BRcode/',
+      sameAs: REPO,
+      description: "An Android development environment with VS Code's extension host, Monaco, a terminal and coding agents.",
+    })]];
+  },
   themeConfig: {
     logo: '/logo.svg',
     search: {provider: 'local'},

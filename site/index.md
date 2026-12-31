@@ -1,11 +1,12 @@
 ---
 layout: home
 title: BRcode
-titleTemplate: Your phone is enough to code
+titleTemplate: VS Code technology on Android
+description: BRcode brings VS Code's extension host and Monaco to Android, with a native interface, terminal and coding agents running on your phone or tablet.
 hero:
   name: BRcode
   text: Your phone is enough to code
-  tagline: BRcode allows developers to keep working on mobile with whatever they have, however they want!
+  tagline: VS Code technology on Android, with its own extension host, a terminal and coding agents on your phone or tablet.
   image:
     src: /media/brcode-hero.png
     alt: 'BRcode on a tablet and on a phone: the Explorer, two Python files and the terminal, and code keys on top of the phone keyboard'
