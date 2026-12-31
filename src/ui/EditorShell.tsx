@@ -66,6 +66,7 @@ import {
 import { ActivityBar } from './ActivityBar';
 import { ScriptQuestion } from './HtmlPreview';
 import { isPicture, type PictureInfo } from './ImagePreview';
+import { isPdfPreview } from './PdfPreview';
 import { GUIDE_NAME, languageOf } from './languageOf';
 import {
   ACTIVITY_BAR_SIZE,
@@ -379,7 +380,8 @@ export function EditorShell() {
   const sessionViews = sessions.filter((s) => s.kind === 'view').map((s) => s.id);
   useSessionLifecycle(webviewPanels, openViews.activeId ? null : extPanelHandle, sessionViews, openViews.close, setStatus);
   const shownName = tabs.find((t) => t.uri === selectedUri)?.name ?? '';
-  const pictureShown = !!selectedUri && (isPicture(shownName) || (isSvg(shownName) && !!previews[focusedGroup][selectedUri]));
+  // A picture or a PDF: a file with no text, so no editor, line or saved state.
+  const pictureShown = !!selectedUri && (isPicture(shownName) || isPdfPreview(shownName) || (isSvg(shownName) && !!previews[focusedGroup][selectedUri]));
   const editorCovered = pictureShown || !!activeWebview || !!extPanelHandle || !!openViews.activeId;
   const extDiffId = diff?.id && !editorCovered ? diff.id : undefined;
   const diffName = diff && (!diff.id || extDiffId) ? diff.name : null;
@@ -568,7 +570,7 @@ export function EditorShell() {
     }
     clearExtTabs();
     setDiff(null); // the page drops its diff on the next load
-    if (isPicture(entry.name) && !matchesCustomEditor(entry.name, customEditorPatterns())) {
+    if ((isPicture(entry.name) && !matchesCustomEditor(entry.name, customEditorPatterns())) || isPdfPreview(entry.name)) {
       hideKeyboard();
       setActiveWebview(null);
       focusGroup(group);
@@ -796,8 +798,12 @@ export function EditorShell() {
     try {
       await read(uri);
     } catch (err) {
-      setStatus(err instanceof FileError && err.code === 'NOT_FOUND' ? `File not found: ${path}` : formatFileError(err));
-      return;
+      const missing = err instanceof FileError && err.code === 'NOT_FOUND';
+      // A picture or a PDF is not text and may pass the editor's 2 MB: that it is there is enough.
+      if (missing || !(isPicture(entry.name) || isPdfPreview(entry.name))) {
+        setStatus(missing ? `File not found: ${path}` : formatFileError(err));
+        return;
+      }
     }
     await (hasPreview(entry.name) ? openPreview(entry, group) : loadFile(entry, undefined, group));
   };
@@ -888,7 +894,7 @@ export function EditorShell() {
 
   /** Fills a group without taking focus or changing the selection (the other group stays as it is). */
   const showInGroup = async (tab: Tab, group: GroupId) => {
-    if (isPicture(tab.name)) {
+    if (isPicture(tab.name) || isPdfPreview(tab.name)) {
       editorTabs().open(tab, group);
       return;
     }

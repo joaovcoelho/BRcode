@@ -18,7 +18,7 @@ import type {SignalState} from './webviewSignals';
 export type WebviewViewProviderDTO = {viewType: string; extensionId: string};
 export type ExtWebviewDTO = {
   handle: string;
-  kind: 'view' | 'panel';
+  kind: 'view' | 'panel' | 'custom';
   viewType: string;
   extensionId?: string;
   title: string;
@@ -39,7 +39,9 @@ const trimmed = (path: string) => path.replace(/\/+$/, '');
  */
 export function webviewRoots(dto: ExtWebviewDTO): string[] {
   const posixRoot = getPublishedIdentity()?.posixRoot;
-  const allowed = [...listExtensions().map(e => toAbs(e.location)), posixRoot && toAbs(posixRoot)]
+  // A built-in extension is not in listExtensions; its custom editor provider names its folder.
+  const builtin = [...editorProviders.values()].map(p => p.location);
+  const allowed = [...listExtensions().map(e => toAbs(e.location)), ...builtin, posixRoot && toAbs(posixRoot)]
     .filter((p): p is string => !!p)
     .map(trimmed);
   const given = (dto.options as {localResourceRoots?: unknown} | undefined)?.localResourceRoots;
@@ -57,6 +59,7 @@ export function webviewRoots(dto: ExtWebviewDTO): string[] {
 }
 
 const providers = new Map<string, WebviewViewProviderDTO>();
+const editorProviders = new Map<string, {extensionId: string; location: string}>();
 const webviews = new Map<string, ExtWebviewDTO>();
 const listeners = new Set<() => void>();
 const messageListeners = new Map<string, Set<(json: string) => void>>();
@@ -77,6 +80,9 @@ export function handleWebviewEvent(event: {type: string; [key: string]: unknown}
     case 'webviewViewProvider':
       providers.set(viewType, {viewType, extensionId: String(event.extensionId)});
       notify();
+      break;
+    case 'webviewCustomEditorProvider':
+      editorProviders.set(viewType, {extensionId: String(event.extensionId), location: String(event.location)});
       break;
     case 'webviewViewProviderRemoved':
       providers.delete(viewType);
@@ -221,6 +227,38 @@ export async function resolveWebviewView(viewType: string): Promise<string> {
   return handle;
 }
 
+/** A file in an extension's custom editor (VS Code's custom_editor contribution); resolves to its page's handle. */
+export async function openCustomEditor(viewType: string, path: string, title: string): Promise<string> {
+  const handle = `custom-${++seq}`;
+  // Before the call: the extension sets the page's options and html while it resolves.
+  webviews.set(handle, {handle, kind: 'custom', viewType, title, html: ''});
+  notify();
+  try {
+    if ((await invokeMainThread('openCustomEditor', {viewType, handle, path, title})) === undefined) {
+      throw new Error('the editor did not open: the extension host did not answer');
+    }
+  } catch (error) {
+    webviews.delete(handle);
+    notify();
+    throw error;
+  }
+  const row = webviews.get(handle);
+  if (row) {
+    row.extensionId = editorProviders.get(viewType)?.extensionId;
+  }
+  return handle;
+}
+
+export function closeCustomEditor(handle: string): void {
+  invokeMainThread('closeCustomEditor', {handle}).catch(() => {});
+  handleWebviewEvent({type: 'webviewPanelDispose', handle});
+}
+
+/** The extension's commands and status entries follow the editor that has the focus. */
+export function reportCustomEditorState(handle: string, active: boolean): void {
+  invokeMainThread('webviewPanelViewStates', {states: {[handle]: {active, visible: true}}}).catch(() => {});
+}
+
 export function postToExtWebview(handle: string, message: unknown): Promise<unknown> {
   const row = webviews.get(handle);
   const extensionId = row?.extensionId ?? (row && providers.get(row.viewType)?.extensionId);
@@ -274,6 +312,7 @@ export function disposeWebviewView(handle: string): void {
 
 export function resetExtWebviews(): void {
   providers.clear();
+  editorProviders.clear();
   webviews.clear();
   messageListeners.clear();
   queued.clear();

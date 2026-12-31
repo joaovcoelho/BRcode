@@ -22,6 +22,7 @@ import { Icon } from '../Icon';
 import { HtmlPreview } from '../HtmlPreview';
 import { ImagePreview, isPicture, type PictureInfo } from '../ImagePreview';
 import { MarkdownPreview, usePreviewButton } from '../MarkdownPreview';
+import { isPdfPreview, PdfPreview } from '../PdfPreview';
 import type { RangeDTO, SaveAck } from '../monaco/protocol';
 import { MonacoEditor, type MonacoHandle } from '../MonacoEditor';
 import { SyncConflictToast } from '../SyncStatus';
@@ -219,6 +220,13 @@ export function EditorArea({
       return (
         <View key={`${group}:${picture.uri}`} style={overGroup(group)}>
           <ImagePreview tab={picture} group={group} onInfo={(info) => onPictureInfo?.(group, info)} />
+        </View>
+      );
+    }
+    if (picture && isPdfPreview(picture.name)) {
+      return (
+        <View key={`${group}:${picture.uri}`} style={overGroup(group)}>
+          <PdfPreview tab={picture} group={group} focused={!splitUi?.split || splitUi.focused === group} />
         </View>
       );
     }
@@ -493,7 +501,7 @@ export function EditorArea({
               chords={chords}
               covered={([0, 1] as const).filter((group) => {
                 const file = shownFile(group);
-                return !!file && (isPicture(file.name) || previewed(file.uri, group));
+                return !!file && (isPicture(file.name) || isPdfPreview(file.name) || previewed(file.uri, group));
               })}
               onReady={onReady}
             />

@@ -269,14 +269,15 @@ function parseRewrites(text) {
   }
 }
 
-function install(extensionsDir) {
+function install(extensionsDir, builtinDir) {
   watchPrograms(extensionsDir);
   watchDownloads(extensionsDir, parseRewrites(process.env.BRCODE_URL_REWRITES));
   const Module = require('module');
   const intercept = load =>
     function (request, parent) {
       const result = load.apply(this, arguments);
-      const id = request === 'vscode' && result ? extensionIdOf(parent?.filename, extensionsDir) : undefined;
+      const idUnder = dir => (dir ? extensionIdOf(parent?.filename, dir) : undefined);
+      const id = request === 'vscode' && result ? idUnder(extensionsDir) ?? idUnder(builtinDir) : undefined;
       return id ? tagApi(result, id) : result;
     };
   // The vendor sets Module._load after this preload; the setter keeps our wrapper around its function.

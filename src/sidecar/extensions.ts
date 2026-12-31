@@ -16,7 +16,7 @@ import {ImplicitActivationEvents} from '../../vendor/vscode/src/vs/platform/exte
 
 type Json = Record<string, any>;
 
-export type ScanDTO = {extensionsDir: string; disabledExtensionIds: string[]; trusted: boolean};
+export type ScanDTO = {extensionsDir: string; builtinDir?: string; disabledExtensionIds: string[]; trusted: boolean};
 
 // The generators the workbench registers with each extension point, for the points BRcode keeps.
 const each = (prefix: string, key: string) => (list: readonly any[]) =>
@@ -34,17 +34,16 @@ export function scanExtensions(dto: ScanDTO): {runnable: Json[]; restricted: str
   const disabled = new Set(dto.disabledExtensionIds.map(id => id.toLowerCase()));
   const runnable: Json[] = [];
   const restricted: string[] = [];
-  let entries: string[] = [];
-  try {
-    entries = fs.readdirSync(dto.extensionsDir).sort();
-  } catch {
-    // no extensions installed yet
-  }
-  for (const entry of entries) {
-    if (entry.startsWith('.')) {
-      continue; // .staging-* from a VSIX install in progress
+  const folders = (dir: string | undefined, isBuiltin: boolean) => {
+    try {
+      return fs.readdirSync(dir!).sort()
+        .filter(entry => !entry.startsWith('.')) // .staging-* from a VSIX install in progress
+        .map(entry => ({location: path.join(dir!, entry), isBuiltin}));
+    } catch {
+      return []; // no extensions installed yet
     }
-    const location = path.join(dto.extensionsDir, entry);
+  };
+  for (const {location, isBuiltin} of [...folders(dto.builtinDir, true), ...folders(dto.extensionsDir, false)]) {
     let pkg: Json;
     try {
       pkg = JSON.parse(fs.readFileSync(path.join(location, 'package.json'), 'utf8'));
@@ -69,7 +68,8 @@ export function scanExtensions(dto: ScanDTO): {runnable: Json[]; restricted: str
     if (prev >= 0) {
       runnable.splice(prev, 1);
     }
-    if (!dto.trusted && pkg.main) {
+    // What a built-in extension declares for a folder that is not trusted, as VS Code reads it.
+    if (!dto.trusted && pkg.main && !(isBuiltin && pkg.capabilities?.untrustedWorkspaces?.supported === true)) {
       restricted.push(id);
       continue;
     }
@@ -86,7 +86,7 @@ export function scanExtensions(dto: ScanDTO): {runnable: Json[]; restricted: str
       engines: pkg.engines ?? {vscode: '*'},
       identifier: {value: id, _lower: id.toLowerCase()},
       extensionLocation: URI.file(location).toJSON(),
-      isBuiltin: false,
+      isBuiltin,
       isUserBuiltin: false,
       isUnderDevelopment: false,
       targetPlatform: 'undefined' as TargetPlatform,

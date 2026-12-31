@@ -29,5 +29,5 @@ if (process.platform === 'android') {
 }
 
 if (process.env.BRCODE_EXTENSIONS_DIR) {
-  require('./eh-caller.cjs').install(process.env.BRCODE_EXTENSIONS_DIR);
+  require('./eh-caller.cjs').install(process.env.BRCODE_EXTENSIONS_DIR, process.env.BRCODE_BUILTIN_EXTENSIONS_DIR);
 }
