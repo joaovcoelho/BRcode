@@ -116,6 +116,7 @@ afterEach(() => {
 function expectFocusOnShow() {
   const focus = jest.spyOn(tree.root.findByType(TextInput).instance as {focus: () => void}, 'focus').mockImplementation(() => {});
   act(() => tree.root.findByType(Modal).props.onShow());
+  act(() => jest.advanceTimersByTime(100));
   expect(focus).toHaveBeenCalled();
 }
 

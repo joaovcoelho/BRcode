@@ -166,7 +166,7 @@ test.each([
   ['Search', <QuickAccess folderId={undefined} walk={async () => []} editorLines={async () => null} keys={[]} onOpenFile={noop} onFileGone={noop} onRun={noop} onSearchText={noop} onOpenSymbol={noop} onGotoLine={noop} />],
   ['Name', <NameDialog kind="file" value="" onValue={noop} onClose={noop} onOk={noop} />],
   ['VSIX', <VsixDialog visible error="" path="" onPath={noop} onClose={noop} onInstall={noop} />],
-])('the %s field the user opens keeps the keyboard (R4)', (_name, element) => {
+])('the %s field the user opens keeps the keyboard (R4)', async (_name, element) => {
   ReactTestRenderer.act(() => showQuickAccess(''));
   let tree!: ReactTestRenderer.ReactTestRenderer;
   ReactTestRenderer.act(() => {
@@ -177,7 +177,9 @@ test.each([
   const onShow = tree.root.findAllByType(Modal).find(m => m.props.onShow)?.props.onShow;
   if (onShow) {
     const focus = jest.spyOn(field.instance as {focus: () => void}, 'focus').mockImplementation(() => {});
+    focus.mockClear();
     ReactTestRenderer.act(() => onShow());
+    await new Promise<void>(resolve => setTimeout(resolve, 100));
     expect(focus).toHaveBeenCalled();
   } else {
     expect(field.props.autoFocus).toBe(true);
