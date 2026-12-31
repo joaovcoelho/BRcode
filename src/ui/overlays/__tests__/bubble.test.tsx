@@ -6,10 +6,7 @@
 
 import ReactTestRenderer from 'react-test-renderer';
 import {AccessibilityInfo, Animated, AppState, FlatList, StyleSheet, Text} from 'react-native';
-import {
-  dismissBubble, getBubble, hoverPath, moveBubbleField, place, setBubbleObstacle, showBubble, useBubbleRoom,
-  type BubbleSide, type BubbleSpec, type Rect,
-} from '../bubble';
+import {dismissBubble, getBubble, hoverPath, moveBubbleField, place, setBubbleObstacle, showBubble, useBubbleRoom, type BubbleSide, type BubbleSpec, type Rect, tailDrops} from '../bubble';
 import {BubbleLayer} from '../BubbleLayer';
 
 const PILL = {width: 60, height: 36};
@@ -218,4 +215,13 @@ test('it goes above a chip or a card that is in its place', async () => {
   expect(page.style('bubble').top).toBe(460 - 8 - 36);
   ReactTestRenderer.act(() => setBubbleObstacle('chip', null));
   expect(page.style('bubble').top).toBe(466);
+});
+
+test.each([[60, 36], [240, 40], [30, 20]])('the tail is one chain from the edge to a %d x %d pill', (width, height) => {
+  const at = place({side: 'left', panel: {x: 0, y: 0, width: 100, height: 500}, label: '', spoken: '', onPress: () => {}}, {width, height}, {width: 411, height: 600}, 600);
+  const [far, near] = tailDrops(at, {width, height});
+  expect(at.x + far.x - far.size / 2).toBeLessThanOrEqual(100);
+  expect(far.x + far.size / 2).toBeGreaterThan(near.x - near.size / 2);
+  expect(near.x + near.size / 2).toBeGreaterThan(0);
+  expect(far.size).toBeLessThan(near.size);
 });
