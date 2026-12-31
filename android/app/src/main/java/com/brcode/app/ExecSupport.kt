@@ -68,6 +68,13 @@ private val EXECUTABLES =
     "rg" to "rg",
     "jq" to "jq",
     "curl" to "curl_exec",
+    // OpenSSH client (scripts/build-android-openssh.sh); git, scp and sftp find "ssh" through PATH.
+    "ssh" to "ssh_exec",
+    "ssh-keygen" to "ssh_keygen_exec",
+    "ssh-agent" to "ssh_agent_exec",
+    "ssh-add" to "ssh_add_exec",
+    "scp" to "scp_exec",
+    "sftp" to "sftp_exec",
     // A script cannot be exec'd, so xdg-open and brcode are node: brcode-node-preload.cjs answers them before node reads its arguments.
     "xdg-open" to "node",
     "brcode" to "node",
@@ -198,6 +205,8 @@ fun prepareExecDirs(ctx: Context): File =
     val libDir = ctx.applicationInfo.nativeLibraryDir
     val bin = File(ctx.filesDir, "bin")
     File(ctx.filesDir, "home").mkdirs()
+    // Made once: a mode that the user changed later stays.
+    File(ctx.filesDir, "home/.ssh").let { if (it.mkdir()) Os.chmod(it.path, 0x1C0) } // 0700
     @Suppress("DEPRECATION")
     val installed = ctx.packageManager.getPackageInfo(ctx.packageName, 0).lastUpdateTime
     val stamp = execStamp(libDir, installed)

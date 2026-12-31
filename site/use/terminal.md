@@ -39,6 +39,24 @@ There is no root and no `sudo`. You do not need them to install packages.
 
 Open the file and touch and hold **Run**. Or use the menu: **Terminal** > **Run Active File**. **Terminal** > **Run Task...** runs a task of your project.
 
+## SSH
+
+The OpenSSH client is in the app: `ssh`, `ssh-keygen`, `scp`, `sftp`, `ssh-agent` and `ssh-add`. There is no SSH server.
+
+```sh
+ssh-keygen -t ed25519      # makes a key; give it a passphrase
+cat ~/.ssh/id_ed25519.pub  # add this line to the server or to your Git host
+ssh user@example.com
+```
+
+Keys and `known_hosts` are in `~/.ssh`, private to BRcode. Every program in the app can read them, extensions and agents too. A passphrase protects a key from them. Never keep a key on shared storage.
+
+The first connection to a server shows its fingerprint. Compare it with the one that the server's owner publishes, then answer.
+
+No agent runs until you start one: `eval "$(ssh-agent -s)"`, then `ssh-add`.
+
+Security keys (FIDO) and smart cards (PKCS#11) do not work.
+
 ## Linux packages
 
 ::: tip Full edition only
@@ -49,7 +67,7 @@ The APK from GitHub is the full edition. A Play Store edition cannot run program
 
 ```sh
 apk search tmux
-apk add make tmux openssh-client-default
+apk add make tmux
 ```
 
 Linux programs for arm64 run, best when they are built for musl. Programs for x86 do not run.

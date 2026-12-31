@@ -5,8 +5,9 @@
  */
 
 // Places libgit.so (git built by scripts/build-android-git.sh), libbash.so, the curl command and libjq.so
-// (scripts/build-android-jq.sh) into jniLibs.
-// Uses a local build when present, else the pinned GitHub release asset.
+// (scripts/build-android-jq.sh) and the OpenSSH client (scripts/build-android-openssh.sh) into jniLibs.
+// Uses a local build when present, else the pinned GitHub release asset. ANDROID_OPENSSH_OUT names
+// another out/ folder of an OpenSSH build (one made in a different checkout).
 const crypto = require('crypto');
 const fs = require('fs');
 const https = require('https');
@@ -24,6 +25,10 @@ const NDK_VERSION = '27.1.12297006';
 const root = path.join(__dirname, '..');
 const destRoot = path.join(root, 'android', 'app', 'src', 'main', 'jniLibs');
 
+const openssh = (lib, sha) => ({lib, tag: 'android-openssh-10.7p2',
+  local: process.env.ANDROID_OPENSSH_OUT || path.join(root, 'build', 'android-openssh', 'out'),
+  build: 'scripts/build-android-openssh.sh', sha256: {'arm64-v8a': sha}});
+
 const ARTIFACTS = [
   {lib: 'git', tag: `android-git-${GIT_VERSION}-2`, local: path.join(root, 'build', 'android-git', 'out'), sha256: SHA256},
   {lib: 'git-remote-http', tag: `android-git-${GIT_VERSION}-2`, local: path.join(root, 'build', 'android-git', 'out'),
@@ -34,6 +39,12 @@ const ARTIFACTS = [
    sha256: {'arm64-v8a': 'e654423f5e42c4344a0cdb801cc98940b2e8cc2d8dcc5ae6f92ace3788d1dd2c'}},
   {lib: 'jq', tag: 'android-jq-1.8.2', local: path.join(root, 'build', 'android-jq', 'out'), build: 'bash scripts/build-android-jq.sh',
    sha256: {'arm64-v8a': 'a3e9cd4a587ab237676d0409759a222cfb415e46eaed7cbe3413f53ee5e2d9d6', 'x86_64': '1c12abfec14e124a78cc08b2d6bca760b6bfab18c506750e0f712c91d210b75f'}},
+  openssh('ssh_exec', 'f0aa31810285ae112cef93fee32aed6bdb6db7d7f936a0bd4a406de6f3e647de'),
+  openssh('ssh_keygen_exec', '22b0feb46a90f8f2a19f1986507bf45501dd29e81591dd9a4d9e05f5d415cab2'),
+  openssh('ssh_agent_exec', '9607a9712da077491bd0948b656e15dd9424a83a2c85eed2dd0b48b6f300096f'),
+  openssh('ssh_add_exec', 'f891c6db7552d3001971c8c6e796d2fece5998b74948b1a3bab18874fd29f0c0'),
+  openssh('scp_exec', '05745aaa585d9a82dc3fff4b63f567d1e10f333aafc7c5321e7a113129e68290'),
+  openssh('sftp_exec', '707bd426eb37227b8c96a1c51f0b931e304198618b2938b6606ccf344d1433a7'),
 ];
 
 const REPO = 'joaovcoelho/BRcode';

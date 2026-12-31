@@ -1,0 +1,219 @@
+Android changes for OpenSSH portable 10.7p2, applied by scripts/build-android-openssh.sh (patch -p1).
+BRcode's own patch, written from OpenSSH's source and Bionic's headers.
+
+diff -ru a/includes.h b/includes.h
+--- a/includes.h
++++ b/includes.h
+@@ -173,6 +173,18 @@
+ #include <openssl/opensslv.h> /* For OPENSSL_VERSION_NUMBER */
+ #endif
+ 
++#ifdef __ANDROID__
++/* Before defines.h, which empties __sentinel__ and so breaks <unistd.h>. */
++#include <pwd.h>
++#include <unistd.h>
++/* brcode-android, defined in misc.c. */
++struct passwd *brcode_getpwuid(uid_t);
++int brcode_link(const char *, const char *);
++char *brcode_sshdir(const char *);
++#define getpwuid(uid) brcode_getpwuid(uid)
++#define link(from, to) brcode_link(from, to)
++#endif
++
+ #include "defines.h"
+ 
+ #include "platform.h"
+diff -ru a/misc.c b/misc.c
+--- a/misc.c
++++ b/misc.c
+@@ -3049,7 +3049,9 @@
+ 			    pw->pw_name, (u_int)pw->pw_gid, strerror(errno));
+ 			_exit(1);
+ 		}
+-		if (setresgid(pw->pw_gid, pw->pw_gid, pw->pw_gid) == -1) {
++		/* Android's app seccomp filter kills setresgid(2). */
++		if (pw->pw_gid != getgid() &&
++		    setresgid(pw->pw_gid, pw->pw_gid, pw->pw_gid) == -1) {
+ 			error("%s: setresgid %u: %s", tag, (u_int)pw->pw_gid,
+ 			    strerror(errno));
+ 			_exit(1);
+@@ -3440,3 +3442,74 @@
+ 	return ret;
+ #endif
+ }
++
++#ifdef __ANDROID__
++#include "atomicio.h"
++
++/* Bionic gives every app uid the home folder "/data"; $HOME is the real one. */
++struct passwd *
++brcode_getpwuid(uid_t uid)
++{
++	struct passwd *pw = (getpwuid)(uid);
++	const char *home = getenv("HOME");
++
++	if (pw != NULL && uid == getuid() && strcmp(pw->pw_dir, "/data") == 0 &&
++	    home != NULL && *home == '/')
++		pw->pw_dir = xstrdup(home);
++	return pw;
++}
++
++/* The app's files/etc/ssh, for the Android user that runs this program. */
++char *
++brcode_sshdir(const char *file)
++{
++	char *path;
++
++	xasprintf(&path, "/data/user/%u/com.brcode.app/files/etc/ssh%s",
++	    (u_int)(getuid() / 100000), file);
++	return path;
++}
++
++/*
++ * SELinux denies hard links to apps. A socket (ControlMaster) is renamed
++ * without replacing; a file (known_hosts backup) is copied, so the original
++ * stays in place until its replacement is renamed over it.
++ */
++int
++brcode_link(const char *from, const char *to)
++{
++	struct stat st;
++	char buf[8192];
++	ssize_t n = -1;
++	int in, out, oerrno;
++
++	if ((link)(from, to) == 0)
++		return 0;
++	if ((errno != EACCES && errno != EPERM) || lstat(from, &st) == -1)
++		return -1;
++	if (S_ISSOCK(st.st_mode))
++		return renameat2(AT_FDCWD, from, AT_FDCWD, to,
++		    RENAME_NOREPLACE);
++	if ((in = open(from, O_RDONLY)) == -1)
++		return -1;
++	if ((out = open(to, O_WRONLY|O_CREAT|O_EXCL, st.st_mode & 0777)) != -1) {
++		while ((n = read(in, buf, sizeof(buf))) > 0) {
++			if (atomicio(vwrite, out, buf, n) != (size_t)n) {
++				n = -1;
++				break;
++			}
++		}
++		if (close(out) == -1)
++			n = -1;
++		if (n != 0) {
++			oerrno = errno;
++			unlink(to);
++			errno = oerrno;
++		}
++	}
++	oerrno = errno;
++	close(in);
++	errno = oerrno;
++	return n == 0 ? 0 : -1;
++}
++#endif
+diff -ru a/openbsd-compat/explicit_bzero.c b/openbsd-compat/explicit_bzero.c
+--- a/openbsd-compat/explicit_bzero.c
++++ b/openbsd-compat/explicit_bzero.c
+@@ -39,7 +39,17 @@
+  * Indirect bzero through a volatile pointer to hopefully avoid
+  * dead-store optimisation eliminating the call.
+  */
++#ifdef __ANDROID__
++/* Bionic's bzero is a header macro: it has no address to take. */
++static void
++android_bzero(void *p, size_t n)
++{
++	memset(p, 0, n);
++}
++static void (* volatile ssh_bzero)(void *, size_t) = android_bzero;
++#else
+ static void (* volatile ssh_bzero)(void *, size_t) = bzero;
++#endif
+ 
+ void
+ explicit_bzero(void *p, size_t n)
+diff -ru a/openbsd-compat/getrrsetbyname.c b/openbsd-compat/getrrsetbyname.c
+--- a/openbsd-compat/getrrsetbyname.c
++++ b/openbsd-compat/getrrsetbyname.c
+@@ -47,7 +47,24 @@
+ 
+ #include "includes.h"
+ 
+-#if !defined (HAVE_GETRRSETBYNAME) && !defined (HAVE_LDNS)
++#ifdef __ANDROID__
++#include "getrrsetbyname.h"
++/*
++ * Bionic does not expose the resolver state this needs. VerifyHostKeyDNS
++ * (off by default) finds no record, so the host key is checked as usual.
++ */
++int
++getrrsetbyname(const char *hostname, unsigned int rdclass,
++    unsigned int rdtype, unsigned int flags, struct rrsetinfo **res)
++{
++	return ERRSET_FAIL;
++}
++
++void
++freerrset(struct rrsetinfo *rrset)
++{
++}
++#elif !defined (HAVE_GETRRSETBYNAME) && !defined (HAVE_LDNS)
+ 
+ #include <stdlib.h>
+ #include <string.h>
+diff -ru a/pathnames.h b/pathnames.h
+--- a/pathnames.h
++++ b/pathnames.h
+@@ -43,6 +43,16 @@
+ #define _PATH_HOST_MLDSA87_P384_KEY_FILE SSHDIR "/ssh_host_mldsa87_p384_key"
+ #define _PATH_DH_MODULI			SSHDIR "/moduli"
+ 
++#ifdef __ANDROID__
++/* /etc is read-only on Android: the client's system files are in the app's files. */
++#undef _PATH_HOST_CONFIG_FILE
++#undef _PATH_SSH_SYSTEM_HOSTFILE
++#undef _PATH_SSH_SYSTEM_HOSTFILE2
++#define _PATH_HOST_CONFIG_FILE		brcode_sshdir("/ssh_config")
++#define _PATH_SSH_SYSTEM_HOSTFILE	brcode_sshdir("/ssh_known_hosts")
++#define _PATH_SSH_SYSTEM_HOSTFILE2	brcode_sshdir("/ssh_known_hosts2")
++#endif
++
+ #ifndef _PATH_SSH_PROGRAM
+ #define _PATH_SSH_PROGRAM		"/usr/bin/ssh"
+ #endif
+diff -ru a/readconf.c b/readconf.c
+--- a/readconf.c
++++ b/readconf.c
+@@ -2158,7 +2158,12 @@
+ 			if (!path_absolute(p) && *p != '~') {
+ 				xasprintf(&arg2, "%s/%s",
+ 				    (flags & SSHCONF_USERCONF) ?
+-				    "~/" _PATH_SSH_USER_DIR : SSHDIR, p);
++				    "~/" _PATH_SSH_USER_DIR :
++#ifdef __ANDROID__
++				    brcode_sshdir(""), p);
++#else
++				    SSHDIR, p);
++#endif
+ 			} else {
+ 				arg2 = xstrdup(p);
+ 			}
+diff -ru a/ssh-agent.c b/ssh-agent.c
+--- a/ssh-agent.c
++++ b/ssh-agent.c
+@@ -2461,9 +2461,11 @@
+ 	/* Ensure that fds 0, 1 and 2 are open or directed to /dev/null */
+ 	sanitise_stdfd();
+ 
+-	/* drop */
+-	(void)setegid(getgid());
+-	(void)setgid(getgid());
++	/* drop; only when set-gid: Android's app seccomp filter kills these */
++	if (getegid() != getgid()) {
++		(void)setegid(getgid());
++		(void)setgid(getgid());
++	}
+ 
+ 	platform_disable_tracing(0);	/* strict=no */
+ 

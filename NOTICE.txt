@@ -75,8 +75,10 @@ git 2.56.0 (android/app/src/main/jniLibs/arm64-v8a/libgit.so and libgit-remote-h
   tarballs) is attached to the release that ships the binaries, and the build scripts are in
   this repository: https://github.com/joaovcoelho/BRcode/releases/tag/android-git-2.56.0-2
 
-OpenSSL 3.5.9 (statically linked into libgit-remote-http.so and libcurl_exec.so)
-  Built from the unmodified upstream release by scripts/build-android-curl.sh.
+OpenSSL 3.5.9 (statically linked into libgit-remote-http.so, libcurl_exec.so, libssh_exec.so,
+libssh_keygen_exec.so, libssh_agent_exec.so and libssh_add_exec.so)
+  Built from the unmodified upstream release by scripts/build-android-curl.sh and
+  scripts/build-android-openssh.sh.
   Copyright (c) The OpenSSL Project Authors. Licensed under the Apache License, Version 2.0
   (assets/licenses/Apache-2.0.txt). https://openssl-library.org/
 
@@ -86,6 +88,17 @@ curl 8.23.0 (libcurl, statically linked into libgit-remote-http.so; and the curl
   Licensed under the curl license (MIT/X derivate): permission to use, copy, modify and
   distribute this software for any purpose with or without fee is granted, provided that the
   copyright notice and this permission notice appear in all copies. https://curl.se/docs/copyright.html
+
+OpenSSH portable 10.7p2 client: ssh, ssh-keygen, ssh-agent, ssh-add, scp and sftp
+(android/app/src/main/jniLibs/arm64-v8a/libssh*_exec.so, libscp_exec.so and libsftp_exec.so)
+  Built by scripts/build-android-openssh.sh from the upstream portable release (sha256 and release
+  signature checked) with BRcode's own changes for Android (scripts/openssh-android.patch), and run
+  as separate programs. No server (sshd) is included. Fetched by scripts/fetch-android-git.js.
+  Copyright (c) Tatu Ylonen, the OpenBSD and OpenSSH developers and others. BSD licences or
+  licences freer than that; no GPL code (assets/licenses/openssh-10.7p2-LICENCE.txt).
+  Source: openssh-10.7p2.tar.gz is attached to the release that ships the binaries:
+  https://github.com/joaovcoelho/BRcode/releases/tag/android-openssh-10.7p2
+  https://www.openssh.com/portable.html
 
 Node.js 24.21.0 (android/app/src/main/jniLibs/arm64-v8a/libnode.so)
   Built from the unmodified upstream node-v24.21.0 source release (signature checked against
