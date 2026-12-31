@@ -19,6 +19,7 @@
     "iconMuted": "icon.foreground",
     "placeholder": {"color": ["input.placeholderForeground", "descriptionForeground"], "over": "input.background", "min": 4.5},
     "error": "errorForeground",
+    "info": "notificationsInfoIcon.foreground",
     "tabBar": ["editorGroupHeader.tabsBackground", "editor.background"],
     "tabInactive": ["tab.inactiveBackground", "editor.background"],
     "tabActive": "tab.activeBackground",

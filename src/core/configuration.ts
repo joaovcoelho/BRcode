@@ -60,6 +60,8 @@ const DEFAULTS: {[key: string]: Json} = {
     },
   },
   search: {
+    // Set, because null means no limit.
+    maxResults: 20000,
     exclude: {'**/node_modules': true, '**/bower_components': true, '**/*.code-search': true},
   },
   telemetry: {telemetryLevel: 'off'},

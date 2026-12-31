@@ -4,8 +4,8 @@
  * See LICENSE file in the project root for details.
  */
 
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, FlatList, StyleSheet, Text, View, type HostInstance, type TextInputInstance, type TextInputProps } from 'react-native';
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Alert, FlatList, PixelRatio, StyleSheet, Text, useWindowDimensions, View, type HostInstance, type TextInputInstance, type TextInputProps } from 'react-native';
 import type { TextMatch } from '../../core/searchTypes';
 import { FileIcon } from '../FileIcon';
 import { Icon } from '../Icon';
@@ -22,24 +22,36 @@ import { usePreviewed } from './PageLayers';
 import { useChrome, useStyles, type Chrome } from './useChrome';
 import type { SearchState, SearchTarget } from './useWorkspaceSearch';
 
-const TOUCH = 48;
-const useRowHeight = () => Math.max(TOUCH, useChrome().z(TOUCH));
+/** Fixed: at a high zoom growing buttons push the page's title out. */
+const TITLE_TOUCH = 48;
+/** Rows, fields and buttons of the page. */
+const SIZE = 32;
+const buttonSize = (z: Chrome['z']) => Math.min(40, Math.max(SIZE, z(SIZE)));
+/** A row has a fixed height for the list's layout, so it is told what its text needs. */
+function useRowHeight() {
+  const { z } = useChrome();
+  const { fontScale } = useWindowDimensions();
+  return Math.max(SIZE, Math.ceil(z(14) * fontScale * 1.4));
+}
 
-type ButtonProps = { label: string; icon: IconName; on?: boolean; disabled?: boolean; onPress: () => void };
+type ButtonProps = { label: string; icon: IconName; on?: boolean; disabled?: boolean; title?: boolean; onPress: () => void };
 
-function IconButton({ label, icon, on, disabled, onPress }: ButtonProps) {
+/** A button of the page, or with `title` one of the sidebar's title row. */
+function IconButton({ label, icon, on, disabled, title, onPress }: ButtonProps) {
   const { z, tokens } = useChrome();
   const styles = useStyles(makeStyles);
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled}
-      style={[styles.button, on && styles.buttonOn]}
+      style={title ? styles.titleButton : styles.button}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ ...(on !== undefined && { selected: on }), ...(disabled && { disabled }) }}
     >
-      <Icon name={icon} size={z(20)} color={disabled ? tokens.fgDim : undefined} />
+      <View style={[styles.face, on && styles.faceOn]}>
+        <Icon name={icon} size={title ? z(20) : Math.min(24, z(16))} color={disabled ? tokens.fgDim : undefined} />
+      </View>
     </Pressable>
   );
 }
@@ -60,12 +72,12 @@ export function SearchActions({ search }: { search: SearchState }) {
   return (
     <>
       {search.status === 'searching' && search.slow ? (
-        <IconButton label="Cancel Search" icon="search-stop" onPress={search.onCancel} />
+        <IconButton title label="Cancel Search" icon="search-stop" onPress={search.onCancel} />
       ) : (
-        <IconButton label="Refresh" icon="refresh" onPress={search.onRun} />
+        <IconButton title label="Refresh" icon="refresh" onPress={search.onRun} />
       )}
-      <IconButton label="Clear Search Results" icon="clear-all" onPress={search.onClear} />
-      <IconButton label={unfolded ? 'Collapse All' : 'Expand All'} icon={unfolded ? 'collapse-all' : 'expand-all'} onPress={search.onFoldAll} />
+      <IconButton title label="Clear Search Results" icon="clear-all" onPress={search.onClear} />
+      <IconButton title label={unfolded ? 'Collapse All' : 'Expand All'} icon={unfolded ? 'collapse-all' : 'expand-all'} onPress={search.onFoldAll} />
     </>
   );
 }
@@ -134,12 +146,13 @@ const askReplaceAll = (search: SearchState) =>
 type FieldProps = TextInputProps & { history?: string[]; onRecall?: (text: string) => void };
 
 /** A field of the page; the arrow keys of a hardware keyboard step through what was used before. */
-function Field({ history = [], onRecall, inputRef, ...props }: FieldProps & { inputRef?: React.Ref<TextInputInstance> }) {
+function Field({ history = [], onRecall, inputRef, children, ...props }: FieldProps & { inputRef?: React.Ref<TextInputInstance> }) {
   const styles = useStyles(makeStyles);
   const { tokens } = useChrome();
   const at = useRef(-1);
   return (
     <View
+      testID={`${props.testID}-box`}
       style={styles.fieldBox}
       onKeyDown={(event) => {
         const { key } = event.nativeEvent;
@@ -153,6 +166,7 @@ function Field({ history = [], onRecall, inputRef, ...props }: FieldProps & { in
       }}
     >
       <TextInput ref={inputRef} placeholderTextColor={tokens.placeholder} style={styles.field} {...props} />
+      {children}
     </View>
   );
 }
@@ -169,7 +183,11 @@ type Props = {
 
 export function SearchPane({ search, visible, onOpen, onOpenFolder, onPreview, onShowText }: Props) {
   const styles = useStyles(makeStyles);
+  const { z } = useChrome();
   const height = useRowHeight();
+  const { fontScale } = useWindowDimensions();
+  // VS Code's hint, shorter for enlarged text: Android wraps one that is too long and cuts its second line.
+  const example = (kind: string) => (height > SIZE ? 'e.g. *.ts' : z(14) * fontScale > 14 ? 'e.g. *.ts, src/**' : `e.g. *.ts, src/**/${kind}`);
   const { lines, touch } = useTreeLines();
   const previewed = usePreviewed();
   const tray = useActionTray();
@@ -238,6 +256,79 @@ export function SearchPane({ search, visible, onOpen, onOpenFolder, onPreview, o
   const oldLinks = old.map(({ path, text }) => (
     <Link key={path} label={old.length > 1 ? `Show old text of ${path}` : 'Show old text'} onPress={() => onShowText(path.slice(path.lastIndexOf('/') + 1), text)} />
   ));
+  // What stands under the fields; the first of these shares its line with "...".
+  const below: ReactNode[] = [];
+  if (search.details) {
+    below.push(
+      <Text key="include-label" style={styles.note}>files to include</Text>,
+      <View key="include" style={styles.line}>
+        <Field testID="search-include" value={search.include} onChangeText={search.onInclude} onSubmitEditing={search.onSubmit} placeholder={example('include')} accessibilityLabel="files to include">
+          <IconButton label="Search only in Changed Files (Source Control)" icon="edit-code" on={search.onlyChanged} onPress={search.onToggleChanged} />
+          <IconButton label="Search only in Open Editors" icon="book" on={search.onlyOpenEditors} onPress={search.onToggleOpenEditors} />
+        </Field>
+      </View>,
+      <Text key="exclude-label" style={styles.note}>files to exclude</Text>,
+      <View key="exclude" style={styles.line}>
+        <Field testID="search-exclude" value={search.exclude} onChangeText={search.onExclude} onSubmitEditing={search.onSubmit} placeholder={example('exclude')} accessibilityLabel="files to exclude">
+          <IconButton label="Use Exclude Settings and Ignore Files" icon="exclude" on={search.useExcludes} onPress={search.onToggleExcludes} />
+        </Field>
+      </View>,
+    );
+  }
+  if (search.error || search.replaceError) {
+    below.push(<Text key="error" style={styles.error}>{search.error || search.replaceError}</Text>);
+  }
+  if (search.progress) {
+    below.push(
+      <Text key="progress" style={styles.note} accessibilityLiveRegion="polite">
+        {search.progress.total ? `Replacing ${search.progress.done} of ${search.progress.total} files` : 'Replacing…'}
+      </Text>,
+    );
+  } else if (search.outcome) {
+    below.push(
+      <View key="outcome">
+        {search.outcome.messages.map((text) => (
+          <Text key={text} style={styles.note} accessibilityLiveRegion="polite">
+            {text}
+          </Text>
+        ))}
+        {search.outcome.undo && search.last ? <Link label="Undo" onPress={() => void search.onUndo()} /> : null}
+      </View>,
+    );
+  } else if (search.last) {
+    below.push(
+      <View key="last" style={styles.line}>
+        <Text style={[styles.note, styles.space]}>
+          {stopped
+            ? `Replace stopped after ${search.last.stoppedAfter} of ${search.last.files} files.`
+            : `Last replace: ${search.last.occurrences} in ${search.last.files} ${search.last.files === 1 ? 'file' : 'files'}`}
+        </Text>
+        <Link label="Undo" onPress={() => void search.onUndo()} />
+      </View>,
+    );
+  }
+  if (!search.outcome?.old.length && search.left.length) {
+    below.push(<Text key="left" style={styles.note}>{`Not restored by Undo: ${search.left.map(({ path }) => path.slice(path.lastIndexOf('/') + 1)).join(', ')}`}</Text>);
+  }
+  if (!search.progress) {
+    below.push(...oldLinks);
+  }
+  for (const text of messages(search)) {
+    below.push(
+      <Text key={text} style={styles.note} accessibilityLiveRegion="polite">
+        {text}
+      </Text>,
+    );
+  }
+  if (!search.useExcludes && search.status !== 'idle') {
+    below.push(
+      <View key="excludes-off" style={styles.line}>
+        <Text style={[styles.note, styles.space]}>Exclude settings and ignore files are disabled</Text>
+        <Link label="enable" onPress={search.onToggleExcludes} />
+      </View>,
+    );
+  }
+  const [first, ...rest] = below;
   const header = (
     <View style={styles.header} onLayout={(event) => (headerHeight.current = event.nativeEvent.layout.height)}>
       <View style={styles.line}>
@@ -253,15 +344,12 @@ export function SearchPane({ search, visible, onOpen, onOpenFolder, onPreview, o
           accessibilityLabel="Search in files"
           history={search.history.searches}
           onRecall={choose}
-        />
-      </View>
-      <View style={styles.line}>
-        <IconButton label="Match Case" icon="case-sensitive" on={search.matchCase} onPress={search.onToggleCase} />
-        <IconButton label="Match Whole Word" icon="whole-word" on={search.wholeWord} onPress={search.onToggleWord} />
-        <IconButton label="Use Regular Expression" icon="regex" on={search.regex} onPress={search.onToggleRegex} />
-        {empty && search.history.searches.length ? <IconButton label="Recent searches" icon="history" on={recent} onPress={() => setRecent(!recent)} /> : null}
-        <View style={styles.space} />
-        <IconButton label="Toggle Search Details" icon="ellipsis" on={search.details} onPress={search.onToggleDetails} />
+        >
+          <IconButton label="Match Case" icon="case-sensitive" on={search.matchCase} onPress={search.onToggleCase} />
+          <IconButton label="Match Whole Word" icon="whole-word" on={search.wholeWord} onPress={search.onToggleWord} />
+          <IconButton label="Use Regular Expression" icon="regex" on={search.regex} onPress={search.onToggleRegex} />
+          {empty && search.history.searches.length ? <IconButton label="Recent searches" icon="history" on={recent} onPress={() => setRecent(!recent)} /> : null}
+        </Field>
       </View>
       {recent && empty
         ? search.history.searches.slice(0, 10).map((text) => (
@@ -273,79 +361,27 @@ export function SearchPane({ search, visible, onOpen, onOpenFolder, onPreview, o
           ))
         : null}
       {search.showReplace ? (
-        <>
-          <View style={styles.line}>
-            <Field
-              testID="search-replace"
-              value={search.replace}
-              onChangeText={search.onReplaceText}
-              placeholder="Replace"
-              accessibilityLabel="Replace"
-              history={search.history.replaces}
-              onRecall={search.onReplaceText}
-            />
-          </View>
-          <View style={styles.line}>
+        <View style={styles.line}>
+          <View style={styles.indent} />
+          <Field
+            testID="search-replace"
+            value={search.replace}
+            onChangeText={search.onReplaceText}
+            placeholder="Replace"
+            accessibilityLabel="Replace"
+            history={search.history.replaces}
+            onRecall={search.onReplaceText}
+          >
             <IconButton label="Preserve Case" icon="preserve-case" on={search.preserveCase} onPress={search.onTogglePreserveCase} />
-            <View style={styles.space} />
-            <IconButton label="Replace All" icon="replace-all" disabled={!search.canReplace} onPress={() => askReplaceAll(search)} />
-          </View>
-        </>
-      ) : null}
-      {search.details ? (
-        <>
-          <Text style={styles.note}>files to include</Text>
-          <View style={styles.line}>
-            <Field testID="search-include" value={search.include} onChangeText={search.onInclude} onSubmitEditing={search.onSubmit} placeholder="e.g. *.ts, src/**/include" accessibilityLabel="files to include" />
-            <IconButton label="Search only in Changed Files (Source Control)" icon="edit-code" on={search.onlyChanged} onPress={search.onToggleChanged} />
-            <IconButton label="Search only in Open Editors" icon="book" on={search.onlyOpenEditors} onPress={search.onToggleOpenEditors} />
-          </View>
-          <Text style={styles.note}>files to exclude</Text>
-          <View style={styles.line}>
-            <Field testID="search-exclude" value={search.exclude} onChangeText={search.onExclude} onSubmitEditing={search.onSubmit} placeholder="e.g. *.ts, src/**/exclude" accessibilityLabel="files to exclude" />
-            <IconButton label="Use Exclude Settings and Ignore Files" icon="exclude" on={search.useExcludes} onPress={search.onToggleExcludes} />
-          </View>
-        </>
-      ) : null}
-      {search.error || search.replaceError ? <Text style={styles.error}>{search.error || search.replaceError}</Text> : null}
-      {search.progress ? (
-        <Text style={styles.note} accessibilityLiveRegion="polite">
-          {search.progress.total ? `Replacing ${search.progress.done} of ${search.progress.total} files` : 'Replacing…'}
-        </Text>
-      ) : search.outcome ? (
-        <View>
-          {search.outcome.messages.map((text) => (
-            <Text key={text} style={styles.note} accessibilityLiveRegion="polite">
-              {text}
-            </Text>
-          ))}
-          {search.outcome.undo && search.last ? <Link label="Undo" onPress={() => void search.onUndo()} /> : null}
-        </View>
-      ) : search.last ? (
-        <View style={styles.line}>
-          <Text style={[styles.note, styles.space]}>
-            {stopped
-              ? `Replace stopped after ${search.last.stoppedAfter} of ${search.last.files} files.`
-              : `Last replace: ${search.last.occurrences} in ${search.last.files} ${search.last.files === 1 ? 'file' : 'files'}`}
-          </Text>
-          <Link label="Undo" onPress={() => void search.onUndo()} />
+          </Field>
+          <IconButton label="Replace All" icon="replace-all" disabled={!search.canReplace} onPress={() => askReplaceAll(search)} />
         </View>
       ) : null}
-      {!search.outcome?.old.length && search.left.length ? (
-        <Text style={styles.note}>{`Not restored by Undo: ${search.left.map(({ path }) => path.slice(path.lastIndexOf('/') + 1)).join(', ')}`}</Text>
-      ) : null}
-      {search.progress ? null : oldLinks}
-      {messages(search).map((text) => (
-        <Text key={text} style={styles.note} accessibilityLiveRegion="polite">
-          {text}
-        </Text>
-      ))}
-      {!search.useExcludes && search.status !== 'idle' ? (
-        <View style={styles.line}>
-          <Text style={[styles.note, styles.space]}>Exclude settings and ignore files are disabled</Text>
-          <Link label="enable" onPress={search.onToggleExcludes} />
-        </View>
-      ) : null}
+      <View testID="search-first-line" style={styles.firstLine}>
+        <View style={styles.firstText}>{first}</View>
+        <IconButton label="Toggle Search Details" icon="ellipsis" on={search.details} onPress={search.onToggleDetails} />
+      </View>
+      {rest}
     </View>
   );
 
@@ -457,7 +493,7 @@ export const ResultRow = memo(
     return (
       <TreeRow {...shared} depth={1} accessibilityLabel={spoken(match, replacement)} accessibilityState={{ selected }}>
         <LevelGuide depth={1} active={activeFolder} lines={lines} />
-        {lineNumber ? <Text style={[styles.lineNumber, { width: z(8 * digits), marginLeft: afterGuide(z) }]}>{match.line}</Text> : null}
+        {lineNumber ? <Text style={[styles.lineNumber, { width: z(8 * digits) * PixelRatio.getFontScale(), marginLeft: afterGuide(z) }]}>{match.line}</Text> : null}
         <Text style={[styles.preview, { color }]} numberOfLines={1}>
           {match.before}
           <Text testID="search-match" style={replacement === undefined ? styles.match : styles.removed}>
@@ -488,23 +524,30 @@ export const ResultRow = memo(
 );
 
 const makeStyles = ({ tokens, z }: Chrome) => {
-  const touch = Math.max(TOUCH, z(TOUCH));
+  const size = buttonSize(z);
+  const face = Math.min(40, z(24));
   return StyleSheet.create({
     page: { flex: 1 },
-    header: { paddingHorizontal: z(8), paddingTop: z(8), paddingBottom: z(4) },
+    header: { paddingHorizontal: z(8), paddingTop: z(4), paddingBottom: z(2) },
     line: { flexDirection: 'row', alignItems: 'center', gap: z(2), marginBottom: z(4) },
     space: { flex: 1 },
-    button: { minWidth: touch, minHeight: touch, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'transparent', borderRadius: 4 },
-    buttonOn: { backgroundColor: tokens.optionOn, borderColor: tokens.accent },
-    fieldBox: { flex: 1 },
-    field: { backgroundColor: tokens.inputBg, borderWidth: 1, borderColor: tokens.fieldBorder, borderRadius: 4, color: tokens.fg, minHeight: touch, paddingHorizontal: z(10) },
-    recent: { minHeight: touch, justifyContent: 'center', paddingHorizontal: z(10) },
+    titleButton: { width: TITLE_TOUCH, height: TITLE_TOUCH, alignItems: 'center', justifyContent: 'center' },
+    // The margin lets a button fill its field over the field's border.
+    button: { width: size, height: size, marginVertical: -1, alignItems: 'center', justifyContent: 'center' },
+    face: { width: face, height: face, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'transparent', borderRadius: 4 },
+    faceOn: { backgroundColor: tokens.optionOn, borderColor: tokens.accent },
+    indent: { width: size },
+    firstLine: { flexDirection: 'row', alignItems: 'flex-start', gap: z(2) },
+    firstText: { flex: 1, minHeight: size, justifyContent: 'center' },
+    fieldBox: { flex: 1, flexDirection: 'row', alignItems: 'center', minHeight: SIZE, backgroundColor: tokens.inputBg, borderWidth: 1, borderColor: tokens.fieldBorder, borderRadius: 4 },
+    field: { flex: 1, color: tokens.fg, fontSize: z(14), minHeight: SIZE - 2, paddingVertical: 0, paddingHorizontal: z(8), textAlignVertical: 'center' },
+    recent: { minHeight: SIZE, justifyContent: 'center', paddingHorizontal: z(10) },
     recentText: { color: tokens.fg, fontSize: z(14) },
-    link: { minWidth: touch, minHeight: touch, justifyContent: 'center', alignSelf: 'flex-start' },
+    link: { minWidth: SIZE, minHeight: SIZE, justifyContent: 'center', alignSelf: 'flex-start' },
     linkText: { color: tokens.link, fontSize: z(14) },
     // Over the page: it comes and goes with each search, and nothing may move.
     progress: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 1, height: 2, backgroundColor: tokens.accent },
-    note: { color: tokens.fgMuted, fontSize: z(13), marginBottom: z(4) },
+    note: { color: tokens.fgMuted, fontSize: z(13), marginBottom: z(2) },
     error: { color: tokens.error, fontSize: z(13), marginBottom: z(4) },
     name: { fontSize: z(14), flexShrink: 1 },
     folder: { color: tokens.fgMuted, fontSize: z(12), flex: 1 },

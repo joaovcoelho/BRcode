@@ -25,7 +25,7 @@ type Props = Omit<FeedbackPressableProps, 'style' | 'children'> & {
   faceStyle?: StyleProp<ViewStyle>;
 };
 
-/** The house button: drawn 38 dp. Its own box is the 48 dp touch area, because hitSlop stops at the parent's edge. */
+/** The house button: drawn 38 dp, at most 40 dp unless its text needs more. Its own box is the 48 dp touch area, because hitSlop stops at the parent's edge. */
 export function Button({label, icon, plain, fill, ink, busy, disabled, style, faceStyle, ...props}: Props) {
   const {tokens, z} = useChrome();
   const styles = useStyles(makeStyles);
@@ -55,9 +55,9 @@ const makeStyles = ({z}: Chrome) =>
       alignItems: 'center',
       justifyContent: 'center',
       gap: z(6),
-      minHeight: z(38),
+      minHeight: Math.min(40, z(38)),
       paddingHorizontal: z(12),
-      paddingVertical: z(6),
+      paddingVertical: 4,
       borderRadius: 4,
     },
     label: {flexShrink: 1, textAlign: 'center', fontSize: z(13), fontWeight: '600'},
