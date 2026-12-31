@@ -65,6 +65,12 @@ async function layer(extra?: React.ReactNode) {
 const wait = (ms: number) => ReactTestRenderer.act(() => void jest.advanceTimersByTime(ms));
 const put = (s: BubbleSpec, window = PHONE) => place(s, PILL, window, window.height);
 
+/** Where the pill is drawn: its layer is larger, with room for the tail and the shadow. */
+const pillAt = (page: {style: (id: string) => {left: number; top: number; padding: number}}) => {
+  const {left, top, padding} = page.style('bubble');
+  return {left: left + padding, top: top + padding};
+};
+
 test('US1-AC1: the pill rests 6 dp beside the panel and 8 dp above its bottom, growing from the tail tip', () => {
   const at = put(spec('left'));
   expect(at).toMatchObject({x: 326, y: 466, tail: 'left', inside: false});
@@ -93,7 +99,7 @@ test('US1-AC7: a full page with no room keeps it inside at the bottom right, and
   ReactTestRenderer.act(() => page.one('bubble-layer').props.onLayout({nativeEvent: {layout: window}}));
   const full = {x: 0, y: 0, width: 411, height: 560};
   page.show(spec('none', {panel: full}));
-  expect(page.style('bubble')).toMatchObject({left: 411 - 8 - 60, top: 560 - 8 - 36});
+  expect(pillAt(page)).toMatchObject({left: 411 - 8 - 60, top: 560 - 8 - 36});
   expect(page.one('bubble-tail')).toBeUndefined();
   expect(page.tree.root.findByType(FlatList).props.contentContainerStyle).toEqual({paddingBottom: 44});
   ReactTestRenderer.act(() => dismissBubble());
@@ -166,7 +172,7 @@ test('US1-AC10: it follows its field, leaves when the field is out of view and s
   const page = await layer();
   const id = page.show(spec('left', {field: field('left')}));
   ReactTestRenderer.act(() => moveBubbleField(id, {...field('left'), y: 80}));
-  expect(page.style('bubble').top).toBe(78);
+  expect(pillAt(page).top).toBe(78);
   ReactTestRenderer.act(() => moveBubbleField(id, {...field('left'), y: 0}));
   expect(getBubble()).toBeNull();
   ReactTestRenderer.act(() => moveBubbleField(id, field('left')));
@@ -212,9 +218,9 @@ test('it goes above a chip or a card that is in its place', async () => {
   const page = await layer();
   ReactTestRenderer.act(() => setBubbleObstacle('chip', {x: 200, y: 460, width: 200, height: 40}));
   page.show(spec('left'));
-  expect(page.style('bubble').top).toBe(460 - 8 - 36);
+  expect(pillAt(page).top).toBe(460 - 8 - 36);
   ReactTestRenderer.act(() => setBubbleObstacle('chip', null));
-  expect(page.style('bubble').top).toBe(466);
+  expect(pillAt(page).top).toBe(466);
 });
 
 test.each([[60, 36], [240, 40], [30, 20]])('the tail is one chain from the edge to a %d x %d pill', (width, height) => {
