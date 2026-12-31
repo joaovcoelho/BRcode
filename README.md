@@ -3,7 +3,9 @@
 # BRcode
 ### Bus Reinforced Development
 
-BRcode brings VS Code technology *(really)* to mobile devices (phones and tablets). It runs VS Code's own extension host built from source, with the Monaco editor, a native Android interface, a working terminal and very carefully crafted environment so it can indeed work on mobile (Android for now) with about the same experience as on the desktop (current Android SDK versions bring a lot of security measures and Kernel-level constraints that make it quite difficult to have 1:1 port, so there are quite a few procedures in place to make sure the whole ecosystem runs smoothly, and so it REALLY works as I/we expect from such 'mIDE'. Feel free to audit and propose improvements!)
+BRcode brings VS Code technology *(really)* to mobile devices, on phones and tablets. It runs VS Code's own extension host built from source, with the Monaco editor, a native Android interface, and a working terminal.
+
+Its carefully crafted environment aims to bring the desktop experience to mobile, on Android for now. Android's security measures and kernel constraints make a 1:1 port difficult, so BRcode includes procedures to help the ecosystem run smoothly and make this mIDE work as we expect. Feel free to audit it and propose improvements!
 
 > **"Development reinforced by the reality of metropolitan commuting."**
 
