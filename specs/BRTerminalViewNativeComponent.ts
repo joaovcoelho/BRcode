@@ -40,8 +40,10 @@ interface NativeCommands {
     keyCode: CodegenTypes.Int32,
     mods: CodegenTypes.Int32,
   ) => void;
+  /** Takes the focus and fires onOpenKeyboard, as the openOn gesture does. */
+  openKeyboard: (viewRef: React.ElementRef<HostComponent<NativeProps>>) => void;
 }
 
-export const Commands = codegenNativeCommands<NativeCommands>({supportedCommands: ['sendKey']});
+export const Commands = codegenNativeCommands<NativeCommands>({supportedCommands: ['sendKey', 'openKeyboard']});
 
 export default codegenNativeComponent<NativeProps>('BRTerminalView') as HostComponent<NativeProps>;

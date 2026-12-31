@@ -77,6 +77,7 @@ export const MENUBAR: MenubarMenu[] = [
       item('3_views', 3, 'workbench.view.scm', 'Source Control'),
       item('3_views', 4, 'workbench.view.debug', 'Run'),
       item('3_views', 5, 'workbench.view.extensions', 'Extensions'),
+      item('3_views', 6, 'workbench.view.remote', 'Remote Explorer'),
       item('4_panels', 1, 'workbench.actions.view.problems', 'Problems'),
       item('4_panels', 2, 'workbench.action.output.show', 'Output'),
       item('4_panels', 3, 'workbench.action.terminal.toggleTerminal', 'Terminal'),

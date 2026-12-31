@@ -8,7 +8,8 @@
 // only it can make the link for the Claude folder; the app carries the text, so people can always read it.
 
 import type {GuideStatus, HomeSkill} from '../sidecar/agentGuide';
-import {allowFolders} from '../core/files';
+import {allowFiles, allowFolders} from '../core/files';
+import {sshEditorFile} from './ssh/editorFiles';
 import {capabilities} from './app';
 import {clipboardWrite} from './clipboard';
 import {invokeMainThread, onExtHostReady} from './extHost';
@@ -49,6 +50,7 @@ async function setup(): Promise<void> {
 
 export function registerAgentGuide(): void {
   allowFolders([...['.agents', '.claude', '.copilot'].map(dir => `${appRoot()}/home/${dir}/skills`), `${appRoot()}/guide`]);
+  allowFiles(sshEditorFile(`${appRoot()}/home/.ssh`));
   onExtHostReady(() => void setup().catch(() => {}));
 }
 

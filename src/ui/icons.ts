@@ -67,6 +67,10 @@ export const CODICON = {
   book: 0xeaa4,
   exclude: 0xeae5,
   'edit-code': 0xec68,
+  remote: 0xeb3a,
+  key: 0xeb11,
+  copy: 0xebcc,
+  'desktop-download': 0xea78,
 } as const;
 
 export type IconName = keyof typeof CODICON;

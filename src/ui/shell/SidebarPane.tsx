@@ -37,6 +37,7 @@ import {
   sessionSidebarWidth,
   stepWidth,
 } from '../overlays/drawerGestures';
+import { RemoteExplorer } from '../remote/RemoteExplorer';
 import { ScmView } from '../ScmView';
 import type { ExtWebviewDTO } from '../../host/extWebviews';
 import { AgentPane } from '../AgentPane';
@@ -353,6 +354,8 @@ export function SidebarPane({
           onSelectPanel={onSelectPanel}
           onOpenFile={onOpenFile}
         />
+      ) : activeActivity === 'remote' ? (
+        <RemoteExplorer shown={sidebarOpen} onLeave={landscape ? undefined : onClose} />
       ) : activeActivity === 'webviews' ? (
         <WebviewViewsPane onOpen={onOpenView} onShowExtensions={onShowExtensions} />
       ) : (

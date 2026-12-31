@@ -9,7 +9,7 @@ import {Keyboard} from 'react-native';
 import type {IconName} from './icons';
 
 export type PartId = 'activity' | 'sidebar' | 'editor' | 'panel' | 'status' | 'title';
-export type ActivityId = 'explorer' | 'search' | 'scm' | 'debug' | 'extensions' | 'agent' | 'webviews';
+export type ActivityId = 'explorer' | 'search' | 'scm' | 'debug' | 'extensions' | 'agent' | 'webviews' | 'remote';
 export type Orientation = 'portrait' | 'landscape';
 
 export type LayoutDTO = {
@@ -28,7 +28,7 @@ export const PART_IDS: readonly PartId[] = [
   'status',
   'title',
 ];
-/** Activities in the activity bar, in VS Code order. 'debug' is a drawer only: the Run menu opens it. */
+/** Activities in the activity bar, in VS Code order. 'debug' and 'remote' are drawers only. */
 export const ACTIVITY_IDS: readonly ActivityId[] = [
   'explorer',
   'search',
@@ -73,6 +73,7 @@ export const ACTIVITY_LABEL: Record<ActivityId, string> = {
   extensions: 'Extensions',
   agent: 'Agent',
   webviews: 'Extension Views',
+  remote: 'Remote Explorer',
 };
 
 export const ACTIVITY_ICON: Record<ActivityId, IconName> = {
@@ -83,6 +84,7 @@ export const ACTIVITY_ICON: Record<ActivityId, IconName> = {
   extensions: 'extensions',
   agent: 'comment-discussion',
   webviews: 'window',
+  remote: 'remote',
 };
 
 export const ICON_FONT_SIZE = 24;
@@ -94,7 +96,7 @@ export function orientationOf(width: number, height: number): Orientation {
 }
 
 export function asActivityId(value: string): ActivityId {
-  return [...ACTIVITY_IDS, 'debug'].includes(value as ActivityId) ? (value as ActivityId) : 'explorer';
+  return [...ACTIVITY_IDS, 'debug', 'remote'].includes(value as ActivityId) ? (value as ActivityId) : 'explorer';
 }
 
 /**

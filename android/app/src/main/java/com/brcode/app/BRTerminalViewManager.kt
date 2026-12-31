@@ -175,6 +175,10 @@ class BRTerminalViewManager :
     }
   }
 
+  override fun openKeyboard(view: TerminalView) {
+    client(view).requestKeyboard()
+  }
+
   override fun setOpenOn(view: TerminalView, value: String?) {
     client(view).singleTapOpens = value == "singleTap"
   }

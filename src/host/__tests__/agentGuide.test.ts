@@ -44,6 +44,12 @@ test('the guide is set up when the extension host is ready, and only skills and 
   expect(showMessage).not.toHaveBeenCalled();
   expect(inAllowedFolder(`file://${SKILL}`)).toBe(true);
   expect(inAllowedFolder('file:///data/files/home/.bashrc')).toBe(false);
+  for (const name of ['config', 'known_hosts', 'id_ed25519.pub']) {
+    expect(inAllowedFolder(`file:///data/files/home/.ssh/${name}`)).toBe(true);
+  }
+  for (const name of ['id_ed25519', 'work_key', 'authorized_keys', 'sub/config', 'x.pub/../id_ed25519']) {
+    expect([name, inAllowedFolder(`file:///data/files/home/.ssh/${name}`)]).toEqual([name, false]);
+  }
   expect(inAllowedFolder('file:///data/files/home/.agents/skills/../../.bashrc')).toBe(false);
 });
 

@@ -173,9 +173,9 @@ function useTyped(prompt: Quick) {
  * A prompt the extension opened shows no keyboard until its field is tapped (R1). The native showKeyboard only
  * sees the activity window, not this Modal, so the tap turns the field's own keyboard on and focuses it again.
  */
-function useTapKeyboard() {
+function useTapKeyboard(asked = false) {
   const ref = useRef<React.ComponentRef<typeof TextInput>>(null);
-  const [tapped, setTapped] = useState(false);
+  const [tapped, setTapped] = useState(asked);
   useEffect(() => {
     if (tapped) {
       ref.current?.blur();
@@ -245,7 +245,8 @@ function InputCard({prompt}: {prompt: Input}) {
   const [text, type] = useTyped(prompt);
   const dismiss = () => dismissCard(prompt);
   const submit = () => prompt.send({event: 'accept'});
-  const keyboard = useTapKeyboard();
+  // Below zero: the app's own card, which the user asked for by a tap, so the keyboard comes with it.
+  const keyboard = useTapKeyboard(prompt.id < 0);
   return (
     <Card extensionName={prompt.extensionName} reason={prompt.reason} onDismiss={dismiss} header={<Header prompt={prompt} />}>
       <TextInput
