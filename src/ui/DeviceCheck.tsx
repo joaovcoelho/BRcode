@@ -7,8 +7,8 @@
 import {useEffect, useState} from 'react';
 import {AppState, StyleSheet, Text, View} from 'react-native';
 import {Pressable} from './Pressable';
-import {deviceCheck, openDeviceSetting, type DeviceIssue} from '../host/app';
-import {storageGet, storageSet} from '../host/configuration';
+import {KEEP_AWAKE_SETTING, deviceCheck, openDeviceSetting, type DeviceIssue} from '../host/app';
+import {storageGet, storageSet, updateConfiguration} from '../host/configuration';
 import {CardModal} from './overlays/CardModal';
 import {useStyles, type Chrome} from './shell/useChrome';
 
@@ -22,12 +22,17 @@ function safeCheck(): DeviceIssue[] {
   }
 }
 
+/** It opens by itself once per app start; closing a folder mounts the screen anew. */
+let closedThisStart = false;
+
 export function deviceCheckWillAutoOpen(issues: DeviceIssue[] = safeCheck()): boolean {
-  return storageGet(HIDE_KEY, 'app') !== true && issues.some(i => i.blocking);
+  return !closedThisStart && storageGet(HIDE_KEY, 'app') !== true && issues.some(i => i.blocking);
 }
 
+export const keepAwakeOnBattery = () => updateConfiguration(KEEP_AWAKE_SETTING, 'always', 'user');
+
 /** Opens on launch only for blocking issues, unless hidden; `forceOpen` comes from the palette. */
-export function DeviceCheck(props: {forceOpen: boolean; onClose: () => void}) {
+export function DeviceCheck(props: {forceOpen: boolean; /** Another start card is up: do not open by itself yet. */ hold?: boolean; onClose: () => void}) {
   const styles = useStyles(makeStyles);
   const [issues, setIssues] = useState<DeviceIssue[]>(() => safeCheck());
   const [auto, setAuto] = useState(() => deviceCheckWillAutoOpen(issues));
@@ -36,12 +41,19 @@ export function DeviceCheck(props: {forceOpen: boolean; onClose: () => void}) {
     const sub = AppState.addEventListener('change', s => s === 'active' && setIssues(safeCheck()));
     return () => sub.remove();
   }, []);
+  // Opened again: a setting may have changed since.
+  useEffect(() => {
+    if (props.forceOpen) {
+      setIssues(safeCheck());
+    }
+  }, [props.forceOpen]);
   const close = () => {
+    closedThisStart = true;
     setAuto(false);
     props.onClose();
   };
   return (
-    <CardModal visible={auto || props.forceOpen} onClose={close} title="Device Check">
+    <CardModal visible={(auto && !props.hold) || props.forceOpen} onClose={close} title="Device Check">
       {issues.length === 0 ? <Text style={styles.detail}>Everything is set.</Text> : null}
       {issues.map(issue => (
         <View key={issue.id} style={styles.item}>
@@ -55,6 +67,16 @@ export function DeviceCheck(props: {forceOpen: boolean; onClose: () => void}) {
               onPress={() => void openDeviceSetting(issue.fix!).catch(() => {})}
             >
               <Text style={styles.btnText}>Open settings</Text>
+            </Pressable>
+          ) : null}
+          {issue.action ? (
+            <Pressable
+              style={styles.btn}
+              accessibilityRole="button"
+              accessibilityLabel="Keep awake on battery"
+              onPress={() => void keepAwakeOnBattery().then(() => setIssues(safeCheck()), () => {})}
+            >
+              <Text style={styles.btnText}>Keep awake on battery</Text>
             </Pressable>
           ) : null}
         </View>
@@ -91,7 +113,7 @@ const makeStyles = ({tokens}: Chrome) =>
     detail: {color: tokens.fgDim, marginTop: 4},
     row: {flexDirection: 'row', justifyContent: 'flex-end', gap: 8},
     btn: {
-      minHeight: 44,
+      minHeight: 48,
       paddingHorizontal: 14,
       justifyContent: 'center',
       backgroundColor: tokens.buttonBg,
@@ -100,6 +122,6 @@ const makeStyles = ({tokens}: Chrome) =>
       marginTop: 8,
     },
     btnText: {color: tokens.buttonFg, fontWeight: '600'},
-    btnPlain: {minHeight: 44, paddingHorizontal: 14, justifyContent: 'center', marginTop: 8},
+    btnPlain: {minHeight: 48, paddingHorizontal: 14, justifyContent: 'center', marginTop: 8},
     plainText: {color: tokens.fgDim},
   });

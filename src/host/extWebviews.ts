@@ -72,6 +72,30 @@ function notify(): void {
   }
 }
 
+/** What a session's page does: a message from the extension, or one the user's use of the page caused. */
+export type PageActivity = 'received' | 'acted';
+const activityListeners = new Set<(handle: string, activity: PageActivity) => void>();
+
+export function subscribePageActivity(fn: (handle: string, activity: PageActivity) => void): () => void {
+  activityListeners.add(fn);
+  return () => {
+    activityListeners.delete(fn);
+  };
+}
+
+const emitActivity = (handle: string, activity: PageActivity) => activityListeners.forEach(fn => fn(handle, activity));
+
+/** Pages touched since they loaded: an untouched page's own messages are not the user's acts. */
+const touched = new Set<string>();
+
+export function markPageTouched(handle: string, isTouched = true): void {
+  if (isTouched) {
+    touched.add(handle);
+  } else {
+    touched.delete(handle);
+  }
+}
+
 export function handleWebviewEvent(event: {type: string; [key: string]: unknown}): void {
   const handle = String(event.handle);
   const viewType = String(event.viewType);
@@ -114,6 +138,7 @@ export function handleWebviewEvent(event: {type: string; [key: string]: unknown}
       break;
     }
     case 'webviewMessage': {
+      emitActivity(handle, 'received');
       const subscribed = messageListeners.get(handle);
       if (!subscribed || subscribed.size === 0) {
         const backlog = queued.get(handle) ?? [];
@@ -154,7 +179,7 @@ export function handleWebviewEvent(event: {type: string; [key: string]: unknown}
           event.type === 'webviewBadge'
             ? {...row.signal, badge: typeof event.badge === 'number' ? event.badge : undefined}
             : {...row.signal, icon, restIcon: row.signal?.restIcon ?? icon};
-        if (handle === onScreen) {
+        if (inFront && handle === onScreen) {
           markSeen(row);
         }
         notify();
@@ -211,10 +236,16 @@ export function subscribeWebviewMessages(handle: string, fn: (json: string) => v
   };
 }
 
+let resolving = 0;
+
+/** True while a view was asked for and its page has not come. */
+export const viewsResolving = (): boolean => resolving > 0;
+
 export async function resolveWebviewView(viewType: string): Promise<string> {
   const handle = `view-${++seq}`;
   webviews.set(handle, {handle, kind: 'view', viewType, title: viewType, html: ''});
   notify();
+  resolving++;
   try {
     if ((await invokeMainThread('resolveWebviewView', {viewType, handle})) === undefined) {
       throw new Error('the view did not open: the extension host did not answer');
@@ -223,6 +254,8 @@ export async function resolveWebviewView(viewType: string): Promise<string> {
     webviews.delete(handle);
     notify();
     throw error;
+  } finally {
+    resolving--;
   }
   return handle;
 }
@@ -265,10 +298,17 @@ export function postToExtWebview(handle: string, message: unknown): Promise<unkn
   if (extensionId) {
     userActed(extensionId);
   }
+  if (inFront && handle === onScreen && touched.has(handle)) {
+    emitActivity(handle, 'acted');
+  }
   return invokeMainThread('postMessageToWebview', {handle, message});
 }
 
 let onScreen: string | null = null;
+/** False while BRcode is not the app in use: every page is then reported hidden and nothing counts as seen. */
+let inFront = true;
+let shownPanel: string | null = null;
+const shownViews = new Set<string>();
 
 function markSeen(row: ExtWebviewDTO): void {
   row.signal = {...row.signal, seenIcon: row.signal?.icon, seenBadge: row.signal?.badge};
@@ -278,22 +318,50 @@ function markSeen(row: ExtWebviewDTO): void {
 export function setWebviewOnScreen(handle: string | null): void {
   onScreen = handle;
   const row = handle === null ? undefined : webviews.get(handle);
-  if (row?.signal) {
+  if (inFront && row?.signal) {
     markSeen(row);
     notify();
   }
 }
 
-/** Tells the extensions which of their panels is on screen, as VS Code does on every tab switch. */
-export function reportPanelStates(shown: string | null): void {
+function sendPanelStates(): void {
+  const shown = inFront ? shownPanel : null;
   const states = Object.fromEntries(listWebviewPanels().map(p => [p.handle, {active: p.handle === shown, visible: p.handle === shown}]));
   if (Object.keys(states).length) {
     invokeMainThread('webviewPanelViewStates', {states}).catch(() => {});
   }
 }
 
-export function reportViewVisible(handle: string, visible: boolean): void {
+/** Tells the extensions which of their panels is on screen, as VS Code does on every tab switch. */
+export function reportPanelStates(shown: string | null): void {
+  shownPanel = shown;
+  sendPanelStates();
+}
+
+function sendViewVisible(handle: string, visible: boolean): void {
   invokeMainThread('webviewViewVisibility', {handle, visible}).catch(() => {});
+}
+
+export function reportViewVisible(handle: string, visible: boolean): void {
+  if (visible) {
+    shownViews.add(handle);
+  } else {
+    shownViews.delete(handle);
+  }
+  sendViewVisible(handle, visible && inFront);
+}
+
+/** BRcode left the screen, or returned: pages are told, and none is reloaded or closed. */
+export function setPagesInFront(front: boolean): void {
+  if (front === inFront) {
+    return;
+  }
+  inFront = front;
+  sendPanelStates();
+  shownViews.forEach(handle => sendViewVisible(handle, front));
+  if (front) {
+    setWebviewOnScreen(onScreen);
+  }
 }
 
 /** The user closed a panel tab: tell the extension, then drop it here even if the host is gone. */
@@ -307,6 +375,8 @@ export function disposeWebviewView(handle: string): void {
   webviews.delete(handle);
   messageListeners.delete(handle);
   queued.delete(handle);
+  shownViews.delete(handle);
+  touched.delete(handle);
   notify();
 }
 
@@ -316,6 +386,9 @@ export function resetExtWebviews(): void {
   webviews.clear();
   messageListeners.clear();
   queued.clear();
+  shownViews.clear();
+  touched.clear();
+  shownPanel = null;
   seq = 0;
   notify();
 }

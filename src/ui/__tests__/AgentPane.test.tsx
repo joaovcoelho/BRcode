@@ -349,7 +349,7 @@ test('Needs input lists only agent extensions requests and counts them for the A
 test('Sessions shows an open agent view with its status and a tap selects it', async () => {
   usePanels.setState({waiting: [request(1, 'pub.ai', 'AI Helper')]});
   await render([AI_VIEW]);
-  expect(labelled('agent-session-ai.chat').accessibilityLabel).toBe('Chat, AI Helper, Needs input');
+  expect(labelled('agent-session-ai.chat').accessibilityLabel).toBe('Chat, AI Helper, Waiting for you');
   await press('agent-session-ai.chat');
   expect(onSelectView).toHaveBeenCalledWith('ai.chat');
 });

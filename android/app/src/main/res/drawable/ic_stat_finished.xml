@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A codicon (microsoft/vscode-codicons, CC BY 4.0, see NOTICE.txt), taken from the font the app ships. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="300"
+    android:viewportHeight="300">
+  <path
+      android:fillColor="#FFFFFFFF"
+      android:pathData="M256,59Q259,56 263,56Q267,56 269.5,59Q272,62 272,66Q272,70 269,72L110,222Q107,225 103,225Q99,225 96,222L31,157Q28,154 28,150Q28,146 31,143.5Q34,141 37.5,141Q41,141 44,143L103,203L256,59Z" />
+</vector>

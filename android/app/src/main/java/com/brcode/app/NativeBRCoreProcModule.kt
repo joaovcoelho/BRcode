@@ -16,6 +16,11 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
+/** Never throws: reader threads can outlive React (reload, teardown). */
+internal fun ReactApplicationContext.emitIfActive(event: String, data: Any?) {
+  runCatching { if (hasActiveReactInstance()) emitDeviceEvent(event, data) }
+}
+
 class NativeBRCoreProcModule(reactContext: ReactApplicationContext) :
   NativeBRCoreProcSpec(reactContext) {
 
@@ -125,7 +130,9 @@ class NativeBRCoreProcModule(reactContext: ReactApplicationContext) :
         } catch (err: Exception) {
           android.util.Log.w("BRCoreProc", "foreground service refused: ${err.message}")
         }
-        session.startReader { SessionService.release(reactApplicationContext, tag) }
+        session.startReader({ reactApplicationContext.emitIfActive("brcodeOutput", id) }) {
+          SessionService.release(reactApplicationContext, tag)
+        }
         val row = Arguments.createMap()
         row.putString("id", id)
         row.putInt("pid", pidOf(proc))
@@ -239,7 +246,8 @@ class NativeBRCoreProcModule(reactContext: ReactApplicationContext) :
     val pending: String
       get() = synchronized(lock) { out.toString() }
 
-    fun startReader(onEnd: () -> Unit) {
+    /** [onOutput]: unread text appeared where there was none, and once at the end. */
+    fun startReader(onOutput: () -> Unit, onEnd: () -> Unit) {
       Thread {
         val buf = ByteArray(4096)
         val utf8 = Utf8Stream()
@@ -250,13 +258,15 @@ class NativeBRCoreProcModule(reactContext: ReactApplicationContext) :
               break
             }
             val text = utf8.decode(buf, n)
-            synchronized(lock) { out.append(text) }
+            val first = synchronized(lock) { (out.isEmpty() && text.isNotEmpty()).also { out.append(text) } }
+            if (first) onOutput()
           }
         } catch (_: Exception) {
         } finally {
           val tail = utf8.finish()
           synchronized(lock) { out.append(tail) }
           dead = true
+          onOutput()
           onEnd()
         }
       }.start()

@@ -7,6 +7,7 @@
 // Every terminal session, shown or hidden. Each live one is drained by its own read pump, so
 // mirror sync, open-URL requests and the exit code work without a view attached.
 
+import {DeviceEventEmitter} from 'react-native';
 import {kill as ptyKill, read, resize as ptyResize, spawn, write as ptyWrite, type PtyEvent, type PtySpawnDTO} from './pty';
 
 export type TerminalEntry = {
@@ -58,6 +59,17 @@ let replacing: Promise<unknown> = Promise.resolve();
 let visibleId: number | null = null;
 /** Ends a pump's idle sleep early. */
 const wakers = new Map<number, () => void>();
+/** Sessions native reported output for since their last read began. */
+const unread = new Set<string>();
+
+// Timers stop while the app is in the background: native's event is what reads a terminal then.
+DeviceEventEmitter.addListener('brcodeOutput', (ptyId: string) => {
+  const entry = list().find(e => e.ptyId === ptyId);
+  if (entry) {
+    unread.add(ptyId);
+    wakers.get(entry.id)?.();
+  }
+});
 
 export function subscribe(listener: (event: TerminalEvent) => void): () => void {
   listeners.add(listener);
@@ -246,6 +258,7 @@ async function pump(entry: TerminalEntry): Promise<void> {
   let delay = POLL_MS;
   while (entries.get(entry.id) === entry) {
     let event: PtyEvent;
+    unread.delete(entry.ptyId);
     try {
       event = await read(entry.ptyId);
     } catch (err) {
@@ -257,6 +270,10 @@ async function pump(entry: TerminalEntry): Promise<void> {
     }
     if (event.type === 'data') {
       if (!event.bytes) {
+        // The event can arrive between the read and here.
+        if (unread.has(entry.ptyId)) {
+          continue;
+        }
         await idle(entry.id, delay);
         delay = visibleId === entry.id ? POLL_MS : Math.min(delay * 2, IDLE_POLL_MS);
         continue;
@@ -294,7 +311,7 @@ const COMMAND_END = '633;D';
 const OPEN_URL = '7777;open;';
 
 /** Finished lines plus the line under the cursor; `pending` holds an escape split across reads. */
-export type TermScreen = {lines: string[]; cur: string; col: number; pending: string};
+export type TermScreen = {lines: string[]; cur: string; col: number; pending: string; /** A line ended after the last prompt: a command runs. */ command?: boolean};
 
 export function createScreen(): TermScreen {
   return {lines: [], cur: '', col: 0, pending: ''};
@@ -326,6 +343,7 @@ export function feedScreen(
       continue;
     }
     if (ch === '\n') {
+      s.command = true;
       s.lines.push(s.cur);
       if (s.lines.length >= SCROLLBACK) {
         s.lines.splice(0, s.lines.length - SCROLLBACK + 1);
@@ -413,6 +431,7 @@ function applyEscape(s: TermScreen, seq: string, onCommandEnd?: () => void, onOp
   if (seq[1] === ']') {
     const body = seq.endsWith('\x07') ? seq.slice(2, -1) : seq.slice(2, -2);
     if (body === COMMAND_END) {
+      s.command = false;
       onCommandEnd?.();
     } else if (body.startsWith(OPEN_URL)) {
       onOpenUrl?.(body.slice(OPEN_URL.length));

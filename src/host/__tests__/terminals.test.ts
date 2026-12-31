@@ -4,6 +4,8 @@
  * See LICENSE file in the project root for details.
  */
 
+import {DeviceEventEmitter} from 'react-native';
+
 jest.mock('../pty', () => ({
   spawn: jest.fn(),
   write: jest.fn(),
@@ -328,4 +330,42 @@ test('Run types its line only after the prompt, so it shows once', async () => {
   await running;
   expect(nativeWrite).toHaveBeenCalledWith('p1', 'node app.js\n');
   setVisible(null);
+});
+
+test('output of a hidden terminal arrives on the native event, with no timer', async () => {
+  jest.useFakeTimers();
+  try {
+    const screenOf = await create({hidden: true});
+    const settle = async () => {
+      for (let i = 0; i < 20; i++) {
+        await Promise.resolve();
+      }
+    };
+    await settle(); // idle now
+    output.p1 = [{type: 'data', bytes: 'one\n'}];
+    DeviceEventEmitter.emit('brcodeOutput', 'p1');
+    await settle();
+    expect(screenOf.screen.lines).toEqual(['one']);
+
+    // An event between a read and its answer: no sleep, one more read.
+    let answer!: (event: pty.PtyEvent) => void;
+    read.mockImplementationOnce(() => new Promise(resolve => (answer = resolve)));
+    DeviceEventEmitter.emit('brcodeOutput', 'p1');
+    await settle();
+    output.p1 = [{type: 'data', bytes: 'two\n'}];
+    DeviceEventEmitter.emit('brcodeOutput', 'p1');
+    answer({type: 'data', bytes: ''});
+    await settle();
+    expect(screenOf.screen.lines).toEqual(['one', 'two']);
+
+    // A lone NUL, what an attached terminal view sends, is output that shows nothing.
+    events = [];
+    output.p1 = [{type: 'data', bytes: '\u0000'}];
+    DeviceEventEmitter.emit('brcodeOutput', 'p1');
+    await settle();
+    expect(events).toContainEqual({type: 'output', id: screenOf.id});
+    expect(screenOf.screen).toMatchObject({lines: ['one', 'two'], cur: ''});
+  } finally {
+    jest.useRealTimers();
+  }
 });

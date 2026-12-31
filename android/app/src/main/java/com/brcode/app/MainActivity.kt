@@ -5,6 +5,7 @@
  */
 package com.brcode.app
 
+import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Rect
 import android.os.Bundle
@@ -33,6 +34,21 @@ class MainActivity : ReactActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     StartColor.apply(this)
     super.onCreate(savedInstanceState)
+    // A restored or reopened-from-Recents activity carries the old intent again.
+    if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+      AgentNotifications.opened(this, intent)
+    }
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    AgentNotifications.opened(this, intent)
+  }
+
+  /** The React tree goes with the activity; see forgetWork. */
+  override fun onDestroy() {
+    if (!isChangingConfigurations) SessionService.forgetWork(applicationContext)
+    super.onDestroy()
   }
 
   /** Keeps system Back from taking the left-edge swipe that opens the drawer (EdgeSwipe.tsx). */

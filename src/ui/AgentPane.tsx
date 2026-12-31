@@ -16,8 +16,10 @@ import {getWorkspaceIdentity} from '../host/workspace';
 import {useExtensionPrompts} from '../host/quickInput';
 import {usePanels, type Waiting} from '../services/panels';
 import {NO_CUSTOMIZATIONS, readCustomizations, type CustomFile, type Customizations} from './agentCustomizations';
-import {SIGNAL_TEXT, agentSessions, bySignal, closeSession, newSessionOf, type AgentSession} from './agentSessions';
+import {agentSessions, bySignal, closeSession, newSessionOf, type AgentSession} from './agentSessions';
 import {useStartSession} from './useStartSession';
+import {shortAgentName, stateWord} from '../host/agentActivity';
+import {useAgentStates} from './agentStates';
 import {AttentionCard, hasRequests} from './ExtensionDetail';
 import {Icon} from './Icon';
 import {CardModal} from './overlays/CardModal';
@@ -77,6 +79,7 @@ export function useSessionStatus(close: (session: AgentSession) => void) {
   const waiting = usePanels(s => s.waiting);
   const progress = useExtensionPrompts(s => s.progress);
   const [closing, setClosing] = useState<AgentSession | null>(null);
+  const states = useAgentStates(s => s.states);
   const isWorking = (g: ViewGroup) => {
     const names = [g.name, g.extensionId].map(n => n.toLowerCase());
     return Object.values(progress).some(p => p.extensionName && names.includes(p.extensionName.toLowerCase()));
@@ -85,7 +88,8 @@ export function useSessionStatus(close: (session: AgentSession) => void) {
   // BRcode sees which extension works, not which of its sessions.
   const statusIn = (s: AgentSession, sessions: AgentSession[], groups: ViewGroup[]) => {
     const group = groups.find(g => g.extensionId === s.extensionId);
-    return (s.signal && SIGNAL_TEXT[s.signal]) || (group && sessions.filter(o => o.extensionId === s.extensionId).length === 1 ? statusOf(group) : '');
+    const own = group && sessions.filter(o => o.extensionId === s.extensionId).length === 1 ? statusOf(group) : '';
+    return stateWord(states[s.key] ?? (own === 'Needs input' ? 'waiting' : own ? 'working' : undefined), s.signal);
   };
   const question = (
     <CardModal visible={!!closing} onClose={() => setClosing(null)} title="Close this session?">
@@ -251,13 +255,13 @@ function SessionRow(props: {session: AgentSession; group: ViewGroup; status: str
   const {z, tokens} = useChrome();
   const styles = useStyles(makeStyles);
   const more = useRef<HostInstance | null>(null);
-  const detail = [group.name, status].filter(Boolean).join(' - ');
+  const detail = [shortAgentName(group.name), status].filter(Boolean).join(' - ');
   return (
     <View style={[styles.session, selected && styles.sessionSelected]}>
       <Pressable
         testID={`agent-session-${session.id}`}
         accessibilityRole="button"
-        accessibilityLabel={[session.title, group.name, status].filter(Boolean).join(', ')}
+        accessibilityLabel={[session.title, shortAgentName(group.name), status].filter(Boolean).join(', ')}
         accessibilityState={{selected}}
         style={[styles.row, styles.grow]}
         onPress={onPress}>

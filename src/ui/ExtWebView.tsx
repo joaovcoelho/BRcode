@@ -11,6 +11,7 @@ import NativeBRCoreApp from '../../specs/NativeBRCoreApp';
 import {openExternal} from '../host/app';
 import {
   getExtWebview,
+  markPageTouched,
   postToExtWebview,
   subscribeExtWebviews,
   subscribeWebviewMessages,
@@ -259,8 +260,10 @@ export function ExtHostWebView({handle, stateKey}: {handle: string; stateKey?: s
       source={{uri: url}}
       onLoadStart={() => {
         loaded.current = false;
+        markPageTouched(handle, false);
         keyboard.blur(); // a reloaded page sends no focusout
       }}
+      onTouchStart={() => markPageTouched(handle)}
       onLoadEnd={() => {
         // Else a hardware key still types in the editor behind a custom editor.
         if (dto.kind === 'custom') {

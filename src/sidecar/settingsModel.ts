@@ -63,6 +63,12 @@ function resolveToc(entry: ITOCEntry<string>, rest: Map<string, SettingDef>): To
   return {id: entry.id, label: entry.label, settings: found.map(def => def.key), children};
 }
 
+// sessions.keepAwakeWhileWorking is an agent host setting in VS Code, outside its table of contents.
+const withSessionSettings: ITOCEntry<string> = {
+  ...tocData,
+  children: tocData.children!.map(node => (node.id === 'chat' ? {...node, settings: [...(node.settings ?? []), 'sessions.*']} : node)),
+};
+
 export function settingsModel(userValue: (key: string) => unknown = () => undefined): SettingsModel {
   const registry = Registry.as<IConfigurationRegistry>(Extensions.Configuration);
   const orders = nodeOrders(registry.getConfigurations(), Number.MAX_SAFE_INTEGER);
@@ -102,7 +108,7 @@ export function settingsModel(userValue: (key: string) => unknown = () => undefi
   const toc: TocNode[] = [
     {id: common.id, label: common.label, settings: (common.settings ?? []).map(s => s.key), children: []},
     {id: 'brcode', label: 'BRcode', settings: brcode.sort(byOrder), children: []},
-    ...resolveToc(tocData, core).children,
+    ...resolveToc(withSessionSettings, core).children,
   ];
   if (extensions.size) {
     toc.push({
