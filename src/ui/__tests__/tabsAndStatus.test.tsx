@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-import {ScrollView, StyleSheet, Text, View} from 'react-native';
+import {Dimensions, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import ReactTestRenderer from 'react-test-renderer';
 import {chromeTokens} from '../../host/themes';
@@ -17,6 +17,7 @@ import {StatusBar} from '../shell/StatusBar';
 import {StatusItemsDialog} from '../shell/StatusItemsDialog';
 import {refreshChrome} from '../shell/useChrome';
 import {FileIcon} from '../FileIcon';
+import * as bubble from '../overlays/bubble';
 
 const LIGHT_TOKENS = chromeTokens('Light 2026');
 
@@ -580,6 +581,20 @@ describe('status bar', () => {
       {...over}
     />
   );
+  test.each([[1280, 800, 1], [411, 914, 0]])('on a %d x %d dp screen a bubble goes above it: %d', (width, height, count) => {
+    const window = {width, height, scale: 1, fontScale: 1};
+    Dimensions.set({window, screen: window});
+    const told = jest.spyOn(bubble, 'setBubbleObstacle');
+    let tree!: ReactTestRenderer.ReactTestRenderer;
+    ReactTestRenderer.act(() => {
+      tree = ReactTestRenderer.create(bar(), {createNodeMock: () => ({measureInWindow: (done: (...at: number[]) => void) => done(560, 770, 720, 24)})});
+    });
+    ReactTestRenderer.act(() => tree.root.findAllByProps({testID: 'part-status'})[0].props.onLayout());
+    expect(told.mock.calls.filter(([, rect]) => rect)).toHaveLength(count);
+    ReactTestRenderer.act(() => tree.unmount());
+    expect(told).toHaveBeenLastCalledWith('status', null);
+    told.mockRestore();
+  });
   const longPress = (tree: ReactTestRenderer.ReactTestRenderer, label: string) =>
     act(() => tree.root.findByProps({accessibilityLabel: label}).props.onLongPress({nativeEvent: {pageX: 20}}));
 
