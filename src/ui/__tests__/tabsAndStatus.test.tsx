@@ -55,6 +55,10 @@ jest.mock('../ImagePreview', () => {
   const {View: Box} = jest.requireActual('react-native');
   return {isPicture: (name: string) => name.endsWith('.png'), ImagePreview: ({group}: {group: number}) => <Box testID={`picture-${group}`} />};
 });
+jest.mock('../PdfPreview', () => {
+  const {View: Box} = jest.requireActual('react-native');
+  return {isPdfPreview: (name: string) => name.endsWith('.pdf'), PdfPreview: ({group}: {group: number}) => <Box testID={`pdf-${group}`} />};
+});
 jest.mock('../WebviewViewsPane', () => ({OpenViewContent: () => null}));
 jest.mock('../shell/ToastStack', () => ({ToastStack: () => null}));
 jest.mock('../WelcomeEditor', () => ({WelcomeEditor: () => null}));
@@ -343,6 +347,15 @@ describe('tab menu', () => {
     expect(tree.root.findAllByProps({testID: 'picture-0'}).length).toBeGreaterThan(0);
     expect(labels(tree)).not.toContain('Open Preview');
     expect(render(area({tabs: [A, P], selectedUri: A.uri, preview})).root.findAllByProps({testID: 'picture-0'})).toHaveLength(0);
+  });
+
+  test('a PDF covers the editor of its group, with no Preview button', () => {
+    const P = {uri: 'brcode-saf:/ws/doc.pdf', name: 'doc.pdf'};
+    const preview = {on: [{}, {}] as [Record<string, true>, Record<string, true>], onShow: noop, onOpenLink: noop, onStuck: noop, onBrowser: noop};
+    const tree = render(area({tabs: [A, P], selectedUri: P.uri, preview}));
+    expect(tree.root.findAllByProps({testID: 'pdf-0'}).length).toBeGreaterThan(0);
+    expect(labels(tree)).not.toContain('Open Preview');
+    expect(render(area({tabs: [A, P], selectedUri: A.uri, preview})).root.findAllByProps({testID: 'pdf-0'})).toHaveLength(0);
   });
 
   describe('Markdown preview', () => {

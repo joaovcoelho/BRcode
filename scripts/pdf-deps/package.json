@@ -1,0 +1,8 @@
+{
+  "name": "brcode-pdf-deps",
+  "private": true,
+  "description": "pdf.js at the version the pinned VS Code pdf-preview extension uses; its legacy build runs on older WebViews.",
+  "dependencies": {
+    "pdfjs-dist": "6.4.299"
+  }
+}

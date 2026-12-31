@@ -118,6 +118,8 @@ export const RPC_METHODS = new Set([
   'resolveWebviewView',
   'postMessageToWebview',
   'disposeWebviewPanel',
+  'openCustomEditor',
+  'closeCustomEditor',
   'webviewPanelViewStates',
   'webviewViewVisibility',
   'treeChildren',

@@ -24,6 +24,7 @@ const FILES = [
   ['licenses/zlib-1.3.2-LICENSE.txt', 'zlib-1.3.2-LICENSE.txt', 'zlib 1.3.2 (full build)'],
   ['licenses/MPL-2.0.txt', 'MPL-2.0.txt', 'Mozilla Public License 2.0 (CA certificates; full build)'],
   ['licenses/GCC-RLE-3.1.txt', 'GCC-RLE-3.1.txt', 'GCC Runtime Library Exception 3.1 (libstdc++, libgcc_s; full build)'],
+  ['licenses/pdfjs-6.4.299-components.txt', 'pdfjs-6.4.299-components.txt', 'pdf.js 6.4.299 parts (CMaps, Foxit fonts, core-js)'],
   [
     'node_modules/typescript/LICENSE.txt',
     'Apache-2.0.txt',

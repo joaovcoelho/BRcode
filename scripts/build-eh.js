@@ -10,6 +10,7 @@
 //   <out>/sidecar.js (src/sidecar bundled against vendor src, KTD19),
 //   <out>/eh-preload.cjs (KTD18 platform preload)
 //   <out>/eh-caller.cjs (tags quick input titles with the calling extension id)
+//   <out>/extensions/pdf-preview (VS Code's built-in PDF preview, scripts/build-pdf.js)
 //
 // usage: node scripts/build-eh.js [--out <dir>] [--minify] [--android]
 //   default --out is build/eh
@@ -23,6 +24,7 @@ const {execFileSync} = require('child_process');
 const {isBuiltin} = require('module');
 const {EH_DEPS, loadEsbuild, runtimePackages} = require('./eh-deps');
 const {vendorPatchPlugin} = require('./vendor-patches');
+const {build: buildPdfPreview} = require('./build-pdf');
 
 const ROOT = path.resolve(__dirname, '..');
 const VENDOR = path.join(ROOT, 'vendor', 'vscode');
@@ -196,6 +198,7 @@ async function main() {
   const count = copyNodeModules(out);
   injectShims(out);
   await bundleSidecar(out, minify);
+  await buildPdfPreview(path.join(out, 'extensions', 'pdf-preview'));
   assertNoNativeAddons(out);
 
   console.log(`[build-eh] ${out}: out/ ${sizeMB(path.join(out, 'out'))}, node_modules ${sizeMB(path.join(out, 'node_modules'))} (${count} packages), total ${sizeMB(out)}`);

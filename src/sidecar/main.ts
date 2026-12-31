@@ -87,6 +87,7 @@ import {isTreeViewRequest, treeViewHandlers, treeViewRequest} from './treeViews.
 import {statusBarHandlers} from './statusBar.js';
 import {createTerminals} from './terminals.js';
 import {extensionThemes} from './themes.js';
+import {customEditors} from './customEditors.js';
 import {isWebviewRequest, webviewHandlers, webviewRequest} from './webviews.js';
 
 export type StartDTO = {
@@ -96,6 +97,7 @@ export type StartDTO = {
   name?: string;
   /** Absolute; filesDir/extensions on device (KTD22). */
   extensionsDir: string;
+  builtinDir?: string;
   /** Absolute; filesDir/eh on device: storage, logs, and run/ for the socket. */
   stateDir: string;
   /** Untrusted: restricted mode, extensions with a `main` are not activated. */
@@ -196,6 +198,8 @@ function initData(dto: StartDTO, runnable: Json[], workspaceId: string, name: st
   };
 }
 
+const editorsOfExtensions = customEditors(emit);
+
 function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: string, name: string, state: ExtensionStorage): RPCProtocol {
   const r = new RPCProtocol(protocol);
   terminals = createTerminals(hostRequest, () => r.getProxy(ExtHostContext.ExtHostTerminalService) as never, log);
@@ -204,6 +208,7 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
     ...editorHandlers(hostRequest, () => r, log, readFile),
     ...decorationHandlers(emit, isShownEditor),
     ...webviewHandlers(emit),
+    ...editorsOfExtensions.handlers,
     ...treeViewHandlers(emit),
     ...statusBarHandlers(emit),
     ...terminalEnvHandlers(),
@@ -247,7 +252,9 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
   return r;
 }
 
-function start(dto: StartDTO): void {
+function start(msg: StartDTO): void {
+  // The extensions VS Code builds in (scripts/build-pdf.js) are part of the host bundle.
+  const dto = {...msg, builtinDir: path.join(DIST, 'extensions')};
   const name = dto.name || path.basename(dto.posixRoot);
   const workspaceId = path.basename(dto.posixRoot);
   const {runnable, restricted} = scanExtensions(dto);
@@ -301,6 +308,7 @@ function start(dto: StartDTO): void {
         VSCODE_EXTHOST_IPC_HOOK: socketPath,
         VSCODE_HANDLES_UNCAUGHT_ERRORS: 'true',
         BRCODE_EXTENSIONS_DIR: dto.extensionsDir,
+        BRCODE_BUILTIN_EXTENSIONS_DIR: dto.builtinDir,
         BRCODE_URL_REWRITES: JSON.stringify(dto.urlRewrites ?? []),
       },
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
@@ -508,6 +516,10 @@ async function handleRpc(msg: {id: number; name: string; args?: unknown}): Promi
     }
     if (isWebviewRequest(msg.name)) {
       emit({type: 'rpcResult', id: msg.id, result: await webviewRequest(rpc, msg.name, msg.args as never)});
+      return;
+    }
+    if (editorsOfExtensions.isRequest(msg.name)) {
+      emit({type: 'rpcResult', id: msg.id, result: await editorsOfExtensions.request(rpc, msg.name, msg.args as never)});
       return;
     }
     if (isTreeViewRequest(msg.name)) {

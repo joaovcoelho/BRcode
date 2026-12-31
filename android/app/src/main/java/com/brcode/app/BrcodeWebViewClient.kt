@@ -78,7 +78,7 @@ private fun forbidden() =
 private const val LOOPBACK = "http://127.0.0.1:* http://localhost:*"
 private const val WEBVIEW_CSP =
   "connect-src https://*.vscode-cdn.net $LOOPBACK ws://127.0.0.1:* ws://localhost:*; " +
-    "frame-src https://*.vscode-cdn.net $LOOPBACK; worker-src https://*.vscode-cdn.net"
+    "frame-src https://*.vscode-cdn.net $LOOPBACK; worker-src https://*.vscode-cdn.net blob:"
 
 /** The extension host can already reach these; the webview gets nothing new. */
 internal fun isLoopback(host: String) = host == "127.0.0.1" || host == "localhost"

@@ -33,6 +33,16 @@ Visual Studio Code 1.151.1 extension host (android/app/src/main/assets/eh/dist.z
   socks-proxy-agent, undici, vscode-regexpp (MIT); jschardet (LGPL-2.1-or-later, shipped as
   source so it can be replaced). @vscode/spdlog is replaced by a BRcode JS shim.
 
+PDF preview (android/app/src/main/assets/eh/dist.zip, extensions/pdf-preview)
+  VS Code's built-in extensions/pdf-preview, built from the vendor/vscode source by
+  scripts/build-pdf.js. Copyright (c) Microsoft Corporation. MIT License.
+  It draws with pdf.js 6.4.299 (npm pdfjs-dist, the legacy build; version and sha512 pinned in
+  scripts/pdf-deps). Copyright (c) Mozilla and the pdf.js contributors. Licensed under the Apache
+  License, Version 2.0 (assets/licenses/Apache-2.0.txt).
+  Its CMaps (Adobe, BSD-3-Clause), Symbol and Dingbats fonts (Foxit, BSD-3-Clause) and the core-js
+  polyfills compiled into it (MIT) are listed in assets/licenses/pdfjs-6.4.299-components.txt.
+  https://github.com/mozilla/pdf.js
+
 Termux terminal-emulator (android/app/src/main/jni/pty.cpp)
   The PTY spawn sequence (ptmx setup, fork, signal unblock, setsid, fd cleanup,
   clearenv/putenv, execvp) is derived from termux.c in the Termux terminal-emulator

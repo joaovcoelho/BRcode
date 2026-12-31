@@ -24,6 +24,7 @@ const DEST = [
   'zlib-1.3.2-LICENSE.txt',
   'MPL-2.0.txt',
   'GCC-RLE-3.1.txt',
+  'pdfjs-6.4.299-components.txt',
   'Apache-2.0.txt',
 ];
 

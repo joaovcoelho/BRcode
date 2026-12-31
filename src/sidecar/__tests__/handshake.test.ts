@@ -104,9 +104,11 @@ const children: ChildProcess[] = [];
     const s = startSidecar(true);
     children.push(s.child);
     const cmds = await s.waitFor(m => m.type === 'commands');
-    expect(cmds.items).toEqual([{id: 'brcodeNoop.hello', title: 'BRcode Noop: Hello', extensionId: 'brcode.brcode-noop'}]);
+    const installed = (cmds.items as Array<{extensionId: string}>).filter(c => c.extensionId !== 'vscode.pdf-preview');
+    expect(installed).toEqual([{id: 'brcodeNoop.hello', title: 'BRcode Noop: Hello', extensionId: 'brcode.brcode-noop'}]);
     const init = await s.waitFor(m => m.type === 'initialized');
-    expect(init.extensions).toBe(1);
+    // The fixture and the built-in PDF preview.
+    expect(init.extensions).toBe(2);
     // The socket lives under stateDir/run (filesDir/eh/run on device), never /tmp.
     expect(String(init.socket).startsWith(path.join(s.files, 'eh', 'run') + path.sep)).toBe(true);
     await s.waitFor(m => m.type === 'activated' && m.id === 'brcode.brcode-noop');
@@ -193,8 +195,10 @@ const children: ChildProcess[] = [];
     const s = startSidecar(false);
     children.push(s.child);
     const init = await s.waitFor(m => m.type === 'initialized');
-    expect(init).toMatchObject({extensions: 0, restricted: 1});
-    expect((await s.waitFor(m => m.type === 'commands')).items).toEqual([]);
+    // The built-in PDF preview declares that it works in a folder that is not trusted; it waits for a PDF.
+    expect(init).toMatchObject({extensions: 1, restricted: 1});
+    const listed = (await s.waitFor(m => m.type === 'commands')).items as Array<{extensionId: string}>;
+    expect(new Set(listed.map(c => c.extensionId))).toEqual(new Set(['vscode.pdf-preview']));
     await new Promise<void>(r => setTimeout(r, 500));
     expect(s.msgs.some(m => m.type === 'activated')).toBe(false);
   }, 30000);
