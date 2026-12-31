@@ -284,6 +284,19 @@ describe('G-EH', () => {
     });
   });
 
+  test('opening a custom editor waits as long as a view does: extensions may still be starting', async () => {
+    jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
+    const { spawn } = mockSpawn();
+    setExtHostSpawn(spawn);
+    await startExtHost({ posixRoot: POSIX, execPath: EXEC });
+    let settled = false;
+    void invokeMainThread('openCustomEditor', { viewType: 'v', handle: 'h', path: '/a.pdf' }).then(() => (settled = true));
+    await jest.advanceTimersByTimeAsync(29_999);
+    expect(settled).toBe(false);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(settled).toBe(true);
+  });
+
   test('a missing extracted tree crashes with lastError naming the path', async () => {
     const missing = `${FILES}/eh/dist/sidecar.js`;
     proc.prepareEh.mockRejectedValueOnce(new Error(`missing ${missing}`));

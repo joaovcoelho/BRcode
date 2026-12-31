@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-import {Text, View} from 'react-native';
+import {ActivityIndicator, StyleSheet, Text, View} from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import {isPdfPreview, PdfPreview} from '../PdfPreview';
 
@@ -87,8 +87,31 @@ test('a tab restored before the extension host is ready opens when it is', async
   expect(pages()).toHaveLength(1);
 });
 
-test('an editor that cannot open says so', async () => {
-  mockOpen.mockRejectedValue(new Error('crashed'));
-  mockState = 'crashed';
-  expect((await render()).message()).toBe('The PDF preview needs the extension host, and it is not running.');
+test('while the editor opens there is a progress mark, not a message', async () => {
+  mockOpen.mockReturnValue(new Promise(() => {}));
+  const {tree, message} = await render();
+  expect(tree.root.findByType(ActivityIndicator).props.accessibilityLabel).toBe('Opening doc.pdf');
+  expect(message()).toBe('');
+});
+
+test.each([
+  ['crashed', 'The PDF preview needs the extension host, and it is not running.'],
+  ['ready', 'The PDF preview did not start.'],
+])('with the host %s, a failed open says what happened and can be tried again', async (state, text) => {
+  mockState = state;
+  mockOpen.mockRejectedValueOnce(new Error('no answer'));
+  const {tree, message, pages} = await render();
+  expect(message()).toBe(`${text}Try again`);
+  const button = tree.root.findAll(n => n.props.accessibilityLabel === 'Try again' && n.props.onPress)[0];
+  expect(StyleSheet.flatten(button.props.style).minHeight).toBe(48);
+  await act(async () => button.props.onPress());
+  expect(pages()).toHaveLength(1);
+});
+
+test('a host that stops while the editor opens says so', async () => {
+  mockState = 'starting';
+  mockOpen.mockReturnValue(new Promise(() => {}));
+  const {message} = await render();
+  await act(async () => mockStatus.forEach(fn => fn({state: 'crashed'})));
+  expect(message()).toContain('it is not running.');
 });

@@ -5,12 +5,13 @@
  */
 
 import {useEffect, useState} from 'react';
-import {StyleSheet, Text, View} from 'react-native';
+import {ActivityIndicator, StyleSheet, Text, View} from 'react-native';
 import {getExtHostStatus, onExtHostStatus} from '../host/extHost';
 import {customEditorPatterns} from '../host/extensions';
 import {closeCustomEditor, openCustomEditor, reportCustomEditorState} from '../host/extWebviews';
 import {matchesCustomEditor} from '../host/webview';
 import {ExtHostWebView} from './ExtWebView';
+import {Pressable} from './Pressable';
 import {NO_COPY, useFileStat} from './ImagePreview';
 import {useChrome} from './shell/useChrome';
 import type {GroupId, Tab} from './useEditorTabs';
@@ -19,7 +20,10 @@ import type {GroupId, Tab} from './useEditorTabs';
 const VIEW_TYPE = 'vscode.pdfPreview';
 const MAX_BYTES = 50 * 1024 * 1024;
 const TOO_LARGE = 'The PDF is too large to preview (limit 50 MB).';
-const NO_HOST = 'The PDF preview needs the extension host, and it is not running.';
+const FAILED = {
+  host: 'The PDF preview needs the extension host, and it is not running.',
+  preview: 'The PDF preview did not start.',
+};
 
 /** An installed extension that claims the file keeps it: the built-in preview has the lowest priority. */
 export const isPdfPreview = (name: string): boolean => /\.pdf$/i.test(name) && !matchesCustomEditor(name, customEditorPatterns());
@@ -31,13 +35,24 @@ export function PdfPreview({tab, group, focused}: Props) {
   const {tokens, z} = useChrome();
   const {abs, stat} = useFileStat(tab.uri);
   const [handle, setHandle] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<keyof typeof FAILED | null>(null);
+  const [tries, setTries] = useState(0);
   const [hosts, setHosts] = useState(0);
   const tooLarge = !!stat && stat.size > MAX_BYTES;
   const usable = !!stat && !tooLarge;
 
   // A restored tab can be on screen before the host, and a restarted host has forgotten the editor.
-  useEffect(() => onExtHostStatus(status => status.state === 'ready' && setHosts(n => n + 1)), []);
+  useEffect(
+    () =>
+      onExtHostStatus(status => {
+        if (status.state === 'ready') {
+          setHosts(n => n + 1);
+        } else if (status.state !== 'starting') {
+          setFailed('host');
+        }
+      }),
+    [],
+  );
 
   useEffect(() => {
     if (!usable) {
@@ -45,7 +60,7 @@ export function PdfPreview({tab, group, focused}: Props) {
     }
     let live = true;
     let opened: string | undefined;
-    setFailed(false);
+    setFailed(null);
     openCustomEditor(VIEW_TYPE, abs, tab.name).then(
       next => {
         if (!live) {
@@ -55,7 +70,13 @@ export function PdfPreview({tab, group, focused}: Props) {
         opened = next;
         setHandle(next);
       },
-      () => live && setFailed(getExtHostStatus().state !== 'starting'),
+      () => {
+        const {state} = getExtHostStatus();
+        // While the host starts, its ready status opens the editor.
+        if (live && state !== 'starting') {
+          setFailed(state === 'ready' ? 'preview' : 'host');
+        }
+      },
     );
     return () => {
       live = false;
@@ -64,7 +85,7 @@ export function PdfPreview({tab, group, focused}: Props) {
         closeCustomEditor(opened);
       }
     };
-  }, [usable, hosts, abs, tab.name]);
+  }, [usable, hosts, tries, abs, tab.name]);
 
   useEffect(() => {
     if (handle) {
@@ -72,19 +93,30 @@ export function PdfPreview({tab, group, focused}: Props) {
     }
   }, [handle, focused]);
 
-  const message = stat === null ? NO_COPY : tooLarge ? TOO_LARGE : failed ? NO_HOST : null;
+  const message = stat === null ? NO_COPY : tooLarge ? TOO_LARGE : failed ? FAILED[failed] : null;
   return (
     <View testID={`pdf-preview-${group}`} accessibilityLabel={`PDF ${tab.name}`} style={[styles.fill, {backgroundColor: tokens.bg}]}>
       {message ? (
-        <Text style={[styles.message, {color: tokens.fg, fontSize: z(14)}]}>{message}</Text>
+        <View style={styles.message}>
+          <Text style={[styles.text, {color: tokens.fg, fontSize: z(14)}]}>{message}</Text>
+          {usable && failed ? (
+            <Pressable style={[styles.retry, {borderColor: tokens.border}]} accessibilityRole="button" accessibilityLabel="Try again" onPress={() => setTries(n => n + 1)}>
+              <Text style={{color: tokens.fg, fontSize: z(14)}}>Try again</Text>
+            </Pressable>
+          ) : null}
+        </View>
       ) : handle ? (
         <ExtHostWebView key={handle} handle={handle} stateKey={`${group} ${tab.uri}`} />
-      ) : null}
+      ) : (
+        <ActivityIndicator style={styles.fill} color={tokens.accent} accessibilityLabel={`Opening ${tab.name}`} />
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   fill: {flex: 1},
-  message: {position: 'absolute', left: 24, right: 24, top: '40%', textAlign: 'center'},
+  message: {position: 'absolute', left: 24, right: 24, top: '40%', alignItems: 'center', gap: 16},
+  text: {textAlign: 'center'},
+  retry: {minWidth: 48, minHeight: 48, paddingHorizontal: 16, borderWidth: 1, borderRadius: 4, alignItems: 'center', justifyContent: 'center'},
 });

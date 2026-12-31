@@ -15,6 +15,13 @@ const {ensurePdfDeps, loadEsbuild} = require('./eh-deps');
 const POLYFILLS = require('./pdf-polyfills');
 
 const VENDOR_EXT = path.join(__dirname, '..', 'vendor', 'vscode', 'extensions', 'pdf-preview');
+// The oldest Android System WebView the preview was run on. Below it the page says so instead of drawing blank pages.
+const OLDEST_WEBVIEW = 113;
+const TOO_OLD =
+  `{const v=+/Chrome\\/(\\d+)/.exec(navigator.userAgent)?.[1];if(v<${OLDEST_WEBVIEW}){` +
+  `document.getElementById("message").textContent="The PDF preview needs Android System WebView ${OLDEST_WEBVIEW} or later. This phone has version "+v+". Update it, then open the file again.";` +
+  'throw new Error("WebView too old")}}\n';
+
 // Go to Section opens VS Code's Go to Symbol, which BRcode does not have.
 const LEFT_OUT = 'pdfPreview.goToSection';
 
@@ -84,10 +91,11 @@ async function build(out) {
     outdir: preview,
     platform: 'browser',
     format: 'esm',
-    target: 'chrome100',
+    // Android 12's first WebView must still read the script, to say that it is too old.
+    target: 'chrome90',
     minify: true,
     external: ['*.gif', '*.png', '*.svg'],
-    banner: {js: POLYFILLS},
+    banner: {js: TOO_OLD + POLYFILLS},
     plugins: [legacyPdfJs(pdfjs)],
   });
   const copy = (from, to) => fs.cpSync(path.join(pdfjs, from), path.join(preview, to), {recursive: true});
