@@ -17,6 +17,7 @@ import {Pressable} from './Pressable';
 import {
   EXTENSION_CODE_WARNING,
   installExtension,
+  needsNative,
   listExtensions,
   pickVsix,
   readInstalledInfo,
@@ -42,6 +43,8 @@ import {
   type MarketplaceRow,
 } from '../host/marketplace';
 import { openExternal } from '../host/app';
+import { NEEDS_NATIVE } from '../host/nativeNotice';
+import { NATIVE_TAG, NativeTag } from './NativeTag';
 import {
   COMPAT_NOTICE,
   AttentionCard,
@@ -71,7 +74,8 @@ export function confirmCode(ext: ExtensionDTO, verified = true): Promise<boolean
   return new Promise((resolve) =>
     Alert.alert(
       `Install ${ext.name}?`,
-      [verified ? '' : UNVERIFIED_LINE, EXTENSION_CODE_WARNING, COMPAT_NOTICE]
+      // ext.needsNative: what the package just read says; needsNative: what is known by its identifier.
+      [ext.needsNative || needsNative(ext.id) ? NEEDS_NATIVE : '', verified ? '' : UNVERIFIED_LINE, EXTENSION_CODE_WARNING, COMPAT_NOTICE]
         .filter(Boolean)
         .join('\n\n'),
       [
@@ -491,7 +495,7 @@ export function ExtensionsView(): React.JSX.Element {
                   testID={`market-${row.id}`}
                   style={styles.item}
                   accessibilityRole="button"
-                  accessibilityLabel={`Open ${row.id}`}
+                  accessibilityLabel={needsNative(row.id) ? `Open ${row.id}, ${NATIVE_TAG}` : `Open ${row.id}`}
                   onPress={() => open(row.id)}
                 >
                   <View style={styles.rowHead}>
@@ -509,6 +513,7 @@ export function ExtensionsView(): React.JSX.Element {
                       : ''}
                   </Text>
                   <VerifiedBadge verified={row.verified} />
+                  {needsNative(row.id) ? <NativeTag /> : null}
                 </Pressable>
               ))}
             </View>
@@ -708,7 +713,7 @@ function InstalledRow(props: {
       <Pressable
         style={styles.extMain}
         accessibilityRole="button"
-        accessibilityLabel={ext.name}
+        accessibilityLabel={needsNative(ext.id) ? `${ext.name}, ${NATIVE_TAG}` : ext.name}
         onPress={props.onOpen}
       >
         {info.icon && !iconFailed ? (
@@ -738,6 +743,7 @@ function InstalledRow(props: {
             {enabled ? null : <Text style={styles.tag}>Disabled</Text>}
             {props.attention ? <Text style={styles.tagWarn}>Needs attention</Text> : null}
           </View>
+          {needsNative(ext.id) ? <NativeTag /> : null}
         </View>
       </Pressable>
       {updateTo || busy ? (

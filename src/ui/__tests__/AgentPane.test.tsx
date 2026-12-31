@@ -35,6 +35,7 @@ jest.mock('../../host/extensions', () => ({
     categories: e.id === 'pub.ai' ? ['Machine Learning', 'ai'] : ['Themes'],
   })),
   subscribeExtensions: jest.fn(() => () => {}),
+  needsNative: jest.fn(() => false),
   readManifestCommands: jest.fn(async () => []),
 }));
 jest.mock('../../core/workspace', () => ({getPublishedIdentity: jest.fn(() => null)}));
@@ -72,7 +73,7 @@ import {useExtensionPrompts} from '../../host/quickInput';
 import {showMessage} from '../../host/messages';
 import {cancelRequests, usePanels} from '../../services/panels';
 
-const {contributedViews, readManifestCommands} = jest.requireMock('../../host/extensions');
+const {contributedViews, needsNative, readManifestCommands} = jest.requireMock('../../host/extensions');
 const files = jest.requireMock('../../host/files');
 const AI_VIEW = {viewType: 'ai.chat', extensionId: 'pub.ai', title: 'Chat', tree: false};
 const AI_VIEWS = [
@@ -206,6 +207,28 @@ test('with no AI extension it shows the empty state and Open Extensions works', 
   expect(onShowExtensions).toHaveBeenCalled();
 });
 
+
+test('play: an agent that needs a native program is tagged and noted, and still opens (US3-AC1)', async () => {
+  contributedViews.mockReturnValue(AI_VIEWS);
+  needsNative.mockReturnValue(true);
+  await render();
+  const text = JSON.stringify(root.toJSON());
+  expect(text).toContain('Needs native program');
+  expect(text).toContain("An agent marked 'Needs native program' cannot run on this phone. To use it, open a terminal, connect to your own computer with ssh, and run it there.");
+  const row = root.root.findByProps({accessibilityLabel: 'Open AI Helper, Needs native program'});
+  await ReactTestRenderer.act(async () => row.props.onPress());
+  expect(onOpen).toHaveBeenCalled();
+  needsNative.mockReturnValue(false);
+});
+
+test('play: no tag and no note for an agent without a native program; the empty page says what cannot run (US3-AC3)', async () => {
+  contributedViews.mockReturnValue(AI_VIEWS);
+  await render();
+  expect(JSON.stringify(root.toJSON())).not.toContain('native program');
+  contributedViews.mockReturnValue([]);
+  await render();
+  expect(JSON.stringify(root.toJSON())).toContain('In the Google Play edition, agents that need a native program cannot run on the phone.');
+});
 
 test('with one agent New session starts it at once: the view opens, then its New command runs', async () => {
   readManifestCommands.mockResolvedValue([

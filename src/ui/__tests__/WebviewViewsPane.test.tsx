@@ -34,6 +34,7 @@ jest.mock('../../host/extHost', () => ({
 jest.mock('../../host/extensions', () => ({
   contributedViews: jest.fn(() => []),
   listExtensions: jest.fn(() => [{id: 'pub.man', name: 'Man Ext', location: 'file:///data/extensions/pub.man'}]),
+  needsNative: jest.fn(() => false),
   readRowInfo: jest.fn(async () => ({description: '', icon: '', categories: []})),
   subscribeExtensions: jest.fn(() => () => {}),
 }));

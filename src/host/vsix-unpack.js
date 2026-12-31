@@ -367,7 +367,7 @@ function unzip(buf, outDir, noNative) {
       // No marker for a library: Python would take it before the .py of the same name.
       if (!/\.so(\.\d+)*$/.test(rel)) {
         fs.mkdirSync(path.dirname(dest), {recursive: true});
-        fs.writeFileSync(dest, 'BRCODE_NATIVE_BLOCKED\n');
+        fs.writeFileSync(dest, 'BRCODE_NATIVE_BLOCKED\n', {mode: 0o755}); // an extension may check before it starts it
       }
     } else {
       fs.mkdirSync(path.dirname(dest), {recursive: true});

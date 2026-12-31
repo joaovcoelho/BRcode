@@ -8,7 +8,8 @@ import React, {useEffect, useRef, useState} from 'react';
 import {StyleSheet, Text, View, type HostInstance} from 'react-native';
 import {Pressable} from './Pressable';
 import {subscribeContext} from '../host/commands';
-import {contributedViews, listExtensions, subscribeExtensions, type RowInfo} from '../host/extensions';
+import {contributedViews, listExtensions, needsNative, subscribeExtensions, type RowInfo} from '../host/extensions';
+import {capabilities} from '../host/app';
 import {listOpenViewWebviews, type ExtWebviewDTO} from '../host/extWebviews';
 import type {FileEntryDTO} from '../host/files';
 import {getMirrorStatus, subscribeMirror} from '../host/mirror';
@@ -22,6 +23,7 @@ import {shortAgentName, stateWord} from '../host/agentActivity';
 import {useAgentStates} from './agentStates';
 import {AttentionCard, hasRequests} from './ExtensionDetail';
 import {Icon} from './Icon';
+import {NATIVE_TAG, NativeTag} from './NativeTag';
 import {CardModal} from './overlays/CardModal';
 import {ActionTray, useActionTray} from './shell/DropTray';
 import {ExtensionIcon, ExtensionViewGroups, readRows, useExtensionInfos, visibleViews, type ViewGroup, type ViewRow} from './WebviewViewsPane';
@@ -29,6 +31,9 @@ import {useChrome, useStyles, type Chrome} from './shell/useChrome';
 import {box} from './shell/box';
 
 const AGENT_CATEGORIES = ['ai', 'chat'];
+
+const NATIVE_NOTE = "An agent marked 'Needs native program' cannot run on this phone. To use it, open a terminal, connect to your own computer with ssh, and run it there.";
+const NATIVE_EMPTY = 'In the Google Play edition, agents that need a native program cannot run on the phone.';
 
 const isAgent = (info?: RowInfo) => !!info?.categories.some(c => AGENT_CATEGORIES.includes(c.toLowerCase()));
 
@@ -149,6 +154,7 @@ export function AgentPane(props: Props) {
       <ExtensionViewGroups
         onShowExtensions={onShowExtensions}
         emptyText="No agent extensions installed"
+        emptyNote={capabilities().loader ? undefined : NATIVE_EMPTY}
         accept={isAgent}
         footer={<CustomizationsSection onOpenFile={onOpenFile} />}
         renderHeader={(groups, loading) => {
@@ -200,6 +206,7 @@ export function AgentPane(props: Props) {
                 ))}
               </View>
               <Text style={styles.section}>Agents</Text>
+              {groups.some(g => needsNative(g.extensionId)) ? <Text style={styles.empty}>{NATIVE_NOTE}</Text> : null}
               <NewSessionPicker visible={picking} groups={groups} sessions={sessions} onClose={() => setPicking(false)} onPick={start} />
             </>
           );
@@ -212,7 +219,7 @@ export function AgentPane(props: Props) {
               <Pressable
                 testID={`agent-row-${g.extensionId}`}
                 accessibilityRole="button"
-                accessibilityLabel={views.length === 1 ? `Open ${g.name}` : `${g.name}, ${views.length} views`}
+                accessibilityLabel={[views.length === 1 ? `Open ${g.name}` : `${g.name}, ${views.length} views`, needsNative(g.extensionId) && NATIVE_TAG].filter(Boolean).join(', ')}
                 accessibilityState={views.length === 1 ? undefined : {expanded: open}}
                 style={styles.row}
                 onPress={() => (views.length === 1 ? onOpen(views[0]) : setExpanded(open ? null : g.extensionId))}>
@@ -220,6 +227,7 @@ export function AgentPane(props: Props) {
                 <Text numberOfLines={1} style={[styles.name, styles.grow]}>
                   {g.name}
                 </Text>
+                {needsNative(g.extensionId) ? <NativeTag /> : null}
                 <Text style={styles.muted}>{statusOf(g)}</Text>
                 <Icon name={open ? 'chevron-down' : 'chevron-right'} size={z(18)} color={tokens.fgMuted} />
               </Pressable>
@@ -329,12 +337,13 @@ function NewSessionChoice({group, replaces, onPress}: {group: ViewGroup; replace
     <Pressable
       testID={`new-session-${group.extensionId}`}
       accessibilityRole="button"
-      accessibilityLabel={[group.name, warning].filter(Boolean).join(' - ')}
+      accessibilityLabel={[group.name, needsNative(group.extensionId) && NATIVE_TAG, warning].filter(Boolean).join(' - ')}
       style={styles.row}
       onPress={onPress}>
       <ExtensionIcon uri={group.info?.icon} size={z(24)} />
       <View style={styles.grow}>
         <Text style={styles.name}>{group.name}</Text>
+        {needsNative(group.extensionId) ? <NativeTag /> : null}
         {warning ? <Text style={styles.muted}>{warning}</Text> : null}
       </View>
     </Pressable>

@@ -8,6 +8,7 @@ import {bindCommand} from '../core/commands';
 import {contributeConfigurationDefaults} from '../core/configuration';
 import {asFileUri, toAbs} from '../core/files';
 import {getPublishedIdentity} from '../core/workspace';
+import {capabilities} from './app';
 import {storageGet, storageSet} from './configuration';
 import {extHostDirs} from '../core/extHost';
 import type {CompletionDTO} from '../ui/monaco/protocol';
@@ -25,7 +26,7 @@ export type ExtensionDTO = {
   hasCode?: boolean;
   /** Registry build installed from the marketplace (for example alpine-arm64); absent for a VSIX install. */
   targetPlatform?: string;
-  /** Play edition: cannot work without native code its package held (see nativeNeed). */
+  /** Play edition: cannot work without native code its package held (see needsNative). */
   needsNative?: boolean;
 };
 
@@ -46,12 +47,16 @@ const ENABLEMENT_KEY = 'extensions.enablement';
 const INSTALLED_KEY = 'extensions.installed';
 const SNIPPETS_KEY = 'extensions.snippets';
 const CONTRIBUTES_KEY = 'extensions.contributes';
+// Ids an install on this phone found to need a native program: the Marketplace marks them after an uninstall too.
+const NATIVE_KEY = 'extensions.native';
 const listeners = new Set<() => void>();
 const extraLang = new Map<string, string>();
 type ContributedView = {id: string; name: string; type: 'webview' | 'tree'; extensionId: string; location?: string; when?: string};
 const views: ContributedView[] = [];
 const customPatterns: string[] = [];
 let installed: ExtensionDTO[] = [];
+// Ids of NATIVE_KEY, kept in memory: rows ask while they are drawn.
+let remembered = new Set<string>();
 let runner: VsixRunner | undefined;
 
 function notify(): void {
@@ -157,13 +162,24 @@ export async function pickVsix(): Promise<string> {
 }
 
 // Extensions that download their program after the install, so their package shows nothing.
-const DOWNLOADS_NATIVE: {[id: string]: string} = {
-  'google.google-antigravity': 'Downloads its agent program (agy) when it first starts.',
-};
+export const ANTIGRAVITY_ID = 'google.google-antigravity';
 
-/** Why this extension needs a native program (which the play edition cannot run), or undefined. */
-export function nativeNeed(ext: {id: string; needsNative?: boolean}): string | undefined {
-  return DOWNLOADS_NATIVE[ext.id.toLowerCase()] ?? (ext.needsNative ? 'Its package is built around a native program.' : undefined);
+/**
+ * Play edition only (the full one runs these programs): the extension is known to need a native
+ * program, by its identifier or from an install on this phone.
+ */
+export function needsNative(id: ExtensionId): boolean {
+  if (capabilities().loader) {
+    return false;
+  }
+  const key = id.toLowerCase();
+  const row = installed.find(r => r.id.toLowerCase() === key);
+  return key === ANTIGRAVITY_ID || (row ? !!row.needsNative : remembered.has(key));
+}
+
+function readRemembered(): Set<string> {
+  const raw = storageGet(NATIVE_KEY, 'app');
+  return new Set(Array.isArray(raw) ? raw.filter((id): id is string => typeof id === 'string') : []);
 }
 
 /**
@@ -219,7 +235,14 @@ export async function installExtension(
   delete bag[dto.id];
   const contributes = contributesBag();
   contributes[out.id] = {publisher: pkg.publisher, name: pkg.name, contributes: pkg.contributes ?? {}};
+  const key = dto.id.toLowerCase();
+  if (dto.needsNative) {
+    remembered.add(key);
+  } else {
+    remembered.delete(key);
+  }
   await Promise.all([
+    storageSet(NATIVE_KEY, [...remembered], 'app'),
     storageSet(SNIPPETS_KEY, snippets, 'app'),
     storageSet(ENABLEMENT_KEY, bag, 'app'),
     storageSet(INSTALLED_KEY, installed, 'app'),
@@ -439,6 +462,7 @@ async function applyToHost(id: ExtensionId): Promise<void> {
 
 export function registerExtensions(): void {
   installed = readInstalled();
+  remembered = readRemembered();
   reapplyContributes();
   bindCommand('workbench.extensions.action.refresh', async () => listExtensions());
   bindCommand('workbench.extensions.action.installVSIX', async args => {

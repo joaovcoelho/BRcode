@@ -11,6 +11,8 @@ After this page you know how to run coding agents on the phone and what they can
 
 The agent program runs on your phone. The model runs where the agent sends its requests: the provider's servers, or [a computer of yours](./local-model).
 
+In the Google Play edition, an agent that needs a native program cannot run on the phone.
+
 Trust the folder first. Extensions that run code do not start in [restricted mode](../use/extensions#restricted-mode-and-trust).
 
 <!-- image: G2 -->
