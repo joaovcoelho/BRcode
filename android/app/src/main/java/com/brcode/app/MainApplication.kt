@@ -32,6 +32,7 @@ class MainApplication : Application(), ReactApplication {
 
   override fun onCreate() {
     super.onCreate()
+    AgentNotifications.clearOld(this)
     loadReactNative(this)
     installServiceWorkerBlock()
   }

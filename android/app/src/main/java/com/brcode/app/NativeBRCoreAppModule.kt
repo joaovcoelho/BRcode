@@ -9,6 +9,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.net.Uri
@@ -25,10 +27,49 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.WritableMap
+import org.json.JSONObject
 import java.io.File
 
 class NativeBRCoreAppModule(reactContext: ReactApplicationContext) :
   NativeBRCoreAppSpec(reactContext) {
+
+  init {
+    AgentNotifications.onAction = { reactApplicationContext.emitIfActive("brcodeNotificationAction", null) }
+  }
+
+  override fun invalidate() {
+    AgentNotifications.onAction = null
+    super.invalidate()
+  }
+
+  override fun setAgentWork(work: String): Boolean {
+    SessionService.setWork(reactApplicationContext, parseAgentWork(work))
+    return true
+  }
+
+  override fun takeNotificationAction(): String? = AgentNotifications.take()
+
+  override fun lastExit(): String? {
+    val ctx = reactApplicationContext
+    // Newest first. Only the app's own process: a web view renderer's end says nothing about the app.
+    val exit =
+      ctx.getSystemService(ActivityManager::class.java)
+        .getHistoricalProcessExitReasons(null, 0, 16)
+        .firstOrNull { it.processName == ctx.packageName } ?: return null
+    val reason =
+      when (exit.reason) {
+        ApplicationExitInfo.REASON_LOW_MEMORY -> "lowMemory"
+        ApplicationExitInfo.REASON_USER_REQUESTED -> "userRequested"
+        ApplicationExitInfo.REASON_USER_STOPPED -> "userStopped"
+        ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE -> "crash"
+        ApplicationExitInfo.REASON_ANR -> "anr"
+        ApplicationExitInfo.REASON_SIGNALED -> "signaled"
+        ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "excessiveResource"
+        ApplicationExitInfo.REASON_PACKAGE_UPDATED -> "packageUpdated"
+        else -> "other"
+      }
+    return JSONObject().put("reason", reason).put("at", exit.timestamp).toString()
+  }
 
   override fun clipboard(text: String?): String {
     val clipboard =
@@ -221,6 +262,7 @@ class NativeBRCoreAppModule(reactContext: ReactApplicationContext) :
       "batteryUnrestricted",
       ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName),
     )
+    row.putBoolean("charging", SessionService.pluggedIn(ctx))
     return row
   }
 
