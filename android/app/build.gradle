@@ -155,10 +155,16 @@ android {
     }
 }
 
-// The Google Play release is arm64 only: bash, git and node are built for no other ABI.
+// Google Play gets arm64 only: bash, git and node are built for no other ABI. A packaging exclude cannot do it (React
+// Native's pickFirsts win over it), and a flavor's abiFilters only add to the ones React Native puts in defaultConfig
+// (reactNativeArchitectures): so those move to full.
 androidComponents {
-    onVariants(selector().withName("playRelease")) { variant ->
-        variant.packaging.jniLibs.excludes.addAll("**/armeabi-v7a/**", "**/x86/**", "**/x86_64/**")
+    finalizeDsl { dsl ->
+        dsl.productFlavors.getByName("full").ndk.abiFilters.addAll(dsl.defaultConfig.ndk.abiFilters)
+        dsl.defaultConfig.ndk.abiFilters.clear()
+        dsl.productFlavors.getByName("play").ndk.abiFilters.add("arm64-v8a")
+    }
+    onVariants(selector().withFlavor(new kotlin.Pair("distribution", "play"))) { variant ->
         variant.androidResources.ignoreAssetsPatterns.add("python-x86_64.zip")
     }
 }

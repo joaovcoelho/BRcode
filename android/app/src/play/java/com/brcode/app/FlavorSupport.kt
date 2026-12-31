@@ -33,7 +33,8 @@ object FlavorSupport {
    * native code: sitecustomize.py reaches virtual environments, the .pth file pip's build environments.
    */
   fun prepareMusl(ctx: Context) {
-    for (lib in java.io.File(ctx.filesDir, "python/lib").listFiles().orEmpty()) {
+    // Beside python3.x, this folder holds libz.so.1, a file.
+    for (lib in java.io.File(ctx.filesDir, "python/lib").listFiles { it -> it.isDirectory && it.name.startsWith("python3.") }.orEmpty()) {
       ctx.assets.open("_brcode_play.py").use { input -> java.io.File(lib, "_brcode_play.py").outputStream().use { input.copyTo(it) } }
       java.io.File(lib, "sitecustomize.py").writeText("import _brcode_play\n")
       java.io.File(lib, "site-packages").apply { mkdirs() }.resolve("_brcode_play.pth").writeText("import _brcode_play\n")
