@@ -7,5 +7,5 @@
 // The VS Code engine version (extension compatibility), not BRcode's own version.
 export const VSCODE_VERSION = '1.151.1';
 // BRcode's own version; Gradle adds -FULL or -PLAY per flavor.
-export const BRCODE_VERSION = '0.96.1';
+export const BRCODE_VERSION = '1.0.0';
 export const APP_VERSION = `v${BRCODE_VERSION}`;
