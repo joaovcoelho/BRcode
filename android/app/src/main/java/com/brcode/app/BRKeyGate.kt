@@ -49,7 +49,8 @@ class BRKeyGateView(context: Context) : ReactViewGroup(context) {
     if (down && event.isCtrlPressed && root.dispatchKeyShortcutEvent(event)) return true
     if (down && event.keyCode == KeyEvent.KEYCODE_TAB) {
       val direction = if (event.isShiftPressed) View.FOCUS_BACKWARD else View.FOCUS_FORWARD
-      root.findFocus()?.focusSearch(direction)?.requestFocus(direction)
+      // From touch: this stage comes before Android leaves touch mode for a Tab, where buttons take no focus.
+      root.findFocus()?.focusSearch(direction)?.requestFocusFromTouch()
     }
     return true
   }
