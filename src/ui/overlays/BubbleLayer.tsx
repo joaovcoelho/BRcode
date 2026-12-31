@@ -43,6 +43,7 @@ const EXIT_MS = 150;
 const HOVER_MS = 3000;
 const BUILD_UP_MS = 600;
 const BACK = 8;
+const SHADOW = 6;
 /** Under this Android shows no keyboard, only its thin bar for a physical one. */
 const KEYBOARD_OPEN = 100;
 
@@ -115,6 +116,8 @@ function BubbleView({bubble, leaving, onGone, box, still}: ViewProps) {
     Animated.timing(away, {toValue: 1, duration: EXIT_MS, useNativeDriver: true}).start(onGone);
   }, [leaving, away, onGone, still]);
 
+  // The texture ends at the view's edge, so the view is larger than the pill: room for the tail and the shadow.
+  const pad = Math.ceil(at.reach) + SHADOW;
   const path = hoverPath(width, height);
   const steps = path.map((_, i) => i / (path.length - 1));
   const hover = (axis: 'x' | 'y') => Animated.multiply(turn.interpolate({inputRange: steps, outputRange: path.map(p => p[axis])}), amp);
@@ -127,7 +130,7 @@ function BubbleView({bubble, leaving, onGone, box, still}: ViewProps) {
     ? {opacity: measured ? 1 : 0}
     : {
         opacity: fade,
-        transformOrigin: at.origin,
+        transformOrigin: [at.origin[0] + pad, at.origin[1] + pad, 0],
         transform: [
           {translateX: Animated.add(hover('x'), back(bubble.side === 'left' ? -BACK : bubble.side === 'right' ? BACK : 0))},
           {translateY: Animated.add(hover('y'), back(bubble.side === 'bottom' || bubble.side === 'none' ? BACK : 0))},
@@ -143,11 +146,11 @@ function BubbleView({bubble, leaving, onGone, box, still}: ViewProps) {
         // One texture moves by parts of a pixel; letters drawn each frame jump by whole ones.
         renderToHardwareTextureAndroid
         importantForAccessibility="no-hide-descendants"
-        style={[styles.bubble, {left: at.x, top: at.y}, motion]}>
+        style={[styles.bubble, {left: at.x - pad, top: at.y - pad, padding: pad}, motion]}>
         {at.tail && measured ? (
           <View testID="bubble-tail" style={StyleSheet.absoluteFill}>
             {tailDrops(at, {width, height}).map(({x, y, size}) => (
-              <View key={size} style={[styles.drop, {width: size, height: size, borderRadius: size / 2, left: x - size / 2, top: y - size / 2}]} />
+              <View key={size} style={[styles.drop, {width: size, height: size, borderRadius: size / 2, left: pad + x - size / 2, top: pad + y - size / 2}]} />
             ))}
           </View>
         ) : null}
