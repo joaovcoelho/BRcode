@@ -23,7 +23,7 @@ export async function nativeRefused(ext: {id: string; name: string}): Promise<vo
     severity: 2,
     extensionId: ext.id,
     extensionName: ext.name,
-    message: `${ext.name} tried to start a program that the Google Play edition cannot run.`,
+    message: 'Tried to start a program that the Google Play edition cannot run.',
     items: [],
   });
 }

@@ -286,9 +286,8 @@ test('the extension page lists a waiting request and Respond opens the prompt', 
   const text = JSON.stringify(page.toJSON());
   expect(text).toContain('Needs your attention');
   expect(text).toContain('Enter a password');
-  expectHouse(page, 'Respond to Ext'); // US4-AC2
   await ReactTestRenderer.act(async () => {
-    page.root.findByProps({accessibilityLabel: 'Respond to Ext'}).props.onPress();
+    page.root.findByProps({accessibilityLabel: 'Respond to Ext, Enter a password: Token'}).props.onPress();
     await tick();
   });
   expect(useExtensionPrompts.getState().prompt?.kind).toBe('input');

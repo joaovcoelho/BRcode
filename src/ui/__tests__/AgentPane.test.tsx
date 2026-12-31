@@ -365,8 +365,8 @@ test('Needs input lists only agent extensions requests and counts them for the A
   usePanels.setState({waiting: [request(1, 'PUB.ai', 'AI Helper'), request(2, 'pub.theme', 'Pretty Theme')]});
   await render();
   const labels = find('agent-needs-input')[0].findAll(n => !!n.props.accessibilityLabel).map(n => n.props.accessibilityLabel);
-  expect(labels).toContain('Respond to AI Helper');
-  expect(labels).not.toContain('Respond to Pretty Theme');
+  expect(labels).toContain('Respond to AI Helper, Enter text: Need a key');
+  expect(labels.join()).not.toContain('Pretty Theme');
   const count = agentWaiting(usePanels.getState().waiting, ['pub.ai']).length;
   expect(count).toBe(1);
 });

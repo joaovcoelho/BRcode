@@ -7,14 +7,15 @@
 import React, {useState} from 'react';
 import {StyleSheet, Text, View} from 'react-native';
 import {Button} from './Button';
+import {Icon} from './Icon';
 import {Pressable} from './Pressable';
 import type {MarketplaceDetail} from '../host/marketplace';
 import {MarkdownView} from './MarkdownView';
 import {ExtensionName} from './ExtensionName';
 import {needsNative} from '../host/extensions';
 import {NEEDS_NATIVE, PROBABLY_NATIVE} from '../host/nativeNotice';
-import {answerRequest, showRequest, usePanels, type ExtensionRequest} from '../services/panels';
-import {useStyles, useThemeTokens, type Chrome} from './shell/useChrome';
+import {answerRequest, cancelRequests, showRequest, usePanels, type ExtensionRequest} from '../services/panels';
+import {useChrome, useStyles, useThemeTokens, type Chrome} from './shell/useChrome';
 
 export const UNVERIFIED_LINE = 'Unverified publisher: the registry has not verified who publishes this extension.';
 export const COMPAT_NOTICE =
@@ -60,11 +61,11 @@ const KIND_LABEL: Record<Exclude<ExtensionRequest['kind'], 'message'>, string> =
   signin: 'Sign in',
 };
 
-const MESSAGE_LABEL = {info: 'Message', warning: 'Warning', error: 'Error'};
-
-function kindLabel(r: ExtensionRequest): string {
-  return r.kind === 'message' ? MESSAGE_LABEL[r.severity ?? 'warning'] : KIND_LABEL[r.kind];
-}
+const SEVERITY = {
+  info: {label: 'Message', icon: 'info', color: 'info'},
+  warning: {label: 'Warning', icon: 'warning', color: 'warn'},
+  error: {label: 'Error', icon: 'error', color: 'error'},
+} as const;
 
 export function hasRequests(extensionId: string, waiting: {request: ExtensionRequest}[]): boolean {
   return waiting.some(w => w.request.extensionId?.toLowerCase() === extensionId.toLowerCase());
@@ -82,11 +83,11 @@ export function AttentionCard({
   extensionIds?: string[];
   title?: string;
   testID?: string;
-  /** A message shows its own buttons instead of View. */
+  /** A message shows its own buttons, and a tap on it does nothing. */
   answerInPlace?: boolean;
 }): React.JSX.Element | null {
   const styles = useStyles(makeStyles);
-  const tokens = useThemeTokens();
+  const {tokens, z} = useChrome();
   const waiting = usePanels(s => s.waiting).filter(w => !extensionIds || extensionIds.some(id => hasRequests(id, [w])));
   if (waiting.length === 0) {
     return null;
@@ -94,34 +95,61 @@ export function AttentionCard({
   return (
     <View testID={testID} style={styles.attention}>
       <Text style={styles.title}>{title}</Text>
-      {waiting.map(w => (
-        <View key={w.id} style={styles.attentionRow}>
-          <Text style={styles.attentionText}>
-            <ExtensionName>{w.request.extensionName}</ExtensionName>
-            {'\n'}
-            {kindLabel(w.request)}: {w.request.reason}
-          </Text>
-          {answerInPlace && w.request.actions ? (
-            w.request.actions.map((action, i) => (
-              <Button
-                key={i}
-                label={action.title}
-                testID={`answer-${w.id}-${i}`}
-                fill={tokens.primaryBg}
-                accessibilityLabel={`${action.title}, ${w.request.extensionName}`}
-                onPress={() => answerRequest(w.id, i)}
-              />
-            ))
-          ) : (
-            <Button
-              label={w.request.kind === 'message' ? 'View' : 'Respond'}
-              fill={tokens.primaryBg}
-              accessibilityLabel={`${w.request.kind === 'message' ? 'View' : 'Respond to'} ${w.request.extensionName}`}
-              onPress={() => showRequest(w.id)}
-            />
-          )}
-        </View>
-      ))}
+      {waiting.map((w, index) => {
+        const {kind, extensionName: name, reason, actions} = w.request;
+        const message = kind === 'message';
+        const severity = SEVERITY[message ? (w.request.severity ?? 'warning') : 'info'];
+        const line = message ? reason : `${KIND_LABEL[kind]}: ${reason}`;
+        const spoken = `${name}, ${message ? `${severity.label}: ${reason}` : line}`;
+        const inPlace = answerInPlace && actions;
+        const content = (
+          <>
+            <Icon name={severity.icon} size={z(16)} color={tokens[severity.color]} />
+            <View style={styles.entryText}>
+              <View accessible={!!inPlace} accessibilityLabel={inPlace ? spoken : undefined}>
+                <ExtensionName style={styles.name}>{name}</ExtensionName>
+                <Text style={styles.message}>{line}</Text>
+              </View>
+              {inPlace ? (
+                <View style={styles.answers}>
+                  {actions.map((action, i) => (
+                    <Button
+                      key={i}
+                      label={action.title}
+                      testID={`answer-${w.id}-${i}`}
+                      fill={tokens.primaryBg}
+                      accessibilityLabel={`${action.title}, ${name}`}
+                      onPress={() => answerRequest(w.id, i)}
+                    />
+                  ))}
+                </View>
+              ) : null}
+            </View>
+          </>
+        );
+        return (
+          <View key={w.id} style={[styles.attentionRow, index > 0 && styles.divider]}>
+            {inPlace ? (
+              <View style={styles.entry}>{content}</View>
+            ) : (
+              <Pressable
+                style={styles.entry}
+                accessibilityRole="button"
+                accessibilityLabel={`${message ? 'View' : 'Respond to'} ${spoken}`}
+                onPress={() => showRequest(w.id)}>
+                {content}
+              </Pressable>
+            )}
+            <Pressable
+              style={styles.clear}
+              accessibilityRole="button"
+              accessibilityLabel={`Clear Notification, ${name}`}
+              onPress={() => cancelRequests(r => r === w.request)}>
+              <Icon name="close" size={z(16)} />
+            </Pressable>
+          </View>
+        );
+      })}
     </View>
   );
 }
@@ -209,9 +237,15 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     },
     warn: {color: tokens.warn, fontSize: z(14), marginVertical: z(4)},
     action: {marginVertical: z(3)},
-    attention: {backgroundColor: tokens.card, borderRadius: 6, padding: z(12), marginVertical: z(8)},
-    attentionRow: {flexDirection: 'row', alignItems: 'center', gap: z(8)},
-    attentionText: {color: tokens.fgSoft, fontSize: z(14), flex: 1},
+    attention: {backgroundColor: tokens.card, borderRadius: 6, paddingVertical: z(8), paddingLeft: z(12), paddingRight: z(4), marginVertical: z(8)},
+    attentionRow: {flexDirection: 'row', alignItems: 'flex-start'},
+    divider: {borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: tokens.outline},
+    entry: {flex: 1, minHeight: 48, flexDirection: 'row', gap: z(8), paddingVertical: z(6)},
+    entryText: {flex: 1},
+    name: {fontSize: z(14)},
+    message: {color: tokens.fgSoft, fontSize: z(13)},
+    answers: {flexDirection: 'row', flexWrap: 'wrap', columnGap: z(8)},
+    clear: {width: 48, height: 48, alignItems: 'center', justifyContent: 'center'},
     imgSlot: {
       minHeight: tap,
       justifyContent: 'center',

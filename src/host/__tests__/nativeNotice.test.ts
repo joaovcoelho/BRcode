@@ -20,13 +20,13 @@ test('six refused starts of one extension create one warning (US2-AC1, AC3)', as
     await nativeRefused({id: 'anthropic.claude-code', name: 'Claude Code for VS Code'});
   }
   expect(mockShow.mock.calls).toEqual([
-    [{severity: 2, extensionId: 'anthropic.claude-code', extensionName: 'Claude Code for VS Code', items: [], message: 'Claude Code for VS Code tried to start a program that the Google Play edition cannot run.'}],
+    [{severity: 2, extensionId: 'anthropic.claude-code', extensionName: 'Claude Code for VS Code', items: [], message: 'Tried to start a program that the Google Play edition cannot run.'}],
   ]);
 });
 
 test('Antigravity gets the same words as any other extension, with no other app named and no button (US2-AC2)', async () => {
   await nativeRefused({id: 'Google.google-antigravity', name: 'Google Antigravity'});
   expect(mockShow).toHaveBeenCalledWith(
-    expect.objectContaining({message: 'Google Antigravity tried to start a program that the Google Play edition cannot run.', items: []}),
+    expect.objectContaining({message: 'Tried to start a program that the Google Play edition cannot run.', items: []}),
   );
 });

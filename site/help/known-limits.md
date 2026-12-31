@@ -1,6 +1,6 @@
 # Known limits
 
-This page lets you check what BRcode cannot do before you depend on it.
+This page lets you check what BRcode cannot (yet) do before you depend heavily on it. But features shall be always evolving, so keep checking this kkkk
 
 ## Missing
 
