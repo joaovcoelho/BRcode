@@ -22,6 +22,7 @@ import { usePreviewed } from './PageLayers';
 import { useChrome, useStyles, type Chrome } from './useChrome';
 import type { SearchState, SearchTarget } from './useWorkspaceSearch';
 
+/** Fixed: at a high zoom growing buttons push the page's title out. */
 const TITLE_TOUCH = 48;
 /** Rows, fields and buttons of the page. */
 const SIZE = 32;
@@ -164,7 +165,8 @@ function Field({ history = [], onRecall, inputRef, children, ...props }: FieldPr
         onRecall(history[to] ?? '');
       }}
     >
-      <TextInput ref={inputRef} placeholderTextColor={tokens.placeholder} style={styles.field} {...props} />
+      {/* One line: Android would wrap a long hint and cut it. */}
+      <TextInput ref={inputRef} numberOfLines={1} placeholderTextColor={tokens.placeholder} style={styles.field} {...props} />
       {children}
     </View>
   );
@@ -520,14 +522,13 @@ export const ResultRow = memo(
 
 const makeStyles = ({ tokens, z }: Chrome) => {
   const size = buttonSize(z);
-  const titleTouch = Math.max(TITLE_TOUCH, z(TITLE_TOUCH));
   const face = Math.min(40, z(24));
   return StyleSheet.create({
     page: { flex: 1 },
     header: { paddingHorizontal: z(8), paddingTop: z(4), paddingBottom: z(2) },
     line: { flexDirection: 'row', alignItems: 'center', gap: z(2), marginBottom: z(4) },
     space: { flex: 1 },
-    titleButton: { minWidth: titleTouch, minHeight: titleTouch, alignItems: 'center', justifyContent: 'center' },
+    titleButton: { width: TITLE_TOUCH, height: TITLE_TOUCH, alignItems: 'center', justifyContent: 'center' },
     // The margin lets a button fill its field over the field's border.
     button: { width: size, height: size, marginVertical: -1, alignItems: 'center', justifyContent: 'center' },
     face: { width: face, height: face, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'transparent', borderRadius: 4 },
