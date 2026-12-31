@@ -22,6 +22,7 @@ jest.mock('../../host/configuration', () => ({
   },
 }));
 
+import {expectHouse} from '../testing/expectHouse';
 import {StyleSheet, Text} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import ReactTestRenderer from 'react-test-renderer';
@@ -52,6 +53,8 @@ test('in a light theme the card, title, detail and button use the light tokens',
   expect(backgrounds).not.toContain(DARK_TOKENS.card);
   expect(color('Battery is limited')).toBe(LIGHT_TOKENS.fg);
   expect(color('Allow background use.')).toBe(LIGHT_TOKENS.fgDim);
+  // US4-AC2
+  ['Fix: Battery is limited', 'Do not show Device Check again', 'Close Device Check'].forEach(label => expectHouse(tree, label));
 });
 
 test('change 13: while another start card is up it does not open by itself', () => {

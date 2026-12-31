@@ -5,6 +5,7 @@
  */
 
 import { Text, View } from 'react-native';
+import { Button } from '../Button';
 import { Pressable } from '../Pressable';
 import type { TaskDTO } from '../../host/tasks';
 import type { CodeActionDTO } from '../monaco/protocol';
@@ -68,12 +69,8 @@ export function NameDialog(props: {
         }
         buttons={
           <>
-            <Pressable onPress={props.onClose} style={shared.cardBtn}>
-              <Text style={shared.menuLabel}>Cancel</Text>
-            </Pressable>
-            <Pressable onPress={props.onOk} style={[shared.cardBtn, shared.cardOk]}>
-              <Text style={shared.primaryLabel}>OK</Text>
-            </Pressable>
+            <Button label="Cancel" plain onPress={props.onClose} />
+            <Button label="OK" onPress={props.onOk} />
           </>
         }
       />
@@ -88,20 +85,14 @@ export function ConfirmDialog(props: { request: DeleteRequest | null; onClose: (
     <CardModal visible={request !== null} onClose={onClose} title={request?.title}>
       <Text style={shared.menuLabel}>{request?.message}</Text>
       <View style={shared.cardRow}>
-        <Pressable onPress={onClose} style={shared.cardBtn} accessibilityRole="button" accessibilityLabel="Cancel">
-          <Text style={shared.menuLabel}>Cancel</Text>
-        </Pressable>
-        <Pressable
+        <Button label="Cancel" plain onPress={onClose} />
+        <Button
+          label="Delete"
           onPress={() => {
             onClose();
             request?.onDelete();
           }}
-          style={[shared.cardBtn, shared.cardOk]}
-          accessibilityRole="button"
-          accessibilityLabel="Delete"
-        >
-          <Text style={shared.primaryLabel}>Delete</Text>
-        </Pressable>
+        />
       </View>
     </CardModal>
   );
@@ -142,12 +133,8 @@ export function VsixDialog(props: {
         style={shared.input}
       />
       <View style={shared.cardRow}>
-        <Pressable onPress={props.onClose} style={shared.cardBtn}>
-          <Text style={shared.menuLabel}>Cancel</Text>
-        </Pressable>
-        <Pressable onPress={props.onInstall} style={[shared.cardBtn, shared.cardOk]}>
-          <Text style={shared.primaryLabel}>Install</Text>
-        </Pressable>
+        <Button label="Cancel" plain onPress={props.onClose} />
+        <Button label="Install" onPress={props.onInstall} />
       </View>
     </CardModal>
   );

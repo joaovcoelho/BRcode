@@ -4,6 +4,7 @@
  * See LICENSE file for details.
  */
 
+import {expectHouse} from '../testing/expectHouse';
 import React from 'react';
 import {StyleSheet} from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
@@ -236,6 +237,7 @@ test('with one agent New session starts it at once: the view opens, then its New
     {command: 'ai.newChat', title: 'New Chat'},
   ]);
   await render();
+  expectHouse(root, 'New session'); // US4-AC2
   await press('new-session');
   expect(executeCommand).toHaveBeenCalledTimes(1);
   expect(executeCommand).toHaveBeenCalledWith('ai.newChat');
@@ -419,6 +421,7 @@ test('US3-AC4: a message is answered from the list with its own button, and the 
   await render();
   const id = usePanels.getState().waiting[0].id;
   expect(texts('agent-needs-input')).toEqual(expect.arrayContaining(['Allow', 'Deny']));
+  expectHouse(root, 'Allow, AI Helper'); // US4-AC2
   await press(`answer-${id}-0`);
   await expect(answer).resolves.toBe(7);
   expect(usePanels.getState().waiting).toHaveLength(0);

@@ -6,6 +6,7 @@
 
 import {useRef} from 'react';
 import {ScrollView, StyleSheet, Text, View} from 'react-native';
+import {Button} from './Button';
 import {Pressable} from './Pressable';
 import type {TestItemDTO} from '../host/testing';
 import {Icon} from './Icon';
@@ -132,7 +133,7 @@ function PanelPage(props: Props & {tab: PanelTabId}) {
   const editable = props.open !== false && !previewed;
   return tab === 'terminal' ? (
       <View testID="panel-terminal" style={styles.term}>
-        <TerminalTabs onNew={() => props.onNewTerminal?.()} />
+        <TerminalTabs open={props.open !== false} onNew={() => props.onNewTerminal?.()} />
         <View style={styles.termBox}>
           <TerminalView
             // One native view for every tab: it changes its shell itself, and keeps the focus and the keyboard.
@@ -165,26 +166,18 @@ function PanelPage(props: Props & {tab: PanelTabId}) {
                 accessibilityLabel="Terminal command"
                 placeholderTextColor={tokens.placeholder}
               />
-              <Pressable
-                onPress={onRun}
-                style={styles.run}
-                accessibilityRole="button"
-                accessibilityLabel="Run terminal command"
-              >
-                <Text style={styles.runLabel}>Run</Text>
-              </Pressable>
+              <Button label="Run" onPress={onRun} accessibilityLabel="Run terminal command" />
             </>
           )}
           {showRestart ? (
-            <Pressable
+            <Button
+              label="Restart"
               testID="panel-terminal-restart"
               onPress={onRestart}
-              style={styles.restart}
-              accessibilityRole="button"
+              fill={tokens.hover}
+              ink={tokens.fg}
               accessibilityLabel="Restart terminal"
-            >
-              <Text style={styles.restartLabel}>Restart</Text>
-            </Pressable>
+            />
           ) : null}
         </View>
       </View>
@@ -253,15 +246,12 @@ function PanelPage(props: Props & {tab: PanelTabId}) {
                   {testOutcomes[item.id] ? ` · ${testOutcomes[item.id]}` : ''}
                 </Text>
               </Pressable>
-              <Pressable
+              <Button
+                label="Run"
                 testID={`panel-test-run-${item.id}`}
                 onPress={() => onRunTest?.(item.id)}
-                style={styles.run}
-                accessibilityRole="button"
                 accessibilityLabel={`Run ${item.label}`}
-              >
-                <Text style={styles.runLabel}>Run</Text>
-              </Pressable>
+              />
             </View>
           ))
         )}
@@ -299,23 +289,6 @@ const makeStyles = ({tokens, z, tap, terminalFontSize}: Chrome) =>
       paddingHorizontal: z(10),
       borderRadius: 4,
     },
-    run: {
-      backgroundColor: tokens.buttonBg,
-      borderRadius: 4,
-      minHeight: tap,
-      paddingHorizontal: z(16),
-      justifyContent: 'center',
-    },
-    runLabel: {color: tokens.buttonFg, fontWeight: '700', fontSize: z(14)},
-    restart: {
-      backgroundColor: tokens.hover,
-      borderRadius: 4,
-      minHeight: tap,
-      minWidth: tap,
-      paddingHorizontal: z(12),
-      justifyContent: 'center',
-    },
-    restartLabel: {color: tokens.fg, fontWeight: '700', fontSize: z(14)},
     placeholder: {flex: 1, paddingHorizontal: z(16), paddingTop: z(8)},
     placeholderText: {color: tokens.fgMuted, fontSize: z(15)},
     list: {flex: 1},

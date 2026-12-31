@@ -44,6 +44,7 @@ import { middleEllipsis, tabLabels } from './tabLabels';
 import { hasPreview, isHtml, isSvg, tabKind, tabMenuItems } from './tabMenu';
 import { ToastStack } from './ToastStack';
 import { useChrome, type Chrome } from './useChrome';
+import { TAB_FONT, TAB_HEIGHT, TAB_NAME_MAX, TAB_SHAPE } from './tabShape';
 import { useTabInSight } from './useTabInSight';
 
 type Props = {
@@ -552,25 +553,15 @@ const makeStyles = (tokens: ChromeTokens, zb: Chrome['zb']) =>
       borderBottomColor: tokens.border,
     },
     tabRow: { alignItems: 'center', paddingHorizontal: 4 },
-    tab: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      minHeight: 36,
-      paddingLeft: 10,
-      marginRight: 4,
-      backgroundColor: tokens.tabInactive,
-      borderColor: tokens.tabBorder,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderRadius: 4,
-    },
+    tab: { ...TAB_SHAPE, backgroundColor: tokens.tabInactive, borderColor: tokens.tabBorder },
     tabActive: {
       backgroundColor: tokens.tabActive,
       borderColor: tokens.accent,
     },
-    tabHit: { maxWidth: 140, minHeight: 36, justifyContent: 'center' },
+    tabHit: { maxWidth: TAB_NAME_MAX, minHeight: TAB_HEIGHT, justifyContent: 'center' },
     tabLabelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-start', gap: 6, maxWidth: 162 },
     tabLabelText: { flexShrink: 1 },
-    tabLabel: { color: tokens.tabFg, fontSize: zb(13) },
+    tabLabel: { color: tokens.tabFg, fontSize: zb(TAB_FONT) },
     tabPinned: { fontWeight: '700' },
-    tabClose: { minWidth: 32, minHeight: 36, alignItems: 'center', justifyContent: 'center' },
+    tabClose: { minWidth: 32, minHeight: TAB_HEIGHT, alignItems: 'center', justifyContent: 'center' },
   });

@@ -6,6 +6,7 @@
 
 // US1: what the Google Play edition says before an install, and that the full edition says nothing.
 
+import {expectHouse} from '../testing/expectHouse';
 import {Alert, Text} from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 
@@ -45,6 +46,8 @@ test('a known extension says it needs a native program; only Antigravity offers 
   const {tree, texts} = page('Google.google-antigravity');
   expect(texts).toContain(NEEDS);
   const button = tree.root.findByProps({accessibilityLabel: 'Get Antigravity app'});
+  expectHouse(tree, 'Get Antigravity app'); // US4-AC2
+  expectHouse(tree, 'Install Google.google-antigravity');
   ReactTestRenderer.act(() => button.props.onPress());
   expect(openExternal).toHaveBeenCalledWith('https://play.google.com/store/apps/details?id=com.google.android.apps.antigravity');
   expect(tree.root.findByProps({testID: 'extension-detail-action'}).props.disabled).toBe(false);

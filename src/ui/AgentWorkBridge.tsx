@@ -21,7 +21,7 @@ import {
 } from './agentWork';
 import {hide as hideKeyboard} from './keyboard/controller';
 import {CardModal} from './overlays/CardModal';
-import {Pressable} from './Pressable';
+import {Button} from './Button';
 import {useStyles, useThemeTokens, type Chrome} from './shell/useChrome';
 
 type Props = AgentContext & {
@@ -123,9 +123,7 @@ export function AgentWorkBridge(props: Props) {
     );
   };
   const button = (label: string, onPress: () => void, primary = false) => (
-    <Pressable style={[styles.btn, primary && styles.primary]} accessibilityRole="button" accessibilityLabel={label} onPress={onPress}>
-      <Text style={primary ? styles.primaryText : styles.text}>{label}</Text>
-    </Pressable>
+    <Button label={label} plain={!primary} ink={primary ? undefined : tokens.fg} onPress={onPress} />
   );
   const close = () => stop?.state !== 'stopping' && setStop(null);
   const nothing = stop?.state === 'ask' && !stop.plan.lines.length;
@@ -187,8 +185,5 @@ const makeStyles = ({tokens}: Chrome) =>
     text: {color: tokens.fg},
     detail: {color: tokens.fgDim, marginTop: 8},
     busy: {flexDirection: 'row', alignItems: 'center', gap: 8},
-    row: {flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 12},
-    btn: {minHeight: 48, minWidth: 48, paddingHorizontal: 14, justifyContent: 'center', borderRadius: 4},
-    primary: {backgroundColor: tokens.buttonBg},
-    primaryText: {color: tokens.buttonFg, fontWeight: '600'},
+    row: {flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, marginTop: 7},
   });

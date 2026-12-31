@@ -10,6 +10,7 @@ import type { TextMatch } from '../../core/searchTypes';
 import { FileIcon } from '../FileIcon';
 import { Icon } from '../Icon';
 import type { IconName } from '../icons';
+import { Button } from '../Button';
 import { Pressable } from '../Pressable';
 import { searchRows, type SearchRow } from '../searchModel';
 import { TextInput } from '../TextInput';
@@ -221,9 +222,7 @@ export function SearchPane({ search, visible, onOpen, onOpenFolder, onPreview, o
     return (
       <View testID="activity-search" style={styles.header}>
         <Text style={styles.note}>Open a folder to search.</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Open Folder" style={styles.openFolder} onPress={onOpenFolder}>
-          <Text style={styles.openFolderText}>Open Folder</Text>
-        </Pressable>
+        <Button label="Open Folder" onPress={onOpenFolder} />
       </View>
     );
   }
@@ -501,8 +500,6 @@ const makeStyles = ({ tokens, z }: Chrome) => {
     progress: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 1, height: 2, backgroundColor: tokens.accent },
     note: { color: tokens.fgMuted, fontSize: z(13), marginBottom: z(4) },
     error: { color: tokens.error, fontSize: z(13), marginBottom: z(4) },
-    openFolder: { minHeight: touch, alignItems: 'center', justifyContent: 'center', borderRadius: 4, backgroundColor: tokens.buttonBg },
-    openFolderText: { color: tokens.buttonFg, fontSize: z(14) },
     name: { fontSize: z(14), flexShrink: 1 },
     folder: { color: tokens.fgMuted, fontSize: z(12), flex: 1 },
     count: { color: tokens.fgMuted, fontSize: z(12) },

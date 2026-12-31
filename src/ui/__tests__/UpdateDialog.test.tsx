@@ -17,6 +17,7 @@ jest.mock('../../host/configuration', () => ({
   },
 }));
 
+import {expectHouse} from '../testing/expectHouse';
 import {StyleSheet, Text} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import ReactTestRenderer from 'react-test-renderer';
@@ -87,6 +88,8 @@ test('Update is disabled while the install runs, then the failure text shows', a
   });
   const button = () => tree.root.findByProps({accessibilityLabel: 'Update BRcode'});
   const texts = () => tree.root.findAllByType(Text).map(t => [t.props.children].flat().join(''));
+  expectHouse(tree, 'Update BRcode'); // US4-AC2
+  expectHouse(tree, 'Later');
   await ReactTestRenderer.act(async () => button().props.onPress());
   expect(button().props.disabled).toBe(true);
   expect(texts()).toContain('Downloading...');

@@ -8,16 +8,14 @@
 // its editor title buttons whose condition holds here and would not hold for just any comparison.
 
 import {useEffect, useReducer, useState} from 'react';
-import {StyleSheet, Text, View} from 'react-native';
+import {StyleSheet, View} from 'react-native';
 import type {Json} from '../core/commands';
 import {evaluateWhen} from '../core/when';
 import {executeCommand, getContext, subscribeContext} from '../host/commands';
 import {getConfiguration} from '../host/configuration';
 import {listExtensions, readTitleActions, type TitleAction} from '../host/extensions';
-import {Pressable} from './Pressable';
-import {useStyles, type Chrome} from './shell/useChrome';
-
-const TARGET = 48;
+import {Button} from './Button';
+import {useStyles, useThemeTokens, type Chrome} from './shell/useChrome';
 
 const setting = (key: string): Json | undefined => (key.startsWith('config.') ? getConfiguration(key.slice('config.'.length)) ?? null : undefined);
 /** Any comparison: a button that needs no more than this is a general tool, not an answer. */
@@ -44,6 +42,7 @@ export function shortLabels(actions: TitleAction[]): string[] {
 
 export function DiffActions({uri}: {uri: string}) {
   const styles = useStyles(makeStyles);
+  const tokens = useThemeTokens();
   const [offered, setOffered] = useState<TitleAction[]>([]);
   const [busy, setBusy] = useState(false);
   const [, refresh] = useReducer((n: number) => n + 1, 0);
@@ -68,19 +67,19 @@ export function DiffActions({uri}: {uri: string}) {
   return (
     <View testID="diff-actions" style={styles.row}>
       {actions.map((action, i) => (
-        <Pressable
+        <Button
           key={action.command}
+          label={labels[i]}
           testID={`diff-action-${action.command}`}
-          accessibilityRole="button"
           accessibilityLabel={action.title}
-          accessibilityState={{disabled: busy}}
           disabled={busy}
-          style={[styles.button, i === 0 && styles.primary, busy && styles.busy]}
-          onPress={() => void answer(action.command)}>
-          <Text numberOfLines={1} style={[styles.label, i === 0 && styles.primaryLabel]}>
-            {labels[i]}
-          </Text>
-        </Pressable>
+          style={styles.button}
+          plain={i > 0}
+          fill={tokens.primaryBg}
+          ink={i > 0 ? tokens.fg : undefined}
+          faceStyle={i > 0 && styles.outline}
+          onPress={() => void answer(action.command)}
+        />
       ))}
     </View>
   );
@@ -89,18 +88,6 @@ export function DiffActions({uri}: {uri: string}) {
 const makeStyles = ({tokens, z}: Chrome) =>
   StyleSheet.create({
     row: {flexDirection: 'row', gap: z(8), paddingHorizontal: z(12), paddingVertical: z(6), backgroundColor: tokens.titleBar},
-    button: {
-      flex: 1,
-      minHeight: Math.max(TARGET, z(TARGET)),
-      alignItems: 'center',
-      justifyContent: 'center',
-      paddingHorizontal: z(8),
-      borderWidth: 1,
-      borderColor: tokens.fgMuted,
-      borderRadius: 4,
-    },
-    primary: {backgroundColor: tokens.primaryBg, borderColor: tokens.primaryBg},
-    busy: {opacity: 0.5},
-    label: {color: tokens.fg, fontSize: z(15), fontWeight: '600'},
-    primaryLabel: {color: tokens.buttonFg},
+    button: {flex: 1},
+    outline: {borderWidth: 1, borderColor: tokens.fgMuted},
   });
