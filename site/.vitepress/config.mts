@@ -8,6 +8,7 @@ import {readdirSync, readFileSync} from 'node:fs';
 import {defineConfig} from 'vitepress';
 
 const REPO = 'https://github.com/joaovcoelho/BRcode';
+const DESCRIPTION = "BRcode brings VS Code's extension host, built from source, to Android with Monaco, a native interface, a terminal and coding agents.";
 const PHONE = new URL('../phone/', import.meta.url);
 
 /** The pages that scripts/build-guide.js makes from the agents' guide, in the guide's order. */
@@ -22,7 +23,7 @@ const phonePages = () => {
 
 export default defineConfig({
   title: 'BRcode',
-  description: "BRcode brings VS Code's extension host and Monaco to Android, with a native interface, terminal and coding agents on your phone or tablet.",
+  description: DESCRIPTION,
   lang: 'en',
   base: '/BRcode/',
   sitemap: {hostname: 'https://joaovcoelho.github.io/BRcode/'},
@@ -40,7 +41,7 @@ export default defineConfig({
       operatingSystem: 'Android',
       url: 'https://joaovcoelho.github.io/BRcode/',
       sameAs: REPO,
-      description: "An Android development environment with VS Code's extension host, Monaco, a terminal and coding agents.",
+      description: DESCRIPTION,
     })]];
   },
   themeConfig: {

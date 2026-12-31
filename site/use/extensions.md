@@ -1,6 +1,6 @@
 ---
 title: VS Code extensions on Android
-description: Install VS Code extensions in BRcode from Open VSX or VSIX files and run them with VS Code's extension host on Android.
+description: Install compatible VS Code extensions from Open VSX or VSIX files in BRcode, using VS Code's extension host built from source on Android.
 ---
 
 # Extensions

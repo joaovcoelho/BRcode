@@ -113,8 +113,8 @@ An allowed page can read the files of the opened folder and send them to the int
 | Agents | Agent extensions, and agents that run in the terminal |
 | Terminal | `bash`, `git`, `node`, `python3`, `npm`, `pip`; more with `apk` in the full edition, without root |
 | Git | Changes, diff, stage and commit in Source Control; `clone` over HTTPS in the terminal, where `pull` and `push` are there too but not tested yet |
-| Previews | Markdown, HTML, SVG and pictures |
-| Not yet | PDF preview, a debugger, iOS |
+| Previews | Markdown, HTML, PDF, SVG and pictures |
+| Not yet | A debugger, iOS |
 
 ---
 
