@@ -12,38 +12,24 @@ import {useKeyboardInset} from '../layout';
 import {useThemeTokens} from '../shell/useChrome';
 
 const KEYBOARD_DELAY_MS = 80;
-const KEYBOARD_RETRIES_MS = [500, 1000];
+const KEYBOARD_RETRY_MS = 500;
 
 /**
  * Focuses a dialog's field so that the keyboard comes. Android ignores the request until the dialog's window
- * takes input, a little after it is shown. `Keyboard.isVisible()` is no proof: it can still speak of the
- * dialog before this one, whose keyboard is closing.
+ * takes input, a little after it is shown.
  */
 export function focusWithKeyboard(field: RefObject<TextInputInstance | null>): () => void {
-  let shown = false;
-  const listeners = [
-    Keyboard.addListener('keyboardDidShow', () => (shown = true)),
-    Keyboard.addListener('keyboardDidHide', () => (shown = false)),
-  ];
-  const stop = () => {
-    timers.forEach(clearTimeout);
-    listeners.forEach(listener => listener.remove());
+  const first = setTimeout(() => field.current?.focus(), KEYBOARD_DELAY_MS);
+  const second = setTimeout(() => {
+    if (!Keyboard.isVisible()) {
+      field.current?.blur();
+      field.current?.focus();
+    }
+  }, KEYBOARD_RETRY_MS);
+  return () => {
+    clearTimeout(first);
+    clearTimeout(second);
   };
-  const timers = [
-    setTimeout(() => field.current?.focus(), KEYBOARD_DELAY_MS),
-    ...KEYBOARD_RETRIES_MS.map((ms, i) =>
-      setTimeout(() => {
-        if (!shown) {
-          field.current?.blur();
-          field.current?.focus();
-        }
-        if (i === KEYBOARD_RETRIES_MS.length - 1) {
-          stop();
-        }
-      }, ms),
-    ),
-  ];
-  return stop;
 }
 
 /**
