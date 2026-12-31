@@ -64,8 +64,8 @@ const makeStyles = ({tokens, z}: Chrome) =>
     card: {
       width: '100%',
       maxWidth: 360,
-      padding: 12,
-      borderRadius: 8,
+      padding: 16,
+      borderRadius: 20,
       backgroundColor: tokens.menuBg,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: tokens.outline,
@@ -74,6 +74,6 @@ const makeStyles = ({tokens, z}: Chrome) =>
     row: {flexDirection: 'row', alignItems: 'flex-start', gap: 8},
     text: {flex: 1, color: tokens.fg, fontSize: z(14)},
     detail: {color: tokens.fgDim, fontSize: z(12), marginTop: 6},
-    close: {width: 48, height: 48, marginTop: -12, marginRight: -12, alignItems: 'center', justifyContent: 'center'},
+    close: {width: 48, height: 48, marginTop: -14, marginRight: -14, alignItems: 'center', justifyContent: 'center'},
     buttons: {flexDirection: 'row', justifyContent: 'flex-end', gap: 8},
   });
