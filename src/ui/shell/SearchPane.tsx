@@ -165,8 +165,7 @@ function Field({ history = [], onRecall, inputRef, children, ...props }: FieldPr
         onRecall(history[to] ?? '');
       }}
     >
-      {/* One line: Android would wrap a long hint and cut it. */}
-      <TextInput ref={inputRef} numberOfLines={1} placeholderTextColor={tokens.placeholder} style={styles.field} {...props} />
+      <TextInput ref={inputRef} placeholderTextColor={tokens.placeholder} style={styles.field} {...props} />
       {children}
     </View>
   );
@@ -185,6 +184,8 @@ type Props = {
 export function SearchPane({ search, visible, onOpen, onOpenFolder, onPreview, onShowText }: Props) {
   const styles = useStyles(makeStyles);
   const height = useRowHeight();
+  // Shorter than VS Code's: Android wraps a hint that is too long and cuts its second line.
+  const example = height > SIZE ? 'e.g. *.ts' : 'e.g. *.ts, src/**';
   const { lines, touch } = useTreeLines();
   const previewed = usePreviewed();
   const tray = useActionTray();
@@ -259,14 +260,14 @@ export function SearchPane({ search, visible, onOpen, onOpenFolder, onPreview, o
     below.push(
       <Text key="include-label" style={styles.note}>files to include</Text>,
       <View key="include" style={styles.line}>
-        <Field testID="search-include" value={search.include} onChangeText={search.onInclude} onSubmitEditing={search.onSubmit} placeholder="e.g. *.ts, src/**/include" accessibilityLabel="files to include">
+        <Field testID="search-include" value={search.include} onChangeText={search.onInclude} onSubmitEditing={search.onSubmit} placeholder={example} accessibilityLabel="files to include">
           <IconButton label="Search only in Changed Files (Source Control)" icon="edit-code" on={search.onlyChanged} onPress={search.onToggleChanged} />
           <IconButton label="Search only in Open Editors" icon="book" on={search.onlyOpenEditors} onPress={search.onToggleOpenEditors} />
         </Field>
       </View>,
       <Text key="exclude-label" style={styles.note}>files to exclude</Text>,
       <View key="exclude" style={styles.line}>
-        <Field testID="search-exclude" value={search.exclude} onChangeText={search.onExclude} onSubmitEditing={search.onSubmit} placeholder="e.g. *.ts, src/**/exclude" accessibilityLabel="files to exclude">
+        <Field testID="search-exclude" value={search.exclude} onChangeText={search.onExclude} onSubmitEditing={search.onSubmit} placeholder={example} accessibilityLabel="files to exclude">
           <IconButton label="Use Exclude Settings and Ignore Files" icon="exclude" on={search.useExcludes} onPress={search.onToggleExcludes} />
         </Field>
       </View>,

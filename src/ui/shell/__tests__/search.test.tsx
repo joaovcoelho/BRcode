@@ -620,6 +620,7 @@ test('US1-AC3: at zoom 2 and the largest font no button passes 40 dp and rows gr
   const {buttons, rows} = sizes(page);
   expect(new Set(buttons.flat())).toEqual(new Set([40]));
   expect(style(page.byLabel('Refresh')).width).toBe(48);
+  expect(page.tree.root.findAllByProps({testID: 'search-include'})[0].props.placeholder).toBe('e.g. *.ts');
   // 14 sp at zoom 2 is 20; twice that for the font, and its line.
   expect(rows).toBe(56);
   display(0, 1);
