@@ -257,7 +257,7 @@ class NativeBRCoreAppModule(reactContext: ReactApplicationContext) :
         Arguments.createMap().apply {
           putString("name", device.name)
           putBoolean("external", device.isExternal)
-          putBoolean("virtual", device.isVirtual)
+          putBoolean("isVirtual", device.isVirtual)
           putBoolean("letters", device.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC)
         },
       )

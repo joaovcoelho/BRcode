@@ -19,13 +19,13 @@ const ANSWER_MS = 600;
 const TAPS_MS = 1500;
 const TAPS_DP = 48;
 
-export type InputDevice = {name: string; external: boolean; virtual: boolean; letters: boolean};
+export type InputDevice = {name: string; external: boolean; isVirtual: boolean; letters: boolean};
 export type Answers = {[name: string]: boolean};
 export type Tap = {target: unknown; x: number; y: number; t: number};
 export type Card = {kind: 'ask' | 'blocked'; name: string; y: number};
 export type Physical = {devices: string[]; suppressed: boolean; card: Card | null; modals: readonly number[]};
 
-export const isKeyboard = (d: InputDevice): boolean => d.external && !d.virtual && d.letters;
+export const isKeyboard = (d: InputDevice): boolean => d.external && !d.isVirtual && d.letters;
 
 /** `taps`: the earlier ones that still count. Fired on the third within 1.5 s on one target, 48 dp apart at most. */
 export function threeTaps(taps: Tap[], tap: Tap): {taps: Tap[]; fired: boolean} {

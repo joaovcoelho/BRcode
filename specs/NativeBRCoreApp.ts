@@ -29,7 +29,7 @@ export type DeviceCheck = {
 };
 
 /** A connected input device, as android.view.InputDevice describes it. `letters`: an alphabetic keyboard. */
-export type InputKeyboard = {name: string; external: boolean; virtual: boolean; letters: boolean};
+export type InputKeyboard = {name: string; external: boolean; isVirtual: boolean; letters: boolean};
 
 export interface Spec extends TurboModule {
   clipboard(text?: string): string;

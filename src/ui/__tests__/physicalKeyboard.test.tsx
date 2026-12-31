@@ -8,7 +8,7 @@ import React from 'react';
 import {DeviceEventEmitter, TextInput as RNTextInput} from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 
-const keyboard = (name: string) => ({name, external: true, virtual: false, letters: true});
+const keyboard = (name: string) => ({name, external: true, isVirtual: false, letters: true});
 const mockNative = {
   showKeyboard: jest.fn(),
   hideKeyboard: jest.fn(),
@@ -97,10 +97,10 @@ afterEach(() => {
 });
 
 test('US2-AC5: a mouse, volume keys and the built-in "qwerty2" keep nothing closed', () => {
-  const mouse = {name: 'Mouse', external: true, virtual: false, letters: false};
-  const volume = {name: 'Buttons', external: true, virtual: false, letters: false};
-  const qwerty2 = {name: 'qwerty2', external: false, virtual: false, letters: true};
-  const virtual = {name: 'Virtual', external: true, virtual: true, letters: true};
+  const mouse = {name: 'Mouse', external: true, isVirtual: false, letters: false};
+  const volume = {name: 'Buttons', external: true, isVirtual: false, letters: false};
+  const qwerty2 = {name: 'qwerty2', external: false, isVirtual: false, letters: true};
+  const virtual = {name: 'Virtual', external: true, isVirtual: true, letters: true};
   expect([mouse, volume, qwerty2, virtual].filter(isKeyboard)).toEqual([]);
   mockNative.inputKeyboards.mockReturnValue([mouse, volume, qwerty2]);
   act(() => {
