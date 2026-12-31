@@ -604,7 +604,7 @@ require(['vs/editor/editor.main'], function () {
   document.addEventListener('focusin', function (e) {
     var t = e.target;
     if (!t || (t.tagName !== 'INPUT' && t.tagName !== 'TEXTAREA') || t.classList.contains('inputarea')) { return; }
-    if (window.brcodePhysical) { t.brcodeQuiet = true; t.inputMode = 'none'; }
+    if (window.brcodePhysical && !window.brcodeKeyboardUp) { t.brcodeQuiet = true; t.inputMode = 'none'; }
     else if (t.brcodeQuiet) { t.brcodeQuiet = false; t.inputMode = ''; }
   }, true);
   function takeFocus(g) {
@@ -656,7 +656,7 @@ require(['vs/editor/editor.main'], function () {
       var tapCount = e.tapCount === 2 && Date.now() - holdLiftAt < 450 ? 1 : e.tapCount;
       // A physical keyboard: Monaco places the caret or selects, and only the app may open the keyboard.
       if (window.brcodePhysical) {
-        g.input.inputMode = 'none';
+        if (!window.brcodeKeyboardUp) { g.input.inputMode = 'none'; }
         if (!document.hasFocus()) { post({ type: 'requestFocus' }, g); }
         post({ type: 'physicalTap' }, g);
         return;

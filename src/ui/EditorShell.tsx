@@ -101,8 +101,9 @@ import { ExtraKeysBar } from './keyboard/ExtraKeysBar';
 import { CustomizeKeys } from './keyboard/CustomizeKeys';
 import { MoreSheet } from './keyboard/MoreSheet';
 import { HintLayer } from './overlays/HintLayer';
-import { watchKeyboards } from './keyboard/physical';
+import { useSuppressed, watchKeyboards } from './keyboard/physical';
 import { PhysicalKeyboardCard } from './keyboard/PhysicalKeyboardCard';
+import BRKeyGate from '../../specs/BRKeyGateNativeComponent';
 import { BubbleLayer } from './overlays/BubbleLayer';
 import { groupUris, isSplit, useEditorTabs, newUntitled, useHotExit, type GroupId, type Tab } from './useEditorTabs';
 import { EditorArea } from './shell/EditorArea';
@@ -198,7 +199,9 @@ export function EditorShell() {
   const keyboard = useKeyboardInset();
   const usableHeight = height - insets.top - insets.bottom;
   // With the keyboard up clampPanelHeight already reserves the bar.
-  const barRoom = useBarVisible() && !keyboard ? EXTRA_KEYS_HEIGHT : 0;
+  const barShown = useBarVisible();
+  const barRoom = barShown && !keyboard ? EXTRA_KEYS_HEIGHT : 0;
+  const keysGated = useSuppressed();
   const typingIn = useKeyboardState().surface;
   // ponytail: dragged height lives in state only; persist it in user settings if people ask.
   const [panelPx, setPanelPx] = useState<number | null>(null);
@@ -2003,106 +2006,109 @@ export function EditorShell() {
   );
 
   return (
-    <View
-      style={[styles.root, {backgroundColor: tokens.bg}]}
-      focusable
-      onKeyDown={onHardwareKey}
-    >
-      <WorkbenchFrame
-        beside={landscape ? (
-          <>
-            {activityPart}
-            <PageLayers page={activeActivity} shown={sidebarShown} beside={{ open: layout.sidebarOpen }}>{sidebarPage}</PageLayers>
-          </>
-        ) : null}>
-        {mainColumn}
-      </WorkbenchFrame>
-      {closeQuestion}
-      <WorkbenchMenu anchor={menuTray.anchor} onClose={menuTray.close} commands={menuCommands} />
+    <BRKeyGate active={keysGated} style={styles.root}>
+      <View
+        style={[styles.root, {backgroundColor: tokens.bg}]}
+        focusable
+        onKeyDown={onHardwareKey}
+      >
+        <WorkbenchFrame
+          beside={landscape ? (
+            <>
+              {activityPart}
+              <PageLayers page={activeActivity} shown={sidebarShown} beside={{ open: layout.sidebarOpen }}>{sidebarPage}</PageLayers>
+            </>
+          ) : null}>
+          {mainColumn}
+        </WorkbenchFrame>
+        {closeQuestion}
+        <WorkbenchMenu anchor={menuTray.anchor} onClose={menuTray.close} commands={menuCommands} />
 
-      <QuickAccess
-        folderId={workspaceUri ? getWorkspaceIdentity()?.id : undefined}
-        walk={walkFolder}
-        editorLines={editorLines}
-        keys={bindings}
-        onOpenFile={(file, at, column) => {
-          hideKeyboard();
-          const select = at && column && column > 1 ? { startLine: at, startColumn: column, endLine: at, endColumn: column } : undefined;
-          void loadFile(file, at, undefined, select);
-        }}
-        onFileGone={(file) => setStatus(`File not found: ${file.path}`)}
-        onRun={(id) => void executeCommand(id)}
-        onSearchText={(text) => {
-          if (text) {
-            search.onQuery(text);
-            search.onRun();
-          }
-          setActiveActivity('search');
-          setSidebarOpen(true);
-        }}
-        onOpenSymbol={(hit) => {
-          hideKeyboard();
-          void commands.openSymbol(hit);
-        }}
-        onGotoLine={(at, column) => {
-          if (column > 1) {
-            monaco.current?.setSelection({ startLine: at, startColumn: column, endLine: at, endColumn: column }, true);
-          } else {
-            monaco.current?.goto(at);
-          }
-        }}
-      />
-      <QuickInput />
-      <ExtensionProgress />
-      <ExtensionRequests />
+        <QuickAccess
+          folderId={workspaceUri ? getWorkspaceIdentity()?.id : undefined}
+          walk={walkFolder}
+          editorLines={editorLines}
+          keys={bindings}
+          onOpenFile={(file, at, column) => {
+            hideKeyboard();
+            const select = at && column && column > 1 ? { startLine: at, startColumn: column, endLine: at, endColumn: column } : undefined;
+            void loadFile(file, at, undefined, select);
+          }}
+          onFileGone={(file) => setStatus(`File not found: ${file.path}`)}
+          onRun={(id) => void executeCommand(id)}
+          onSearchText={(text) => {
+            if (text) {
+              search.onQuery(text);
+              search.onRun();
+            }
+            setActiveActivity('search');
+            setSidebarOpen(true);
+          }}
+          onOpenSymbol={(hit) => {
+            hideKeyboard();
+            void commands.openSymbol(hit);
+          }}
+          onGotoLine={(at, column) => {
+            if (column > 1) {
+              monaco.current?.setSelection({ startLine: at, startColumn: column, endLine: at, endColumn: column }, true);
+            } else {
+              monaco.current?.goto(at);
+            }
+          }}
+        />
+        <QuickInput />
+        <ExtensionProgress />
+        <ExtensionRequests />
 
-      <NameDialog
-        kind={nameKind}
-        value={nameValue}
-        onValue={setNameValue}
-        onClose={() => setNameKind(null)}
-        onOk={() => void runNamed()}
-      />
+        <NameDialog
+          kind={nameKind}
+          value={nameValue}
+          onValue={setNameValue}
+          onClose={() => setNameKind(null)}
+          onOk={() => void runNamed()}
+        />
 
-      <ConfirmDialog {...deleteDialogProps} />
-      <AgentWorkBridge
-        agents={agentGroups.map((g) => ({ id: g.extensionId, name: g.name }))}
-        sessions={sessions}
-        shownKey={shownKey}
-        onOpenSession={openAgentSession}
-        onShowAgents={showAgentList}
-        onUncover={uncover}
-        onSessionClosed={() => setLanding(false)}
-        killed={killNotice}
-        onKilledClose={() => setKillNotice(false)}
-        onDeviceCheck={() => setDeviceCheckOpen(true)}
-      />
-      <ScriptQuestion page={askPage?.page ?? null} onClose={() => setAskPage(null)} onAllowed={() => askPage && void showInBrowser(askPage.page, askPage.uri)} />
+        <ConfirmDialog {...deleteDialogProps} />
+        <AgentWorkBridge
+          agents={agentGroups.map((g) => ({ id: g.extensionId, name: g.name }))}
+          sessions={sessions}
+          shownKey={shownKey}
+          onOpenSession={openAgentSession}
+          onShowAgents={showAgentList}
+          onUncover={uncover}
+          onSessionClosed={() => setLanding(false)}
+          killed={killNotice}
+          onKilledClose={() => setKillNotice(false)}
+          onDeviceCheck={() => setDeviceCheckOpen(true)}
+        />
+        <ScriptQuestion page={askPage?.page ?? null} onClose={() => setAskPage(null)} onAllowed={() => askPage && void showInBrowser(askPage.page, askPage.uri)} />
 
-      <DeviceCheck
-        hold={killNotice}
-        forceOpen={deviceCheckOpen}
-        onClose={() => {
-          setDeviceCheckOpen(false);
-          setLaunchCardsDone(true);
-        }}
-      />
-      <UpdateDialog autoReady={launchCardsDone && !killNotice} />
-      <SettingsView {...settings.settingsProps} onCommand={(id, args) => void executeCommand(id, args)} />
-      <LicensesDialog {...settings.licensesProps} />
-      <StatusItemsDialog visible={statusItemsOpen} onClose={() => setStatusItemsOpen(false)} />
-      <VsixDialog {...commands.vsixProps} />
-      <TaskDialog {...commands.taskProps} />
-      <CodeActionsDialog {...commands.codeActionProps} />
+        <DeviceCheck
+          hold={killNotice}
+          forceOpen={deviceCheckOpen}
+          onClose={() => {
+            setDeviceCheckOpen(false);
+            setLaunchCardsDone(true);
+          }}
+        />
+        <UpdateDialog autoReady={launchCardsDone && !killNotice} />
+        <SettingsView {...settings.settingsProps} onCommand={(id, args) => void executeCommand(id, args)} />
+        <LicensesDialog {...settings.licensesProps} />
+        <StatusItemsDialog visible={statusItemsOpen} onClose={() => setStatusItemsOpen(false)} />
+        <VsixDialog {...commands.vsixProps} />
+        <TaskDialog {...commands.taskProps} />
+        <CodeActionsDialog {...commands.codeActionProps} />
 
-      <HoverOverlay {...commands.hoverProps} />
-      <HintLayer onCommand={(id, args) => void executeCommand(id, args)} />
-      <PhysicalKeyboardCard />
-      <BubbleLayer />
-      {moreOpen ? <MoreSheet onClose={() => setMoreOpen(false)} onCustomize={() => setCustomizeOpen(true)} /> : null}
-      {customizeOpen ? <CustomizeKeys onClose={() => setCustomizeOpen(false)} onOpenSettings={openLayoutSetting} /> : null}
-      {held ? <PreviewShield /> : null}
-    </View>
+        <HoverOverlay {...commands.hoverProps} />
+        <HintLayer onCommand={(id, args) => void executeCommand(id, args)} />
+        {/* Clear of the extra keys and the row of page buttons. */}
+        <PhysicalKeyboardCard area={{ bottom: (barShown ? EXTRA_KEYS_HEIGHT : 0) + (landscape ? 0 : ACTIVITY_BAR_SIZE) }} />
+        <BubbleLayer />
+        {moreOpen ? <MoreSheet onClose={() => setMoreOpen(false)} onCustomize={() => setCustomizeOpen(true)} /> : null}
+        {customizeOpen ? <CustomizeKeys onClose={() => setCustomizeOpen(false)} onOpenSettings={openLayoutSetting} /> : null}
+        {held ? <PreviewShield /> : null}
+      </View>
+    </BRKeyGate>
   );
 }
 

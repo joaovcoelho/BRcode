@@ -5,7 +5,7 @@
  */
 
 import React from 'react';
-import {DeviceEventEmitter, TextInput as RNTextInput} from 'react-native';
+import {DeviceEventEmitter, StyleSheet, TextInput as RNTextInput} from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 
 const keyboard = (name: string) => ({name, external: true, isVirtual: false, letters: true});
@@ -45,6 +45,7 @@ import {
   watchKeyboards,
   closeCard,
   modalShown,
+  pageFlag,
 } from '../keyboard/physical';
 import {PhysicalKeyboardCard} from '../keyboard/PhysicalKeyboardCard';
 import * as hints from '../overlays/hint';
@@ -314,10 +315,10 @@ test('US4-AC4: nameless, twin and removed devices', () => {
 });
 
 test('US2-AC1: a page field is held closed and its tap reports without giving the keyboard back', () => {
-  const run = (physical: boolean) => {
+  const run = (physical: boolean, up = false) => {
     const on: Record<string, (e: unknown) => void> = {};
     const posted: string[] = [];
-    const window = {brcodePhysical: physical, ReactNativeWebView: {postMessage: (m: string) => posted.push(m)}};
+    const window = {brcodePhysical: physical, brcodeKeyboardUp: up, ReactNativeWebView: {postMessage: (m: string) => posted.push(m)}};
     const field = {tagName: 'INPUT', inputMode: 'text'} as {tagName: string; inputMode: string; brcodeInputMode?: string};
     // eslint-disable-next-line no-new-func -- the page script runs as the page runs it
     new Function('window', 'document', WEBVIEW_FOCUS_JS)(window, {addEventListener: (type: string, fn: (e: unknown) => void) => (on[type] = fn)});
@@ -328,6 +329,8 @@ test('US2-AC1: a page field is held closed and its tap reports without giving th
   };
   expect(run(true)).toEqual(['none', 1]);
   expect(run(false)).toEqual(['text', 0]);
+  // A keyboard that is already open is not closed by the tap.
+  expect(run(true, true)).toEqual(['text', 1]);
 });
 
 test('US2-AC1: the editor page leaves the tap to the app while a physical keyboard is connected', () => {
@@ -375,4 +378,30 @@ test('US3-AC1: the topmost dialog draws the card, else the root', () => {
   expect([drawn(), drawn(7)]).toEqual([false, true]);
   act(() => done());
   expect(drawn()).toBe(true);
+});
+
+test('US3-AC1: three taps on a keyboard another way opened keep it open and ask', () => {
+  connect('Brand-music-box');
+  height(300);
+  expect(isSuppressed()).toBe(true);
+  expect(pageFlag()).toContain('brcodeKeyboardUp=true');
+  expect(frustrated()).toBe(false);
+  expect(getPhysical().card).toMatchObject({kind: 'ask', name: 'Brand-music-box'});
+  expect(isSuppressed()).toBe(false);
+  expect([mockNative.showKeyboard.mock.calls.length, mockNative.hideKeyboard.mock.calls.length]).toEqual([0, 0]);
+  height(0);
+  expect(isSuppressed()).toBe(true);
+});
+
+test('US3-AC1: the card lies over the drawer and stays clear of the row of page buttons', () => {
+  connect('Brand-music-box');
+  frustrated();
+  height(300);
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  act(() => {
+    tree = ReactTestRenderer.create(<PhysicalKeyboardCard area={{bottom: 48}} />);
+  });
+  const layer = tree.root.findAll(n => n.props.pointerEvents === 'box-none')[0];
+  expect(StyleSheet.flatten(layer.props.style)).toMatchObject({zIndex: 30, elevation: 30, bottom: 48});
+  act(() => tree.unmount());
 });

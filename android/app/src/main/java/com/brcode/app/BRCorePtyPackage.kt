@@ -19,7 +19,7 @@ class BRCorePtyPackage : BaseReactPackage() {
 
   override fun createViewManagers(
     reactContext: ReactApplicationContext,
-  ): List<ViewManager<in Nothing, in Nothing>> = listOf(BRTerminalViewManager())
+  ): List<ViewManager<in Nothing, in Nothing>> = listOf(BRTerminalViewManager(), BRKeyGateManager())
 
   override fun getReactModuleInfoProvider(): ReactModuleInfoProvider {
     return ReactModuleInfoProvider {

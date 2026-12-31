@@ -12,8 +12,10 @@ import {Pressable} from '../Pressable';
 import {useChrome, useStyles, type Chrome} from '../shell/useChrome';
 import {answerKeyboard, closeCard, openKeyboardSettings, usePhysical} from './physical';
 
-/** The question about a physical keyboard, or why Android keeps the keyboard shut. It takes no focus and dims nothing. */
-/** `area`: the free screen, where the caller's window reaches under the bars or the keyboard. */
+/**
+ * The question about a physical keyboard, or why Android keeps the keyboard shut. It takes no focus and dims nothing.
+ * `area`: the free screen, where the caller's window reaches under the bars or the keyboard.
+ */
 export function PhysicalKeyboardCard({host, area}: {host?: number; area?: ViewStyle}) {
   const {card, modals} = usePhysical();
   const {tokens, z} = useChrome();
@@ -55,7 +57,8 @@ export function PhysicalKeyboardCard({host, area}: {host?: number; area?: ViewSt
 
 const makeStyles = ({tokens, z}: Chrome) =>
   StyleSheet.create({
-    layer: {alignItems: 'center', padding: 16},
+    // Over the drawer (10) and the bubble (20).
+    layer: {alignItems: 'center', padding: 16, zIndex: 30, elevation: 30},
     top: {justifyContent: 'flex-start'},
     bottom: {justifyContent: 'flex-end'},
     card: {
