@@ -8,6 +8,7 @@ import {readdirSync, readFileSync} from 'node:fs';
 import {defineConfig} from 'vitepress';
 
 const REPO = 'https://github.com/joaovcoelho/BRcode';
+const DESCRIPTION = "BRcode brings VS Code's extension host, built from source, to Android with Monaco, a native interface, a terminal and coding agents.";
 const PHONE = new URL('../phone/', import.meta.url);
 
 /** The pages that scripts/build-guide.js makes from the agents' guide, in the guide's order. */
@@ -22,13 +23,27 @@ const phonePages = () => {
 
 export default defineConfig({
   title: 'BRcode',
-  description: 'A code editor app for Android phones and tablets that runs VS Code extensions, a terminal and coding agents on the device.',
+  description: DESCRIPTION,
   lang: 'en',
   base: '/BRcode/',
+  sitemap: {hostname: 'https://joaovcoelho.github.io/BRcode/'},
   cleanUrls: true,
   lastUpdated: true,
   srcExclude: ['phone/_Sidebar.md', 'README.md'],
   head: [['link', {rel: 'icon', type: 'image/svg+xml', href: '/BRcode/logo.svg'}]],
+  transformHead({pageData}) {
+    if (pageData.relativePath !== 'index.md') return [];
+    return [['script', {type: 'application/ld+json'}, JSON.stringify({
+      '@context': 'https://schema.org',
+      '@type': 'SoftwareApplication',
+      name: 'BRcode',
+      applicationCategory: 'DeveloperApplication',
+      operatingSystem: 'Android',
+      url: 'https://joaovcoelho.github.io/BRcode/',
+      sameAs: REPO,
+      description: DESCRIPTION,
+    })]];
+  },
   themeConfig: {
     logo: '/logo.svg',
     search: {provider: 'local'},

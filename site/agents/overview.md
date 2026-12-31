@@ -1,3 +1,8 @@
+---
+title: Coding agents on Android
+description: Use coding agent extensions and terminal agents in BRcode on an Android phone or tablet.
+---
+
 # Agents
 
 After this page you know how to run coding agents on the phone and what they can reach.

@@ -23,6 +23,8 @@ On stronger devices, you'll most probably be able to run son lightweight local m
 
 **BRcode is a mIDE - mobile Integrated Development Environment.**
 
+It brings VS Code technology to Android using VS Code's own extension host built from source, the Monaco editor, a native interface and a terminal. Android's security measures and kernel constraints make a 1:1 desktop port difficult, so BRcode adapts the environment to work on mobile. Some extensions and desktop features have [known limits](/help/known-limits).
+
 Initially built for my own needs; openly shared to my own community.
 
 The worldwide open-source dev community helped me reach who I am today, and will do the same for whom I'll yet become (open-source as we used to know may die, but a new form will arise, and I'll be there to make software still accessible for everyone, everywhere.

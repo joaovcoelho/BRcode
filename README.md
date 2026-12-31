@@ -3,6 +3,10 @@
 # BRcode
 ### Bus Reinforced Development
 
+BRcode brings VS Code technology *(really)* to mobile devices, on phones and tablets. It runs VS Code's own extension host built from source, with the Monaco editor, a native Android interface, and a working terminal.
+
+Its carefully crafted environment aims to bring the desktop experience to mobile, on Android for now. Android's security measures and kernel constraints make a 1:1 port difficult, so BRcode includes procedures to help the ecosystem run smoothly and make this mIDE work as we expect. Feel free to audit it and propose improvements!
+
 > **"Development reinforced by the reality of metropolitan commuting."**
 
 ---
@@ -109,8 +113,8 @@ An allowed page can read the files of the opened folder and send them to the int
 | Agents | Agent extensions, and agents that run in the terminal |
 | Terminal | `bash`, `git`, `node`, `python3`, `npm`, `pip`; more with `apk` in the full edition, without root |
 | Git | Changes, diff, stage and commit in Source Control; `clone` over HTTPS in the terminal, where `pull` and `push` are there too but not tested yet |
-| Previews | Markdown, HTML, SVG and pictures |
-| Not yet | PDF preview, a debugger, iOS |
+| Previews | Markdown, HTML, PDF, SVG and pictures |
+| Not yet | A debugger, iOS |
 
 ---
 

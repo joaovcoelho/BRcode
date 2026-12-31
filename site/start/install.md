@@ -1,3 +1,8 @@
+---
+title: Install BRcode on Android
+description: Download and install BRcode on an Android phone or tablet, verify the APK, and set up your development environment.
+---
+
 # Install BRcode
 
 After this page you have BRcode installed and ready to open a folder.
