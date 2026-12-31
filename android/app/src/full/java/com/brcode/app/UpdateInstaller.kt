@@ -114,7 +114,7 @@ object UpdateInstaller {
     val open = PendingIntent.getActivity(ctx, 0, confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
     val note =
       Notification.Builder(ctx, SessionService.channel(ctx))
-        .setSmallIcon(R.mipmap.ic_launcher)
+        .setSmallIcon(R.drawable.ic_stat_brcode)
         .setContentTitle("BRcode update")
         .setContentText("Tap to finish the update")
         .setContentIntent(open)

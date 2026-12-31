@@ -28,7 +28,9 @@ export default defineConfig({
   cleanUrls: true,
   lastUpdated: true,
   srcExclude: ['phone/_Sidebar.md', 'README.md'],
+  head: [['link', {rel: 'icon', type: 'image/svg+xml', href: '/BRcode/logo.svg'}]],
   themeConfig: {
+    logo: '/logo.svg',
     search: {provider: 'local'},
     outline: {level: [2, 3], label: 'On this page'},
     nav: [

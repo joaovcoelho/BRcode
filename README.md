@@ -1,3 +1,5 @@
+<img src="docs/brand/icon.svg" width="112" alt="The BRcode logo: the front of a yellow bus on green, with a terminal prompt in its windshield">
+
 # BRcode
 ### Bus Reinforced Development
 
