@@ -133,18 +133,20 @@ function PanelPage(props: Props & {tab: PanelTabId}) {
   return tab === 'terminal' ? (
       <View testID="panel-terminal" style={styles.term}>
         <TerminalTabs onNew={() => props.onNewTerminal?.()} />
-        <TerminalView
-          // One native view for every tab: it changes its shell itself, and keeps the focus and the keyboard.
-          key={props.termNativeId ? 'native' : 'line'}
-          text={termLog || termPlaceholder}
-          nativeSessionId={props.termNativeId}
-          editable={editable}
-          ctrlArmed={props.termCtrlArmed}
-          altArmed={props.termAltArmed}
-          shiftArmed={props.termShiftArmed}
-          lockedMods={props.termLockedMods}
-          onCtrlUsed={props.onTermCtrlUsed}
-        />
+        <View style={styles.termBox}>
+          <TerminalView
+            // One native view for every tab: it changes its shell itself, and keeps the focus and the keyboard.
+            key={props.termNativeId ? 'native' : 'line'}
+            text={termLog || termPlaceholder}
+            nativeSessionId={props.termNativeId}
+            editable={editable}
+            ctrlArmed={props.termCtrlArmed}
+            altArmed={props.termAltArmed}
+            shiftArmed={props.termShiftArmed}
+            lockedMods={props.termLockedMods}
+            onCtrlUsed={props.onTermCtrlUsed}
+          />
+        </View>
         <SshLostBar ptyId={props.termNativeId} />
         <View style={styles.termInputRow}>
           {props.termNativeId ? null : (
@@ -282,6 +284,8 @@ const makeStyles = ({tokens, z, tap, terminalFontSize}: Chrome) =>
     tabLabel: {color: tokens.fgDim, fontSize: z(13)},
     iconBtn: {minWidth: tap, minHeight: tap, alignItems: 'center', justifyContent: 'center'},
     term: {flex: 1},
+    // Bottom-anchored: a box lower than the view's minimum hides old lines, never the last one.
+    termBox: {flex: 1, overflow: 'hidden', justifyContent: 'flex-end'},
     termLog: {flex: 1, paddingHorizontal: z(12)},
     termText: {color: tokens.terminalFg, fontFamily: 'monospace', fontSize: z(terminalFontSize)},
     termInputRow: {flexDirection: 'row', gap: z(8), padding: z(8), alignItems: 'center'},

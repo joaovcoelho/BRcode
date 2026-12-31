@@ -14,6 +14,7 @@ import {useExtensionPrompts} from '../../host/quickInput';
 import {macSys} from '../../host/__tests__/fixtures/macSys';
 import {TYPE_A_COMMAND} from '../../host/ssh/config';
 import {useSshSessions} from '../../host/ssh/link';
+import * as keyboard from '../keyboard/controller';
 import {HOST_SCRIPT, keys, NOT_A_KEY, PUBLIC_SCRIPT} from '../../host/ssh/ssh';
 import {addHost, copyPublicKey, deleteKey, importKey, openRemoteList} from '../remote/actions';
 import {RemoteExplorer} from '../remote/RemoteExplorer';
@@ -264,4 +265,26 @@ test('the remote button list: machines, then the two actions, and the row tapped
   card.send({event: 'accept'});
   await done;
   expect(executeCommand).toHaveBeenCalledWith('workbench.view.remote');
+});
+
+test('a lost connection closes the terminal keyboard once, and Reconnect opens it only if it was open', () => {
+  const state = jest.spyOn(keyboard, 'getKeyboardState');
+  const hidden = jest.spyOn(keyboard, 'hide').mockImplementation(() => {});
+  const drop = (visible: boolean) => {
+    state.mockReturnValue({visible, surface: 'terminal'} as ReturnType<typeof keyboard.getKeyboardState>);
+    useSshSessions.setState({nonces: {p1: 'n1'}, lost: {n1: true}, keyboardFor: null, reopen: {}});
+    let tree!: ReactTestRenderer.ReactTestRenderer;
+    ReactTestRenderer.act(() => {
+      tree = ReactTestRenderer.create(<SshLostBar ptyId="p1" />);
+    });
+    ReactTestRenderer.act(() => tree.root.findByProps({accessibilityLabel: 'Reconnect'}).props.onPress());
+    ReactTestRenderer.act(() => tree.unmount());
+    return useSshSessions.getState().keyboardFor;
+  };
+  expect(drop(true)).toBe('p1');
+  expect(hidden).toHaveBeenCalledTimes(1);
+  expect(drop(false)).toBeNull();
+  expect(hidden).toHaveBeenCalledTimes(1);
+  state.mockRestore();
+  hidden.mockRestore();
 });

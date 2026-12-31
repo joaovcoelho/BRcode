@@ -32,7 +32,7 @@ type QuickInputView = {
 };
 
 export type Prompt =
-  | (QuickInputView & {kind: 'pick'; canPickMany: boolean; items: (PickItem | Separator)[]; selected: number[]})
+  | (QuickInputView & {kind: 'pick'; canPickMany: boolean; items: (PickItem | Separator)[]; selected: number[]; /** The filter field shows from this many rows. */ filterFrom?: number})
   | {kind: 'message'; extensionName: string; reason: string; detail?: string; items: {title: string; handle: number}[]; resolve: (v: number | undefined) => void}
   | (QuickInputView & {kind: 'input'; prompt?: string; password: boolean});
 

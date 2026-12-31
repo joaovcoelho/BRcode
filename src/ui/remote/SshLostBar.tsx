@@ -4,9 +4,11 @@
  * See LICENSE file in the project root for details.
  */
 
+import {useEffect} from 'react';
 import {StyleSheet, Text, View} from 'react-native';
 import {useSshSessions} from '../../host/ssh/link';
 import {list, write} from '../../host/terminals';
+import {getKeyboardState, hide} from '../keyboard/controller';
 import {Pressable} from '../Pressable';
 import {useStyles, type Chrome} from '../shell/useChrome';
 
@@ -15,16 +17,30 @@ export function SshLostBar({ptyId}: {ptyId?: string | null}) {
   const styles = useStyles(makeStyles);
   const lost = useSshSessions(s => !!ptyId && !!s.lost[s.nonces[ptyId]]);
   const entry = lost ? list().find(e => e.ptyId === ptyId) : undefined;
-  if (!entry || entry.exitCode !== undefined) {
+  const closed = !!entry && entry.exitCode === undefined;
+  // Nothing can be typed until Reconnect, and the keyboard leaves little room. Once per loss: a later tap may open it.
+  useEffect(() => {
+    const keyboard = getKeyboardState();
+    if (closed && keyboard.visible && keyboard.surface === 'terminal') {
+      useSshSessions.setState(s => ({reopen: {...s.reopen, [ptyId!]: true}}));
+      hide();
+    }
+  }, [closed, ptyId]);
+  if (!entry || !closed) {
     return null;
   }
   return (
     <View style={styles.bar} accessibilityLiveRegion="polite">
-      <Text style={styles.text}>Connection to {entry.name} closed</Text>
+      <Text style={styles.text} numberOfLines={2}>
+        Connection to {entry.name} closed
+      </Text>
       <Pressable
         style={styles.button}
         onPress={() => {
-          useSshSessions.setState({keyboardFor: entry.ptyId});
+          useSshSessions.setState(({reopen: {[entry.ptyId]: wasOpen, ...reopen}}) => ({
+            reopen,
+            keyboardFor: wasOpen ? entry.ptyId : null,
+          }));
           void write(entry.id, '\n').catch(() => {});
         }}
         accessibilityRole="button"
@@ -37,8 +53,9 @@ export function SshLostBar({ptyId}: {ptyId?: string | null}) {
 
 const makeStyles = ({tokens, z, tap}: Chrome) =>
   StyleSheet.create({
-    bar: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: z(8), paddingHorizontal: z(12)},
-    text: {flexGrow: 1, color: tokens.fg, fontSize: z(13)},
+    // One row: a second one would take the height of two more terminal lines.
+    bar: {flexDirection: 'row', alignItems: 'center', gap: z(8), paddingHorizontal: z(12)},
+    text: {flex: 1, color: tokens.fg, fontSize: z(13)},
     button: {minHeight: Math.max(48, tap), minWidth: 48, justifyContent: 'center', paddingHorizontal: z(16), backgroundColor: tokens.primaryBg},
     label: {color: tokens.buttonFg, fontWeight: '700', fontSize: z(14)},
   });
