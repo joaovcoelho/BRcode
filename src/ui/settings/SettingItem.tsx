@@ -90,6 +90,7 @@ function TextControl({def, onWrite, value}: Omit<ControlProps, 'onEditJson'> & {
 
 /** VS Code's list of check boxes for named yes or no values: one for each physical keyboard. */
 function KeyboardDevices({value, onWrite}: {value: Json | undefined; onWrite: ControlProps['onWrite']}) {
+  const {tokens, z} = useChrome();
   const styles = useStyles(makeStyles);
   const answers = answersOf(value);
   const entries = deviceEntries(usePhysical().devices, answers);
@@ -106,7 +107,7 @@ function KeyboardDevices({value, onWrite}: {value: Json | undefined; onWrite: Co
           accessibilityRole="checkbox"
           accessibilityState={{checked}}
           accessibilityLabel={name}>
-          <View style={[styles.box, checked && styles.boxChecked]} />
+          <View style={[styles.box, checked && styles.boxChecked]}>{checked ? <Icon name="check" size={z(14)} color={tokens.buttonFg} /> : null}</View>
           <Text style={[styles.label, styles.name]}>{name}</Text>
         </Pressable>
       ))}
@@ -214,7 +215,7 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     input: {backgroundColor: tokens.inputBg, borderWidth: 1, borderColor: tokens.fieldBorder, color: tokens.fg, minHeight: tap, paddingHorizontal: z(10), borderRadius: 4},
     inputError: {borderWidth: 1, borderColor: tokens.error},
     check: {minHeight: tap, flexDirection: 'row', alignItems: 'center', gap: z(12)},
-    box: {width: z(20), height: z(20), borderRadius: 3, borderWidth: 2, borderColor: tokens.fgMuted},
+    box: {alignItems: 'center', justifyContent: 'center', width: z(20), height: z(20), borderRadius: 3, borderWidth: 2, borderColor: tokens.fgMuted},
     boxChecked: {backgroundColor: tokens.primaryBg, borderColor: tokens.primaryBg},
     name: {flexShrink: 1},
     jsonLink: {alignSelf: 'flex-start', minHeight: tap, justifyContent: 'center'},
