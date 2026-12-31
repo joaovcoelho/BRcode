@@ -144,7 +144,39 @@ export function getMirrorStatus(): MirrorStatusDTO {
 
 /** Full three-way sync: folder open, app resume, "Sync Workspace". Lists both trees. */
 export function syncWorkspace(opts: SyncOptions = {}): Promise<SyncReport> {
-  return run('full', fullSteps, opts);
+  const full = () => run('full', fullSteps, opts);
+  return prepare ? prepare().catch(err => console.warn('[G-MIRROR] before sync', err)).then(full) : full();
+}
+
+let prepare: (() => Promise<void>) | undefined;
+
+/** Runs before each full sync, outside its queue. */
+export function beforeFullSync(fn: () => Promise<void>): void {
+  prepare = fn;
+}
+
+/** Copies the app's file over the one in the user's folder, whatever that holds, and records it. */
+export function pushFile(path: string): Promise<SyncReport> {
+  return run('path', async r => {
+    const s = await r.fs.stat(r.roots.saf, path);
+    // Recorded as unchanged in the folder and changed in the copy, so the copy goes over it.
+    delete r.old[path];
+    if (s) {
+      r.old[path] = {size: s.size, safMtime: s.mtime, posixMtime: -1, sha256: await hashOf(r, 'saf', path)};
+    }
+    return [{path, s, p: await r.fs.stat(r.roots.posix, path)}];
+  });
+}
+
+/** True when the app's copy and the user's folder hold the same bytes. */
+export async function sameOnBothSides(path: string): Promise<boolean> {
+  const identity = requireIdentity();
+  if (!identity.safTreeUri) {
+    return true;
+  }
+  const fs = fsImpl ?? nativeMirrorFs();
+  const [s, p] = await Promise.all([fs.sha256(identity.safTreeUri, path), fs.sha256(posixRootPath(identity), path)]);
+  return s === p;
 }
 
 /** After terminal/task/SCM work: stat-walks posixRoot against the manifest, never lists SAF. */

@@ -72,7 +72,7 @@ export type MonacoHandle = {
   diff: (original: string, modified: string, language?: string) => void;
   closeDiff: () => void;
   /** All edits in one undoable step, against the current text. */
-  applyEdits: (edits: TextEditDTO[], group?: Group) => void;
+  applyEdits: (edits: TextEditDTO[], group?: Group, saved?: boolean) => void;
   setSelection: (range: RangeDTO, reveal: boolean, group?: Group) => void;
 };
 
@@ -81,6 +81,7 @@ type Props = {
   onDirty?: (dirty: boolean, group?: Group) => void;
   onText?: (text: string, ack: SaveAck) => void;
   onBufferText?: (uri: string, text: string, versionId: number) => void;
+  onSavedText?: (uri: string, text: string, versionId: number) => void;
   onCursor?: (line: number, column: number, group?: Group) => void;
   onSelection?: (selection: RangeDTO, visibleRange?: RangeDTO, group?: Group) => void;
   onComplete?: (requestId: number, position: CompletePosition) => void;
@@ -102,6 +103,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     onDirty,
     onText,
     onBufferText,
+    onSavedText,
     onCursor,
     onSelection,
     onComplete,
@@ -229,7 +231,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     diff: (original: string, modified: string, language?: string) =>
       send({type: 'diff', original, modified, language}),
     closeDiff: () => send({type: 'diffClose'}),
-    applyEdits: (edits: TextEditDTO[], group?: Group) => sendTo({type: 'applyEdits', edits}, group),
+    applyEdits: (edits: TextEditDTO[], group?: Group, saved?: boolean) => sendTo({type: 'applyEdits', edits, ...(saved && {saved})}, group),
     setSelection: (range: RangeDTO, reveal: boolean, group?: Group) => sendTo({type: 'setSelection', range, reveal}, group),
   }));
 
@@ -355,6 +357,12 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     if (msg.type === 'bufferText') {
       if (acceptBufferVersion(versions.current, msg.uri, msg.versionId)) {
         onBufferText?.(msg.uri, msg.text, msg.versionId);
+      }
+      return;
+    }
+    if (msg.type === 'savedText') {
+      if (acceptBufferVersion(versions.current, msg.uri, msg.versionId)) {
+        onSavedText?.(msg.uri, msg.text, msg.versionId);
       }
       return;
     }

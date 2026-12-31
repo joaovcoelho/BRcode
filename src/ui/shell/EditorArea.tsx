@@ -100,6 +100,7 @@ type Props = {
   onDirty: (dirty: boolean, group?: GroupId) => void;
   onText: (text: string, ack: SaveAck) => void;
   onBufferText: (uri: string, text: string, versionId: number) => void;
+  onSavedText?: (uri: string, text: string, versionId: number) => void;
   onCursor: (line: number, col: number, group?: GroupId) => void;
   onSelection: (selection: RangeDTO, visibleRange?: RangeDTO, group?: GroupId) => void;
   onToggleBreakpoint: (line: number, group?: GroupId) => void;
@@ -162,6 +163,7 @@ export function EditorArea({
   onDirty,
   onText,
   onBufferText,
+  onSavedText,
   onCursor,
   onSelection,
   onToggleBreakpoint,
@@ -479,6 +481,7 @@ export function EditorArea({
               onDirty={onDirty}
               onText={onText}
               onBufferText={onBufferText}
+              onSavedText={onSavedText}
               onCursor={onCursor}
               onSelection={onSelection}
               onComplete={(requestId, position) => {

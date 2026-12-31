@@ -76,6 +76,7 @@ describe('G-CMD', () => {
       'editor.action.startFindReplaceAction',
       'workbench.action.gotoLine',
       'workbench.action.findInFiles',
+      'workbench.action.replaceInFiles',
       'workbench.action.quickOpen',
       'editor.action.toggleWordWrap',
       'editor.action.fontZoomIn',

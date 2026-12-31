@@ -15,6 +15,11 @@ export type EditorBridge = {
   select(range: RangeDTO, reveal: boolean, group?: Group): void;
   /** Runs the save path of the tab shown in `group` (default the focused one); true when the file was written. */
   saveActive(group?: Group): Promise<boolean>;
+  /**
+   * A replace wrote the tab's file, or its Undo did. With `edits`, a shown editor applies them as one step
+   * it can undo and stays clean; without, a shown tab is loaded again.
+   */
+  replaced(tab: {uri: string; name: string}, edits: TextEditDTO[] | undefined): void;
   /** Opens the file as a page, as "Open Preview" does. */
   preview(uri: string): Promise<void>;
 };

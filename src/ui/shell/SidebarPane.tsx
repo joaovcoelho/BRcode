@@ -67,6 +67,8 @@ type Props = {
   search: SearchState;
   onOpenHit: (target: SearchTarget) => void;
   onOpenFolder: () => void;
+  onPreviewReplace: (name: string, original: string, modified: string) => void;
+  onShowText: (name: string, text: string) => void;
   debugStopped: DebugStoppedDTO | undefined;
   breakLines: number[];
   /** Explorer row to scroll to; `onRevealed` clears it. */
@@ -114,6 +116,8 @@ export function SidebarPane({
   search,
   onOpenHit,
   onOpenFolder,
+  onPreviewReplace,
+  onShowText,
   debugStopped,
   breakLines,
   revealUri,
@@ -322,7 +326,7 @@ export function SidebarPane({
       ) : activeActivity === 'scm' ? (
         <ScmView scm={scm} onOpenDiff={onOpenDiff} onStatus={onStatus} />
       ) : activeActivity === 'search' ? (
-        <SearchPane search={search} visible={!landscape || sidebarOpen} onOpen={onOpenHit} onOpenFolder={onOpenFolder} />
+        <SearchPane search={search} visible={!landscape || sidebarOpen} onOpen={onOpenHit} onOpenFolder={onOpenFolder} onPreview={onPreviewReplace} onShowText={onShowText} />
       ) : activeActivity === 'debug' ? (
         <ScrollView testID="activity-debug" style={styles.placeholderBox}>
           <Text style={styles.placeholderText}>

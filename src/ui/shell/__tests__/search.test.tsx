@@ -10,24 +10,39 @@ import type {FileMatches, TextSearchRequest} from '../../../core/searchTypes';
 import {startTextSearch} from '../../../host/search';
 import {chromeTokens, contrastRatio, flatten} from '../../../host/themes';
 import {comparePaths, searchRows} from '../../searchModel';
-import {ResultRow, SearchActions, SearchPane} from '../SearchPane';
+import {replaceQuestion, ResultRow, SearchActions, SearchPane} from '../SearchPane';
+import {requestSearch} from '../../searchRequests';
 import {useWorkspaceSearch, type SearchState} from '../useWorkspaceSearch';
 
 jest.mock('../../../host/search', () => ({startTextSearch: jest.fn()}));
-jest.mock('../../../host/mirror', () => ({subscribeMirror: () => () => {}, getMirrorStatus: jest.fn(() => ({syncing: false}))}));
+jest.mock('../../../host/mirror', () => ({
+  subscribeMirror: (fn: () => void) => ((mockStatus = fn), () => {}),
+  getMirrorStatus: jest.fn(() => ({syncing: false})),
+}));
 jest.mock('../../../host/workspace', () => ({
-  getWorkspaceIdentity: () => ({posixRoot: '/w'}),
+  getWorkspaceIdentity: () => ({posixRoot: mockRoot}),
   relativeToWorkspace: (_identity: unknown, uri: string) => uri.replace('file:///w/', ''),
 }));
 jest.mock('../../../core/search', () => ({searchExcludeGlobs: () => ['**/.git']}));
+jest.mock('../../../host/replace', () => ({
+  nativeReplaceIo: () => ({tab: () => ({text: null}), read: async () => 'useTheme()'}),
+  lastReplace: jest.fn(async () => undefined),
+  replaceFiles: jest.fn(),
+  undoReplace: jest.fn(),
+}));
+jest.mock('../../../host/scm', () => ({getScmState: () => ({changes: [{uri: 'file:///w/README.md'}]}), refreshScm: async () => {}}));
+let mockStatus: (() => void) | undefined;
+let mockRoot = '/w';
 let mockSettings: Record<string, unknown> = {};
-jest.mock('../../../host/configuration', () => ({getConfiguration: (key: string) => mockSettings[key], onConfigurationChange: () => () => {}}));
+jest.mock('../../../host/configuration', () => ({getConfiguration: (key: string) => mockSettings[key], onConfigurationChange: () => () => {}, storageGet: () => mockStored, storageSet: async (_key: string, value: unknown) => void (mockStored = value)}));
+let mockStored: unknown = null;
 jest.mock('../../../host/app', () => ({haptic: jest.fn()}));
 jest.mock('../../useTreeLines', () => ({useTreeLines: () => ({lines: {mode: 'none'}, touch: {}})}));
-jest.mock('../../useEditorTabs', () => ({useEditorTabs: {getState: () => ({dirty: {'file:///w/a.ts': {text: 'unsaved'}}})}}));
+jest.mock('../../useEditorTabs', () => ({useEditorTabs: {getState: () => ({dirty: {'file:///w/a.ts': {text: 'unsaved'}}, tabs: [{uri: 'file:///w/src/theme.ts'}]})}}));
 const mirror = jest.requireMock('../../../host/mirror');
+const replaceHost = jest.requireMock('../../../host/replace');
 
-const match = (line: number, inside = 'useTheme') => ({line, column: 1, endLine: line, endColumn: 9, before: '', inside, after: '()'});
+const match = (line: number, inside = 'useTheme') => ({line, column: 1, endLine: line, endColumn: 9, before: '', inside, after: '()', context: `${inside}()`, contextStart: 0, contextEnd: inside.length});
 
 /** An engine that waits for the test. */
 type Engine = {request: TextSearchRequest; emit: (files: FileMatches[]) => void; end: (done?: {limitHit?: boolean; error?: string; lost?: boolean}) => Promise<void>; cancel: jest.Mock};
@@ -38,6 +53,9 @@ beforeEach(() => {
   jest.useFakeTimers();
   engines = [];
   mockSettings = {};
+  mockStored = null;
+  mockRoot = '/w';
+  replaceHost.replaceFiles.mockReset();
   start.mockReset();
   start.mockImplementation((request: TextSearchRequest, emit: Engine['emit']) => {
     let finish!: (done: object) => void;
@@ -65,7 +83,7 @@ function Page({folder}: {folder: string | null}) {
   return (
     <View>
       <SearchActions search={state} />
-      <SearchPane search={state} visible onOpen={opened} onOpenFolder={openFolder} />
+      <SearchPane search={state} visible onOpen={opened} onOpenFolder={openFolder} onPreview={() => {}} onShowText={() => {}} />
     </View>
   );
 }
@@ -232,7 +250,7 @@ test('cut results, no folder, and a folder still being copied', async () => {
   none.press('Open Folder');
   expect(openFolder).toHaveBeenCalled();
 
-  mirror.getMirrorStatus.mockReturnValue({syncing: true, progress: {initial: true}});
+  mirror.getMirrorStatus.mockReturnValue({syncing: true, progress: {done: 1, total: 9, initial: true}});
   expect(render().texts()).toContain('The folder is still being copied. Results may be incomplete.');
   mirror.getMirrorStatus.mockReturnValue({syncing: false});
 });
@@ -243,9 +261,231 @@ test('another folder empties the page', async () => {
   page.wait(300);
   engines[0].emit(SHOP);
   await engines[0].end();
+  mockRoot = '/other';
   ReactTestRenderer.act(() => page.tree.update(<Page folder="content://other" />));
   expect(state.query).toBe('');
   expect(page.rows()).toEqual([]);
+});
+
+/** A search for "useTheme" that found the shop's matches. */
+async function searched(page = render()) {
+  page.type('useTheme');
+  page.wait(300);
+  engines.at(-1)!.emit(SHOP);
+  await engines.at(-1)!.end();
+  return page;
+}
+const settle = () => ReactTestRenderer.act(async () => {});
+const disabled = (page: ReturnType<typeof render>) => !!page.byLabel('Replace All').props.accessibilityState.disabled;
+
+test('with a replace text each row shows old and new, and nothing is written', async () => {
+  const page = await searched();
+  page.press('Toggle Replace');
+  ReactTestRenderer.act(() => state.onReplaceText('useColors'));
+  expect(page.byLabel('line 4, useTheme(), replace with useColors')).toBeTruthy();
+  expect(page.tree.root.findAll(n => n.props.testID === 'search-replacement' && typeof n.type === 'string')).toHaveLength(5);
+  expect(replaceQuestion(state)).toBe("Replace 5 occurrences across 3 files with 'useColors'?");
+  ReactTestRenderer.act(() => state.onReplaceText(''));
+  expect(replaceQuestion(state)).toBe('Replace 5 occurrences across 3 files?');
+  expect(replaceHost.replaceFiles).not.toHaveBeenCalled();
+});
+
+test('Replace All waits for the complete results of the current text', async () => {
+  const page = await searched();
+  page.press('Toggle Replace');
+  expect(disabled(page)).toBe(false);
+  page.type('useThemes');
+  expect(disabled(page)).toBe(true);
+  page.wait(300);
+  engines.at(-1)!.emit(SHOP);
+  expect(disabled(page)).toBe(true);
+  await engines.at(-1)!.end();
+  expect(disabled(page)).toBe(false);
+
+  let finish!: (result: object) => void;
+  replaceHost.replaceFiles.mockReturnValueOnce(new Promise(resolve => (finish = resolve)));
+  let replacing!: Promise<void>;
+  ReactTestRenderer.act(() => {
+    replacing = state.onReplaceAll();
+  });
+  expect(disabled(page)).toBe(true);
+  await ReactTestRenderer.act(async () => {
+    finish({files: 3, occurrences: 5, failed: [], written: []});
+    await replacing;
+  });
+});
+
+test('Replace All writes the matches listed and not dismissed, then says what it did and what it left', async () => {
+  const page = await searched();
+  page.press('Toggle Replace');
+  ReactTestRenderer.act(() => state.onReplaceText('useColors'));
+  ReactTestRenderer.act(() => state.onDismiss('README.md'));
+  ReactTestRenderer.act(() => state.onDismiss('src/App.tsx', SHOP[1].matches[0]));
+  replaceHost.lastReplace.mockResolvedValue({occurrences: 2, files: 1});
+  replaceHost.replaceFiles.mockResolvedValueOnce({files: 1, occurrences: 2, failed: [{path: 'src/theme.ts', reason: 'changed'}], written: []});
+  const searches = start.mock.calls.length;
+
+  await ReactTestRenderer.act(() => state.onReplaceAll());
+
+  const targets = replaceHost.replaceFiles.mock.calls.at(-1)[1];
+  expect(targets.map((t: {path: string; edits: unknown[]}) => [t.path, t.edits.length])).toEqual([['src/App.tsx', 2], ['src/theme.ts', 1]]);
+  expect(page.texts()).toContain("Replaced 2 occurrences across 1 file with 'useColors'.");
+  expect(page.texts()).toContain('1 file changed since the search and was not replaced: theme.ts');
+  expect(page.byLabel('Undo')).toBeTruthy();
+  expect(start.mock.calls.length).toBe(searches + 1);
+  replaceHost.lastReplace.mockResolvedValue(undefined);
+});
+
+test('one match alone is replaced, and a dismissed one behind it on the line stays out', async () => {
+  const page = render();
+  page.press('Toggle Replace');
+  ReactTestRenderer.act(() => state.onReplaceText('useColors'));
+  const line = [match(4), {...match(4), column: 20, endColumn: 28}, {...match(4), column: 40, endColumn: 48}];
+  const found = [{path: 'a.ts', matches: line}];
+  page.type('useTheme');
+  page.wait(300);
+  engines.at(-1)!.emit(found);
+  await engines.at(-1)!.end();
+  ReactTestRenderer.act(() => state.onDismiss('a.ts', line[2]));
+  replaceHost.replaceFiles.mockResolvedValueOnce({files: 1, occurrences: 1, failed: [], written: []});
+
+  await ReactTestRenderer.act(() => state.onReplace('a.ts', line[0]));
+
+  expect(replaceHost.replaceFiles.mock.calls.at(-1)[1][0].edits).toEqual([{match: line[0], text: 'useColors'}]);
+  // One letter longer: the dismissed match moved with the line.
+  engines.at(-1)!.emit([{path: 'a.ts', matches: [{...line[1], column: 21}, {...line[2], column: 41}]}]);
+  await engines.at(-1)!.end();
+  expect(page.rows()).toEqual(['a.ts', 'a.ts:4:21']);
+});
+
+test('the last replace stays with its Undo through a new search; an Undo names what it left', async () => {
+  replaceHost.lastReplace.mockResolvedValue({occurrences: 5, files: 3});
+  const page = render();
+  await settle();
+  expect(page.texts()).toContain('Last replace: 5 in 3 files');
+  await searched(page);
+  replaceHost.undoReplace.mockResolvedValueOnce({restored: 2, failed: [{path: 'src/theme.ts', reason: 'changed'}], old: [{path: 'src/theme.ts', text: 'old'}]});
+  await ReactTestRenderer.act(() => state.onUndo());
+  expect(page.texts()).toContain('theme.ts changed after the replace and was not restored.');
+  expect(page.byLabel('Show old text')).toBeTruthy();
+
+  replaceHost.lastReplace.mockResolvedValue({occurrences: 5, files: 5, stoppedAfter: 2});
+  const next = render();
+  await settle();
+  expect(next.texts()).toContain('Replace stopped after 2 of 5 files.');
+  replaceHost.lastReplace.mockResolvedValue(undefined);
+});
+
+test('files to include and exclude are VS Code globs, and a filter that hides everything is named', async () => {
+  const page = render();
+  page.press('Toggle Search Details');
+  page.type('useTheme');
+  ReactTestRenderer.act(() => state.onInclude('*.go'));
+  page.wait(300);
+  expect(engines.at(-1)!.request.includes).toEqual(['**/*.go/**', '**/*.go']);
+  await engines.at(-1)!.end();
+  expect(page.texts()).toContain("No results found in '*.go'.");
+  ReactTestRenderer.act(() => state.onExclude('src/App.tsx'));
+  page.wait(300);
+  expect(engines.at(-1)!.request.excludes).toEqual(['**/.git', '**/src/App.tsx/**', '**/src/App.tsx']);
+  await engines.at(-1)!.end();
+  expect(page.texts()).toContain("No results found in '*.go' excluding 'src/App.tsx'.");
+  ReactTestRenderer.act(() => state.onInclude(''));
+  page.wait(300);
+  await engines.at(-1)!.end();
+  expect(page.texts()).toContain("No results found excluding 'src/App.tsx'.");
+});
+
+test('exclude settings off, open editors and changed files', async () => {
+  const page = await searched();
+  page.press('Toggle Search Details');
+  page.press('Use Exclude Settings and Ignore Files');
+  expect(engines.at(-1)!.request).toMatchObject({excludes: [], useIgnoreFiles: false});
+  expect(page.texts()).toContain('Exclude settings and ignore files are disabled');
+  page.press('enable');
+  expect(engines.at(-1)!.request).toMatchObject({excludes: ['**/.git'], useIgnoreFiles: true});
+
+  page.press('Search only in Open Editors');
+  expect(engines.at(-1)!.request.only).toEqual(['src/theme.ts']);
+  page.press('Search only in Changed Files (Source Control)');
+  expect(engines.at(-1)!.request.only).toEqual(['README.md']);
+  expect(page.byLabel('Search only in Open Editors').props.accessibilityState).toEqual({selected: false});
+});
+
+test('earlier searches come back, newest first, by the button and the arrow keys; the fields are kept', () => {
+  const page = render();
+  for (const word of ['useTheme', 'Color']) {
+    page.type(word);
+    ReactTestRenderer.act(() => state.onSubmit());
+  }
+  page.type('');
+  page.press('Recent searches');
+  expect(page.tree.root.findAll(n => /^Search for /.test(n.props.accessibilityLabel ?? '') && n.props.onPress && typeof n.type !== 'string').map(n => n.props.accessibilityLabel)).toEqual(
+    expect.arrayContaining(['Search for Color', 'Search for useTheme']),
+  );
+  expect(state.history.searches.slice(0, 2)).toEqual(['Color', 'useTheme']);
+
+  const up = () => ReactTestRenderer.act(() => page.tree.root.findAll(n => !!n.props.onKeyDown && n.findAll(c => c.props.testID === 'search-query').length > 0).at(-1)!.props.onKeyDown({nativeEvent: {key: 'ArrowUp'}}));
+  up();
+  expect(state.query).toBe('Color');
+  up();
+  expect(state.query).toBe('useTheme');
+
+  ReactTestRenderer.act(() => state.onReplaceText('x'));
+  page.wait(600);
+  render();
+  expect(state).toMatchObject({query: 'useTheme', replace: 'x'});
+  expect(replaceHost.replaceFiles).toHaveBeenCalledTimes(0);
+});
+
+test('a command opens Replace and seeds the search', () => {
+  render();
+  ReactTestRenderer.act(() => requestSearch({showReplace: true, query: 'useTheme'}));
+  expect(state).toMatchObject({showReplace: true, query: 'useTheme'});
+  expect(engines.at(-1)!.request.pattern).toBe('useTheme');
+});
+
+test('the copying note shows for any full sync with progress, and its end searches again, keeping the marked row', async () => {
+  mirror.getMirrorStatus.mockReturnValue({syncing: true, progress: {done: 204, total: 5119, initial: false}});
+  const page = await searched();
+  expect(page.texts()).toContain('The folder is still being copied. Results may be incomplete.');
+  ReactTestRenderer.act(() => void state.pick('src/theme.ts', SHOP[0].matches[0], 'src/theme.ts:4:1'));
+  state.scroll.current = 120;
+  const searches = start.mock.calls.length;
+
+  mirror.getMirrorStatus.mockReturnValue({syncing: false});
+  ReactTestRenderer.act(() => mockStatus!());
+
+  expect(start.mock.calls.length).toBe(searches + 1);
+  expect(page.rows()).toHaveLength(8);
+  engines.at(-1)!.emit([...SHOP, {path: 'z.ts', matches: [match(1)]}]);
+  expect(page.rows()).toHaveLength(8);
+  await engines.at(-1)!.end();
+  expect(page.rows()).toHaveLength(10);
+  expect(state.selected).toBe('src/theme.ts:4:1');
+  expect(state.scroll.current).toBe(120);
+});
+
+test('a starting host is not called missing, and ripgrep runs the query once it is ready', async () => {
+  let ready!: () => void;
+  start.mockImplementationOnce((request: TextSearchRequest, emit: Engine['emit']) => {
+    emit([SHOP[0]]);
+    return {ripgrep: false, failed: false, ready: new Promise<void>(resolve => (ready = resolve)), done: Promise.resolve({limitHit: false}), cancel: jest.fn()};
+  });
+  const page = render();
+  page.type('useTheme');
+  page.wait(300);
+  await settle();
+  expect(page.texts()).not.toContain('not running');
+  await ReactTestRenderer.act(async () => ready());
+  expect(engines).toHaveLength(1);
+  await engines[0].end();
+
+  start.mockImplementationOnce(() => ({ripgrep: false, failed: true, done: Promise.resolve({limitHit: false}), cancel: jest.fn()}));
+  page.type('other');
+  page.wait(300);
+  await settle();
+  expect(page.texts()).toContain('The extension host is not running: ignore files are not applied.');
 });
 
 test('files at a level come before subfolders, by name', () => {
@@ -262,7 +502,9 @@ test.each(['Dark 2026', 'Light 2026'])('highlighted and row text reach 4.5 to 1 
   const t = chromeTokens(id);
   for (const [fg, bg] of [[t.fg, t.sidebar], [t.rowFocusedFg, flatten(t.rowFocused, t.sidebar)]]) {
     expect(contrastRatio(fg, bg)).toBeGreaterThanOrEqual(4.5);
-    expect(contrastRatio(flatten(fg, bg), flatten(t.matchBg, bg))).toBeGreaterThanOrEqual(4.5);
+    for (const highlight of [t.matchBg, t.removedBg, t.insertedBg]) {
+      expect(contrastRatio(flatten(fg, bg), flatten(highlight, bg))).toBeGreaterThanOrEqual(4.5);
+    }
   }
 });
 
@@ -274,7 +516,7 @@ test('time to render 2000 result rows', () => {
     ReactTestRenderer.create(
       <View>
         {rows.map(row => (
-          <ResultRow key={row.key} row={row} height={48} selected={false} activeFolder={false} lineNumber lines={{mode: 'none'} as never} press={() => {}} />
+          <ResultRow key={row.key} row={row} height={48} selected={false} activeFolder={false} lineNumber digits={4} lines={{mode: 'none'} as never} press={() => {}} hold={() => {}} />
         ))}
       </View>,
     );

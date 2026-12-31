@@ -15,6 +15,7 @@ export const DEFAULT_KEYBINDINGS: Keybinding[] = [
   {key: 'ctrl+h', command: 'editor.action.startFindReplaceAction'},
   {key: 'ctrl+g', command: 'workbench.action.gotoLine'},
   {key: 'ctrl+shift+f', command: 'workbench.action.findInFiles'},
+  {key: 'ctrl+shift+h', command: 'workbench.action.replaceInFiles'},
   {key: 'ctrl+n', command: 'workbench.action.files.newFile'},
   {key: 'ctrl+w', command: 'workbench.action.closeActiveEditor'},
   {key: 'ctrl+`', command: 'workbench.action.terminal.toggleTerminal'},

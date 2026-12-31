@@ -45,7 +45,7 @@ import { continueDebug, getBreakpoints, stopDebug } from '../host/debug';
 import { startExtHost, stopExtHost, syncExtHostDocument } from '../host/extHost';
 import { publishDirty, publishEditor, publishSaved, watchEditorTabs } from '../host/editors';
 import { closeExtDiff, type ExtDiff } from '../host/extDiffs';
-import { setEditorBridge } from '../services/editorBridge';
+import { getEditorBridge, setEditorBridge, type EditorBridge } from '../services/editorBridge';
 import { diff as scmDiff, refreshScm, type ScmChangeDTO } from '../host/scm';
 import { runActive, runFailureMessage } from '../host/run';
 import { clipboard, moveTaskToBack } from '../host/app';
@@ -390,6 +390,7 @@ export function EditorShell() {
   const extDiffRef = useRef(extDiffId);
   extDiffRef.current = extDiffId;
   const saveWaiter = useRef<((ok: boolean) => void) | null>(null);
+  const replacedRef = useRef<EditorBridge['replaced']>(() => {});
   const onSaveRef = useRef<(group: GroupId) => boolean>(() => false);
   const silentSave = useRef(false);
   const silentUri = useRef<string | null>(null);
@@ -1003,6 +1004,37 @@ export function EditorShell() {
   const onSave = () => saveGroup(focusedGroupRef.current);
   onSaveRef.current = saveGroup;
 
+  /** A replace wrote a tab's file: a shown editor takes the edits as one undoable step, else it loads again. */
+  replacedRef.current = (tab, edits) => {
+    const group = getEditorBridge().shownGroupOf(tab.uri);
+    if (group !== null && edits) {
+      monaco.current?.applyEdits(edits, group, true);
+    } else if (group !== null) {
+      void showInGroup(tab, group);
+    }
+  };
+
+  /** Search: the "Replace Preview" comparison of a file, and the old text of one Undo did not restore. */
+  const showReplacePreview = (name: string, original: string, modified: string) => {
+    const show = (m: MonacoHandle) => m.diff(original, modified, contributedLanguage(name) ?? languageOf(name));
+    clearExtTabs();
+    setActiveWebview(null);
+    withEditor(show);
+    setDiff({ name: `${name} ↔ ${name} (Replace Preview)`, show });
+    setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
+  };
+  const showOldText = (name: string, text: string) => {
+    const buf = newUntitled(openUntitled);
+    setDiff(null);
+    withEditor((m) => m.load(text, languageOf(name), { uri: buf.uri, dirty: true }));
+    setSelectedUri(buf.uri);
+    setLang(languageOf(name));
+    editorTabs().open({ uri: buf.uri, name: buf.name });
+    editorTabs().setText(buf.uri, text);
+    setDirty(true);
+    setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
+  };
+
   const onText = async (text: string, ack: SaveAck) => {
     const ok = await saveBuffer(text, ack);
     const waiter = saveWaiter.current;
@@ -1541,6 +1573,7 @@ export function EditorShell() {
         return isSplit(state) && state.active[other] === uri ? other : null;
       },
       applyEdits: (edits, group) => monaco.current?.applyEdits(edits, group),
+      replaced: (tab, edits) => replacedRef.current(tab, edits),
       select: (range, reveal, group) => afterEditorReady((m) => m.setSelection(range, reveal, group)),
       saveActive: (group = focusedGroupRef.current) =>
         new Promise<boolean>((resolve) => {
@@ -1633,6 +1666,8 @@ export function EditorShell() {
         void loadFile({uri, name}, at, undefined, range);
       }}
       onOpenFolder={() => void openFolder()}
+      onPreviewReplace={showReplacePreview}
+      onShowText={showOldText}
       debugStopped={debugStopped}
       breakLines={breakLines}
       revealUri={revealUri}
@@ -1840,6 +1875,7 @@ export function EditorShell() {
             editorTabs().setText(uri, text);
             syncExtHostDocument(toFileUri(uri), text, versionId);
           }}
+          onSavedText={(uri, text, versionId) => syncExtHostDocument(toFileUri(uri), text, versionId)}
           onCursor={(nextLine, nextCol, group = 0) => {
             if (group === focusedGroupRef.current) {
               setLine(nextLine);

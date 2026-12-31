@@ -541,6 +541,13 @@ require(['vs/editor/editor.main'], function () {
     return groups.filter(function (h) { return h && h !== g && h.shown && h.model === g.model; });
   }
   function postDirty(g) { post({ type: 'dirty', dirty: g.dirty }, g); }
+  // The edits just applied are already on disk (a replace): no dirty mark, no unsaved text for hot exit.
+  function markSaved(g) {
+    var shared = [g].concat(peers(g));
+    shared.forEach(function (h) { clearTimeout(h.timer); h.timer = null; h.dirty = false; });
+    shared.forEach(postDirty);
+    if (g.uri) { post({ type: 'savedText', uri: g.uri, text: g.model.getValue(), versionId: g.version }, g); }
+  }
   function onContentChange(g) {
     if (g.loading) { return; }
     if (selecting && selecting.model === g.model) { endMenu(); }
@@ -1209,6 +1216,7 @@ require(['vs/editor/editor.main'], function () {
         return { range: monacoRange(edit.range), text: String(edit.text), forceMoveMarkers: true };
       }));
       editor.pushUndoStop();
+      if (msg.saved === true) { markSaved(g); }
     } else if (msg.type === 'setSelection' && msg.range) {
       var target = monacoRange(msg.range);
       editor.setSelection(target);
