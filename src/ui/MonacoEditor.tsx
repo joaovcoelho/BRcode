@@ -13,8 +13,9 @@ import {executeCommand} from '../host/commands';
 import {chordFromNativeEvent} from '../host/keybindings';
 import {getDecorations, getProviders, onDecorationsChanged, onProvidersChanged, requestFeature} from '../host/languageFeatures';
 import {editorTheme} from '../host/themes';
-import {clearFocus, getKeyboardState, hide, raise, setFocus, show, showTapHint, subscribe, takeModifiers} from './keyboard/controller';
+import {ask, clearFocus, getKeyboardState, hide, raise, setFocus, show, showTapHint, subscribe, takeModifiers} from './keyboard/controller';
 import type {Modifier} from './keyboard/keys';
+import {isSuppressed, pageFlag, physicalTap, watchSuppressed} from './keyboard/physical';
 import {SelectionToolbar, type SelectionMenu} from './editor/SelectionToolbar';
 import {showHint} from './overlays/hint';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
@@ -122,6 +123,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
   const theme = editorTheme(themeId);
   // Set once: a new address would load the page again. Later themes are messages.
   const [address] = useState(() => `file:///android_asset/monaco/index.html#${theme.base},${theme.colors['editor.background'].slice(1)}`);
+  const touch = useRef({x: 0, y: 0});
   /** The page's window y, for the tap hint. */
   const windowTop = useRef(0);
   const web = useRef<{injectJavaScript: (s: string) => void; requestFocus?: () => void} | null>(
@@ -246,6 +248,9 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
 
   useEffect(() => () => clearFocus('editor'), []);
 
+  // Sent at once, not queued: 'ready' sends it to a page that loads later.
+  useEffect(() => watchSuppressed(on => web.current?.injectJavaScript(pageFlag(on))), []);
+
   useEffect(
     () => onProvidersChanged(items => send({type: 'providers', items})),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- send only reads refs
@@ -316,6 +321,9 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
       const pending = queued.current ?? [];
       queued.current = null;
       pending.forEach(inject);
+      if (isSuppressed()) {
+        web.current?.injectJavaScript(pageFlag(true));
+      }
       if (getProviders().length) {
         send({type: 'providers', items: getProviders()});
       }
@@ -413,6 +421,9 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
     if (msg.type === 'keyboardAllowed') {
       raise();
     }
+    if (msg.type === 'physicalTap' && physicalTap('editor', touch.current.x, touch.current.y)) {
+      ask();
+    }
     if (msg.type === 'openKeyboard') {
       show();
     }
@@ -463,6 +474,9 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
         // The page reads it for its first frame; messages cover later changes.
         injectedJavaScriptBeforeContentLoaded={`${openOn === 'singleTap' ? 'window.brcodeOpenOn="singleTap";' : ''}true;`}
         source={{uri: address}}
+        onTouchStart={(e: {nativeEvent: {pageX: number; pageY: number}}) => {
+          touch.current = {x: e.nativeEvent.pageX, y: e.nativeEvent.pageY};
+        }}
         onMessage={onMessage}
       />
       {menu ? (

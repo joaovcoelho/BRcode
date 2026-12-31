@@ -58,6 +58,14 @@ registry.registerConfiguration({
       type: 'string', enum: ['doubleTap', 'singleTap'], enumItemLabels: ['Double tap', 'Single tap'], default: 'doubleTap',
       description: 'The gesture that opens a hidden keyboard.',
     },
+    'brcode.keyboard.physicalKeyboard.enabled': {
+      type: 'boolean', default: true, order: 1,
+      description: 'Keep the on-screen keyboard closed while a physical keyboard is connected. Three taps on a field open it.',
+    },
+    'brcode.keyboard.physicalKeyboard.devices': {
+      type: 'object', default: {}, order: 2, additionalProperties: {type: 'boolean'},
+      description: 'Devices that count as your keyboard. Its keys still type when unticked.',
+    },
     'brcode.extraKeys.layout': {type: ['object', 'null'], default: null, description: 'The layout of the extra keys bar. Null uses the default layout.'},
     'brcode.extraKeys.background': colour('Background colour of the extra keys bar.', '#0f1f14'),
     'brcode.extraKeys.foreground': colour('Key colour of the extra keys bar.', '#9cf29c'),

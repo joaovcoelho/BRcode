@@ -54,6 +54,8 @@ const APP_SCHEMA: {[key: string]: Partial<SettingDef>} = {
   'editor.fontSize': {minimum: 6, maximum: 40},
   'window.zoomLevel': {minimum: -3, maximum: 5},
   'brcode.keyboard.openOn': {title: 'Open keyboard with'},
+  'brcode.keyboard.physicalKeyboard.enabled': {title: 'Keyboard › Physical Keyboard: Enabled'},
+  'brcode.keyboard.physicalKeyboard.devices': {title: 'Keyboard › Physical Keyboard: Devices'},
   'brcode.extraKeys.background': {title: 'Extra keys: Background colour (#rrggbb)'},
   'brcode.extraKeys.foreground': {title: 'Extra keys: Key colour (#rrggbb)'},
   'brcode.openLinks': {title: 'BRcode: Open Links'},

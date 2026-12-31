@@ -101,6 +101,8 @@ import { ExtraKeysBar } from './keyboard/ExtraKeysBar';
 import { CustomizeKeys } from './keyboard/CustomizeKeys';
 import { MoreSheet } from './keyboard/MoreSheet';
 import { HintLayer } from './overlays/HintLayer';
+import { watchKeyboards } from './keyboard/physical';
+import { PhysicalKeyboardCard } from './keyboard/PhysicalKeyboardCard';
 import { groupUris, isSplit, useEditorTabs, newUntitled, useHotExit, type GroupId, type Tab } from './useEditorTabs';
 import { EditorArea } from './shell/EditorArea';
 import {
@@ -1550,6 +1552,7 @@ export function EditorShell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orientation]);
   useEffect(() => watchEditorTabs(), []);
+  useEffect(() => watchKeyboards(), []);
   useEffect(() => publishEditor({ uri: activeTextUri, diff: extDiffId }, true), [activeTextUri, extDiffId]);
   // The Explorer's current row: the latest of the file that came on screen and the row tapped.
   const [currentUri, setCurrentUri] = useState(activeTextUri);
@@ -2093,6 +2096,7 @@ export function EditorShell() {
 
       <HoverOverlay {...commands.hoverProps} />
       <HintLayer onCommand={(id, args) => void executeCommand(id, args)} />
+      <PhysicalKeyboardCard />
       {moreOpen ? <MoreSheet onClose={() => setMoreOpen(false)} onCustomize={() => setCustomizeOpen(true)} /> : null}
       {customizeOpen ? <CustomizeKeys onClose={() => setCustomizeOpen(false)} onOpenSettings={openLayoutSetting} /> : null}
       {held ? <PreviewShield /> : null}

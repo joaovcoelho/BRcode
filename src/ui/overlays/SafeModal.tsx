@@ -4,15 +4,18 @@
  * See LICENSE file in the project root for details.
  */
 
-import {useEffect, type ReactNode, type RefObject} from 'react';
+import {useEffect, useState, type ReactNode, type RefObject} from 'react';
 import {Keyboard, Modal, StyleSheet, View, type TextInputInstance} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {panelShown} from '../../services/panels';
+import {modalShown} from '../keyboard/physical';
+import {PhysicalKeyboardCard} from '../keyboard/PhysicalKeyboardCard';
 import {useKeyboardInset} from '../layout';
 import {useThemeTokens} from '../shell/useChrome';
 
 const KEYBOARD_DELAY_MS = 80;
 const KEYBOARD_RETRY_MS = 500;
+let modals = 0;
 
 /**
  * Focuses a dialog's field so that the keyboard comes. Android ignores the request until the dialog's window
@@ -43,6 +46,8 @@ export function SafeModal(props: {visible: boolean; onRequestClose: () => void; 
   const keyboard = useKeyboardInset();
   const {scrim} = useThemeTokens();
   useEffect(() => (props.visible ? panelShown() : undefined), [props.visible]);
+  const [id] = useState(() => ++modals);
+  useEffect(() => (props.visible ? modalShown(id) : undefined), [props.visible, id]);
   return (
     <Modal
       visible={props.visible}
@@ -60,6 +65,7 @@ export function SafeModal(props: {visible: boolean; onRequestClose: () => void; 
         ]}
       >
         {props.children}
+        <PhysicalKeyboardCard host={id} area={{top: insets.top, bottom: insets.bottom + keyboard}} />
       </View>
     </Modal>
   );

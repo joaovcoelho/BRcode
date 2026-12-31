@@ -1,0 +1,378 @@
+/*
+ * Copyright (c) 2026 João Vitor Coelho
+ * Licensed under the Business Source License 1.1 (BSL 1.1).
+ * See LICENSE file in the project root for details.
+ */
+
+import React from 'react';
+import {DeviceEventEmitter, TextInput as RNTextInput} from 'react-native';
+import ReactTestRenderer from 'react-test-renderer';
+
+const keyboard = (name: string) => ({name, external: true, virtual: false, letters: true});
+const mockNative = {
+  showKeyboard: jest.fn(),
+  hideKeyboard: jest.fn(),
+  inputKeyboards: jest.fn((): object[] => []),
+  openDeviceSetting: jest.fn(async () => {}),
+};
+jest.mock('../../../specs/NativeBRCoreApp', () => ({__esModule: true, default: mockNative}));
+let mockSettings: Record<string, unknown> = {};
+const mockConfigListeners = new Set<() => void>();
+jest.mock('../../host/configuration', () => ({
+  // As the app answers: null for a setting nobody set.
+  getConfiguration: (key: string) => mockSettings[key] ?? null,
+  onConfigurationChange: (listener: () => void) => {
+    mockConfigListeners.add(listener);
+    return () => mockConfigListeners.delete(listener);
+  },
+  updateConfiguration: jest.fn(async (key: string, value: unknown) => {
+    mockSettings[key] = value;
+    mockConfigListeners.forEach(listener => listener());
+  }),
+}));
+
+import {
+  answerKeyboard,
+  deviceEntries,
+  expectKeyboard,
+  getPhysical,
+  isKeyboard,
+  isSuppressed,
+  keyboardHeight,
+  lift,
+  physicalTap,
+  threeTaps,
+  watchKeyboards,
+  closeCard,
+  modalShown,
+} from '../keyboard/physical';
+import {PhysicalKeyboardCard} from '../keyboard/PhysicalKeyboardCard';
+import * as hints from '../overlays/hint';
+import {clearFocus, setFocus, showTapHint, toggle} from '../keyboard/controller';
+import {TextInput} from '../TextInput';
+import {parseWebMessage, WEBVIEW_FOCUS_JS} from '../monaco/protocol';
+
+const {act} = ReactTestRenderer;
+const DEVICES = 'brcode.keyboard.physicalKeyboard.devices';
+const ENABLED = 'brcode.keyboard.physicalKeyboard.enabled';
+let stop: () => void;
+
+function connect(...names: string[]) {
+  mockNative.inputKeyboards.mockReturnValue(names.map(keyboard));
+  act(() => {
+    DeviceEventEmitter.emit('brcodeInputDevices');
+  });
+}
+const height = (dp: number) => act(() => keyboardHeight(dp));
+const wait = (ms: number) => act(() => jest.advanceTimersByTime(ms));
+/** Three quick taps on one field, then the request, as the surfaces do it. */
+function frustrated(target = 'field') {
+  let fired = false;
+  act(() => {
+    for (let i = 0; i < 3; i++) {
+      wait(100);
+      fired = physicalTap(target, 10, 600);
+    }
+    if (fired) {
+      lift();
+      expectKeyboard(true);
+    }
+  });
+  return fired;
+}
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  jest.clearAllMocks();
+  mockSettings = {};
+  mockNative.inputKeyboards.mockReturnValue([]);
+  stop = watchKeyboards();
+});
+afterEach(() => {
+  height(0);
+  connect();
+  act(() => closeCard());
+  stop();
+  jest.useRealTimers();
+});
+
+test('US2-AC5: a mouse, volume keys and the built-in "qwerty2" keep nothing closed', () => {
+  const mouse = {name: 'Mouse', external: true, virtual: false, letters: false};
+  const volume = {name: 'Buttons', external: true, virtual: false, letters: false};
+  const qwerty2 = {name: 'qwerty2', external: false, virtual: false, letters: true};
+  const virtual = {name: 'Virtual', external: true, virtual: true, letters: true};
+  expect([mouse, volume, qwerty2, virtual].filter(isKeyboard)).toEqual([]);
+  mockNative.inputKeyboards.mockReturnValue([mouse, volume, qwerty2]);
+  act(() => {
+    DeviceEventEmitter.emit('brcodeInputDevices');
+  });
+  expect(isSuppressed()).toBe(false);
+});
+
+test('US2-AC1: a connected keyboard keeps a field quiet and without the tap hint', () => {
+  connect('Brand-music-box');
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  act(() => {
+    tree = ReactTestRenderer.create(<TextInput autoFocus />);
+  });
+  expect(tree.root.findByType(RNTextInput).props.showSoftInputOnFocus).toBe(false);
+  const hint = jest.spyOn(hints, 'showHint');
+  setFocus('terminal');
+  showTapHint('terminal', 100);
+  expect(hint).not.toHaveBeenCalled();
+  act(() => connect());
+  expect(tree.root.findByType(RNTextInput).props.showSoftInputOnFocus).toBeUndefined();
+});
+
+test('US2-AC3: asking opens it until it closes, then the rule applies again', () => {
+  connect('Brand-music-box');
+  act(() => toggle());
+  expect(mockNative.showKeyboard).toHaveBeenCalledTimes(1);
+  expect(isSuppressed()).toBe(false);
+  height(300);
+  wait(600);
+  expect(getPhysical().card).toBeNull();
+  height(0);
+  expect(isSuppressed()).toBe(true);
+});
+
+test('US2-AC4: removing the device neither opens nor closes the keyboard', () => {
+  connect('Brand-music-box');
+  connect();
+  expect(isSuppressed()).toBe(false);
+  expect(mockNative.showKeyboard).not.toHaveBeenCalled();
+  expect(mockNative.hideKeyboard).not.toHaveBeenCalled();
+});
+
+test('US2-AC6: a keyboard that connects while the user types leaves the open one until it closes', () => {
+  height(300);
+  connect('Brand-music-box');
+  expect(isSuppressed()).toBe(false);
+  expect(mockNative.hideKeyboard).not.toHaveBeenCalled();
+  height(0);
+  expect(isSuppressed()).toBe(true);
+});
+
+test('US2-AC7: with the switch off the button shows why, also with the thin bar up', () => {
+  connect('Brand-music-box');
+  act(() => setFocus('editor'));
+  height(48);
+  act(() => toggle());
+  expect(mockNative.hideKeyboard).not.toHaveBeenCalled();
+  wait(600);
+  expect(getPhysical().card).toMatchObject({kind: 'blocked', name: 'Brand-music-box'});
+});
+
+test('US2-AC7: with no field in use Toggle Keyboard blames nobody', () => {
+  connect('Brand-music-box');
+  act(() => clearFocus('editor'));
+  wait(1000);
+  act(() => toggle());
+  wait(600);
+  expect(getPhysical().card).toBeNull();
+});
+
+test('US2-AC7: an ordinary request shows the card once in each run', () => {
+  connect('Brand-music-box');
+  act(() => answerKeyboardFor('Brand-music-box', false));
+  act(() => expectKeyboard());
+  wait(600);
+  const first = getPhysical().card;
+  act(() => closeCard());
+  act(() => expectKeyboard());
+  wait(600);
+  expect([first?.kind, getPhysical().card]).toEqual(['blocked', null]);
+});
+
+function answerKeyboardFor(name: string, value: boolean) {
+  mockSettings[DEVICES] = {...(mockSettings[DEVICES] as object), [name]: value};
+  mockConfigListeners.forEach(listener => listener());
+}
+
+test('US3-AC1: three taps open the keyboard and ask by name', () => {
+  connect('Brand-music-box');
+  expect(frustrated()).toBe(true);
+  height(300);
+  expect(getPhysical().card).toMatchObject({kind: 'ask', name: 'Brand-music-box'});
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  act(() => {
+    tree = ReactTestRenderer.create(<PhysicalKeyboardCard />);
+  });
+  const shown = JSON.stringify(tree.toJSON());
+  expect(shown).toContain('A physical input device \\"Brand-music-box\\" (HID) has been identified as your keyboard. Keep?');
+  expect(shown).toContain("No: the on-screen keyboard opens again. The device's keys still type.");
+  for (const label of ['Keep', 'No', 'Close']) {
+    expect(tree.root.findAll(n => n.props.accessibilityLabel === label).length).toBeGreaterThan(0);
+  }
+  act(() => tree.unmount());
+});
+
+test('US3-AC2: Keep saves true, and later three taps open it without a card', () => {
+  connect('Brand-music-box');
+  frustrated();
+  height(300);
+  act(() => void answerKeyboard(true));
+  expect(mockSettings[DEVICES]).toEqual({'Brand-music-box': true});
+  expect(getPhysical().card).toBeNull();
+  height(0);
+  expect(isSuppressed()).toBe(true);
+  expect(frustrated()).toBe(true);
+  height(300);
+  expect(getPhysical().card).toBeNull();
+});
+
+test('US3-AC3: No saves false and the keyboard opens as without one', () => {
+  connect('Brand-music-box');
+  frustrated();
+  height(300);
+  act(() => void answerKeyboard(false));
+  height(0);
+  expect(mockSettings[DEVICES]).toEqual({'Brand-music-box': false});
+  expect(isSuppressed()).toBe(false);
+});
+
+test('US3-AC4: a double tap, slow taps and far taps ask for nothing', () => {
+  const run = (times: number[], xs: number[] = []) =>
+    times.reduce(
+      (s, t, i) => {
+        const next = threeTaps(s.taps, {target: 'f', x: xs[i] ?? 0, y: 0, t});
+        return {taps: next.taps, fired: s.fired || next.fired};
+      },
+      {taps: [] as Parameters<typeof threeTaps>[0], fired: false},
+    ).fired;
+  expect(run([0, 200])).toBe(false);
+  expect(run([0, 1000, 2000])).toBe(false);
+  expect(run([0, 100, 200], [0, 60, 0])).toBe(false);
+  expect(run([0, 700, 1400], [0, 40, 20])).toBe(true);
+});
+
+test('US3-AC5: close saves no answer, and the next three taps ask again', () => {
+  connect('Brand-music-box');
+  frustrated();
+  height(300);
+  act(() => closeCard());
+  expect(mockSettings[DEVICES]).toBeUndefined();
+  height(0);
+  frustrated();
+  height(300);
+  expect(getPhysical().card?.kind).toBe('ask');
+});
+
+test('US3-AC6: two keyboards are asked one at a time, and a card leaves with its device', () => {
+  connect('Office Keys', 'Brand-music-box');
+  frustrated();
+  height(300);
+  expect(getPhysical().card?.name).toBe('Brand-music-box');
+  act(() => void answerKeyboard(false));
+  height(0);
+  expect(isSuppressed()).toBe(true);
+  frustrated();
+  height(300);
+  expect(getPhysical().card?.name).toBe('Office Keys');
+  connect('Brand-music-box');
+  expect(getPhysical().card).toBeNull();
+});
+
+test('US3-AC7: with the switch off, three taps show why and ask nothing; later they ask', () => {
+  connect('Brand-music-box');
+  frustrated();
+  height(48);
+  wait(600);
+  expect(getPhysical().card?.kind).toBe('blocked');
+  expect(mockSettings[DEVICES]).toBeUndefined();
+  height(0);
+  frustrated();
+  height(300);
+  expect(getPhysical().card?.kind).toBe('ask');
+});
+
+test('US4-AC1: the general setting off applies at once, with no question', () => {
+  connect('Brand-music-box');
+  act(() => {
+    mockSettings[ENABLED] = false;
+    mockConfigListeners.forEach(listener => listener());
+  });
+  expect(isSuppressed()).toBe(false);
+  expect(frustrated()).toBe(false);
+});
+
+test('US4-AC2: ticking the box keeps the keyboard closed at the next tap', () => {
+  mockSettings[DEVICES] = {'Brand-music-box': false};
+  connect('Brand-music-box');
+  expect(isSuppressed()).toBe(false);
+  act(() => answerKeyboardFor('Brand-music-box', true));
+  expect(isSuppressed()).toBe(true);
+});
+
+test('US4-AC4: nameless, twin and removed devices', () => {
+  connect('', 'Twin', 'Twin');
+  expect(deviceEntries(getPhysical().devices, {'Gone': false})).toEqual([
+    {name: 'Unnamed device', checked: true},
+    {name: 'Twin', checked: true},
+    {name: 'Gone', checked: false},
+  ]);
+});
+
+test('US2-AC1: a page field is held closed and its tap reports without giving the keyboard back', () => {
+  const run = (physical: boolean) => {
+    const on: Record<string, (e: unknown) => void> = {};
+    const posted: string[] = [];
+    const window = {brcodePhysical: physical, ReactNativeWebView: {postMessage: (m: string) => posted.push(m)}};
+    const field = {tagName: 'INPUT', inputMode: 'text'} as {tagName: string; inputMode: string; brcodeInputMode?: string};
+    // eslint-disable-next-line no-new-func -- the page script runs as the page runs it
+    new Function('window', 'document', WEBVIEW_FOCUS_JS)(window, {addEventListener: (type: string, fn: (e: unknown) => void) => (on[type] = fn)});
+    for (const type of ['pointerdown', 'focusin', 'click']) {
+      on[type]({target: field});
+    }
+    return [field.inputMode, posted.filter(m => m.includes('brcodeKeyboardTap')).length];
+  };
+  expect(run(true)).toEqual(['none', 1]);
+  expect(run(false)).toEqual(['text', 0]);
+});
+
+test('US2-AC1: the editor page leaves the tap to the app while a physical keyboard is connected', () => {
+  const {html} = require('../../../scripts/copy-monaco') as {html: string};
+  expect(html).toContain("post({ type: 'physicalTap' }, g);");
+  expect(parseWebMessage(JSON.stringify({type: 'physicalTap'}))).toEqual({type: 'physicalTap'});
+});
+
+test('US3-AC1: the third tap on a focused field turns its keyboard on by focusing it again', () => {
+  connect('Brand-music-box');
+  const focused = {blur: jest.fn(), focus: jest.fn()};
+  const current = jest.spyOn(RNTextInput.State, 'currentlyFocusedInput').mockReturnValue(focused as never);
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  act(() => {
+    tree = ReactTestRenderer.create(<TextInput />);
+  });
+  const press = () => act(() => tree.root.findByType(RNTextInput).props.onPressIn({nativeEvent: {pageX: 5, pageY: 5}}));
+  press();
+  press();
+  expect(focused.focus).not.toHaveBeenCalled();
+  press();
+  expect(tree.root.findByType(RNTextInput).props.showSoftInputOnFocus).toBeUndefined();
+  expect([focused.blur.mock.calls.length, focused.focus.mock.calls.length]).toEqual([1, 1]);
+  current.mockRestore();
+  act(() => tree.unmount());
+});
+
+test('US3-AC1: the topmost dialog draws the card, else the root', () => {
+  connect('Brand-music-box');
+  frustrated();
+  height(300);
+  let done!: () => void;
+  act(() => {
+    done = modalShown(7);
+  });
+  const drawn = (host?: number) => {
+    let tree!: ReactTestRenderer.ReactTestRenderer;
+    act(() => {
+      tree = ReactTestRenderer.create(<PhysicalKeyboardCard host={host} />);
+    });
+    const shown = tree.toJSON() !== null;
+    act(() => tree.unmount());
+    return shown;
+  };
+  expect([drawn(), drawn(7)]).toEqual([false, true]);
+  act(() => done());
+  expect(drawn()).toBe(true);
+});

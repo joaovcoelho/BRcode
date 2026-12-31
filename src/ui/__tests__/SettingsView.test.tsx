@@ -490,3 +490,51 @@ test('US2-AC6: with the keyboard up, the list opens after it has closed', async 
   expect(choices(tree)).toHaveLength(OFFERED.length);
   [visible, listen, dismiss].forEach(spy => spy.mockRestore());
 });
+
+const ENABLED = 'brcode.keyboard.physicalKeyboard.enabled';
+const DEVICES = 'brcode.keyboard.physicalKeyboard.devices';
+
+/** The two rows as the extension host sends them (src/sidecar/configuration.ts). */
+const withKeyboards = () =>
+  mockInvoke.mockImplementation(name =>
+    Promise.resolve(
+      name === 'settingsModel'
+        ? {
+            toc: [{id: 'brcode', label: 'BRcode', settings: [ENABLED, DEVICES], children: []}],
+            settings: [
+              {key: ENABLED, title: '', type: 'boolean', default: true},
+              {key: DEVICES, title: '', type: 'object', default: {}},
+            ],
+          }
+        : null,
+    ),
+  );
+
+test('US4-AC1: the general switch writes off', async () => {
+  withKeyboards();
+  const tree = await render(ENABLED);
+  expect(texts(tree).join('')).toContain('Keyboard › Physical Keyboard: ');
+  await act(async () => toggle(tree).props.onPress());
+  expect(mockUpdate).toHaveBeenLastCalledWith(ENABLED, false, 'user');
+});
+
+test('US4-AC2: ticking a device writes true under its name', async () => {
+  withKeyboards();
+  mockValues[DEVICES] = {'Brand-music-box': false};
+  const tree = await render(DEVICES);
+  await press(tree, 'Brand-music-box');
+  expect(mockUpdate).toHaveBeenLastCalledWith(DEVICES, {'Brand-music-box': true}, 'user');
+});
+
+test('US4-AC3: with no device there is a sentence and no box', async () => {
+  withKeyboards();
+  const tree = await render(DEVICES);
+  expect(texts(tree)).toContain('No physical keyboard has been connected yet.');
+  expect(tree.root.findAll(n => n.props.accessibilityRole === 'checkbox')).toHaveLength(0);
+});
+
+test('US4-AC5: both settings are found by "physical keyboard"', async () => {
+  withKeyboards();
+  await render();
+  expect(keys('physical keyboard')).toEqual([ENABLED, DEVICES]);
+});

@@ -20,8 +20,9 @@ import {
 import {themeOf, type Theme} from '../host/themes';
 import type {WebviewDTO} from '../host/webview';
 import {postMessage} from '../host/webview';
-import {clearFocus, setFocus, show} from './keyboard/controller';
+import {ask, clearFocus, setFocus, show} from './keyboard/controller';
 import {webviewKeyJs} from './keyboard/deliver';
+import {isSuppressed, pageFlag, physicalTap, watchSuppressed} from './keyboard/physical';
 import {WEBVIEW_FOCUS_JS, parseWebviewFocus} from './monaco/protocol';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
 import {WEBVIEW_SELECTION_JS} from './webviewSelection';
@@ -108,6 +109,8 @@ type WebRef = {injectJavaScript: (js: string) => void; requestFocus?: () => void
 /** Reports this view's page focus to the keyboard controller. */
 function useWebviewKeyboard(web: React.RefObject<WebRef | null>) {
   const focused = useRef(false);
+  const touch = useRef({x: 0, y: 0});
+  useEffect(() => watchSuppressed(on => web.current?.injectJavaScript(pageFlag(on))), [web]);
   const report = (next: boolean) => {
     if (next) {
       setFocus(
@@ -137,13 +140,20 @@ function useWebviewKeyboard(web: React.RefObject<WebRef | null>) {
     const next = parseWebviewFocus(raw);
     if (next === 'tap') {
       report(true); // the tap comes before the focus report
-      show();
+      if (!isSuppressed()) {
+        show();
+      } else if (physicalTap(web, touch.current.x, touch.current.y)) {
+        ask();
+      }
     } else if (next !== null) {
       report(next);
     }
     return next !== null;
   };
-  return {onFocusMessage, blur: () => report(false)};
+  const onTouchStart = (e?: {nativeEvent?: {pageX: number; pageY: number}}) => {
+    touch.current = {x: e?.nativeEvent?.pageX ?? 0, y: e?.nativeEvent?.pageY ?? 0};
+  };
+  return {onFocusMessage, onTouchStart, blur: () => report(false)};
 }
 
 export function ExtWebView({dto}: Props) {
@@ -159,7 +169,8 @@ export function ExtWebView({dto}: Props) {
       mixedContentMode="never"
       allowFileAccess
       source={{html: dto.html, baseUrl: 'file:///android_asset/'}}
-      injectedJavaScriptBeforeContentLoaded={PAGE_JS}
+      injectedJavaScriptBeforeContentLoaded={(isSuppressed() ? pageFlag(true) : '') + PAGE_JS}
+      onTouchStart={keyboard.onTouchStart}
       onMessage={(event: {nativeEvent: {data: string}}) => {
         if (keyboard.onFocusMessage(event.nativeEvent.data)) {
           return;
@@ -263,18 +274,24 @@ export function ExtHostWebView({handle, stateKey}: {handle: string; stateKey?: s
         markPageTouched(handle, false);
         keyboard.blur(); // a reloaded page sends no focusout
       }}
-      onTouchStart={() => markPageTouched(handle)}
+      onTouchStart={(e: {nativeEvent?: {pageX: number; pageY: number}}) => {
+        markPageTouched(handle);
+        keyboard.onTouchStart(e);
+      }}
       onLoadEnd={() => {
         // Else a hardware key still types in the editor behind a custom editor.
         if (dto.kind === 'custom') {
           ref.current?.requestFocus?.();
         }
         loaded.current = true;
+        if (isSuppressed()) {
+          ref.current?.injectJavaScript(pageFlag(true));
+        }
         const pending = outbox.current;
         outbox.current = [];
         pending.forEach(inject);
       }}
-      injectedJavaScriptBeforeContentLoaded={kept + startScript(themeOf(themeId))}
+      injectedJavaScriptBeforeContentLoaded={(isSuppressed() ? pageFlag(true) : '') + kept + startScript(themeOf(themeId))}
       injectedJavaScriptBeforeContentLoadedForMainFrameOnly={false}
       setSupportMultipleWindows={false}
       onShouldStartLoadWithRequest={(req: {url: string; isTopFrame?: boolean}) => navigate(req)}

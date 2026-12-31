@@ -4,11 +4,23 @@
  * See LICENSE file in the project root for details.
  */
 
-import {forwardRef} from 'react';
+import {forwardRef, useEffect, useState} from 'react';
 import {TextInput as RNTextInput, type TextInputInstance, type TextInputProps} from 'react-native';
+import {expectKeyboard, isSuppressed, lift, physicalTap, useSuppressed} from './keyboard/physical';
 
 /** The app's text field: what the user types is what it holds. No keyboard corrects, capitalises or completes it. */
 export const TextInput = forwardRef<TextInputInstance, TextInputProps>(function ExactTextInput(props, ref) {
+  const suppressed = useSuppressed();
+  const [field] = useState(() => ({}));
+  const [asked, setAsked] = useState(0);
+  // The focused field reads showSoftInputOnFocus again only on a new focus.
+  useEffect(() => {
+    if (asked) {
+      const focused = RNTextInput.State.currentlyFocusedInput();
+      focused?.blur();
+      focused?.focus();
+    }
+  }, [asked]);
   return (
     <RNTextInput
       ref={ref}
@@ -23,6 +35,17 @@ export const TextInput = forwardRef<TextInputInstance, TextInputProps>(function 
       // Android's plain keyboard: each key arrives by itself, never as a word in progress.
       keyboardType={props.secureTextEntry ? undefined : 'visible-password'}
       {...props}
+      {...(suppressed && {showSoftInputOnFocus: false})}
+      onPressIn={event => {
+        if (!isSuppressed()) {
+          expectKeyboard();
+        } else if (physicalTap(field, event.nativeEvent.pageX, event.nativeEvent.pageY)) {
+          lift();
+          expectKeyboard(true);
+          setAsked(n => n + 1);
+        }
+        props.onPressIn?.(event);
+      }}
     />
   );
 });

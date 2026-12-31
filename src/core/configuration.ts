@@ -47,7 +47,7 @@ export const IConfigurationService =
   createDecorator<IConfigurationService>('configurationService');
 
 const DEFAULTS: {[key: string]: Json} = {
-  brcode: {layout: {mode: 'auto'}, openLinks: 'inApp'},
+  brcode: {keyboard: {physicalKeyboard: {enabled: true, devices: {}}}, layout: {mode: 'auto'}, openLinks: 'inApp'},
   editor: {fontSize: 14, tabSize: 4, lineNumbers: 'on', minimap: {enabled: false}},
   files: {
     autoSave: 'afterDelay',
