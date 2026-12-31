@@ -502,7 +502,14 @@ export function useWorkspaceSearch(workspaceUri: string | null) {
     const text = latest.current.replace;
     addHistory('replaces', text);
     addHistory('searches', latest.current.query);
-    return replaceFiles(nativeReplaceIo(), targets, (done, total) => setProgress({ done, total }));
+    let shown = 0;
+    // The count moves a few times a second: each change redraws the whole shell.
+    return replaceFiles(nativeReplaceIo(), targets, (done, total) => {
+      if (done === total || Date.now() - shown >= 200) {
+        shown = Date.now();
+        setProgress({ done, total });
+      }
+    });
   };
 
   return {
