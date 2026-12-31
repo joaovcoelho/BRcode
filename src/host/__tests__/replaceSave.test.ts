@@ -10,9 +10,11 @@ import {bootServices, disposeServices} from '../../core';
 import {registerFiles, type SafFs} from '../../core/files';
 import {textStamp} from '../../core/searchTypes';
 import {registerWorkingCopy} from '../../core/workingCopy';
+import {setEditorBridge, type EditorBridge} from '../../services/editorBridge';
+import {useEditorTabs} from '../../ui/useEditorTabs';
 import {registerWorkspace} from '../../core/workspace';
 import {registerMirror, syncWorkspace} from '../mirror';
-import {nativeReplaceIo, replaceFiles, undoReplace, type ReplaceTarget} from '../replace';
+import {lastReplace, leftByUndo, nativeReplaceIo, replaceFiles, undoReplace, type ReplaceTarget} from '../replace';
 import {closeFolder, getWorkspaceIdentity, openFolder} from '../workspace';
 import {enc, memoryMirror} from './fixtures/memoryMirror';
 
@@ -33,6 +35,7 @@ jest.mock('../../../specs/NativeBRCoreFS', () => ({
   },
 }));
 jest.mock('../editors', () => ({publishDirty: jest.fn(), publishSaved: jest.fn()}));
+jest.mock('../hotExit', () => ({baseStat: async () => null, flushHotExit: jest.fn(), scheduleHotExit: jest.fn()}));
 
 const NAME = 'note.ts';
 const OLD = '\uFEFFuseTheme();\r\nlast useTheme';
@@ -164,4 +167,122 @@ test.each([
   for (const path of paths) {
     expect([mem.text(POSIX, path), mem.text(GRANT, path)]).toEqual([OLD, OLD]);
   }
+});
+
+const URI = `${GRANT}/document/primary%3AProj%2Fnote.ts`;
+const lf = (text: string) => text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+
+/** The editor page showing note.ts: what was typed reaches the tab store only when the page sends it. */
+function editor(text = OLD) {
+  const page = {model: text, unsent: false};
+  const send = () => {
+    if (page.unsent) {
+      page.unsent = false;
+      useEditorTabs.getState().setText(URI, page.model);
+    }
+  };
+  useEditorTabs.getState().reset();
+  useEditorTabs.getState().open({uri: URI, name: NAME});
+  setEditorBridge({
+    flush: async () => send(),
+    replaced: async ({from, to, saved}) => {
+      if (lf(page.model) !== lf(from)) {
+        send();
+        return false;
+      }
+      page.model = to;
+      page.unsent = !saved;
+      return true;
+    },
+  } as Partial<EditorBridge> as EditorBridge);
+  return {
+    page,
+    type: (typed: string, sent = false) => {
+      page.model = typed;
+      page.unsent = true;
+      if (sent) {
+        send();
+      }
+    },
+    tab: () => ({text: useEditorTabs.getState().dirty[URI]?.text, stale: !!useEditorTabs.getState().stale[URI]}),
+  };
+}
+
+/** Runs `typing` while the user's folder is being written, after the file was checked. */
+function whileSaving(typing: () => void) {
+  registerMirror({
+    ...mem.fs,
+    copy: async (...args) => {
+      typing();
+      return mem.fs.copy(...args);
+    },
+  });
+}
+
+test.each([true, false])('typed while the replace writes (text already sent: %s): the tab keeps it, the file is replaced', async sent => {
+  const {page, type, tab} = editor();
+  whileSaving(() => type('typed meanwhile', sent));
+
+  const result = await replaceFiles(nativeReplaceIo(), [target()]);
+
+  expect(result).toMatchObject({files: 1, newer: [NAME]});
+  expect(sides()).toEqual(both(NEW));
+  expect(page.model).toBe('typed meanwhile');
+  expect(tab()).toEqual({text: 'typed meanwhile', stale: true});
+});
+
+test('typed just before, still waiting to be sent: the file is not written', async () => {
+  const {type, tab} = editor();
+  type('typed just now');
+
+  const result = await replaceFiles(nativeReplaceIo(), [target()]);
+
+  expect(result.failed).toEqual([{path: NAME, reason: 'changed'}]);
+  expect(sides()).toEqual(both(OLD));
+  expect(tab().text).toBe('typed just now');
+});
+
+test.each([true, false])('typed while Undo writes (text already sent: %s): the tab keeps it, the file is restored', async sent => {
+  const {page, type, tab} = editor();
+  await replaceFiles(nativeReplaceIo(), [target()]);
+  expect(page.model).toBe(NEW);
+  whileSaving(() => type('typed during undo', sent));
+
+  const result = await undoReplace(nativeReplaceIo());
+
+  expect(result).toMatchObject({restored: 1, newer: [NAME]});
+  expect(sides()).toEqual(both(OLD));
+  expect(page.model).toBe('typed during undo');
+  expect(tab()).toEqual({text: 'typed during undo', stale: true});
+});
+
+test('typed just before Undo, still waiting to be sent: that file is left', async () => {
+  const {type, tab} = editor();
+  await replaceFiles(nativeReplaceIo(), [target()]);
+  type('typed just now');
+
+  const result = await undoReplace(nativeReplaceIo());
+
+  expect(result.failed).toEqual([{path: NAME, reason: 'changed'}]);
+  expect(sides()).toEqual(both(NEW));
+  expect(tab().text).toBe('typed just now');
+});
+
+test('the old text of a file Undo left stays after a restart, and a second Undo leaves the restored ones alone', async () => {
+  useEditorTabs.getState().reset();
+  mem.put(GRANT, 'other.ts', OLD);
+  await syncWorkspace();
+  await replaceFiles(nativeReplaceIo(), [target(), {...target(), path: 'other.ts'}]);
+  mem.put(GRANT, NAME, 'edited later');
+  mem.put(POSIX, NAME, 'edited later');
+
+  expect((await undoReplace(nativeReplaceIo())).restored).toBe(1);
+
+  expect(await leftByUndo(nativeReplaceIo())).toEqual([{path: NAME, text: OLD}]);
+  expect(await lastReplace(nativeReplaceIo())).toBeUndefined();
+  mem.put(GRANT, 'other.ts', NEW);
+  mem.put(POSIX, 'other.ts', NEW);
+  await undoReplace(nativeReplaceIo());
+  expect(mem.text(POSIX, 'other.ts')).toBe(NEW);
+  expect(await leftByUndo(nativeReplaceIo())).toEqual([{path: NAME, text: OLD}]);
 });

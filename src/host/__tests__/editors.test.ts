@@ -64,7 +64,8 @@ const bridge = {
   select: jest.fn(),
   saveActive: jest.fn(async () => true),
   preview: jest.fn(async (_uri: string) => {}),
-  replaced: jest.fn(),
+  replaced: jest.fn(async () => true),
+  flush: jest.fn(async () => {}),
 } satisfies EditorBridge;
 
 beforeEach(() => {

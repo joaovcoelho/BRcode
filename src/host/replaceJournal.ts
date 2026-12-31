@@ -19,6 +19,10 @@ export type JournalRecord = {
   counts: number[];
   /** Still writing, or restoring: a file may be half done. */
   open: boolean;
+  /** An Undo that failed on a file is run again: these are done and are not touched again. */
+  restored?: number[];
+  /** Set by an Undo that left changed files: the record stays only for their old text. */
+  left?: number[];
 };
 
 /** `before`: the saved file; `tab`: the unsaved text of its tab, or null; `after`: what was written. */

@@ -95,9 +95,11 @@ function app(p: Phone, {killAt = Infinity, failSave = [] as string[], tear = fal
     },
     force: async (path, text) => put(path, text),
     tab: path => ({text: p.tabs.get(path) ?? null, stale: false}),
-    settle: async (path, unsaved) => {
+    flush: async () => {},
+    settle: async (path, _from, to, unsaved) => {
       step();
-      p.tabs.set(path, unsaved);
+      p.tabs.set(path, unsaved ? to : null);
+      return true;
     },
     journal: {
       read: async name => (step(), p.journal.get(name) ?? null),
@@ -148,7 +150,7 @@ test('replace saves every file, unsaved edits included, and Undo gives back the 
   expect(p.tabs.get('draft.ts')).toBeNull();
   expect(await lastReplace(io)).toEqual({occurrences: 9, files: 5});
 
-  expect(await undoReplace(io)).toEqual({restored: 5, failed: [], old: []});
+  expect(await undoReplace(io)).toEqual({restored: 5, newer: [], failed: [], old: []});
   expect(contents(p.disk)).toEqual(FILES);
   expect(contents(p.folder)).toEqual(FILES);
   expect(p.tabs.get('draft.ts')).toBe(TAB);

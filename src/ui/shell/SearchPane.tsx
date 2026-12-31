@@ -233,6 +233,11 @@ export function SearchPane({ search, visible, onOpen, onOpenFolder, onPreview, o
   };
   const selectedPath = rows.find((row) => row.key === search.selected)?.file.path;
   const stopped = search.last?.stoppedAfter !== undefined;
+  // Right after an Undo its own lines show these; later, after a folder switch or a restart, these do.
+  const old = search.outcome?.old.length ? search.outcome.old : search.left;
+  const oldLinks = old.map(({ path, text }) => (
+    <Link key={path} label={old.length > 1 ? `Show old text of ${path}` : 'Show old text'} onPress={() => onShowText(path.slice(path.lastIndexOf('/') + 1), text)} />
+  ));
   const header = (
     <View style={styles.header} onLayout={(event) => (headerHeight.current = event.nativeEvent.layout.height)}>
       <View style={styles.line}>
@@ -315,9 +320,6 @@ export function SearchPane({ search, visible, onOpen, onOpenFolder, onPreview, o
             </Text>
           ))}
           {search.outcome.undo && search.last ? <Link label="Undo" onPress={() => void search.onUndo()} /> : null}
-          {search.outcome.old.map(({ path, text }) => (
-            <Link key={path} label={search.outcome!.old.length > 1 ? `Show old text of ${path}` : 'Show old text'} onPress={() => onShowText(path.slice(path.lastIndexOf('/') + 1), text)} />
-          ))}
         </View>
       ) : search.last ? (
         <View style={styles.line}>
@@ -329,6 +331,10 @@ export function SearchPane({ search, visible, onOpen, onOpenFolder, onPreview, o
           <Link label="Undo" onPress={() => void search.onUndo()} />
         </View>
       ) : null}
+      {!search.outcome?.old.length && search.left.length ? (
+        <Text style={styles.note}>{`Not restored by Undo: ${search.left.map(({ path }) => path.slice(path.lastIndexOf('/') + 1)).join(', ')}`}</Text>
+      ) : null}
+      {search.progress ? null : oldLinks}
       {messages(search).map((text) => (
         <Text key={text} style={styles.note} accessibilityLiveRegion="polite">
           {text}

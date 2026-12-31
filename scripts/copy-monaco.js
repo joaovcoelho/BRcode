@@ -548,6 +548,25 @@ require(['vs/editor/editor.main'], function () {
     shared.forEach(postDirty);
     if (g.uri) { post({ type: 'savedText', uri: g.uri, text: g.model.getValue(), versionId: g.version }, g); }
   }
+  // A replace and the app take turns with the text here, the only place the user types. Each request is
+  // answered after whatever text it made the page send. The number only has to grow, over a reload too.
+  var answers = Date.now();
+  function answer(what) { post({ type: 'savedText', uri: 'brcode:page/' + what, text: '', versionId: ++answers }); }
+  function unixLines(text) { return String(text).replace(/^\\uFEFF/, '').replace(/\\r\\n?/g, '\\n'); }
+  // False: the shown file no longer holds the text the app worked from (\`from\`), so it stays as the user has it.
+  function replaceShown(edits, saved) {
+    var head = edits[0];
+    var g = groups.filter(function (h) { return h && h.shown && h.uri === head.uri; })[0];
+    if (!g) { return true; }
+    if (unixLines(g.model.getValue()) !== unixLines(head.from)) { flushBuffer(g); return false; }
+    g.editor.pushUndoStop();
+    g.editor.executeEdits('brcode-replace', edits.map(function (edit) {
+      return { range: head.whole ? g.model.getFullModelRange() : monacoRange(edit.range), text: String(edit.text), forceMoveMarkers: true };
+    }));
+    g.editor.pushUndoStop();
+    if (saved) { markSaved(g); }
+    return true;
+  }
   function onContentChange(g) {
     if (g.loading) { return; }
     if (selecting && selecting.model === g.model) { endMenu(); }
@@ -1209,6 +1228,11 @@ require(['vs/editor/editor.main'], function () {
       openDiff(msg);
     } else if (msg.type === 'diffClose') {
       closeDiff();
+    } else if (msg.type === 'applyEdits' && Array.isArray(msg.edits) && !msg.edits.length) {
+      groups.forEach(function (h) { if (h) { flushBuffer(h); } });
+      answer('flushed');
+    } else if (msg.type === 'applyEdits' && Array.isArray(msg.edits) && typeof msg.edits[0].from === 'string') {
+      answer(replaceShown(msg.edits, msg.saved === true) ? 'applied' : 'kept');
     } else if (msg.type === 'applyEdits' && Array.isArray(msg.edits)) {
       // One undo step; Monaco applies every edit against the text before the call.
       editor.pushUndoStop();
@@ -1216,7 +1240,6 @@ require(['vs/editor/editor.main'], function () {
         return { range: monacoRange(edit.range), text: String(edit.text), forceMoveMarkers: true };
       }));
       editor.pushUndoStop();
-      if (msg.saved === true) { markSaved(g); }
     } else if (msg.type === 'setSelection' && msg.range) {
       var target = monacoRange(msg.range);
       editor.setSelection(target);

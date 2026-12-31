@@ -12,7 +12,7 @@ import { textStamp, type FileMatches, type TextMatch, type TextSearchRequest } f
 import { getConfiguration, onConfigurationChange, storageGet, storageSet } from '../../host/configuration';
 import { searchGlobs } from '../../host/generated/vscodeSearch';
 import { getMirrorStatus, subscribeMirror } from '../../host/mirror';
-import { lastReplace, nativeReplaceIo, replaceFiles, undoReplace, type LastReplace, type ReplaceFailure, type ReplaceTarget } from '../../host/replace';
+import { lastReplace, leftByUndo, nativeReplaceIo, replaceFiles, undoReplace, type LastReplace, type ReplaceFailure, type ReplaceTarget } from '../../host/replace';
 import { applyReplacements, replacer } from '../../host/replaceText';
 import { getScmState, refreshScm } from '../../host/scm';
 import { startTextSearch, type TextSearchRun } from '../../host/search';
@@ -212,6 +212,8 @@ function replacedMessage(occurrences: number, files: number, text: string): stri
   return text ? `${what} with '${text.length > 40 ? `${text.slice(0, 40)}…` : text}'.` : `${what}.`;
 }
 
+const newerMessages = (newer: string[]) => newer.map((path) => `${nameOf(path)} has newer text in its tab, not saved.`);
+
 function failureMessages(failed: ReplaceFailure[]): string[] {
   const changed = failed.filter((f) => f.reason === 'changed').map((f) => nameOf(f.path));
   return [
@@ -232,6 +234,8 @@ export function useWorkspaceSearch(workspaceUri: string | null) {
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [last, setLast] = useState<LastReplace>();
+  /** Old texts of files an Undo left, kept in the journal. */
+  const [left, setLeft] = useState<Outcome['old']>([]);
   const isCopying = useSyncExternalStore(subscribeMirror, copying);
   const latest = useRef(options);
   const past = useRef(history);
@@ -404,9 +408,11 @@ export function useWorkspaceSearch(workspaceUri: string | null) {
   const refreshLast = async () => {
     try {
       setLast(await lastReplace(nativeReplaceIo()));
+      setLeft(await leftByUndo(nativeReplaceIo()));
     } catch (err) {
       console.warn('[replace] no record', err);
       setLast(undefined);
+      setLeft([]);
     }
   };
 
@@ -426,6 +432,7 @@ export function useWorkspaceSearch(workspaceUri: string | null) {
     setFolded({});
     setOutcome(null);
     setLast(undefined);
+    setLeft([]);
     clearResults();
     if (workspaceUri) {
       void refreshLast();
@@ -530,6 +537,7 @@ export function useWorkspaceSearch(workspaceUri: string | null) {
     progress,
     outcome,
     last,
+    left,
     onQuery: (query: string) => change({ query }, true),
     onToggleCase: () => change({ matchCase: !latest.current.matchCase }),
     onToggleWord: () => change({ wholeWord: !latest.current.wholeWord }),
@@ -591,7 +599,7 @@ export function useWorkspaceSearch(workspaceUri: string | null) {
         } else {
           setResults((now) => ({ ...now, files: [], count: 0, limitHit: false, status: 'idle' }));
         }
-        const messages = [...(done.files ? [replacedMessage(done.occurrences, done.files, latest.current.replace)] : []), ...failureMessages(done.failed)];
+        const messages = [...(done.files ? [replacedMessage(done.occurrences, done.files, latest.current.replace)] : []), ...failureMessages(done.failed), ...newerMessages(done.newer)];
         return { messages, undo: done.files > 0, old: [] };
       });
     },
@@ -610,7 +618,7 @@ export function useWorkspaceSearch(workspaceUri: string | null) {
           dismissed.current = dismissed.current.map((d) => (d.path === path && d.line === only.line && d.column! > only.column ? { ...d, column: d.column! + by } : d));
         }
         search();
-        const messages = [...(done.files ? [replacedMessage(done.occurrences, done.files, latest.current.replace)] : []), ...failureMessages(done.failed)];
+        const messages = [...(done.files ? [replacedMessage(done.occurrences, done.files, latest.current.replace)] : []), ...failureMessages(done.failed), ...newerMessages(done.newer)];
         return { messages, undo: done.files > 0, old: [] };
       });
     },
@@ -619,9 +627,12 @@ export function useWorkspaceSearch(workspaceUri: string | null) {
         setOutcome(null);
         const done = await undoReplace(nativeReplaceIo());
         search();
-        const messages = done.failed.map((f) =>
-          f.reason === 'changed' ? `${nameOf(f.path)} changed after the replace and was not restored.` : `${nameOf(f.path)} was not restored: ${f.reason}.`,
-        );
+        const messages = [
+          ...done.failed.map((f) =>
+            f.reason === 'changed' ? `${nameOf(f.path)} changed after the replace and was not restored.` : `${nameOf(f.path)} was not restored: ${f.reason}.`,
+          ),
+          ...newerMessages(done.newer),
+        ];
         return messages.length ? { messages, undo: false, old: done.old } : null;
       }),
     /** The file as it is and as Replace All would write it, for the "Replace Preview" comparison. */

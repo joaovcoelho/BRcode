@@ -44,7 +44,7 @@ import { continueDebug, getBreakpoints, stopDebug } from '../host/debug';
 import { startExtHost, stopExtHost, syncExtHostDocument } from '../host/extHost';
 import { publishDirty, publishEditor, publishSaved, watchEditorTabs } from '../host/editors';
 import { closeExtDiff, type ExtDiff } from '../host/extDiffs';
-import { getEditorBridge, setEditorBridge, type EditorBridge } from '../services/editorBridge';
+import { askEditorPage, pageAnswered, pageEdits, setEditorBridge } from '../services/editorBridge';
 import { diff as scmDiff, refreshScm, type ScmChangeDTO } from '../host/scm';
 import { runActive, runFailureMessage } from '../host/run';
 import { clipboard, moveTaskToBack } from '../host/app';
@@ -431,7 +431,6 @@ export function EditorShell() {
   const extDiffRef = useRef(extDiffId);
   extDiffRef.current = extDiffId;
   const saveWaiter = useRef<((ok: boolean) => void) | null>(null);
-  const replacedRef = useRef<EditorBridge['replaced']>(() => {});
   const onSaveRef = useRef<(group: GroupId) => boolean>(() => false);
   const silentSave = useRef(false);
   const silentUri = useRef<string | null>(null);
@@ -1043,16 +1042,6 @@ export function EditorShell() {
   const onSave = () => saveGroup(focusedGroupRef.current);
   onSaveRef.current = saveGroup;
 
-  /** A replace wrote a tab's file: a shown editor takes the edits as one undoable step, else it loads again. */
-  replacedRef.current = (tab, edits) => {
-    const group = getEditorBridge().shownGroupOf(tab.uri);
-    if (group !== null && edits) {
-      monaco.current?.applyEdits(edits, group, true);
-    } else if (group !== null) {
-      void showInGroup(tab, group);
-    }
-  };
-
   /** Search: the "Replace Preview" comparison of a file, and the old text of one Undo did not restore. */
   const showReplacePreview = (name: string, original: string, modified: string) => {
     const show = (m: MonacoHandle) => m.diff(original, modified, contributedLanguage(name) ?? languageOf(name));
@@ -1602,8 +1591,11 @@ export function EditorShell() {
         const state = useEditorTabs.getState();
         return isSplit(state) && state.active[other] === uri ? other : null;
       },
-      applyEdits: (edits, group) => monaco.current?.applyEdits(edits, group),
-      replaced: (tab, edits) => replacedRef.current(tab, edits),
+      // To the page an empty list is flush's question, so an extension's empty edit is not sent.
+      applyEdits: (edits, group) => edits.length > 0 && monaco.current?.applyEdits(edits, group),
+      // An empty list of edits asks the page for the text it has not sent yet.
+      flush: () => askEditorPage(monaco.current ? () => monaco.current?.applyEdits([], 0) : undefined).then(() => {}),
+      replaced: (change) => askEditorPage(monaco.current ? () => monaco.current?.applyEdits(pageEdits(change), 0, change.saved) : undefined),
       select: (range, reveal, group) => afterEditorReady((m) => m.setSelection(range, reveal, group)),
       saveActive: (group = focusedGroupRef.current) =>
         new Promise<boolean>((resolve) => {
@@ -1897,7 +1889,7 @@ export function EditorShell() {
             editorTabs().setText(uri, text);
             syncExtHostDocument(toFileUri(uri), text, versionId);
           }}
-          onSavedText={(uri, text, versionId) => syncExtHostDocument(toFileUri(uri), text, versionId)}
+          onSavedText={(uri, text, versionId) => pageAnswered(uri) || syncExtHostDocument(toFileUri(uri), text, versionId)}
           onCursor={(nextLine, nextCol, group = 0) => {
             if (group === focusedGroupRef.current) {
               setLine(nextLine);

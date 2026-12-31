@@ -23,9 +23,9 @@ import {getWorkspaceIdentity, relativeToWorkspace} from './workspace';
 
 export type ReplaceTarget = {path: string; edits: Edit[]; stamp?: string; disk?: string};
 export type ReplaceFailure = {path: string; reason: 'changed' | string};
-export type ReplaceResult = {files: number; occurrences: number; failed: ReplaceFailure[]; written: {path: string; after: string}[]};
+export type ReplaceResult = {files: number; occurrences: number; failed: ReplaceFailure[]; written: {path: string; after: string}[]; /** Written, but typed in since: the tab keeps the user's text. */ newer: string[]};
 export type LastReplace = {occurrences: number; files: number; /** Set when the app stopped in the middle: files done. */ stoppedAfter?: number};
-export type UndoResult = {restored: number; failed: ReplaceFailure[]; /** Old texts of the files that were not restored. */ old: {path: string; text: string}[]};
+export type UndoResult = {restored: number; newer: string[]; failed: ReplaceFailure[]; /** Old texts of the files that were not restored. */ old: {path: string; text: string}[]};
 
 /** What writing needs; within one block they share a mirror run. */
 export type BlockIo = {
@@ -44,10 +44,15 @@ export type ReplaceIo = {
   /** As in BlockIo, outside a block. */
   folder(path: string, disk: string): Promise<string>;
   force(path: string, text: string): Promise<void>;
+  /** Gets what the user typed in the file's tab into `tab`. */
+  flush(path: string): Promise<void>;
   /** The unsaved text of the file's tab (null: none) and whether the disk changed under it. */
   tab(path: string): {text: string | null; stale: boolean};
-  /** The tab after a write: `unsaved` null shows the file, else this text with the dot. `edits` keep the editor's Undo. */
-  settle(path: string, unsaved: string | null, edits?: Edit[]): Promise<void>;
+  /**
+   * The tab after a write: it held `from` when checked and shows `to`, `unsaved` with the dot. `edits` keep
+   * the editor's Undo. False: the user typed meanwhile, and the tab keeps that text.
+   */
+  settle(path: string, from: string, to: string, unsaved: boolean, edits?: Edit[]): Promise<boolean>;
   journal: JournalIo;
 };
 
@@ -97,6 +102,7 @@ async function inBlocks<T>(io: ReplaceIo, items: T[], job: (inside: BlockIo, ite
 async function check(io: ReplaceIo, inside: BlockIo | null, {path, stamp, disk: diskStamp}: ReplaceTarget): Promise<{disk: string; tab: string | null} | {reason: string}> {
   try {
     const disk = await io.read(path);
+    await io.flush(path);
     const {text: tab, stale} = io.tab(path);
     const same = tab === null ? textStamp(disk) === stamp : textStamp(tab) === stamp && textStamp(disk) === diskStamp;
     if (stale || !same || (inside && (await inside.folder(path, disk)) !== disk)) {
@@ -143,7 +149,7 @@ async function replaceEach(io: ReplaceIo, targets: ReplaceTarget[], progress: (d
   const plan = planned.filter(p => p !== undefined);
   const failedOnes = () => targets.flatMap(({path}, at) => (failures[at] === undefined ? [] : [{path, reason: failures[at]!}]));
   const failed: ReplaceFailure[] = [];
-  const result: ReplaceResult = {files: 0, occurrences: 0, failed, written: []};
+  const result: ReplaceResult = {files: 0, occurrences: 0, failed, written: [], newer: []};
   if (!plan.length) {
     return {...result, failed: failedOnes()};
   }
@@ -189,7 +195,13 @@ async function replaceEach(io: ReplaceIo, targets: ReplaceTarget[], progress: (d
     written.add(n);
     done[n] = backup.after;
     result.occurrences += target.edits.length;
-    await io.settle(path, null, target.edits).catch(err => console.warn('[replace] tab not refreshed', err));
+    try {
+      if (!(await io.settle(path, backup.tab ?? backup.before, backup.after, false, target.edits))) {
+        result.newer.push(path);
+      }
+    } catch (err) {
+      console.warn('[replace] tab not refreshed', err);
+    }
   };
   await inBlocks(io, plan.map((p, n) => ({...p, n})), async (inside, item) => {
     await writeOne(inside, item);
@@ -207,9 +219,23 @@ async function replaceEach(io: ReplaceIo, targets: ReplaceTarget[], progress: (d
   return result;
 }
 
+/** The newest replace that can still be undone: not one an Undo already went through. */
+const undoable = async (io: ReplaceIo) => (await records(io.journal)).filter(r => !r.left).at(-1);
+
+/** The old texts of the newest Undo that left changed files, kept in the journal. */
+export async function leftByUndo(io: ReplaceIo): Promise<UndoResult['old']> {
+  const record = (await records(io.journal)).filter(r => r.left).at(-1);
+  const old: UndoResult['old'] = [];
+  for (const n of record?.left ?? []) {
+    const {before, tab} = await readBackup(io.journal, record!.id, n);
+    old.push({path: record!.files[n], text: tab ?? before});
+  }
+  return old;
+}
+
 /** The newest replace that can be undone. */
 export async function lastReplace(io: ReplaceIo): Promise<LastReplace | undefined> {
-  const record = (await records(io.journal)).at(-1);
+  const record = await undoable(io);
   if (!record) {
     return undefined;
   }
@@ -229,8 +255,8 @@ export async function lastReplace(io: ReplaceIo): Promise<LastReplace | undefine
 export const undoReplace = (io: ReplaceIo): Promise<UndoResult> => whileWriting(() => undoEach(io));
 
 async function undoEach(io: ReplaceIo): Promise<UndoResult> {
-  const result: UndoResult = {restored: 0, failed: [], old: []};
-  const record = (await records(io.journal)).at(-1);
+  const result: UndoResult = {restored: 0, newer: [], failed: [], old: []};
+  const record = await undoable(io);
   if (!record) {
     return result;
   }
@@ -238,7 +264,12 @@ async function undoEach(io: ReplaceIo): Promise<UndoResult> {
   await updateRecord(io.journal, {...record, open: true});
   let retry = false;
   const kept: ({path: string; reason: string; text: string} | undefined)[] = [];
-  const wanted = record.files.map((path, n) => ({path, n})).filter(({n}) => record.open || record.counts[n]);
+  const wanted = record.files.map((path, n) => ({path, n})).filter(({n}) => (record.open || record.counts[n]) && !record.restored?.includes(n));
+  const settle = async (path: string, from: string, to: string, unsaved: boolean) => {
+    if (!(await io.settle(path, from, to, unsaved))) {
+      result.newer.push(path);
+    }
+  };
   await inBlocks(io, wanted, async (inside, {path, n}) => {
     const {before, tab, after} = await readBackup(io.journal, record.id, n);
     const keep = (why: string) => {
@@ -246,6 +277,7 @@ async function undoEach(io: ReplaceIo): Promise<UndoResult> {
     };
     try {
       const disk = await io.read(path);
+      await io.flush(path);
       const unsaved = io.tab(path).text;
       const torn = record.open && disk !== before && disk !== after && partOf(disk, after, before);
       // Unsaved text equal to the backup's is what the app kept from before the replace.
@@ -261,7 +293,7 @@ async function undoEach(io: ReplaceIo): Promise<UndoResult> {
           await inside.force(path, before);
         }
         if (tab !== null && unsaved === null) {
-          await io.settle(path, tab);
+          await settle(path, disk, tab, true);
           result.restored += 1;
         }
         return;
@@ -283,7 +315,7 @@ async function undoEach(io: ReplaceIo): Promise<UndoResult> {
         return;
       }
       result.restored += 1;
-      await io.settle(path, tab);
+      await settle(path, unsaved ?? disk, tab ?? before, tab !== null);
     } catch (err) {
       retry ||= !(err instanceof FileError && err.code === 'NOT_FOUND');
       keep(reason(err));
@@ -295,11 +327,16 @@ async function undoEach(io: ReplaceIo): Promise<UndoResult> {
       result.old.push({path: file.path, text: file.text});
     }
   }
-  if (retry) {
-    // A write failed: the record stays for another try.
-    await updateRecord(io.journal, {...record, open: true});
-  } else {
+  const notRestored = wanted.filter(({n}) => kept[n]).map(({n}) => n);
+  if (!notRestored.length) {
     await removeRecord(io.journal, record);
+  } else if (retry) {
+    // A write failed: the record stays for another try, at these files only.
+    const restored = [...(record.restored ?? []), ...wanted.filter(({n}) => !kept[n]).map(({n}) => n)];
+    await updateRecord(io.journal, {...record, open: true, restored});
+  } else {
+    // The old text of a changed file lives on in its backup.
+    await updateRecord(io.journal, {...record, open: false, left: notRestored});
   }
   return result;
 }
@@ -309,7 +346,7 @@ async function undoEach(io: ReplaceIo): Promise<UndoResult> {
  * the sync does not take the half file for an edit.
  */
 export async function repairReplace(io: ReplaceIo): Promise<void> {
-  const record = (await records(io.journal)).at(-1);
+  const record = await undoable(io);
   if (!record?.open || writing) {
     return;
   }
@@ -428,26 +465,51 @@ export function nativeReplaceIo(): ReplaceIo {
       const state = useEditorTabs.getState();
       return {text: (tab && state.dirty[tab.uri]?.text) ?? null, stale: !!(tab && state.stale[tab.uri])};
     },
-    async settle(path, unsaved, edits) {
-      let tab = tabOf(path);
-      if (!tab && unsaved === null) {
-        return;
+    async flush(path) {
+      if (tabOf(path)) {
+        await getEditorBridge().flush();
       }
-      const tabs = useEditorTabs.getState();
+    },
+    async settle(path, from, to, unsaved, edits) {
+      let tab = tabOf(path);
+      if (!tab && !unsaved) {
+        return true;
+      }
       if (!tab) {
         tab = {uri: toWorkspaceUri(workspaceFile(path).uri), name: path.slice(path.lastIndexOf('/') + 1)};
-        tabs.open(tab);
+        useEditorTabs.getState().open(tab);
       }
-      tabs.saved(tab.uri);
-      markDirty(tab.uri, unsaved !== null);
-      tabs.setBase(tab.uri, await baseStat(tab.uri));
-      if (unsaved !== null) {
-        tabs.setText(tab.uri, unsaved);
+      const {uri} = tab;
+      // Read first: nothing may wait between the editor's answer and the marks, or text typed then is lost.
+      const base = await baseStat(uri);
+      const typed = useEditorTabs.getState().dirty[uri]?.text;
+      const applied =
+        (typed === undefined || typed === from) &&
+        (await getEditorBridge().replaced({
+          uri,
+          from,
+          to,
+          saved: !unsaved,
+          edits: edits?.map(({match, text}) => ({range: {startLine: match.line, startColumn: match.column, endLine: match.endLine, endColumn: match.endColumn}, text})),
+        }));
+      const tabs = useEditorTabs.getState();
+      if (!applied) {
+        // Its base stays the old file, so the app's handling of a change on disk speaks.
+        tabs.markStale(uri);
+        markDirty(uri, true);
+        publishDirty(uri, true);
+        return false;
+      }
+      tabs.saved(uri);
+      markDirty(uri, unsaved);
+      tabs.setBase(uri, base);
+      if (unsaved) {
+        tabs.setText(uri, to);
       } else {
-        publishSaved(tab.uri);
+        publishSaved(uri);
       }
-      publishDirty(tab.uri, unsaved !== null);
-      getEditorBridge().replaced(tab, edits?.map(({match, text}) => ({range: {startLine: match.line, startColumn: match.column, endLine: match.endLine, endColumn: match.endColumn}, text})));
+      publishDirty(uri, unsaved);
+      return true;
     },
   };
   return io;

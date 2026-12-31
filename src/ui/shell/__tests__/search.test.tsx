@@ -28,6 +28,7 @@ jest.mock('../../../core/search', () => ({searchExcludeGlobs: () => ['**/.git']}
 jest.mock('../../../host/replace', () => ({
   nativeReplaceIo: () => ({tab: () => ({text: null}), read: async () => 'useTheme()'}),
   lastReplace: jest.fn(async () => undefined),
+  leftByUndo: jest.fn(async () => []),
   replaceFiles: jest.fn(),
   undoReplace: jest.fn(),
 }));
@@ -312,7 +313,7 @@ test('Replace All waits for the complete results of the current text', async () 
   });
   expect(disabled(page)).toBe(true);
   await ReactTestRenderer.act(async () => {
-    finish({files: 3, occurrences: 5, failed: [], written: []});
+    finish({files: 3, occurrences: 5, failed: [], written: [], newer: []});
     await replacing;
   });
 });
@@ -324,7 +325,7 @@ test('Replace All writes the matches listed and not dismissed, then says what it
   ReactTestRenderer.act(() => state.onDismiss('README.md'));
   ReactTestRenderer.act(() => state.onDismiss('src/App.tsx', SHOP[1].matches[0]));
   replaceHost.lastReplace.mockResolvedValue({occurrences: 2, files: 1});
-  replaceHost.replaceFiles.mockResolvedValueOnce({files: 1, occurrences: 2, failed: [{path: 'src/theme.ts', reason: 'changed'}], written: []});
+  replaceHost.replaceFiles.mockResolvedValueOnce({files: 1, occurrences: 2, failed: [{path: 'src/theme.ts', reason: 'changed'}], written: [], newer: ['src/App.tsx']});
   const searches = start.mock.calls.length;
 
   await ReactTestRenderer.act(() => state.onReplaceAll());
@@ -333,6 +334,7 @@ test('Replace All writes the matches listed and not dismissed, then says what it
   expect(targets.map((t: {path: string; edits: unknown[]}) => [t.path, t.edits.length])).toEqual([['src/App.tsx', 2], ['src/theme.ts', 1]]);
   expect(page.texts()).toContain("Replaced 2 occurrences across 1 file with 'useColors'.");
   expect(page.texts()).toContain('1 file changed since the search and was not replaced: theme.ts');
+  expect(page.texts()).toContain('App.tsx has newer text in its tab, not saved.');
   expect(page.byLabel('Undo')).toBeTruthy();
   expect(start.mock.calls.length).toBe(searches + 1);
   replaceHost.lastReplace.mockResolvedValue(undefined);
@@ -349,7 +351,7 @@ test('one match alone is replaced, and a dismissed one behind it on the line sta
   engines.at(-1)!.emit(found);
   await engines.at(-1)!.end();
   ReactTestRenderer.act(() => state.onDismiss('a.ts', line[2]));
-  replaceHost.replaceFiles.mockResolvedValueOnce({files: 1, occurrences: 1, failed: [], written: []});
+  replaceHost.replaceFiles.mockResolvedValueOnce({files: 1, occurrences: 1, failed: [], written: [], newer: []});
 
   await ReactTestRenderer.act(() => state.onReplace('a.ts', line[0]));
 
@@ -366,10 +368,16 @@ test('the last replace stays with its Undo through a new search; an Undo names w
   await settle();
   expect(page.texts()).toContain('Last replace: 5 in 3 files');
   await searched(page);
-  replaceHost.undoReplace.mockResolvedValueOnce({restored: 2, failed: [{path: 'src/theme.ts', reason: 'changed'}], old: [{path: 'src/theme.ts', text: 'old'}]});
+  replaceHost.undoReplace.mockResolvedValueOnce({restored: 2, newer: [], failed: [{path: 'src/theme.ts', reason: 'changed'}], old: [{path: 'src/theme.ts', text: 'old'}]});
   await ReactTestRenderer.act(() => state.onUndo());
   expect(page.texts()).toContain('theme.ts changed after the replace and was not restored.');
   expect(page.byLabel('Show old text')).toBeTruthy();
+
+  replaceHost.leftByUndo.mockResolvedValueOnce([{path: 'src/theme.ts', text: 'old'}]);
+  const restarted = render();
+  await settle();
+  expect(restarted.texts()).toContain('Not restored by Undo: theme.ts');
+  expect(restarted.byLabel('Show old text')).toBeTruthy();
 
   replaceHost.lastReplace.mockResolvedValue({occurrences: 5, files: 5, stoppedAfter: 2});
   const next = render();
