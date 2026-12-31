@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-import {AppState, Dimensions, FlatList, Text} from 'react-native';
+import {AppState, Dimensions, FlatList, Modal, Text, TextInput} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import ReactTestRenderer, {act} from 'react-test-renderer';
 import {addRecentCommand, addRecentFile, recentFiles, registerQuickHistory} from '../../host/quickHistory';
@@ -112,6 +112,13 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
+/** The keyboard comes only when the dialog's window is there. */
+function expectFocusOnShow() {
+  const focus = jest.spyOn(tree.root.findByType(TextInput).instance as {focus: () => void}, 'focus').mockImplementation(() => {});
+  act(() => tree.root.findByType(Modal).props.onShow());
+  expect(focus).toHaveBeenCalled();
+}
+
 const HELP = ['Go to File', 'Show and Run Commands', 'Search for Text', 'Go to Symbol in Editor', 'Start Debugging', 'Run Task', 'More'];
 
 test('US2-AC2: the box list has the help rows in order, then theme.ts as the eighth row, under "recently opened"', async () => {
@@ -121,7 +128,7 @@ test('US2-AC2: the box list has the help rows in order, then theme.ts as the eig
   expect(labels()).toEqual([...HELP, 'theme.ts', 'App.tsx']);
   expect(rows()[7]).toMatchObject({label: 'theme.ts', group: 'recently opened', description: 'src'});
   expect(rows().slice(1, 7).map(row => row.description)).toEqual(['>', '%', '@', 'debug', 'task', '?']);
-  expect(field().props.autoFocus).toBe(true);
+  expectFocusOnShow();
 });
 
 test('US2-AC3: a command run from the list is the first row under "recently used", the rest by name under "other commands"', async () => {
@@ -258,7 +265,7 @@ test('US2-AC10: a deleted recent file is reported, is not opened or made, and is
 test('US2-AC11: spoken labels, the field focused, and down arrow then enter opens the commands', async () => {
   await addRecentFile('shop', recent('src/theme.ts'));
   await open('', {help: true});
-  expect(field().props.autoFocus).toBe(true);
+  expectFocusOnShow();
   expect(button('Close')).toBeDefined();
   expect(button('theme.ts, src, recently opened')).toBeDefined();
   expect(button('Show and Run Commands, >').props.accessibilityState).toEqual({selected: false});

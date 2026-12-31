@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-import {useEffect, useMemo, useRef, useState, type ComponentProps} from 'react';
+import {useEffect, useMemo, useRef, useState, type ComponentProps, type RefObject} from 'react';
 import {Animated, FlatList, StyleSheet, Text, useWindowDimensions, View, type TextInputInstance, type TextStyle} from 'react-native';
 import {read} from '../../host/files';
 import type {Keybinding} from '../../host/keybindings';
@@ -73,6 +73,7 @@ export function QuickAccess(props: QuickAccessProps) {
   const open = useQuickAccess(state => state.open);
   const opening = useQuickAccess(state => state.opening);
   const still = useReducedMotion();
+  const field = useRef<TextInputInstance>(null);
   // An extension's question takes the list's place, as in VS Code.
   const asked = useExtensionPrompts(state => !!state.prompt);
   useEffect(() => {
@@ -88,14 +89,14 @@ export function QuickAccess(props: QuickAccessProps) {
     }
   };
   return (
-    <SafeModal visible={open} fade={!still.current} onRequestClose={() => dismiss(false)}>
-      {open ? <List key={opening} {...props} still={still.current} onDismiss={() => dismiss(true)} /> : null}
+    <SafeModal visible={open} fade={!still.current} onRequestClose={() => dismiss(false)} onShow={() => field.current?.focus()}>
+      {open ? <List key={opening} {...props} field={field} still={still.current} onDismiss={() => dismiss(true)} /> : null}
     </SafeModal>
   );
 }
 
-function List(props: QuickAccessProps & {still: boolean; onDismiss: () => void}) {
-  const {folderId, walk, editorLines, keys, onDismiss} = props;
+function List(props: QuickAccessProps & {still: boolean; field: RefObject<TextInputInstance | null>; onDismiss: () => void}) {
+  const {folderId, walk, editorLines, keys, field, onDismiss} = props;
   const {value, help, anchor} = useQuickAccess.getState();
   const [text, setText] = useState(value);
   const [noHelp, setNoHelp] = useState(false);
@@ -107,7 +108,6 @@ function List(props: QuickAccessProps & {still: boolean; onDismiss: () => void})
   const [lines, setLines] = useState<string[] | null>();
   const [symbols, setSymbols] = useState<{filter: string; rows: Row[]}>();
   const [index, setIndex] = useState(0);
-  const field = useRef<TextInputInstance>(null);
   const list = useRef<FlatList<Row>>(null);
   const walked = useRef(false);
   const {tokens, z} = useChrome();
@@ -349,7 +349,6 @@ function List(props: QuickAccessProps & {still: boolean; onDismiss: () => void})
                 onSubmitEditing={submit}
                 submitBehavior="submit"
                 returnKeyType="go"
-                autoFocus
                 placeholder={PLACEHOLDER}
                 accessibilityLabel="Search files by name"
                 placeholderTextColor={tokens.placeholder}

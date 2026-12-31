@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-import {Keyboard, StyleSheet, TextInput} from 'react-native';
+import {Keyboard, Modal, StyleSheet, TextInput} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import ReactTestRenderer from 'react-test-renderer';
 import {useExtensionFocus} from '../../services/extensionFocus';
@@ -173,7 +173,15 @@ test.each([
     tree = ReactTestRenderer.create(<SafeAreaProvider initialMetrics={METRICS}>{element}</SafeAreaProvider>);
   });
   const field = tree.root.findByType(TextInput);
-  expect(field.props.autoFocus).toBe(true);
+  // The search list takes the focus when its window is there.
+  const onShow = tree.root.findAllByType(Modal).find(m => m.props.onShow)?.props.onShow;
+  if (onShow) {
+    const focus = jest.spyOn(field.instance as {focus: () => void}, 'focus').mockImplementation(() => {});
+    ReactTestRenderer.act(() => onShow());
+    expect(focus).toHaveBeenCalled();
+  } else {
+    expect(field.props.autoFocus).toBe(true);
+  }
   expect(field.props.showSoftInputOnFocus).toBeUndefined();
   ReactTestRenderer.act(() => tree.unmount());
 });
