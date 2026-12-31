@@ -86,6 +86,6 @@ export default defineConfig({
     ],
     socialLinks: [{icon: 'github', link: REPO}],
     editLink: {pattern: `${REPO}/edit/main/site/:path`, text: 'Edit this page on GitHub'},
-    footer: {message: 'The source is open, under the Business Source License 1.1', copyright: 'Copyright 2025-2026 João Vitor Coelho'},
+    footer: {message: 'The source is open, under the Business Source License 1.1', copyright: 'Copyright 2025-present João Vitor Coelho'},
   },
 });
