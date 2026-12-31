@@ -22,6 +22,7 @@ This page lets you check what BRcode cannot (yet) do before you depend heavily o
 ## Not tested yet
 
 - A physical phone or tablet. Checks run on an Android 14 emulator.
+- A real physical keyboard. BRcode was checked with a simulated Bluetooth keyboard. Chinese, Japanese and Korean typing on one is not tested.
 - `git push` and `git pull`.
 - A full SSH login. SSH was checked against GitHub's server up to the login.
 - `scp`, `sftp` and `git` over SSH.

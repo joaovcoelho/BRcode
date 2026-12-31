@@ -37,6 +37,10 @@ In the window, tap the title to see the list and switch. A session that needs yo
 
 Agents that work on real tasks in parallel are not tested yet. The list holds sessions of extensions, not agents that you run in the terminal.
 
+## Answer an agent
+
+When an agent needs you, the **Agent** page shows it under **Needs input**, with the name of the agent and its message. Tap the entry to open it, or use its buttons. The **x** clears it without an answer.
+
 ## Agents in the background
 
 Agents keep working when you leave BRcode.
