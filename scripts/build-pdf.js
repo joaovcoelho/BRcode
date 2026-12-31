@@ -37,9 +37,23 @@ function manifest() {
   return pkg;
 }
 
+/** pdf.js sizes its pages with CSS round(), which Chromium has since 125; an older WebView would draw them with no height. */
+function withoutCssRound(source) {
+  let count = 0;
+  const out = source.replace(/`round\(down, (var\(--total-scale-factor\) \* \$\{\w+\}px), var\(--scale-round-[xy]\)\)`/g, (whole, size) => {
+    count++;
+    return `(CSS.supports("width", "round(down, 1px, 1px)") ? ${whole} : \`calc(${size})\`)`;
+  });
+  if (count !== 2) {
+    throw new Error(`[build-pdf] pdf.js sizes its pages another way (${count} uses of round found, not 2): check it on an older WebView`);
+  }
+  return out;
+}
+
 const legacyPdfJs = pdfjs => ({
   name: 'pdfjs-legacy',
   setup(build) {
+    build.onLoad({filter: /legacy\/build\/pdf\.mjs$/}, args => ({contents: withoutCssRound(fs.readFileSync(args.path, 'utf8')), loader: 'js'}));
     build.onResolve({filter: /^pdfjs-dist(\/|$)/}, args => ({
       path: path.join(pdfjs, 'legacy', args.path === 'pdfjs-dist' ? 'build/pdf.mjs' : args.path.slice('pdfjs-dist/'.length)),
     }));

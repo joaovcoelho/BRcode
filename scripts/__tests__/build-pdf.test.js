@@ -51,6 +51,11 @@ const SECRET = fs.readFileSync(path.join(__dirname, 'fixtures/secret.pdf'));
     }
   });
 
+  test('sizes a page without CSS round() where the WebView does not know it', () => {
+    const page = read(file('preview-out/index.js'));
+    expect(page.match(/CSS\.supports\("width","round\(down, 1px, 1px\)"\)\?`round\([^`]*`:`calc\(var\(--total-scale-factor\) \* \$\{\w+\}px\)`/g)).toHaveLength(2);
+  });
+
   // Node plays the older WebView: the APIs Chromium 113 lacks are gone before the built worker loads.
   test('the built worker opens a PDF with a password on an engine without the new APIs', () => {
     const worker = require('url').pathToFileURL(file('preview-out/pdfjs/pdf.worker.min.mjs')).href;
