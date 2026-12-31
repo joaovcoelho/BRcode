@@ -581,7 +581,7 @@ test('US2-AC7: an empty field offers Recent searches inside it; a row runs the s
   page.type('');
   expect(inside(page.tree, 'search-query')).toContain('Recent searches');
   page.press('Recent searches');
-  expect(style(page.byLabel('Search for needle')).minHeight).toBe(31);
+  expect(style(page.byLabel('Search for needle')).minHeight).toBe(32);
   page.press('Search for needle');
   expect(state.query).toBe('needle');
   expect(page.byLabel('Recent searches')).toBeUndefined();
@@ -603,14 +603,14 @@ test('US2-AC3: the include and exclude buttons sit inside their fields; "..." st
   expect(inside(page.tree, 'search-exclude')).toEqual(['Use Exclude Settings and Ignore Files']);
 });
 
-test('US1-AC1: rows, fields and buttons are 31 dp at app zoom 0', async () => {
+test('US1-AC1: rows, fields and buttons are 32 dp at app zoom 0', async () => {
   display(0, 1);
   const page = await everything();
   const {buttons, fields, rows} = sizes(page);
   expect(buttons.length).toBeGreaterThanOrEqual(10);
-  expect(new Set(buttons.flat())).toEqual(new Set([31]));
-  expect(fields).toEqual([31, 31, 31, 31]);
-  expect(rows).toBe(31);
+  expect(new Set(buttons.flat())).toEqual(new Set([32]));
+  expect(fields).toEqual([32, 32, 32, 32]);
+  expect(rows).toBe(32);
 });
 
 test('US1-AC3: at zoom 2 and the largest font no button passes 40 dp and rows grow for their text', async () => {

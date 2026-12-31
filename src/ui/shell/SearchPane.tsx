@@ -24,7 +24,7 @@ import type { SearchState, SearchTarget } from './useWorkspaceSearch';
 
 const TITLE_TOUCH = 48;
 /** Rows, fields and buttons of the page. */
-const SIZE = 31;
+const SIZE = 32;
 const buttonSize = (z: Chrome['z']) => Math.min(40, Math.max(SIZE, z(SIZE)));
 /** A row has a fixed height for the list's layout, so it is told what its text needs. */
 function useRowHeight() {
