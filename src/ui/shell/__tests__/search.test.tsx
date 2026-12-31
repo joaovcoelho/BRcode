@@ -39,7 +39,9 @@ jest.mock('../../../host/scm', () => ({getScmState: () => ({changes: [{uri: 'fil
 let mockStatus: (() => void) | undefined;
 let mockRoot = '/w';
 let mockSettings: Record<string, unknown> = {};
-jest.mock('../../../host/configuration', () => ({getConfiguration: (key: string) => mockSettings[key], onConfigurationChange: () => () => {}, storageGet: () => mockStored, storageSet: async (_key: string, value: unknown) => void (mockStored = value)}));
+/** What the app answers for a setting nobody set. */
+const mockDefault = (key: string) => new (jest.requireActual('../../../core/configuration').ConfigurationService)({}, console).getConfiguration(key);
+jest.mock('../../../host/configuration', () => ({getConfiguration: (key: string) => (key in mockSettings ? mockSettings[key] : mockDefault(key)), onConfigurationChange: () => () => {}, storageGet: () => mockStored, storageSet: async (_key: string, value: unknown) => void (mockStored = value)}));
 let mockStored: unknown = null;
 jest.mock('../../../host/app', () => ({haptic: jest.fn()}));
 jest.mock('../../useTreeLines', () => ({useTreeLines: () => ({lines: {mode: 'none'}, touch: {}})}));
