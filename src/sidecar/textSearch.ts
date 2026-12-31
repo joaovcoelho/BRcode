@@ -17,12 +17,22 @@ import {Progress} from '../../vendor/vscode/src/vs/platform/progress/common/prog
 import {deserializeSearchError} from '../../vendor/vscode/src/vs/workbench/services/search/common/search.js';
 import type {TextSearchMatch2, TextSearchResult2} from '../../vendor/vscode/src/vs/workbench/services/search/common/searchExtTypes.js';
 import {RipgrepTextSearchEngine} from '../../vendor/vscode/src/vs/workbench/services/search/node/ripgrepTextSearchEngine.js';
-import type {FileMatches, TextMatch, TextSearchRequest} from '../core/searchTypes';
+import {textStamp, type FileMatches, type TextMatch, type TextSearchRequest} from '../core/searchTypes';
 
 // vendor searchTreeModel/match.ts
 const MAX_PREVIEW_CHARS = 250;
 const PREVIEW_BEFORE = 26;
 const BATCH_MS = 100;
+// The editor's limit: a larger file is never replaced, so it needs no stamp.
+const MAX_STAMPED_BYTES = 2 * 1024 * 1024;
+
+const stampOf = (file: string): string | undefined => {
+  try {
+    return fs.statSync(file).size > MAX_STAMPED_BYTES ? undefined : textStamp(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return undefined;
+  }
+};
 
 function rowsOf(result: TextSearchMatch2): TextMatch[] {
   const lines = result.previewText.split('\n');
@@ -39,6 +49,9 @@ function rowsOf(result: TextSearchMatch2): TextMatch[] {
       before,
       inside,
       after: text.substring(end).substring(0, Math.max(0, MAX_PREVIEW_CHARS - before.length - inside.length)),
+      context: text,
+      contextStart: previewRange.start.character,
+      contextEnd: end,
     };
   });
 }
@@ -56,6 +69,16 @@ export function createTextSearch(root: string, scratch: string, emit: (msg: {[ke
     const max = request.maxResults ?? Number.MAX_SAFE_INTEGER;
     // ripgrep reports each match by itself; one entry for each file keeps the app's merge cheap.
     let pending = new Map<string, TextMatch[]>();
+    const stamps = new Map<string, {stamp?: string; disk?: string}>();
+    const stampsOf = (file: string) => {
+      let known = stamps.get(file);
+      if (!known) {
+        const unsavedText = request.dirty.find(d => path.posix.normalize(d.path) === file)?.text;
+        known = unsavedText === undefined ? {stamp: stampOf(path.join(root, file))} : {stamp: textStamp(unsavedText), disk: stampOf(path.join(root, file))};
+        stamps.set(file, known);
+      }
+      return known;
+    };
     let timer: ReturnType<typeof setTimeout> | undefined;
     let sent = false;
     let count = 0;
@@ -64,7 +87,7 @@ export function createTextSearch(root: string, scratch: string, emit: (msg: {[ke
       clearTimeout(timer);
       timer = undefined;
       if (pending.size && !source.token.isCancellationRequested) {
-        const files: FileMatches[] = [...pending].map(([file, matches]) => ({path: file, matches}));
+        const files: FileMatches[] = [...pending].map(([file, matches]) => ({path: file, matches, ...stampsOf(file)}));
         emit({type: 'textSearchResults', id, files});
         sent = true;
       }
@@ -77,7 +100,8 @@ export function createTextSearch(root: string, scratch: string, emit: (msg: {[ke
         {
           folderOptions: {
             folder: URI.file(folder),
-            includes: [],
+            // VS Code's escapeGlobPattern for the paths of open editors and changed files.
+            includes: request.only ? request.only.map(file => file.replace(/[?*{}()[\]]/g, '[$&]')) : request.includes,
             excludes: request.excludes,
             useIgnoreFiles: {local: useIgnoreFiles, parent: request.useParentIgnoreFiles, global: request.useGlobalIgnoreFiles},
             followSymlinks: request.followSymlinks,

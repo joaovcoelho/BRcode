@@ -70,7 +70,7 @@ run('the Search page engine', () => {
   afterEach(() => fs.rmSync(dir, {recursive: true, force: true}));
 
   function search(pattern: string, patch: object = {}, cancel = false) {
-    const request = {pattern, isRegExp: false, isCaseSensitive: false, isWordMatch: false, excludes: [], useIgnoreFiles: true, useGlobalIgnoreFiles: false, useParentIgnoreFiles: false, followSymlinks: true, dirty: [], ...patch};
+    const request = {pattern, isRegExp: false, isCaseSensitive: false, isWordMatch: false, excludes: [], includes: [], useIgnoreFiles: true, useGlobalIgnoreFiles: false, useParentIgnoreFiles: false, followSymlinks: true, dirty: [], ...patch};
     const script = `
       import {createTextSearch} from ${JSON.stringify(built)};
       const engine = createTextSearch(${JSON.stringify(root)}, ${JSON.stringify(path.join(dir, 'copies'))}, msg => console.log(JSON.stringify(msg)), () => {});
@@ -111,6 +111,22 @@ run('the Search page engine', () => {
     const {lines} = search('useTheme', {dirty: [{path: 'src/theme.ts', text: 'const useTheme2 = 1\n'}]});
     expect(lines).toEqual(['src/App.tsx:1:9', 'src/App.tsx:8:13', 'src/theme.ts:1:7']);
     expect(fs.readdirSync(path.join(dir, 'copies'))).toEqual([]);
+  });
+
+  test('include and exclude globs, a fixed list of files, and the stamps a replace checks', () => {
+    const {searchGlobs} = require('../../host/generated/vscodeSearch');
+    const {textStamp} = require('../../core/searchTypes');
+    const include = searchGlobs('*.ts, *.tsx');
+    expect(search('useTheme', {includes: include}).lines).toEqual(['src/App.tsx:1:9', 'src/App.tsx:8:13', 'src/theme.ts:4:17']);
+    expect(search('useTheme', {includes: include, excludes: searchGlobs('src/App.tsx')}).lines).toEqual(['src/theme.ts:4:17']);
+    write('a[1].ts', 'useTheme\n');
+    expect(search('useTheme', {only: ['a[1].ts', 'src/theme.ts']}).lines).toEqual(['a[1].ts:1:1', 'src/theme.ts:4:17']);
+
+    const text = fs.readFileSync(path.join(root, 'src/theme.ts'), 'utf8');
+    const [file] = search('useTheme', {only: ['src/theme.ts']}).files;
+    expect(file).toMatchObject({stamp: textStamp(text), matches: [{context: 'export function useTheme() {', contextStart: 16, contextEnd: 24}]});
+    const [unsaved] = search('useTheme', {only: ['src/theme.ts'], dirty: [{path: 'src/theme.ts', text: 'useTheme\n'}]}).files;
+    expect(unsaved).toMatchObject({stamp: textStamp('useTheme\n'), disk: textStamp(text)});
   });
 
   test('results stop at maxResults and say so', () => {

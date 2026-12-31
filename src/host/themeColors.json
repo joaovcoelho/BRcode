@@ -73,6 +73,8 @@
     "rowUnfocusedFg": ["list.inactiveSelectionForeground", "foreground"],
     "rowHover": "list.hoverBackground",
     "matchBg": "editor.findMatchHighlightBackground",
+    "removedBg": ["diffEditor.removedTextBackground", "editor.findMatchHighlightBackground"],
+    "insertedBg": ["diffEditor.insertedTextBackground", "editor.findMatchHighlightBackground"],
     "optionOn": "inputOption.activeBackground",
     "rowDrop": ["list.dropBackground", "list.hoverBackground"],
     "errorAlt": ["list.errorForeground", "errorForeground"],

@@ -8,7 +8,7 @@ import {IConfigurationService, type Json} from './configuration';
 import {FileError, IFileService} from './files';
 import {createExcludeMatcher} from './glob';
 import {createDecorator, getServices} from './instantiation';
-import type {FileMatches, TextMatch, TextSearchRequest} from './searchTypes';
+import {textStamp, type FileMatches, type TextMatch, type TextSearchRequest} from './searchTypes';
 import {getPublishedIdentity} from './workspace';
 
 export interface ISearchService {
@@ -30,7 +30,9 @@ export class SearchService implements ISearchService {
     const files = getServices().get(IFileService);
     const pattern = searchRegExp(query);
     const unsaved = new Map(query.dirty.map(d => [d.path, d.text]));
-    const isExcluded = searchExcluded();
+    const isExcluded = createExcludeMatcher(Object.fromEntries(query.excludes.map(glob => [glob, true])));
+    const isIncluded = query.includes.length ? createExcludeMatcher(Object.fromEntries(query.includes.map(glob => [glob, true]))) : () => true;
+    const only = query.only && new Set(query.only);
     const max = query.maxResults ?? Infinity;
     let count = 0;
     const scan = async (dir: string, rel: string): Promise<void> => {
@@ -46,22 +48,27 @@ export class SearchService implements ISearchService {
           await scan(entry.uri, path);
           continue;
         }
-        if (entry.type !== 'file') {
+        if (entry.type !== 'file' || (only ? !only.has(path) : !isIncluded(path))) {
           continue;
         }
-        let text = unsaved.get(path);
+        const tab = unsaved.get(path);
+        let disk: string | undefined;
         try {
-          text ??= (await files.read(entry.uri)).text;
+          disk = (await files.read(entry.uri)).text;
         } catch (err) {
-          if (err instanceof FileError && (err.code === 'OVERSIZE' || err.code === 'NOT_UTF8')) {
+          if (!(err instanceof FileError && (err.code === 'OVERSIZE' || err.code === 'NOT_UTF8'))) {
+            throw err;
+          }
+          if (tab === undefined) {
             continue;
           }
-          throw err;
         }
-        const matches = findInText(text, pattern, max - count);
+        const text = tab ?? (disk as string);
+        // As ripgrep and the editor, columns on the first line do not count a byte order mark.
+        const matches = findInText(text.replace(/^\uFEFF/, ''), pattern, max - count);
         if (matches.length && !cancelled()) {
           count += matches.length;
-          report([{path, matches}]);
+          report([{path, matches, stamp: textStamp(text), ...(tab !== undefined && disk !== undefined && {disk: textStamp(disk)})}]);
         }
       }
     };
@@ -102,6 +109,9 @@ function findInText(text: string, pattern: RegExp, max: number): TextMatch[] {
         before: head.length > 26 ? `…${head.slice(-26)}` : head,
         inside: match[0].slice(0, 250),
         after: line.slice(end, end + 250),
+        context: line,
+        contextStart: start,
+        contextEnd: end,
       });
       if (!match[0].length) {
         pattern.lastIndex++;

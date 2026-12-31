@@ -20,6 +20,7 @@ const WAVE0: Array<CommandDTO> = [
   {id: 'editor.action.startFindReplaceAction', title: 'Replace'},
   {id: 'workbench.action.gotoLine', title: 'Go to Line'},
   {id: 'workbench.action.findInFiles', title: 'Search in Files'},
+  {id: 'workbench.action.replaceInFiles', title: 'Replace in Files'},
   {id: 'workbench.action.quickOpen', title: 'Go to File'},
   {id: 'editor.action.toggleWordWrap', title: 'Toggle Word Wrap'},
   {id: 'editor.action.fontZoomIn', title: 'Increase Font Size'},

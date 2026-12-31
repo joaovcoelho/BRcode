@@ -12,6 +12,10 @@ import type {FileMatches, TextSearchDone, TextSearchRequest} from '../core/searc
 export type TextSearchRun = {
   /** False: the in-app scan ran, which does not read ignore files. */
   ripgrep: boolean;
+  /** The extension host failed; false while it is only not there yet. */
+  failed?: boolean;
+  /** Set when the scan stands in for a host that is still starting: resolves when it is ready. */
+  ready?: Promise<void>;
   /** `lost`: the extension host went away before the search ended. */
   done: Promise<TextSearchDone & {lost?: boolean}>;
   cancel(): void;
@@ -25,13 +29,30 @@ let seq = 0;
 /** VS Code's ripgrep engine in the sidecar when the extension host runs, else the in-app scan. */
 export function startTextSearch(request: TextSearchRequest, onFiles: (files: FileMatches[]) => void): TextSearchRun {
   const host = getServices().get(IExtHostService);
-  if (host.getStatus().state !== 'ready') {
+  const {state, lastError} = host.getStatus();
+  if (state !== 'ready') {
+    const failed = state === 'crashed' || (state === 'stopped' && !!lastError);
     let cancelled = false;
+    let off: (() => void) | undefined;
+    const ready = failed
+      ? undefined
+      : new Promise<void>(resolve => {
+          off = host.onStatus(status => {
+            if (status.state === 'ready') {
+              off?.();
+              resolve();
+            }
+          });
+        });
     const done = getServices()
       .get(ISearchService)
       .searchText(request, files => !cancelled && onFiles(files), () => cancelled)
       .catch((err: unknown) => ({limitHit: false, error: err instanceof Error ? err.message : String(err)}));
-    return {ripgrep: false, done, cancel: () => void (cancelled = true)};
+    const cancel = () => {
+      cancelled = true;
+      off?.();
+    };
+    return {ripgrep: false, failed, ready, done, cancel};
   }
   const id = ++seq;
   let finish!: Pending['finish'];

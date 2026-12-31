@@ -5,6 +5,8 @@
  */
 
 import { useEffect, useRef, useState, type ComponentProps, type MutableRefObject, type RefObject } from 'react';
+import {selectedText} from '../../host/editors';
+import {requestSearch} from '../searchRequests';
 import { clipboard } from '../../host/app';
 import {
   EDITOR_MENU_COMMANDS,
@@ -278,9 +280,15 @@ export function useWorkbenchCommands(ctx: Context) {
       monaco.current?.replace();
     } else if (id === 'workbench.action.gotoLine') {
       openList(':');
-    } else if (id === 'workbench.action.findInFiles') {
+    } else if (id === 'workbench.action.findInFiles' || id === 'workbench.action.replaceInFiles') {
       setActiveActivity('search');
       setSidebarOpen(true);
+      if (id === 'workbench.action.replaceInFiles') {
+        requestSearch({showReplace: true});
+      }
+      void selectedText()
+        .then(query => query && requestSearch({query}))
+        .catch(() => {});
     } else if (id === 'workbench.action.quickOpen') {
       openList('');
     } else if (id === 'editor.action.toggleWordWrap') {

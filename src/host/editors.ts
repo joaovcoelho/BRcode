@@ -26,6 +26,8 @@ export const EDITOR_THROTTLE_MS = 150;
 type EditorEvent = {uri: string | null; diff?: string; selection?: RangeDTO; visibleRange?: RangeDTO};
 
 let pending: EditorEvent | null = null;
+/** The last selection the editor reported, for "Search in Files". */
+let latest: EditorEvent | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
 const sentDirty = new Map<string, boolean>();
 
@@ -44,11 +46,25 @@ function flushEditor(): void {
 /** Selection events come in bursts: the last one goes out once per 150 ms. A tab change (`now`) goes out at once. */
 export function publishEditor(event: EditorEvent, now = false): void {
   pending = {...event, uri: wireUri(event.uri)};
+  latest = pending;
   if (now) {
     flushEditor();
   } else {
     timer ??= setTimeout(flushEditor, EDITOR_THROTTLE_MS);
   }
+}
+
+/** The words selected on one line of the editor, else ''. */
+export async function selectedText(): Promise<string> {
+  const {uri, selection} = latest ?? {uri: null, selection: undefined};
+  const tab = uri ? findTab(uri) : null;
+  if (!tab || !selection || selection.startLine !== selection.endLine || selection.startColumn === selection.endColumn) {
+    return '';
+  }
+  const text = useEditorTabs.getState().dirty[tab]?.text ?? (await read(tab)).text;
+  const line = text.replace(/^\uFEFF/, '').split('\n')[selection.startLine - 1] ?? '';
+  const [from, to] = [selection.startColumn, selection.endColumn].sort((a, b) => a - b);
+  return line.replace(/\r$/, '').slice(from - 1, to - 1);
 }
 
 /** Sends the flag only when it differs from the last one the sidecar got. */

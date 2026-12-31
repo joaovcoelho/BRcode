@@ -39,6 +39,7 @@ export const MENUBAR: MenubarMenu[] = [
       item('3_find', 1, 'actions.find', 'Find'),
       item('3_find', 2, 'editor.action.startFindReplaceAction', 'Replace'),
       item('4_find_global', 1, 'workbench.action.findInFiles', 'Find in Files'),
+      item('4_find_global', 2, 'workbench.action.replaceInFiles', 'Replace in Files'),
       item('5_insert', 1, 'editor.action.commentLine', 'Toggle Line Comment'),
       item('5_insert', 2, 'editor.action.blockComment', 'Toggle Block Comment'),
     ],

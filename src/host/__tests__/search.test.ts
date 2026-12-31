@@ -48,7 +48,7 @@ function fakeSaf() {
 /** No extension host runs here, so the in-app scan answers. */
 async function search(pattern: string, patch: Partial<TextSearchRequest> = {}) {
   const found: FileMatches[] = [];
-  const request = {pattern, isRegExp: false, isCaseSensitive: false, isWordMatch: false, excludes: [], useIgnoreFiles: true, useGlobalIgnoreFiles: false, useParentIgnoreFiles: false, followSymlinks: true, dirty: [], ...patch};
+  const request = {pattern, isRegExp: false, isCaseSensitive: false, isWordMatch: false, excludes: searchExcludeGlobs(), includes: [], useIgnoreFiles: true, useGlobalIgnoreFiles: false, useParentIgnoreFiles: false, followSymlinks: true, dirty: [], ...patch};
   const run = startTextSearch(request, files => found.push(...files));
   return {...(await run.done), ripgrep: run.ripgrep, found};
 }
@@ -83,7 +83,7 @@ describe('G-SEARCH', () => {
     expect(ripgrep).toBe(false);
     expect(limitHit).toBe(false);
     expect(matched(found)).toEqual(['a.txt:2:11 foo', 'a.txt:2:3 foo', 'sub/b.txt:1:1 foo']);
-    expect(found.find(f => f.path === 'a.txt')?.matches[0]).toEqual({line: 2, column: 3, endLine: 2, endColumn: 6, before: '', inside: 'foo', after: ' bar foo'});
+    expect(found.find(f => f.path === 'a.txt')?.matches[0]).toEqual({line: 2, column: 3, endLine: 2, endColumn: 6, before: '', inside: 'foo', after: ' bar foo', context: '  foo bar foo', contextStart: 2, contextEnd: 5});
     expect((await list(`${root}/sub`)).map(e => e.name)).toEqual(['b.txt']);
   });
 
@@ -167,6 +167,29 @@ describe('G-SEARCH', () => {
     const lost = startTextSearch(request, () => {});
     change({state: 'crashed', protocol: 'vscode-ext-host'});
     await expect(lost.done).resolves.toEqual({limitHit: false, lost: true});
+    status.mockRestore();
+  });
+
+  test('while the host starts the scan answers and says when to ask again; a failed host does not', async () => {
+    const host = getServices().get(IExtHostService);
+    const status = jest.spyOn(host, 'getStatus').mockReturnValue({state: 'starting', protocol: 'vscode-ext-host'});
+    let change!: Parameters<typeof host.onStatus>[0];
+    jest.spyOn(host, 'onStatus').mockImplementation(fn => {
+      change = fn;
+      return () => {};
+    });
+    const request = {pattern: 'x', excludes: [], includes: [], dirty: []} as unknown as TextSearchRequest;
+
+    const run = startTextSearch(request, () => {});
+    expect(run).toMatchObject({ripgrep: false, failed: false});
+    change({state: 'ready', protocol: 'vscode-ext-host'});
+    await expect(run.ready).resolves.toBeUndefined();
+    await run.done;
+
+    status.mockReturnValue({state: 'crashed', protocol: 'vscode-ext-host'});
+    const failed = startTextSearch(request, () => {});
+    expect(failed).toMatchObject({failed: true, ready: undefined});
+    await failed.done;
     status.mockRestore();
   });
 
