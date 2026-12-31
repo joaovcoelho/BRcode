@@ -50,6 +50,7 @@
     "link": "textLink.foreground",
     "separator": "widget.border",
     "outline": ["input.border", "widget.border"],
+    "contrastLine": ["contrastBorder", "foreground"],
     "headerFg": "settings.headerForeground",
     "fieldBorder": {"color": ["input.border", "descriptionForeground"], "over": "editor.background", "min": 3},
     "dropdownBg": "settings.dropdownBackground",
