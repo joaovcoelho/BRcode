@@ -9,12 +9,10 @@ import {ScrollView, StyleSheet, Text, useWindowDimensions, View} from 'react-nat
 import {Pressable} from './Pressable';
 import {openExternal} from '../host/app';
 import {BRCODE_VERSION} from '../host/version';
-import {startUpdate, useUpdateStore, type UpdateInfo} from '../host/updates';
+import {PLAY_URL, startUpdate, useUpdateStore, type UpdateInfo} from '../host/updates';
 import {Markdown} from './ExtensionDetail';
 import {CardModal} from './overlays/CardModal';
 import {useStyles, type Chrome} from './shell/useChrome';
-
-const PLAY_URL = 'https://play.google.com/store/apps/details?id=com.brcode.app';
 
 const ERRORS: Record<string, string> = {
   CHECKSUM: 'The download is damaged. Try again.',

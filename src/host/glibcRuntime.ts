@@ -15,8 +15,6 @@ export type GlibcRuntimeState = 'missing' | 'installing' | 'ready' | 'failed';
 
 export const GLIBC_RUNTIME_VERSION = '2.36-9+deb12u14';
 
-// deb.debian.org drops a version once a point release supersedes it; the snapshot archive keeps it.
-const MIRRORS = ['https://deb.debian.org/debian/', 'https://snapshot.debian.org/archive/debian/20261207T000000Z/'];
 const DEBS = [
   {
     name: 'libc6',
@@ -102,9 +100,9 @@ export function installGlibcRuntime(): Promise<void> {
   return pending;
 }
 
-async function downloadFirst(path: string, name: string): ReturnType<typeof downloadVsix> {
+async function downloadFirst(mirrors: string[], path: string, name: string): ReturnType<typeof downloadVsix> {
   let last: unknown;
-  for (const mirror of MIRRORS) {
+  for (const mirror of mirrors) {
     try {
       return await downloadVsix(mirror + path, name);
     } catch (err) {
@@ -122,7 +120,7 @@ async function run(): Promise<void> {
   setState('installing');
   const proc = loadProc();
   let root = '';
-  let helper: (args: string[]) => Promise<void> = async () => {};
+  let helper: (args: string[]) => Promise<string> = async () => '';
   try {
     root = filesDir();
     const node = await proc.which('node');
@@ -132,10 +130,12 @@ async function run(): Promise<void> {
       if (res.exitCode !== 0) {
         throw new Error(res.stderr.trim().replace(/^UNPACK:\s*/, '') || `exit ${res.exitCode}`);
       }
+      return res.stdout;
     };
     await helper(['discard', root]);
+    const mirrors = JSON.parse(await helper(['mirrors'])) as string[];
     for (const deb of DEBS) {
-      const dl = await downloadFirst(deb.path, `glibc-${deb.name.replace(/\+/g, 'p')}`).catch(err => {
+      const dl = await downloadFirst(mirrors, deb.path, `glibc-${deb.name.replace(/\+/g, 'p')}`).catch(err => {
         throw new Error(`${deb.name}: ${err instanceof Error ? err.message : String(err)}`);
       });
       try {

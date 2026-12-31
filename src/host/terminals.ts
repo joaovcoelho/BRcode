@@ -527,7 +527,10 @@ function cwdPath(cwd: unknown): string | undefined {
   return uri.path;
 }
 
-/** Full flavor runs a custom shell through bash (brexec and PATH apply); play only runs bundled ones. */
+// Android's own shell, which the Play policy allows.
+const SYSTEM_SHELLS = ['/system/bin/sh', '/bin/sh'];
+
+/** Full flavor runs a custom shell through bash (brexec and PATH apply); play only runs bundled ones and Android's. */
 function shellOptions(shellPath: unknown, args: string[]): Partial<PtySpawnDTO> {
   if (typeof shellPath !== 'string' || !shellPath) {
     return {args};
@@ -540,12 +543,13 @@ function shellOptions(shellPath: unknown, args: string[]): Partial<PtySpawnDTO> 
   const app = require('../../specs/NativeBRCoreApp') as typeof import('../../specs/NativeBRCoreApp');
   const {appRoot, nativeLibDir} = app.default.appDirs();
   const bundled = shellPath.startsWith(`${appRoot}/bin/`) || shellPath.startsWith(`${nativeLibDir}/`);
-  if (bundled && !shellPath.split('/').includes('..')) {
+  if (SYSTEM_SHELLS.includes(shellPath) || (bundled && !shellPath.split('/').includes('..'))) {
     return {shell: shellPath, args, strictShell: true};
   }
   if (!warnedShell) {
     warnedShell = true;
-    console.warn('terminal: this build runs bundled shells only; the custom shellPath and shellArgs are ignored');
+    const {showMessage} = require('./messages') as typeof import('./messages');
+    void showMessage({severity: 1, extensionName: 'Terminal', message: `This edition runs only its own shells and /system/bin/sh. ${shellPath} was not started; the default shell runs instead.`});
   }
   // Args written for another program must not reach bash.
   return {args: []};

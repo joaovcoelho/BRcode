@@ -126,6 +126,30 @@ exports.run = code => cp.spawn(process.execPath, ['-e', 'process.stderr.write("b
   }
 });
 
+test('a program the play edition blocked is reported', async () => {
+  const cp = require('child_process');
+  const {watchPrograms, REPORT} = require('../../../scripts/eh-caller.cjs') as {watchPrograms: (dir: string) => void; REPORT: string};
+  const {parseProgramReport} = require('../callerTag') as {parseProgramReport: (line: string) => unknown};
+  const {dir, file} = layout();
+  fs.writeFileSync(file, `const cp = require('child_process');\nexports.run = () => cp.spawn('/brcode-native-blocked');`);
+  const saved = cp.ChildProcess.prototype.spawn;
+  cp.ChildProcess.prototype.spawn = function (this: {brcodeBlocked?: string}) {
+    this.brcodeBlocked = '/x/agy';
+    return saved.apply(this, arguments);
+  };
+  const write = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
+  try {
+    watchPrograms(dir);
+    const child = (require(file).run as () => {once: (e: string, f: () => void) => void})();
+    await new Promise<void>(resolve => child.once('error', () => resolve()));
+    const lines = write.mock.calls.map(c => String(c[0]).trimEnd()).filter(l => l.startsWith(REPORT));
+    expect(lines.map(l => parseProgramReport(l))).toEqual([expect.objectContaining({extensionId: 'pub.name', output: 'BRCODE_NATIVE_BLOCKED', program: '/x/agy'})]);
+  } finally {
+    write.mockRestore();
+    cp.ChildProcess.prototype.spawn = saved;
+  }
+});
+
 describe('the stderr tee of a watched program', () => {
   const MESSAGE = 'brexec: x programs are not supported';
   const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));

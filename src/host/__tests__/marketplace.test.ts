@@ -51,7 +51,10 @@ jest.mock('../../../specs/NativeBRCoreFS', () => ({
 }));
 jest.mock('../../../specs/NativeBRCoreApp', () => ({
   __esModule: true,
-  default: {appDirs: jest.fn(() => ({appRoot: mockFiles, extensionsPath: `${mockFiles}/extensions`, userDataPath: `${mockFiles}/user`}))},
+  default: {
+    capabilities: jest.fn(() => ({loader: true, abi: 'arm64-v8a'})),
+    appDirs: jest.fn(() => ({appRoot: mockFiles, extensionsPath: `${mockFiles}/extensions`, userDataPath: `${mockFiles}/user`})),
+  },
 }));
 jest.mock('../../../specs/NativeBRCoreProc', () => ({__esModule: true, default: {which: jest.fn(async () => process.execPath)}}));
 
@@ -367,6 +370,14 @@ describe('pickPlatform', () => {
   test('the downloads map counts as well', () => {
     expect(pickPlatform({targetPlatform: 'linux-arm64', downloads: {'linux-arm64': 'u', 'alpine-arm64': 'v'}}).platform).toBe('alpine-arm64');
   });
+});
+
+test('play takes the universal or web build before alpine-arm64, full does not', () => {
+  const raw = (downloads: string[]) => ({targetPlatform: 'alpine-arm64', downloads: Object.fromEntries(downloads.map(p => [p, 'u']))});
+  expect(pickPlatform(raw(['alpine-arm64', 'web', 'universal']), true).platform).toBe('universal');
+  expect(pickPlatform(raw(['alpine-arm64', 'web']), true).platform).toBe('web');
+  expect(pickPlatform(raw(['alpine-arm64', 'linux-arm64']), true).platform).toBe('alpine-arm64');
+  expect(pickPlatform(raw(['alpine-arm64', 'universal']))).toEqual({platform: 'alpine-arm64', separate: false});
 });
 
 test('an extension with an alpine-arm64 build installs that file, not the default one', async () => {

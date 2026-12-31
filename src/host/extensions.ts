@@ -25,6 +25,8 @@ export type ExtensionDTO = {
   hasCode?: boolean;
   /** Registry build installed from the marketplace (for example alpine-arm64); absent for a VSIX install. */
   targetPlatform?: string;
+  /** Play edition: cannot work without native code its package held (see nativeNeed). */
+  needsNative?: boolean;
 };
 
 export type ExtensionErrorCode = 'CorruptVsix' | 'Foreign' | 'Cancelled' | 'NotInstalled' | 'Network' | 'IdMismatch';
@@ -154,6 +156,16 @@ export async function pickVsix(): Promise<string> {
   return require('../../specs/NativeBRCoreFS').default.pickDocument(extensionsDirAbs());
 }
 
+// Extensions that download their program after the install, so their package shows nothing.
+const DOWNLOADS_NATIVE: {[id: string]: string} = {
+  'google.google-antigravity': 'Downloads its agent program (agy) when it first starts.',
+};
+
+/** Why this extension needs a native program (which the play edition cannot run), or undefined. */
+export function nativeNeed(ext: {id: string; needsNative?: boolean}): string | undefined {
+  return DOWNLOADS_NATIVE[ext.id.toLowerCase()] ?? (ext.needsNative ? 'Its package is built around a native program.' : undefined);
+}
+
 /**
  * Unpacks with Node into filesDir/extensions and adds it to the running host with no restart.
  * `confirm` sees an extension with a `main` while it is only staged; false discards the staging dir.
@@ -172,7 +184,7 @@ export async function installExtension(
     throw extError('Foreign', 'the VSIX must be in the workspace or picked with Install from VSIX');
   }
   const res = await runVsix(['install', vsixAbs, destRoot]);
-  let out: {id: string; version: string; dir: string; staging: string; manifest: Record<string, unknown>; snippets: Array<{language: string; text: string}>};
+  let out: {id: string; version: string; dir: string; staging: string; manifest: Record<string, unknown>; snippets: Array<{language: string; text: string}>; needsNative?: boolean};
   try {
     out = JSON.parse(res.stdout);
   } catch {
@@ -191,6 +203,7 @@ export async function installExtension(
     location: asFileUri(`${destRoot}/${out.dir}`),
     hasCode: typeof pkg.main === 'string',
     targetPlatform,
+    ...(out.needsNative ? {needsNative: true} : {}),
   };
   // Staged in a dot dir the sidecar never scans; only a confirmed install replaces what is on disk.
   if (dto.hasCode && confirm && !(await confirm({...dto}))) {
@@ -323,6 +336,19 @@ function commandsOf({commands}: Record<string, unknown>): {command: string; titl
     }
   }
   return out;
+}
+
+/** "New issue" of the extension's GitHub repository (`bugs` or `repository` of its package.json), or undefined. */
+export async function readIssueUrl(ext: ExtensionDTO): Promise<string | undefined> {
+  const manifest = await readManifest(toAbs(ext.location)).catch((): Record<string, unknown> => ({}));
+  for (const field of [manifest.bugs, manifest.repository]) {
+    const url = String((isObj(field) ? field.url : field) ?? '');
+    const repo = /(?:github\.com[/:]|^github:|^(?=[\w.-]+\/[\w.-]+$))([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:[/#?]|$)/.exec(url);
+    if (repo) {
+      return `https://github.com/${repo[1]}/${repo[2]}/issues/new`;
+    }
+  }
+  return undefined;
 }
 
 export type TitleAction = {command: string; title: string; when?: string};
@@ -626,6 +652,7 @@ function readInstalled(): ExtensionDTO[] {
       enablement: enablementOf(row.id),
       location: typeof row.location === 'string' ? row.location : '',
       hasCode: row.hasCode === true,
+      ...(row.needsNative === true ? {needsNative: true} : {}),
     });
   }
   return out;

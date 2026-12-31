@@ -74,6 +74,7 @@ export default defineConfig({
         items: [
           {text: 'FAQ', link: '/help/faq'},
           {text: 'Safety', link: '/help/safety'},
+          {text: 'Privacy Policy', link: '/help/privacy'},
           {text: 'Known limits', link: '/help/known-limits'},
           {text: 'Contribute', link: '/help/contribute'},
         ],

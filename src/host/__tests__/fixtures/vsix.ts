@@ -11,8 +11,8 @@ import * as path from 'path';
 import * as zlib from 'zlib';
 
 /** A VSIX: every file of `dir` under extension/, deflated, plus the vsce manifest. */
-export function buildVsix(dir: string): Buffer {
-  const entries: Array<[string, Buffer]> = [['extension.vsixmanifest', Buffer.from('<x/>')]];
+export function buildVsix(dir: string, vsixManifest = '<x/>'): Buffer {
+  const entries: Array<[string, Buffer]> = [['extension.vsixmanifest', Buffer.from(vsixManifest)]];
   const walk = (d: string, rel: string) =>
     fs.readdirSync(d, {withFileTypes: true}).forEach(e =>
       e.isDirectory()

@@ -79,7 +79,8 @@ private val execLock = Any()
 
 /**
  * pip, npm and npx as shell functions, shared by MKSHRC and BASHRC (both define BRCODE_BIN first).
- * Written to work in bash and mksh. BRCODE_FLAVOR=play blocks native code (Play policy).
+ * Written to work in bash and mksh.
+ * play's rules on native code are below these functions (_brcode_play.py, brcode-node-preload.cjs).
  */
 private val TOOLS_RC =
   """
@@ -102,24 +103,11 @@ private val TOOLS_RC =
       eval "${'$'}n() { node \"\${'$'}npm_config_prefix/bin/${'$'}n\" \"\${'$'}@\"; }"
     done
   }
-  # Play build: no native code. Removes *.node files and fails the command that brought them.
-  __brcode_native_check() {
-    [ "${'$'}BRCODE_FLAVOR" = play ] || return 0
-    local out
-    out=${'$'}(find node_modules "${'$'}npm_config_prefix/lib/node_modules" -name '*.node' -type f 2>/dev/null | while IFS= read -r f; do
-      rm -f "${'$'}f"; echo "BRcode Play build: removed native module ${'$'}f. Use a BRcode pack."
-    done)
-    [ -z "${'$'}out" ] && return 0
-    echo "${'$'}out" >&2
-    return 1
-  }
   __brcode_npmx() {
     local cli=${'$'}1 r
     shift
-    [ "${'$'}BRCODE_FLAVOR" = play ] && export npm_config_ignore_scripts=true
     BASH_ENV="${'$'}{BRCODE_BIN%/bin}/etc/npm-env.sh" npm_config_script_shell="${'$'}BRCODE_BIN/bash" node "${'$'}BRCODE_NPM/bin/${'$'}cli" "${'$'}@"
     r=${'$'}?
-    __brcode_native_check || r=1
     __brcode_npmbins
     return ${'$'}r
   }
@@ -378,7 +366,7 @@ const val GIT_TEMPLATES = "etc/git-templates"
 /**
  * pip and npm settings for Proc and PTY children. User installs go to home/.local, not filesDir/python,
  * which extractPython wipes on a python stamp change. BRCODE_FLAVOR ("play" or "full") drives the
- * native-code block in the shell functions.
+ * native-code rules of play in vsix-unpack.js and brcode-node-preload.cjs.
  */
 fun toolEnv(filesDir: File, flavor: String): Map<String, String> {
   val local = File(filesDir, "home/.local").path
@@ -407,7 +395,7 @@ fun npmCpu(osArch: String?): String = if (osArch == "aarch64" || osArch == "arm6
 
 const val TERMUX_COMPAT_VERSION = "0.118.3"
 
-/** "play" or "full": the native-code block in the shell functions keys on it. */
+/** "play" or "full": the native-code rules key on it. */
 const val BUILD_FLAVOR = BuildConfig.FLAVOR
 
 /**
