@@ -61,6 +61,11 @@ console.log(JSON.stringify(V.settingsModel(key => key === 'myExt.enabled' ? fals
 
   afterAll(() => fs.rmSync(tmp, {recursive: true, force: true}));
 
+  test('US4-AC5: the two physical keyboard settings are in the BRcode section', () => {
+    expect(section('brcode').settings).toEqual(expect.arrayContaining(['brcode.keyboard.physicalKeyboard.enabled', 'brcode.keyboard.physicalKeyboard.devices']));
+    expect(setting('brcode.keyboard.physicalKeyboard.enabled').default).toBe(true);
+  });
+
   test("editor settings carry VS Code's titles and descriptions", () => {
     expect(setting('editor.fontSize')).toMatchObject({title: 'Editor: Font Size', description: 'Controls the font size in pixels.', default: 14});
     expect(section('editor/font').settings).toContain('editor.fontSize');

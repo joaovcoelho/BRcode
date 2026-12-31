@@ -9,6 +9,7 @@ import {contributeCommand} from '../../core/commands';
 import {useKeyboardInset} from '../layout';
 import {dismissHint, showHint} from '../overlays/hint';
 import {MODIFIERS, type Modifier} from './keys';
+import {expectKeyboard, isSuppressed, keyboardHeight, lift, thinBar} from './physical';
 
 export type Surface = 'none' | 'editor' | 'terminal' | 'webview' | 'input';
 /** Readies the focused surface for the IME. 'deferred': the surface calls raise() itself once it is ready. */
@@ -131,10 +132,26 @@ export const useBarVisible = (): boolean => useSyncExternalStore(subscribe, () =
 
 export const raise = (): void => native().showKeyboard();
 
-export function show(): void {
+function openSurface(): void {
   if (opener?.() !== 'deferred') {
     raise();
   }
+}
+
+/** A gesture that opens the keyboard. */
+export function show(): void {
+  expectKeyboard();
+  openSurface();
+}
+
+/** The user asked for the keyboard itself: the button, "Toggle Keyboard" or three taps. */
+export function ask(): void {
+  lift();
+  // With no field in use nothing opens, and Android is not the cause.
+  if (state.surface !== 'none') {
+    expectKeyboard(true);
+  }
+  openSurface();
 }
 
 /** For a dialog that takes the keyboard: how to give it back to the editor or terminal that has it now. */
@@ -155,10 +172,10 @@ export function hide(): void {
 }
 
 export function toggle(): void {
-  if (state.visible) {
+  if (state.visible && !thinBar()) {
     hide();
   } else {
-    show();
+    ask();
   }
 }
 
@@ -169,7 +186,7 @@ export const TAP_HINT = {
 
 /** A single tap on `surface` at window y (dp) that did not open the keyboard (openOn doubleTap). */
 export function showTapHint(surface: Surface, y: number): void {
-  if (state.visible || state.surface !== surface || tapHinted) {
+  if (state.visible || state.surface !== surface || tapHinted || isSuppressed()) {
     return;
   }
   tapHinted = true;
@@ -180,6 +197,7 @@ export function useKeyboardVisibility(): void {
   const inset = useKeyboardInset();
   useEffect(() => {
     update({visible: inset > 0});
+    keyboardHeight(inset);
     if (inset > 0) {
       dropTapHint();
     }

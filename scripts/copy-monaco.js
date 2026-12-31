@@ -600,6 +600,13 @@ require(['vs/editor/editor.main'], function () {
     var ta = document.activeElement;
     if (ta && ta.classList.contains('inputarea')) { refocusing = true; ta.inputMode = ''; ta.blur(); ta.focus(); refocusing = false; }
   }
+  // Monaco's own fields (find, rename) open no keyboard either while a physical one keeps it closed.
+  document.addEventListener('focusin', function (e) {
+    var t = e.target;
+    if (!t || (t.tagName !== 'INPUT' && t.tagName !== 'TEXTAREA') || t.classList.contains('inputarea')) { return; }
+    if (window.brcodePhysical && !window.brcodeKeyboardUp) { t.brcodeQuiet = true; t.inputMode = 'none'; }
+    else if (t.brcodeQuiet) { t.brcodeQuiet = false; t.inputMode = ''; }
+  }, true);
   function takeFocus(g) {
     if (focused !== g.index) {
       focused = g.index;
@@ -647,6 +654,13 @@ require(['vs/editor/editor.main'], function () {
       endMenu();
       // Monaco still counted the swallowed lift, so a quick tap after a hold is not a double tap.
       var tapCount = e.tapCount === 2 && Date.now() - holdLiftAt < 450 ? 1 : e.tapCount;
+      // A physical keyboard: Monaco places the caret or selects, and only the app may open the keyboard.
+      if (window.brcodePhysical) {
+        if (!window.brcodeKeyboardUp) { g.input.inputMode = 'none'; }
+        if (!document.hasFocus()) { post({ type: 'requestFocus' }, g); }
+        post({ type: 'physicalTap' }, g);
+        return;
+      }
       var action = tapAction(openOn, g.input.inputMode === 'none', tapCount, onText);
       if (action !== 'raise') {
         if (!document.hasFocus()) { post({ type: 'requestFocus' }, g); }

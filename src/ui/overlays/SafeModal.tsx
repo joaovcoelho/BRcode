@@ -4,15 +4,19 @@
  * See LICENSE file in the project root for details.
  */
 
-import {useEffect, type ReactNode, type RefObject} from 'react';
+import {useEffect, useState, type ReactNode, type RefObject} from 'react';
 import {Keyboard, Modal, StyleSheet, View, type TextInputInstance} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {panelShown} from '../../services/panels';
+import BRKeyGate from '../../../specs/BRKeyGateNativeComponent';
+import {modalShown, useSuppressed} from '../keyboard/physical';
+import {PhysicalKeyboardCard} from '../keyboard/PhysicalKeyboardCard';
 import {useKeyboardInset} from '../layout';
 import {useThemeTokens} from '../shell/useChrome';
 
 const KEYBOARD_DELAY_MS = 80;
 const KEYBOARD_RETRY_MS = 500;
+let modals = 0;
 
 /**
  * Focuses a dialog's field so that the keyboard comes. Android ignores the request until the dialog's window
@@ -43,6 +47,9 @@ export function SafeModal(props: {visible: boolean; onRequestClose: () => void; 
   const keyboard = useKeyboardInset();
   const {scrim} = useThemeTokens();
   useEffect(() => (props.visible ? panelShown() : undefined), [props.visible]);
+  const [id] = useState(() => ++modals);
+  const keysGated = useSuppressed();
+  useEffect(() => (props.visible ? modalShown(id) : undefined), [props.visible, id]);
   return (
     <Modal
       visible={props.visible}
@@ -53,14 +60,17 @@ export function SafeModal(props: {visible: boolean; onRequestClose: () => void; 
       onRequestClose={props.onRequestClose}
       onShow={props.onShow}
     >
-      <View
-        style={[
-          styles.fill,
-          {backgroundColor: scrim, paddingTop: insets.top, paddingBottom: insets.bottom + keyboard},
-        ]}
-      >
-        {props.children}
-      </View>
+      <BRKeyGate active={keysGated} style={styles.fill}>
+        <View
+          style={[
+            styles.fill,
+            {backgroundColor: scrim, paddingTop: insets.top, paddingBottom: insets.bottom + keyboard},
+          ]}
+        >
+          {props.children}
+          <PhysicalKeyboardCard host={id} area={{top: insets.top, bottom: insets.bottom + keyboard}} />
+        </View>
+      </BRKeyGate>
     </Modal>
   );
 }

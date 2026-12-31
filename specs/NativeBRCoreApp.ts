@@ -28,6 +28,9 @@ export type DeviceCheck = {
   charging?: boolean;
 };
 
+/** A connected input device, as android.view.InputDevice describes it. `letters`: an alphabetic keyboard. */
+export type InputKeyboard = {name: string; external: boolean; isVirtual: boolean; letters: boolean};
+
 export interface Spec extends TurboModule {
   clipboard(text?: string): string;
   share(title: string, text: string): Promise<void>;
@@ -41,6 +44,8 @@ export interface Spec extends TurboModule {
   /** Shows the soft keyboard for the activity's focused view; does nothing without one. */
   showKeyboard(): void;
   hideKeyboard(): void;
+  /** The connected input devices. The event brcodeInputDevices tells of a change. */
+  inputKeyboards(): Array<InputKeyboard>;
   /** Dark navigation bar icons on a light theme; RN's StatusBar sets only the status bar. */
   setLightNavigationBar(light: boolean): void;
   /** The window's colour (#rrggbb) before React Native draws, kept for the next start. */
@@ -48,7 +53,7 @@ export interface Spec extends TurboModule {
   /** kind: longPress | confirm | reject. The system haptic; follows the phone's touch feedback setting. */
   haptic(kind: string): void;
   deviceCheck(): DeviceCheck;
-  /** kind: notifications | battery | autostart | developer. Falls back to the app's info screen. */
+  /** kind: notifications | battery | autostart | developer | physicalKeyboard. All but the last fall back to the app's info screen. */
   openDeviceSetting(kind: string): Promise<void>;
   /**
    * Full flavor: downloads the APK, checks sha256 and the signing certificate, then starts the install.

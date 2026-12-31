@@ -12,6 +12,8 @@ import { Icon } from '../Icon';
 import type { IconName } from '../icons';
 import { Button } from '../Button';
 import { Pressable } from '../Pressable';
+import { dismissBubble } from '../overlays/bubble';
+import { useHideBubble } from '../overlays/BubbleLayer';
 import { searchRows, type SearchRow } from '../searchModel';
 import { TextInput } from '../TextInput';
 import { GUIDE_WIDTH, LevelGuide, guideX, treePad } from '../TreeGuides';
@@ -165,7 +167,18 @@ function Field({ history = [], onRecall, inputRef, children, ...props }: FieldPr
         onRecall(history[to] ?? '');
       }}
     >
-      <TextInput ref={inputRef} placeholderTextColor={tokens.placeholder} style={styles.field} {...props} />
+      <TextInput
+        ref={inputRef}
+        placeholderTextColor={tokens.placeholder}
+        style={styles.field}
+        {...props}
+        onFocus={() => dismissBubble()}
+        onPressIn={() => dismissBubble()}
+        onChangeText={(text) => {
+          dismissBubble();
+          props.onChangeText?.(text);
+        }}
+      />
       {children}
     </View>
   );
@@ -190,6 +203,7 @@ export function SearchPane({ search, visible, onOpen, onOpenFolder, onPreview, o
   const example = (kind: string) => (height > SIZE ? 'e.g. *.ts' : z(14) * fontScale > 14 ? 'e.g. *.ts, src/**' : `e.g. *.ts, src/**/${kind}`);
   const { lines, touch } = useTreeLines();
   const previewed = usePreviewed();
+  const bubble = useHideBubble(visible && !previewed);
   const tray = useActionTray();
   const [recent, setRecent] = useState(false);
   const field = useRef<TextInputInstance>(null);
@@ -386,12 +400,17 @@ export function SearchPane({ search, visible, onOpen, onOpenFolder, onPreview, o
   );
 
   return (
-    <View testID="activity-search" style={styles.page}>
+    <View ref={bubble.panel} onLayout={bubble.onLayout} collapsable={false} testID="activity-search" style={styles.page}>
       {search.status === 'searching' ? <View testID="search-progress" accessibilityLabel="Searching" style={styles.progress} /> : null}
       <FlatList
         ref={list}
         testID="search-hits"
         {...touch}
+        onScrollBeginDrag={(event) => {
+          touch.onScrollBeginDrag?.(event);
+          bubble.onDrag(event);
+        }}
+        contentContainerStyle={{ paddingBottom: bubble.room }}
         data={rows}
         keyExtractor={(row) => row.key}
         keyboardShouldPersistTaps="handled"

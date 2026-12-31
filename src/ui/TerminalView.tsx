@@ -17,8 +17,9 @@ import BRTerminalView, {Commands} from '../../specs/BRTerminalViewNativeComponen
 import {getConfiguration} from '../host/configuration';
 import {useSshSessions} from '../host/ssh/link';
 import {terminalPalette} from '../host/themes';
-import {clearFocus, getKeyboardState, hide, setFocus, show, showTapHint, type Stroke} from './keyboard/controller';
+import {ask, clearFocus, getKeyboardState, hide, setFocus, show, showTapHint, type Stroke} from './keyboard/controller';
 import {sendNativeKey} from './keyboard/deliver';
+import {isSuppressed, physicalTap} from './keyboard/physical';
 import type {OpenOn} from './monaco/protocol';
 import {useChrome} from './shell/useChrome';
 import {useConfigVersion} from './shell/useConfigVersion';
@@ -85,6 +86,8 @@ export function TerminalView({
   }, [wantsKeyboard, editable]);
   // A tap means Termux has the focus, even when its focus event was lost.
   const focusSelf = () => setFocus('terminal', undefined, sendStroke);
+  // A tap, not a scroll or a hold: three of them ask for the keyboard that a physical one keeps closed.
+  const touch = useRef({x: 0, y: 0, t: 0});
   const following = useRef(true);
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const {contentOffset, contentSize, layoutMeasurement} = e.nativeEvent;
@@ -111,8 +114,21 @@ export function TerminalView({
         palette={terminalPalette(themeId).join(',')}
         openOn={openOn}
         onCtrlUsed={onCtrlUsed}
+        onTouchStart={({nativeEvent: {pageX, pageY}}) => {
+          touch.current = {x: pageX, y: pageY, t: Date.now()};
+        }}
+        onTouchEnd={({nativeEvent: {pageX, pageY}}) => {
+          const {x, y, t} = touch.current;
+          if (isSuppressed() && Date.now() - t < 500 && Math.hypot(pageX - x, pageY - y) < 10 && physicalTap('terminal', pageX, pageY)) {
+            focusSelf();
+            ask();
+          }
+        }}
         onOpenKeyboard={() => {
           focusSelf();
+          if (isSuppressed()) {
+            return;
+          }
           // In double-tap mode the same gesture closes an open keyboard.
           if (openOn === 'doubleTap' && getKeyboardState().visible) {
             hide();

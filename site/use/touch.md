@@ -8,6 +8,14 @@ In the editor and in the terminal, tap twice to open the keyboard. One tap in th
 
 To open it with one tap, open **Settings** and set **Open keyboard with** to **Single tap**.
 
+## Use a physical keyboard
+
+While a physical keyboard is connected, the on-screen keyboard stays closed. Tap a field three times to open it, or tap the keyboard button above the code keys.
+
+BRcode then shows the name of the device and asks if you want to keep it as your keyboard. Some devices say that they are a keyboard and are not. Answer **No** for those: the on-screen keyboard opens again as usual. To change an answer, open **Settings** and search for **physical keyboard**.
+
+If the on-screen keyboard still does not open, turn on **Use on-screen keyboard** in Android's settings for physical keyboards.
+
 ## The key bar
 
 A two-row key bar shows when you work in the editor or the terminal.

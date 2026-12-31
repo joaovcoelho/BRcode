@@ -10,6 +10,7 @@ import {clipboardWrite} from '../../host/clipboard';
 import type {Json} from '../../host/configuration';
 import {userValueOf, type SettingDef} from '../../host/settingsModel';
 import {Icon} from '../Icon';
+import {answersOf, DEVICES_SETTING, deviceEntries, usePhysical} from '../keyboard/physical';
 import {Pressable} from '../Pressable';
 import {box} from '../shell/box';
 import {useChrome, useStyles, type Chrome} from '../shell/useChrome';
@@ -87,9 +88,39 @@ function TextControl({def, onWrite, value}: Omit<ControlProps, 'onEditJson'> & {
   );
 }
 
+/** VS Code's list of check boxes for named yes or no values: one for each physical keyboard. */
+function KeyboardDevices({value, onWrite}: {value: Json | undefined; onWrite: ControlProps['onWrite']}) {
+  const {tokens, z} = useChrome();
+  const styles = useStyles(makeStyles);
+  const answers = answersOf(value);
+  const entries = deviceEntries(usePhysical().devices, answers);
+  const valid = value === undefined || (!!value && typeof value === 'object' && Object.keys(value).length === Object.keys(answers).length);
+  return (
+    <View>
+      {valid ? null : <Message text="Value must be an object of true or false values." />}
+      {entries.length ? null : <Text style={styles.label}>No physical keyboard has been connected yet.</Text>}
+      {entries.map(({name, checked}) => (
+        <Pressable
+          key={name}
+          style={styles.check}
+          onPress={() => onWrite({...answers, [name]: !checked})}
+          accessibilityRole="checkbox"
+          accessibilityState={{checked}}
+          accessibilityLabel={name}>
+          <View style={[styles.box, checked && styles.boxChecked]}>{checked ? <Icon name="check" size={z(14)} color={tokens.buttonFg} /> : null}</View>
+          <Text style={[styles.label, styles.name]}>{name}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
 function Control({def, onWrite, onEditJson}: ControlProps) {
   const styles = useStyles(makeStyles);
   const value = userValueOf(def) ?? def.default;
+  if (def.key === DEVICES_SETTING) {
+    return <KeyboardDevices value={value} onWrite={onWrite} />;
+  }
   if (def.enum) {
     const options = def.enum.map((option, i) => ({
       value: option,
@@ -183,6 +214,10 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     label: {color: tokens.fgSoft, fontSize: z(15)},
     input: {backgroundColor: tokens.inputBg, borderWidth: 1, borderColor: tokens.fieldBorder, color: tokens.fg, minHeight: tap, paddingHorizontal: z(10), borderRadius: 4},
     inputError: {borderWidth: 1, borderColor: tokens.error},
+    check: {minHeight: tap, flexDirection: 'row', alignItems: 'center', gap: z(12)},
+    box: {alignItems: 'center', justifyContent: 'center', width: z(20), height: z(20), borderRadius: 3, borderWidth: 2, borderColor: tokens.fgMuted},
+    boxChecked: {backgroundColor: tokens.primaryBg, borderColor: tokens.primaryBg},
+    name: {flexShrink: 1},
     jsonLink: {alignSelf: 'flex-start', minHeight: tap, justifyContent: 'center'},
     link: {color: tokens.link, fontSize: z(15)},
   });

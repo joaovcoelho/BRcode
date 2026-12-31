@@ -9,6 +9,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.hardware.input.InputManager
+import android.os.Handler
+import android.os.Looper
+import android.view.InputDevice
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.app.NotificationManager
@@ -26,6 +30,7 @@ import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableArray
+import com.facebook.react.bridge.WritableArray
 import com.facebook.react.bridge.WritableMap
 import org.json.JSONObject
 import java.io.File
@@ -33,12 +38,29 @@ import java.io.File
 class NativeBRCoreAppModule(reactContext: ReactApplicationContext) :
   NativeBRCoreAppSpec(reactContext) {
 
+  private val inputDevices = reactContext.getSystemService(InputManager::class.java)
+
+  private val inputListener =
+    object : InputManager.InputDeviceListener {
+      override fun onInputDeviceAdded(deviceId: Int) = changed()
+
+      override fun onInputDeviceRemoved(deviceId: Int) = changed()
+
+      override fun onInputDeviceChanged(deviceId: Int) = changed()
+
+      private fun changed() {
+        reactApplicationContext.emitIfActive("brcodeInputDevices", null)
+      }
+    }
+
   init {
     AgentNotifications.onAction = { reactApplicationContext.emitIfActive("brcodeNotificationAction", null) }
+    inputDevices.registerInputDeviceListener(inputListener, Handler(Looper.getMainLooper()))
   }
 
   override fun invalidate() {
     AgentNotifications.onAction = null
+    inputDevices.unregisterInputDeviceListener(inputListener)
     super.invalidate()
   }
 
@@ -226,6 +248,23 @@ class NativeBRCoreAppModule(reactContext: ReactApplicationContext) :
     }
   }
 
+  override fun inputKeyboards(): WritableArray {
+    val list = Arguments.createArray()
+    // Ids grow as devices connect, so the newest keyboard comes last.
+    inputDevices.inputDeviceIds.sorted().forEach { id ->
+      val device = inputDevices.getInputDevice(id) ?: return@forEach
+      list.pushMap(
+        Arguments.createMap().apply {
+          putString("name", device.name)
+          putBoolean("external", device.isExternal)
+          putBoolean("isVirtual", device.isVirtual)
+          putBoolean("letters", device.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC)
+        },
+      )
+    }
+    return list
+  }
+
   override fun setLightNavigationBar(light: Boolean) {
     val activity = reactApplicationContext.currentActivity ?: return
     activity.runOnUiThread {
@@ -278,6 +317,7 @@ class NativeBRCoreAppModule(reactContext: ReactApplicationContext) :
             ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
           )
         "developer" -> Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+        "physicalKeyboard" -> Intent(Settings.ACTION_HARD_KEYBOARD_SETTINGS)
         // Battery: the app info screen holds both the stock and the HyperOS "Battery saver" option;
         // the direct exemption prompt needs a Play-restricted permission.
         else -> appInfo
@@ -286,7 +326,12 @@ class NativeBRCoreAppModule(reactContext: ReactApplicationContext) :
     try {
       start(activity, intent)
       promise.resolve(null)
-    } catch (_: Exception) {
+    } catch (first: Exception) {
+      // The app's info screen holds nothing about keyboards: the card that asked stays instead.
+      if (kind == "physicalKeyboard") {
+        promise.reject("NO_SETTINGS", first.message, first)
+        return
+      }
       try {
         start(activity, appInfo)
         promise.resolve(null)
