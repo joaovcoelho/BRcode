@@ -708,7 +708,7 @@ describe('title and activity bars', () => {
       openFile={null}
       debugStopped={false}
       press={() => ({})}
-      onPalette={noop}
+      onSearch={noop}
       commands={{has: () => true, run: noop, checked: () => undefined, enabled: () => true}}
       onRun={noop}
       onContinueDebug={noop}
@@ -733,14 +733,42 @@ describe('title and activity bars', () => {
     expect(StyleSheet.flatten(tab.props.style)).toMatchObject({width: ACTIVITY_BAR_SIZE, height: ACTIVITY_BAR_SIZE});
   });
 
+  test('US2-AC1 and US2-AC6: one search box, spoken with folder, file and unsaved changes, takes the place of the title and the keyboard button', () => {
+    const onSearch = jest.fn();
+    const long = {name: 'useThemeSettings.test.tsx', dirty: true};
+    const root = render(
+      <TitleBar
+        tokens={chromeTokens()}
+        workspaceName="payments-service-frontend"
+        openFile={long}
+        debugStopped
+        press={() => ({})}
+        onSearch={onSearch}
+        commands={{has: () => true, run: noop, checked: () => undefined, enabled: () => true}}
+        onRun={noop}
+        onContinueDebug={noop}
+        onStopDebug={noop}
+        onMenu={noop}
+      />,
+    ).root;
+    const spoken = 'Search payments-service-frontend, useThemeSettings.test.tsx, unsaved changes';
+    const buttons = root.findAll(n => typeof n.type === 'string' && typeof n.props.accessibilityLabel === 'string' && n.props.accessible !== false);
+    expect([...new Set(buttons.map(n => n.props.accessibilityLabel))]).toEqual(['Files', spoken, 'Continue', 'Stop', 'Terminal', 'Menu']);
+    expect(root.findByProps({testID: 'title-text'}).props.children).toBe('payments-service-frontend › useThemeSettings.test.tsx •');
+    const box = root.findAll(n => n.props.accessibilityLabel === spoken && typeof n.props.onPress === 'function')[0];
+    expect(StyleSheet.flatten(box.props.style)).toMatchObject({height: 48});
+    act(() => box.props.onPress());
+    expect(onSearch).toHaveBeenCalledTimes(1);
+  });
+
   test('the glyphs and the title grow with zoom up to level +2', () => {
     const titleSize = (level: number) => {
       mockConfig['window.zoomLevel'] = level;
       act(() => refreshChrome());
       return StyleSheet.flatten(render(title()).root.findByProps({testID: 'title-text'}).props.style).fontSize;
     };
-    expect(titleSize(0)).toBe(15);
-    expect(titleSize(2)).toBe(22);
-    expect(titleSize(5)).toBe(22);
+    expect(titleSize(0)).toBe(14);
+    expect(titleSize(2)).toBe(20);
+    expect(titleSize(5)).toBe(20);
   });
 });

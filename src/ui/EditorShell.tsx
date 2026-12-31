@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   BackHandler,
@@ -17,7 +17,6 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createFileService } from '../services/HeadlessHost';
 import { useWorkspaceStore } from '../services/workspaceStore';
-import type { FileEntry } from '../services/vscode-types';
 import { documentation } from '../host/agentGuide';
 import { EDITOR_MENU_COMMANDS, executeCommand, listCommands } from '../host/commands';
 import { SHOW_PALETTE_COMMAND_ID } from '../host/workbench';
@@ -90,12 +89,14 @@ import { monacoOptionsFor, wordWrapSetting, wrapStateFor } from './layout/monaco
 import { useLayoutMode } from './layout/policy';
 import { Drawer } from './overlays/Drawer';
 import { EdgeSwipe } from './overlays/EdgeSwipe';
-import { Palette } from './overlays/Palette';
+import { QuickAccess } from './overlays/QuickAccess';
+import { showQuickAccess, useQuickAccess } from './quickAccess';
+import { addRecentFile } from '../host/quickHistory';
 import { useExtensionFocus } from '../services/extensionFocus';
 import { ExtensionProgress, ExtensionRequests, QuickInput } from './overlays/QuickInput';
 import type { MonacoHandle } from './MonacoEditor';
 import { nameOf } from './ScmView';
-import { hide as hideKeyboard, useBarVisible, useKeyboardState } from './keyboard/controller';
+import { captureKeyboard, hide as hideKeyboard, useBarVisible, useKeyboardState } from './keyboard/controller';
 import { ExtraKeysBar } from './keyboard/ExtraKeysBar';
 import { CustomizeKeys } from './keyboard/CustomizeKeys';
 import { MoreSheet } from './keyboard/MoreSheet';
@@ -107,8 +108,6 @@ import {
   ConfirmDialog,
   LicensesDialog,
   NameDialog,
-  QuickOpenDialog,
-  SymbolDialog,
   TaskDialog,
   VsixDialog,
   type NameKind,
@@ -276,13 +275,9 @@ export function EditorShell() {
   };
   const [line, setLine] = useState(1);
   const [col, setCol] = useState(1);
-  const [paletteOpen, setPaletteOpen] = useState(false);
-  const [paletteQuery, setPaletteQuery] = useState('');
-  const [quickOpen, setQuickOpen] = useState(false);
-  const [quickQuery, setQuickQuery] = useState('');
-  const [quickFiles, setQuickFiles] = useState<Array<FileEntry>>([]);
+  const listOpen = useQuickAccess((s) => s.open);
   const search = useWorkspaceSearch(workspaceUri);
-  const { runChord, chords, onHardwareKey } = useKeybindings(workspaceUri);
+  const { bindings, runChord, chords, onHardwareKey } = useKeybindings(workspaceUri);
   const wrapSetting = wordWrapSetting();
   const [wrapOn, setWrapOn] = useState(() => wrapStateFor(wrapSetting));
   const [customizeOpen, setCustomizeOpen] = useState(false);
@@ -606,7 +601,6 @@ export function EditorShell() {
         }
       });
       setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
-      setQuickOpen(false);
       return;
     }
     if (isSvg(entry.name) && !line && !(svgsSeen.current.has(entry.uri) && editorTabs().tabs.some((t) => t.uri === entry.uri))) {
@@ -628,7 +622,6 @@ export function EditorShell() {
       setDirty(false);
       setSelectedUri(entry.uri);
       setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
-      setQuickOpen(false);
       editorTabs().open(editorTab(entry), group);
       setError(null);
       return;
@@ -650,7 +643,6 @@ export function EditorShell() {
         setSidebarOpen((open) =>
           dismissSidebarAfterPick(orientation, open),
         );
-        setQuickOpen(false);
         editorTabs().open(editorTab(entry), group);
         setError(null);
         return;
@@ -677,7 +669,6 @@ export function EditorShell() {
       setSidebarOpen((open) =>
         dismissSidebarAfterPick(orientation, open),
       );
-      setQuickOpen(false);
       editorTabs().open(editorTab(entry), group);
       setError(null);
     } catch (err) {
@@ -1195,13 +1186,6 @@ export function EditorShell() {
     if (!kind) {
       return;
     }
-    if (kind === 'goto') {
-      const line = Number(name);
-      if (Number.isInteger(line) && line > 0) {
-        monaco.current?.goto(line);
-      }
-      return;
-    }
     if (!workspaceUri || !name) {
       return;
     }
@@ -1308,18 +1292,28 @@ export function EditorShell() {
     });
   };
 
-  const openQuickOpen = async () => {
-    if (!workspaceUri) {
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- files() is one service for the life of the shell
+  const walkFolder = useCallback(async () => (workspaceUri ? files().walkFiles(workspaceUri, workspaceUri) : []), [workspaceUri]);
+  const editorLines = async () => {
+    const uri = activeTextRef.current;
+    return uri ? (useEditorTabs.getState().dirty[uri]?.text ?? (await savedText(uri)).text).split('\n') : null;
+  };
+
+  // The files the search box lists under "recently opened".
+  useEffect(() => {
+    const identity = getWorkspaceIdentity();
+    const name = editorTabs().tabs.find((t) => t.uri === selectedUri)?.name ?? selectedUri?.split('/').pop();
+    if (!identity || !selectedUri || !name || isUntitled(selectedUri)) {
       return;
     }
+    let path: string | null = null;
     try {
-      setQuickFiles(await files().walkFiles(workspaceUri, workspaceUri));
-      setQuickQuery('');
-      setQuickOpen(true);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      path = relativeToWorkspace(identity, selectedUri);
+    } catch {
+      // a file outside the folder is listed by its name
     }
-  };
+    void addRecentFile(identity.id, { uri: selectedUri, name, path: path ?? selectedUri.replace(/^file:\/\//, '') });
+  }, [selectedUri]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** `savedUri`: called from onText after the pre-run save of exactly that file. */
   const onRunActive = async (savedUri?: string) => {
@@ -1348,15 +1342,6 @@ export function EditorShell() {
     terminal.resize();
   };
 
-  const closePalette = () => {
-    setPaletteOpen(false);
-    setPaletteQuery('');
-  };
-  const closeQuickOpen = () => {
-    setQuickOpen(false);
-    setQuickQuery('');
-  };
-
   const commands = useWorkbenchCommands({
     monaco,
     lineRef,
@@ -1377,12 +1362,9 @@ export function EditorShell() {
     setSidebarOpen,
     setNameKind,
     setNameValue,
-    setPaletteOpen,
-    setPaletteQuery,
     setDeviceCheckOpen,
     onSave,
     onNewUntitled,
-    openQuickOpen,
     closeFolder,
     // Close Editor closes the active tab, so its dirty flag decides the prompt, as the tab's X does.
     closeTab: (uri: string) => confirmIfDirty(() => closeTab(uri)),
@@ -1450,7 +1432,7 @@ export function EditorShell() {
   };
 
   const overlayOpen =
-    paletteOpen || quickOpen || menuOpen || statusItemsOpen || !!nameKind || settings.settingsOpen || settings.licensesOpen || moreOpen || customizeOpen || commands.overlayOpen;
+    listOpen || menuOpen || statusItemsOpen || !!nameKind || settings.settingsOpen || settings.licensesOpen || moreOpen || customizeOpen || commands.overlayOpen;
   // A Modal consumes its own Back without reaching this handler: the next exit needs a fresh toast.
   useEffect(() => {
     if (overlayOpen) {
@@ -1608,11 +1590,6 @@ export function EditorShell() {
     return () => setEditorBridge(null);
   }, []);
 
-  const runCommand = (id: string) => {
-    closePalette();
-    void executeCommand(id);
-  };
-
   const tokens = chromeTokens(settings.themeId);
   const shared = useShared();
 
@@ -1748,10 +1725,7 @@ export function EditorShell() {
   };
   const sidebarShown = shown.sidebarOpen ? shown.activeActivity : null;
   const openFiles = () => keepPages(pagesAfter('files', now));
-  const openPalette = () => {
-    setPaletteQuery('');
-    setPaletteOpen(true);
-  };
+  const openPalette = () => showQuickAccess('>', { restore: captureKeyboard() });
   const toggleTerminal = () => keepPages(pagesAfter('terminal', now));
 
   const keysBar = <ExtraKeysBar key="keys" onMore={() => setMoreOpen(true)} />;
@@ -1793,7 +1767,7 @@ export function EditorShell() {
           openFile={diffName ? { name: diffName, dirty: false } : selectedUri && selectedName ? { name: selectedName, dirty } : null}
           debugStopped={!!debugStopped}
           press={press}
-          onPalette={openPalette}
+          onSearch={(anchor) => showQuickAccess('', { help: true, anchor, restore: captureKeyboard() })}
           commands={menuCommands}
           onRun={() => void onRunActive()}
           onContinueDebug={() => continueDebug()}
@@ -1875,7 +1849,7 @@ export function EditorShell() {
             setActiveActivity('explorer');
             setSidebarOpen(true);
           }}
-          onQuickOpen={() => void openQuickOpen()}
+          onQuickOpen={() => showQuickAccess('')}
           onNewFile={onNewUntitled}
           onDirty={(isDirty, group = 0) => {
             dirtyGroups.current[group] = isDirty;
@@ -2017,25 +1991,42 @@ export function EditorShell() {
       {closeQuestion}
       <WorkbenchMenu anchor={menuTray.anchor} onClose={menuTray.close} commands={menuCommands} />
 
-      <Palette
-        visible={paletteOpen}
-        query={paletteQuery}
-        onQuery={setPaletteQuery}
-        onClose={closePalette}
-        onRun={runCommand}
+      <QuickAccess
+        folderId={workspaceUri ? getWorkspaceIdentity()?.id : undefined}
+        walk={walkFolder}
+        editorLines={editorLines}
+        keys={bindings}
+        onOpenFile={(file, at, column) => {
+          hideKeyboard();
+          const select = at && column && column > 1 ? { startLine: at, startColumn: column, endLine: at, endColumn: column } : undefined;
+          void loadFile(file, at, undefined, select);
+        }}
+        onFileGone={(file) => setStatus(`File not found: ${file.path}`)}
+        onRun={(id) => void executeCommand(id)}
+        onSearchText={(text) => {
+          if (text) {
+            search.onQuery(text);
+            search.onRun();
+          }
+          setActiveActivity('search');
+          setSidebarOpen(true);
+        }}
+        onOpenSymbol={(hit) => {
+          hideKeyboard();
+          void commands.openSymbol(hit);
+        }}
+        onGotoLine={(at, column) => {
+          if (column > 1) {
+            monaco.current?.setSelection({ startLine: at, startColumn: column, endLine: at, endColumn: column }, true);
+          } else {
+            monaco.current?.goto(at);
+          }
+        }}
       />
       <QuickInput />
       <ExtensionProgress />
       <ExtensionRequests />
 
-      <QuickOpenDialog
-        visible={quickOpen}
-        query={quickQuery}
-        onQuery={setQuickQuery}
-        files={quickFiles}
-        onClose={closeQuickOpen}
-        onOpenFile={onOpenFile}
-      />
       <NameDialog
         kind={nameKind}
         value={nameValue}
@@ -2077,7 +2068,6 @@ export function EditorShell() {
       <StatusItemsDialog visible={statusItemsOpen} onClose={() => setStatusItemsOpen(false)} />
       <VsixDialog {...commands.vsixProps} />
       <TaskDialog {...commands.taskProps} />
-      <SymbolDialog {...commands.symbolProps} />
       <CodeActionsDialog {...commands.codeActionProps} />
 
       <HoverOverlay {...commands.hoverProps} />

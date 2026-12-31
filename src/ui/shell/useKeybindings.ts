@@ -61,5 +61,5 @@ export function useKeybindings(workspaceUri: string | null) {
     return !!id;
   };
   const chords = useMemo(() => bindings.map(row => row.key.trim().toLowerCase()), [bindings]);
-  return {runChord, chords, onHardwareKey: (event: HardwareKeyEvent) => void runChord(chordFromNativeEvent(event.nativeEvent))};
+  return {bindings, runChord, chords, onHardwareKey: (event: HardwareKeyEvent) => void runChord(chordFromNativeEvent(event.nativeEvent))};
 }
