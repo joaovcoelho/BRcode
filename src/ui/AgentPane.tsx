@@ -225,10 +225,12 @@ export function AgentPane(props: Props) {
                 style={styles.row}
                 onPress={() => (views.length === 1 ? onOpen(views[0]) : setExpanded(open ? null : g.extensionId))}>
                 <ExtensionIcon uri={g.info?.icon} size={z(24)} />
-                <Text numberOfLines={1} style={[styles.name, styles.grow]}>
-                  {g.name}
-                </Text>
-                {needsNative(g.extensionId) ? <NativeTag /> : null}
+                <View style={styles.grow}>
+                  <Text numberOfLines={1} style={styles.name}>
+                    {g.name}
+                  </Text>
+                  {needsNative(g.extensionId) ? <NativeTag /> : null}
+                </View>
                 <Text style={styles.muted}>{statusOf(g)}</Text>
                 <Icon name={open ? 'chevron-down' : 'chevron-right'} size={z(18)} color={tokens.fgMuted} />
               </Pressable>

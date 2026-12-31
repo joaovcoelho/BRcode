@@ -11,8 +11,8 @@ import {Pressable} from './Pressable';
 import type {MarketplaceDetail} from '../host/marketplace';
 import {MarkdownView} from './MarkdownView';
 import {ExtensionName} from './ExtensionName';
-import {ANTIGRAVITY_ID, needsNative} from '../host/extensions';
-import {ANTIGRAVITY_APP, GET_ANTIGRAVITY, getAntigravityApp, NEEDS_NATIVE, PROBABLY_NATIVE} from '../host/nativeNotice';
+import {needsNative} from '../host/extensions';
+import {NEEDS_NATIVE, PROBABLY_NATIVE} from '../host/nativeNotice';
 import {answerRequest, showRequest, usePanels, type ExtensionRequest} from '../services/panels';
 import {useStyles, useThemeTokens, type Chrome} from './shell/useChrome';
 
@@ -176,16 +176,6 @@ export function ExtensionDetail(props: {
         <Text testID="native-mark" style={styles.warn}>
           {native}
         </Text>
-      ) : null}
-      {native && d.id.toLowerCase() === ANTIGRAVITY_ID ? (
-        <>
-          <Text style={styles.muted}>{ANTIGRAVITY_APP}</Text>
-          <Button
-            label={GET_ANTIGRAVITY}
-            fill={tokens.primaryBg}
-            onPress={() => void getAntigravityApp()}
-          />
-        </>
       ) : null}
       <Text style={styles.warn}>{COMPAT_NOTICE}</Text>
       <Button

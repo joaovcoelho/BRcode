@@ -20,7 +20,6 @@ jest.mock('../../host/extensions', () => ({
   needsNative: (id: string) => !mockLoader && (id.toLowerCase() === 'google.google-antigravity' || mockNative.has(id)),
 }));
 
-import {openExternal} from '../../host/app';
 import {ExtensionDetail} from '../ExtensionDetail';
 import {confirmCode} from '../ExtensionsView';
 
@@ -42,17 +41,12 @@ beforeEach(() => {
   mockNative.clear();
 });
 
-test('a known extension says it needs a native program; only Antigravity offers its app (US1-AC1)', () => {
+test('a known extension says it needs a native program, names no other app, and can be installed (US1-AC1)', () => {
   const {tree, texts} = page('Google.google-antigravity');
   expect(texts).toContain(NEEDS);
-  const button = tree.root.findByProps({accessibilityLabel: 'Get Antigravity app'});
-  expectHouse(tree, 'Get Antigravity app'); // US4-AC2
-  expectHouse(tree, 'Install Google.google-antigravity');
-  ReactTestRenderer.act(() => button.props.onPress());
-  expect(openExternal).toHaveBeenCalledWith('https://play.google.com/store/apps/details?id=com.google.android.apps.antigravity');
+  expect(tree.root.findAll(n => typeof n.type === 'string' && n.props.accessibilityRole === 'button').map(n => n.props.accessibilityLabel)).toEqual(['Back to results', 'Install Google.google-antigravity', 'Load images']);
+  expectHouse(tree, 'Install Google.google-antigravity'); // US4-AC2
   expect(tree.root.findByProps({testID: 'extension-detail-action'}).props.disabled).toBe(false);
-  mockNative.add('a.claude');
-  expect(page('a.claude').texts).not.toContain('Get Antigravity app');
 });
 
 test('platform builds only: "Probably", and nothing once installed without native code (US1-AC2, AC4)', () => {

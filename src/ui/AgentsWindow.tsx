@@ -136,10 +136,12 @@ export function AgentsEmpty({groups, starting, onStart}: {groups: ViewGroup[]; s
               style={styles.agent}
               onPress={() => onStart(g)}>
               <ExtensionIcon uri={g.info?.icon} size={z(24)} />
-              <Text numberOfLines={1} style={styles.agentName}>
-                {g.name}
-              </Text>
-              {needsNative(g.extensionId) ? <NativeTag /> : null}
+              <View style={styles.agentTexts}>
+                <Text numberOfLines={1} style={styles.agentName}>
+                  {g.name}
+                </Text>
+                {needsNative(g.extensionId) ? <NativeTag /> : null}
+              </View>
             </Pressable>
           ))}
     </View>
@@ -204,6 +206,7 @@ const makeStyles = ({tokens, z, zb}: Chrome) =>
       borderRadius: 4,
       backgroundColor: tokens.card,
     },
+    agentTexts: {flexShrink: 1},
     agentName: {flex: 1, color: tokens.fg, fontSize: z(15)},
     backStrip: {minHeight: TARGET, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, backgroundColor: tokens.titleBar},
     startStrip: {minHeight: TARGET, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 12, backgroundColor: tokens.titleBar},
