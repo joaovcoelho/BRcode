@@ -432,11 +432,29 @@ test('Customizations counts AGENTS.md, a workspace and a user skill, and two MCP
 });
 
 test('the list does not say "No sessions yet" while a manifest is still being read', async () => {
-  const {readRowInfo} = jest.requireMock('../../host/extensions');
+  const {listExtensions, readRowInfo} = jest.requireMock('../../host/extensions');
   const real = readRowInfo.getMockImplementation();
+  // Another build of each, so nothing read before counts for them.
+  const installed = listExtensions();
+  listExtensions.mockReturnValue(installed.map((e: {location: string}) => ({...e, location: `${e.location}-new`})));
   // The agent's manifest is read, the other one not yet: the header shows, and the list may still grow.
   readRowInfo.mockImplementation((e: {id: string}) => (e.id === 'pub.ai' ? real(e) : new Promise(() => {})));
   await render();
   expect(texts('agent-sessions')).toEqual(['Sessions']);
   readRowInfo.mockImplementation(real);
+  listExtensions.mockReturnValue(installed);
+});
+
+test('the rows stay while the host starts, at once on a second mount, with the state in the header', async () => {
+  const {getExtHostStatus} = jest.requireMock('../../host/extHost');
+  const {readRowInfo} = jest.requireMock('../../host/extensions');
+  getExtHostStatus.mockReturnValue({state: 'starting'});
+  await render([AI_VIEW]);
+  await ReactTestRenderer.act(() => root.unmount());
+  // The manifests answer late, as they do while the host starts.
+  readRowInfo.mockImplementation(() => new Promise(() => {}));
+  await render([AI_VIEW]);
+  expect(find('agent-row-pub.ai').length).toBeGreaterThan(0);
+  expect(find('webview-starting')).toHaveLength(0);
+  expect(JSON.stringify(root.toJSON())).toContain('Sessions - Starting extensions...');
 });

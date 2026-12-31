@@ -572,7 +572,7 @@ export function EditorShell() {
     }
     editorTabs().restore(id, saved, changed);
     if (active) {
-      void loadFile(active);
+      void loadFile(active, undefined, undefined, true);
     }
   };
 
@@ -588,7 +588,9 @@ export function EditorShell() {
 
   /** An SVG opens as a picture; from then on its tab keeps the view the user chose. */
   const svgsSeen = useRef(new Set<string>());
-  const loadFile = async (opened: { uri: string; name: string }, line?: number, groupArg?: GroupId) => {
+  /** `keepSidebar`: nobody picked this file, so what the user looks at stays. */
+  const loadFile = async (opened: { uri: string; name: string }, line?: number, groupArg?: GroupId, keepSidebar = false) => {
+    const dismissSidebar = () => keepSidebar || setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
     // Search, symbols, definitions and extensions name a mirrored file by its file:// uri; tabs, buffers and saves use the workspace uri when SAF has the file.
     const entry = { ...opened, uri: await resolveOpenUri(opened.uri, (uri) => editorTabs().tabs.some((t) => t.uri === uri)) };
     const group = groupArg ?? focusedGroupRef.current;
@@ -598,7 +600,7 @@ export function EditorShell() {
     // Going to a line in the shown file must not reload it: the live buffer holds unsaved text.
     if (line && line > 0 && group === focusedGroupRef.current && entry.uri === activeTextRef.current) {
       withEditor((m) => m.goto(line));
-      setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
+      dismissSidebar();
       setQuickOpen(false);
       return;
     }
@@ -620,7 +622,7 @@ export function EditorShell() {
       dirtyGroups.current[group] = false;
       setDirty(false);
       setSelectedUri(entry.uri);
-      setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
+      dismissSidebar();
       setQuickOpen(false);
       editorTabs().open(editorTab(entry), group);
       setError(null);
@@ -640,9 +642,7 @@ export function EditorShell() {
         setLang(nextLang);
         setSelectedUri(entry.uri);
         setDirty(false);
-        setSidebarOpen((open) =>
-          dismissSidebarAfterPick(orientation, open),
-        );
+        dismissSidebar();
         setQuickOpen(false);
         editorTabs().open(editorTab(entry), group);
         setError(null);
@@ -664,9 +664,7 @@ export function EditorShell() {
       setSelectedUri(entry.uri);
       setBreakLines(lines);
       setDirty(!!buffered);
-      setSidebarOpen((open) =>
-        dismissSidebarAfterPick(orientation, open),
-      );
+      dismissSidebar();
       setQuickOpen(false);
       editorTabs().open(editorTab(entry), group);
       setError(null);
@@ -2036,11 +2034,7 @@ export function EditorShell() {
         onOpenSession={openAgentSession}
         onShowAgents={showAgentList}
         onUncover={uncover}
-        onSessionClosed={() => {
-          setLanding(false);
-          setStatus('That session is closed');
-        }}
-        onStatus={setStatus}
+        onSessionClosed={() => setLanding(false)}
         killed={killNotice}
         onKilledClose={() => setKillNotice(false)}
         onDeviceCheck={() => setDeviceCheckOpen(true)}

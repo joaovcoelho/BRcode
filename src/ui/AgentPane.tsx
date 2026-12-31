@@ -151,7 +151,7 @@ export function AgentPane(props: Props) {
         emptyText="No agent extensions installed"
         accept={isAgent}
         footer={<CustomizationsSection onOpenFile={onOpenFile} />}
-        renderHeader={(groups, loading) => {
+        renderHeader={(groups, loading, hostStarting) => {
           const sessions = agentSessions(groups.map(g => g.extensionId), openViews, webviewPanels, listOpenViewWebviews());
           const groupOf = (s: AgentSession) => groups.find(g => g.extensionId === s.extensionId)!;
           return (
@@ -167,7 +167,8 @@ export function AgentPane(props: Props) {
               </Pressable>
               <AttentionCard extensionIds={groups.map(g => g.extensionId)} title="Needs input" testID="agent-needs-input" answerInPlace />
               <View testID="agent-sessions">
-                <Text style={styles.section}>Sessions</Text>
+                {/* In the header's own line: the rows under it do not move. */}
+                <Text numberOfLines={1} style={styles.section}>{hostStarting ? 'Sessions - Starting extensions...' : 'Sessions'}</Text>
                 {sessions.length || starting || loading ? null : <Text style={styles.empty}>No sessions yet</Text>}
                 {starting ? (
                   <View testID="agent-starting" style={styles.row} accessibilityLiveRegion="polite">

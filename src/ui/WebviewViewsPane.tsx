@@ -150,15 +150,30 @@ export function OpenViewContent({view, visible = true, onClose}: {view: ViewRow;
   return handle ? <ExtHostWebView handle={handle} /> : null;
 }
 
+// Read once per installed build: a pane mounted anew draws its rows at once, not after its manifests.
+const infoCache = new Map<string, RowInfo>();
+const cacheKey = (ext: {id: string; location: string}) => `${ext.id}@${ext.location}`;
+
 /** Manifest info (icon, categories) of the installed extensions in `ids`, loaded as they appear. */
 export function useExtensionInfos(ids: string[]): Record<string, RowInfo> {
-  const [infos, setInfos] = useState<Record<string, RowInfo>>({});
+  const [infos, setInfos] = useState<Record<string, RowInfo>>(() =>
+    Object.fromEntries(
+      listExtensions()
+        .filter(e => ids.includes(e.id) && infoCache.has(cacheKey(e)))
+        .map(e => [e.id, infoCache.get(cacheKey(e))!]),
+    ),
+  );
   const key = ids.join('|');
   useEffect(() => {
     let live = true;
     for (const ext of listExtensions().filter(e => key.split('|').includes(e.id))) {
       readRowInfo(ext).then(
-        info => live && setInfos(prev => ({...prev, [ext.id]: info})),
+        info => {
+          infoCache.set(cacheKey(ext), info);
+          if (live) {
+            setInfos(prev => ({...prev, [ext.id]: info}));
+          }
+        },
         () => {},
       );
     }
@@ -181,7 +196,7 @@ export function ExtensionViewGroups(props: {
   accept?: (info: RowInfo | undefined) => boolean;
   renderGroup: (group: ViewGroup) => React.ReactNode;
   /** Above the groups, only when some are shown. `loading`: a manifest is unread, so `groups` may grow. */
-  renderHeader?: (groups: ViewGroup[], loading: boolean) => React.ReactNode;
+  renderHeader?: (groups: ViewGroup[], loading: boolean, starting: boolean) => React.ReactNode;
   /** Below the groups, or below the empty state. */
   footer?: React.ReactNode;
 }) {
@@ -286,7 +301,7 @@ export function ExtensionViewGroups(props: {
           {error}
         </Text>
       ) : null}
-      {renderHeader?.(shown, loading)}
+      {renderHeader?.(shown, loading, hostStatus.state === 'starting')}
       {shown.map(g => (
         <React.Fragment key={g.extensionId}>{renderGroup(g)}</React.Fragment>
       ))}

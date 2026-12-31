@@ -7,7 +7,7 @@
 // The screens of background agent work: what a notification's buttons open, and the message after a kill.
 
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
-import {ActivityIndicator, StyleSheet, Text, View} from 'react-native';
+import {ActivityIndicator, StyleSheet, Text, ToastAndroid, View} from 'react-native';
 import {
   onNotificationAction,
   setAgentContext,
@@ -32,7 +32,6 @@ type Props = AgentContext & {
   onSessionClosed: () => void;
   /** Closes what would lie over the Stop question. */
   onUncover: () => void;
-  onStatus: (text: string) => void;
   /** The message after a kill is up. */
   killed: boolean;
   onKilledClose: () => void;
@@ -40,7 +39,10 @@ type Props = AgentContext & {
 };
 
 type Stop = {plan: StopPlan; state: 'ask' | 'stopping' | 'failed'};
-type Wanted = {action: Exclude<UiAction, {kind: 'toast'}>; known: boolean};
+type Wanted = {action: Exclude<UiAction, {kind: 'toast'}>; known: boolean; /** The agent list was opened for it. */ listed?: boolean};
+
+// Android's own toast: the app's lies under the agent list, where these are often said.
+const say = (text: string) => ToastAndroid.show(text, ToastAndroid.LONG);
 
 function stopWarning({restart, terminalIds}: StopPlan): string {
   if (!restart) {
@@ -63,12 +65,12 @@ export function AgentWorkBridge(props: Props) {
     startAgentWork();
     return onNotificationAction(action => {
       if (action.kind === 'toast') {
-        latest.current.onStatus(action.text);
+        say(action.text);
         return;
       }
       const job: Wanted = {action, known: false};
       setWanted(job);
-      void whenSessionsKnown().then(() => setWanted(now => (now === job ? {action, known: true} : now)));
+      void whenSessionsKnown().then(() => setWanted(now => (now === job ? {...job, known: true} : now)));
     });
   }, []);
 
@@ -84,14 +86,19 @@ export function AgentWorkBridge(props: Props) {
     if (action.kind === 'openSession') {
       if (latest.current.sessions.some(s => s.key === action.key)) {
         latest.current.onOpenSession(action.key);
-      } else if (known || action.key.startsWith('ext:')) {
-        latest.current.onShowAgents();
+      } else {
+        // Once: asking again on each render would fight a user who closes it.
+        if (!wanted.listed) {
+          wanted.listed = true;
+          latest.current.onShowAgents();
+        }
+        if (!known && !action.key.startsWith('ext:')) {
+          return;
+        }
         if (!action.key.startsWith('ext:')) {
+          say('That session is closed');
           latest.current.onSessionClosed();
         }
-      } else {
-        latest.current.onShowAgents();
-        return;
       }
     } else {
       const plan = stopPlan();
@@ -110,7 +117,7 @@ export function AgentWorkBridge(props: Props) {
     stopAgentWork(plan).then(
       () => {
         setStop(null);
-        latest.current.onStatus('Agent work stopped');
+        say('Agent work stopped');
       },
       () => setStop({plan, state: 'failed'}),
     );

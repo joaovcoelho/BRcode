@@ -13,8 +13,9 @@ jest.mock('../agentWork', () => ({
   whenSessionsKnown: jest.fn(),
 }));
 jest.mock('../keyboard/controller', () => ({hide: jest.fn()}));
+jest.mock('react-native/Libraries/Components/ToastAndroid/ToastAndroid', () => ({__esModule: true, default: {show: jest.fn(), LONG: 1}}));
 
-import {ActivityIndicator, Text} from 'react-native';
+import {ActivityIndicator, Text, ToastAndroid} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import ReactTestRenderer from 'react-test-renderer';
 import {AgentWorkBridge} from '../AgentWorkBridge';
@@ -24,8 +25,9 @@ import {hide} from '../keyboard/controller';
 const METRICS = {frame: {x: 0, y: 0, width: 400, height: 800}, insets: {top: 0, left: 0, right: 0, bottom: 0}};
 const act = ReactTestRenderer.act;
 const SESSION = {key: 'panel:p1', kind: 'panel' as const, id: 'p1', title: 'Fix login', extensionId: 'x'};
-const calls = {onOpenSession: jest.fn(), onShowAgents: jest.fn(), onSessionClosed: jest.fn(), onUncover: jest.fn(), onStatus: jest.fn(), onKilledClose: jest.fn(), onDeviceCheck: jest.fn()};
+const calls = {onOpenSession: jest.fn(), onShowAgents: jest.fn(), onSessionClosed: jest.fn(), onUncover: jest.fn(), onKilledClose: jest.fn(), onDeviceCheck: jest.fn()};
 let tree: ReactTestRenderer.ReactTestRenderer;
+const said = () => (ToastAndroid.show as jest.Mock).mock.calls.map(c => c[0]);
 let tap: (action: UiAction) => Promise<void>;
 let known: () => Promise<void>;
 
@@ -62,15 +64,21 @@ test('change 8: a known session opens at once; a toast is said', async () => {
   await tap({kind: 'openSession', key: 'panel:p1'});
   expect(calls.onOpenSession).toHaveBeenCalledWith('panel:p1');
   await tap({kind: 'toast', text: 'No alerts. See Device Check.'});
-  expect(calls.onStatus).toHaveBeenCalledWith('No alerts. See Device Check.');
+  expect(said()).toEqual(['No alerts. See Device Check.']);
 });
 
 test('change 8: "closed" is not said before the sessions are known', async () => {
   await mount([]);
   await tap({kind: 'openSession', key: 'panel:p1'});
   expect(calls.onShowAgents).toHaveBeenCalled();
-  expect(calls.onSessionClosed).not.toHaveBeenCalled();
+  expect(said()).toEqual([]);
+  // Renders while it waits do not open the list again.
+  await act(() => tree.update(element([])));
+  await act(() => tree.update(element([])));
+  expect(calls.onShowAgents).toHaveBeenCalledTimes(1);
   await known();
+  expect(said()).toEqual(['That session is closed']);
+  expect(calls.onShowAgents).toHaveBeenCalledTimes(1);
   expect(calls.onSessionClosed).toHaveBeenCalledTimes(1);
 });
 
@@ -104,9 +112,9 @@ test('changes 10 and 18, US3-AC2, AC5: Stop asks, spins, fails, retries, and say
   expect(tree.root.findAllByType(ActivityIndicator)).toHaveLength(1);
   await act(async () => fail(new Error('no')));
   expect(texts()).toEqual(expect.arrayContaining(['Could not stop', 'Try again', 'Cancel']));
-  expect(calls.onStatus).not.toHaveBeenCalled();
+  expect(said()).toEqual([]);
   await press('Try again');
-  expect(calls.onStatus).toHaveBeenCalledWith('Agent work stopped');
+  expect(said()).toEqual(['Agent work stopped']);
 });
 
 test.each([

@@ -133,7 +133,7 @@ class AgentWorkTest {
     val view = agentStatus(work(line), t, false, null, 0).view
     assertEquals(listOf("Working: bash"), view.rows)
     assertEquals("1 terminal working", view.title)
-    assertEquals("2 agents working", agentStatus(work(line, working()), t, false, null, 0).view.title)
+    assertEquals("2 working", agentStatus(work(line, working()), t, false, null, 0).view.title)
   }
 
   @Test fun agentNameIsLeftOutWhenTheTitleSaysIt() {
