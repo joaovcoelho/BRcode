@@ -7,6 +7,7 @@
 import {expectHouse} from '../../testing/expectHouse';
 import ReactTestRenderer from 'react-test-renderer';
 import {AppState, Dimensions, FlatList, StyleSheet, Text, View} from 'react-native';
+import {Button} from '../../Button';
 import {Pressable} from '../../Pressable';
 import type {FileMatches, TextSearchRequest} from '../../../core/searchTypes';
 import {startTextSearch} from '../../../host/search';
@@ -620,5 +621,19 @@ test('US1-AC3: at zoom 2 and the largest font no button passes 40 dp and rows gr
   expect(new Set(buttons.flat())).toEqual(new Set([40]));
   // 14 sp at zoom 2 is 20; twice that for the font, and its line.
   expect(rows).toBe(56);
+  display(0, 1);
+});
+
+test('FR-15: at zoom 2 the shared button is drawn at most 40 dp high', () => {
+  display(2, 1);
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  ReactTestRenderer.act(() => {
+    tree = ReactTestRenderer.create(<Button label="Retry" />);
+  });
+  const face = StyleSheet.flatten(tree.root.findAllByProps({testID: 'button-face'})[0].props.style);
+  const label = StyleSheet.flatten(tree.root.findByType(Text).props.style);
+  expect(face.minHeight).toBe(40);
+  expect(label.fontSize * 1.2 + 2 * face.paddingVertical).toBeLessThanOrEqual(40);
+  ReactTestRenderer.act(() => tree.unmount());
   display(0, 1);
 });

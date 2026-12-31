@@ -182,7 +182,6 @@ type Props = {
 
 export function SearchPane({ search, visible, onOpen, onOpenFolder, onPreview, onShowText }: Props) {
   const styles = useStyles(makeStyles);
-  const { z } = useChrome();
   const height = useRowHeight();
   const { lines, touch } = useTreeLines();
   const previewed = usePreviewed();
@@ -236,7 +235,7 @@ export function SearchPane({ search, visible, onOpen, onOpenFolder, onPreview, o
     return (
       <View testID="activity-search" style={styles.header}>
         <Text style={styles.note}>Open a folder to search.</Text>
-        <Button label="Open Folder" faceStyle={{ minHeight: Math.min(40, z(38)) }} onPress={onOpenFolder} />
+        <Button label="Open Folder" onPress={onOpenFolder} />
       </View>
     );
   }
