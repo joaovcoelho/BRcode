@@ -25,6 +25,7 @@ import {handleWebviewEvent, resetExtWebviews} from './extWebviews';
 import {handleTreeViewEvent, resetTreeViews} from './extTreeViews';
 import {setMarkers} from './markers';
 import {appendOutput} from './output';
+import {onTextSearchMessage} from './search';
 import {secretDelete, secretGet, secretKeys, secretSet} from './secrets';
 import {clearProgress, clearPrompts, inputBox, progress, quickPick, type QuickInputEvent} from './quickInput';
 import {showMessage} from './messages';
@@ -187,6 +188,7 @@ export function wireExtHostSidecar(): void {
     onWebview: event => handleWebviewEvent(event),
     onTreeView: event => handleTreeViewEvent(event),
     onStatusEntry: event => handleStatusEvent(event),
+    onTextSearch: msg => onTextSearchMessage(msg),
   };
   const service = getServices().get(IExtHostService);
   service.setHooks(hooks);

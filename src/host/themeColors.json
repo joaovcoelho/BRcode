@@ -72,6 +72,8 @@
     "rowUnfocused": ["list.inactiveSelectionBackground", "list.hoverBackground"],
     "rowUnfocusedFg": ["list.inactiveSelectionForeground", "foreground"],
     "rowHover": "list.hoverBackground",
+    "matchBg": "editor.findMatchHighlightBackground",
+    "optionOn": "inputOption.activeBackground",
     "rowDrop": ["list.dropBackground", "list.hoverBackground"],
     "errorAlt": ["list.errorForeground", "errorForeground"]
   },

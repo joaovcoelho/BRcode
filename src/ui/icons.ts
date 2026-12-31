@@ -53,6 +53,12 @@ export const CODICON = {
   trash: 0xea81,
   save: 0xeb4b,
   'go-to-file': 0xea94,
+  'case-sensitive': 0xeab1,
+  'whole-word': 0xeb7e,
+  regex: 0xeb38,
+  'clear-all': 0xeabf,
+  'expand-all': 0xeb95,
+  'search-stop': 0xeb4e,
 } as const;
 
 export type IconName = keyof typeof CODICON;

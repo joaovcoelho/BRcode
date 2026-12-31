@@ -77,6 +77,8 @@ import {ModalSourceMessages} from './hostServices.js';
 import {MainThreadQuickOpen} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadQuickOpen.js';
 import {HostSchemeGuardFileSystem} from './fileSystem.js';
 import {searchHandlers} from './search.js';
+import type {TextSearchRequest} from '../core/searchTypes';
+import {createTextSearch} from './textSearch.js';
 import {createStorage, type ExtensionStorage} from './state.js';
 import {handleInboundUri, urlHandlers} from './uris.js';
 import {workbenchCommands} from './workbenchCommands.js';
@@ -526,6 +528,8 @@ async function handleRpc(msg: {id: number; name: string; args?: unknown}): Promi
   }
 }
 
+let textSearch: ReturnType<typeof createTextSearch> | undefined;
+
 function onLine(line: string): void {
   let msg: {type?: unknown; id?: unknown; name?: unknown; args?: unknown; result?: unknown; message?: unknown};
   try {
@@ -542,6 +546,12 @@ function onLine(line: string): void {
     }
   } else if (isEditorMessage(msg.type) && rpc) {
     onEditorMessage(rpc, msg as never);
+  } else if (msg.type === 'textSearch' && current) {
+    const {id, query} = msg as {id: number; query: TextSearchRequest};
+    textSearch ??= createTextSearch(current.posixRoot, path.join(current.stateDir, 'searchCopies'), emit, log);
+    void textSearch.start(id, query);
+  } else if (msg.type === 'textSearchCancel') {
+    textSearch?.cancel(msg.id as number);
   } else if (msg.type === 'terminalEvent' && rpc) {
     terminals?.onEvent(msg as never);
   } else if (msg.type === 'delta') {

@@ -56,7 +56,7 @@ import { openPageInBrowser } from '../host/pageBrowser';
 import { hasScripts, OUTSIDE_FOLDER, pageOf, pageScripts, type AllowedPage } from '../host/pageScripts';
 import { baseStat, flushHotExit, loadHotExit, scheduleHotExit, staleUris } from '../host/hotExit';
 import { chromeTokens } from '../host/themes';
-import type { SaveAck } from './monaco/protocol';
+import type { RangeDTO, SaveAck } from './monaco/protocol';
 import { HoverOverlay } from './hover';
 import { EmptyWorkspace } from './EmptyWorkspace';
 import {
@@ -278,7 +278,7 @@ export function EditorShell() {
   const [quickOpen, setQuickOpen] = useState(false);
   const [quickQuery, setQuickQuery] = useState('');
   const [quickFiles, setQuickFiles] = useState<Array<FileEntry>>([]);
-  const search = useWorkspaceSearch(workspaceUri, setError);
+  const search = useWorkspaceSearch(workspaceUri);
   const { runChord, chords, onHardwareKey } = useKeybindings(workspaceUri);
   const wrapSetting = wordWrapSetting();
   const [wrapOn, setWrapOn] = useState(() => wrapStateFor(wrapSetting));
@@ -543,7 +543,7 @@ export function EditorShell() {
 
   /** An SVG opens as a picture; from then on its tab keeps the view the user chose. */
   const svgsSeen = useRef(new Set<string>());
-  const loadFile = async (opened: { uri: string; name: string }, line?: number, groupArg?: GroupId) => {
+  const loadFile = async (opened: { uri: string; name: string }, line?: number, groupArg?: GroupId, select?: RangeDTO) => {
     // Search, symbols, definitions and extensions name a mirrored file by its file:// uri; tabs, buffers and saves use the workspace uri when SAF has the file.
     const entry = { ...opened, uri: await resolveOpenUri(opened.uri, (uri) => editorTabs().tabs.some((t) => t.uri === uri)) };
     const group = groupArg ?? focusedGroupRef.current;
@@ -552,7 +552,12 @@ export function EditorShell() {
     }
     // Going to a line in the shown file must not reload it: the live buffer holds unsaved text.
     if (line && line > 0 && group === focusedGroupRef.current && entry.uri === activeTextRef.current) {
-      withEditor((m) => m.goto(line));
+      withEditor((m) => {
+        m.goto(line);
+        if (select) {
+          m.setSelection(select, true, group);
+        }
+      });
       setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
       setQuickOpen(false);
       return;
@@ -610,6 +615,9 @@ export function EditorShell() {
         m.load(loaded.text, nextLang, { uri: entry.uri, dirty: !!buffered }, group);
         if (line && line > 0) {
           m.goto(line);
+        }
+        if (select) {
+          m.setSelection(select, true, group);
         }
         m.breakpoints(lines);
       });
@@ -1619,10 +1627,12 @@ export function EditorShell() {
       expanded={expanded}
       childrenByUri={childrenByUri}
       scm={scm}
-      search={{
-        ...search,
-        onOpenHit: (hit) => void loadFile({uri: hit.uri, name: hit.name}, hit.line),
+      search={search}
+      onOpenHit={({uri, name, line: at, range}) => {
+        hideKeyboard();
+        void loadFile({uri, name}, at, undefined, range);
       }}
+      onOpenFolder={() => void openFolder()}
       debugStopped={debugStopped}
       breakLines={breakLines}
       revealUri={revealUri}

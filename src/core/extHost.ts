@@ -58,6 +58,7 @@ export type ExtHostSpawnAdapter = (
 export type SidecarHooks = {
   onDiagnostics?: (uri: string, items: MarkerDTO[]) => void;
   onOutput?: (name: string, text: string) => void;
+  onTextSearch?: (msg: {type: string; id?: unknown}) => void;
   /** The full list of formatting, rename and signature help providers; empty when the sidecar is gone. */
   onProviders?: (items: ProviderDTO[]) => void;
   /** The full decoration set of the shown document; empty when the sidecar is gone (src/sidecar/decorations.ts). */
@@ -527,6 +528,10 @@ class ExtHostSupervisor implements IExtHostService {
     }
     if (msg.type === 'output' && typeof msg.name === 'string' && typeof msg.text === 'string') {
       this.hooks?.onOutput?.(msg.name, msg.text);
+      return;
+    }
+    if (msg.type === 'textSearchResults' || msg.type === 'textSearchDone') {
+      this.hooks?.onTextSearch?.(msg as {type: string});
       return;
     }
     if (typeof msg.type === 'string' && msg.type.startsWith('webview')) {

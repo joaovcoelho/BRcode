@@ -24,14 +24,16 @@ type Props = Omit<PressableProps, 'style' | 'children'> & {
   current: Current;
   lifted?: boolean;
   target?: boolean;
+  /** A list of fixed row heights sets its own. */
+  style?: {height: number; minHeight: number};
   children: ReactNode;
 };
 
 /** A row of a tree with VS Code's inset, rounded background. A finger on it draws VS Code's hover. */
-export const TreeRow = forwardRef<HostInstance, Props>(function TreeRow({depth, current, lifted, target, children, ...press}, ref) {
+export const TreeRow = forwardRef<HostInstance, Props>(function TreeRow({depth, current, lifted, target, style, children, ...press}, ref) {
   const styles = useStyles(makeStyles);
   return (
-    <Pressable ref={ref} feedback={false} accessibilityRole="button" {...press} style={[styles.row, styles.at(depth), lifted && styles.lifted]}>
+    <Pressable ref={ref} feedback={false} accessibilityRole="button" {...press} style={[styles.row, styles.at(depth), lifted && styles.lifted, style]}>
       {({pressed}) => (
         <>
           {current || target ? <View testID="row-box" pointerEvents="none" style={[styles.box, current && styles[current], target && styles.target]} /> : null}

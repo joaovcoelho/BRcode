@@ -131,6 +131,8 @@ async function bundleSidecar(out, minify) {
     ...ESBUILD_OPTIONS,
     minify,
     plugins: [vendorPatchPlugin(VENDOR)],
+    // Packages vendor code in the sidecar imports (vscode-regexpp): nothing is installed in vendor/vscode.
+    nodePaths: [path.join(EH_DEPS, 'node_modules')],
     entryPoints: [path.join(ROOT, 'src/sidecar/main.ts')],
     outfile: path.join(out, 'sidecar.js'),
   });
