@@ -220,9 +220,16 @@ export function allowFolders(folders: string[]): void {
   allowedFolders = folders.map(norm);
 }
 
+let allowedFile: (abs: string) => boolean = () => false;
+
+/** Single files outside the workspace that the editor may open and save: see host/ssh/editorFiles.ts. */
+export function allowFiles(rule: (abs: string) => boolean): void {
+  allowedFile = rule;
+}
+
 export function inAllowedFolder(uri: string): boolean {
   const abs = uri.startsWith('file://') || uri.startsWith('/') ? norm(toAbs(uri)) : '';
-  return !abs.split('/').includes('..') && allowedFolders.some(folder => abs.startsWith(`${folder}/`));
+  return !abs.split('/').includes('..') && (allowedFile(abs) || allowedFolders.some(folder => abs.startsWith(`${folder}/`)));
 }
 
 export class FileService implements IFileService {

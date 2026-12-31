@@ -683,7 +683,7 @@ describe('status bar', () => {
 
   test('items without a file stay out of the bar', () => {
     const tree = render(bar({hasFile: false, branch: null}));
-    expect(labels(tree)).toEqual(['Status: Wrap', 'Status: 14px']);
+    expect(labels(tree)).toEqual(['Status: Wrap', 'Status: 14px', 'Open a Remote Window']);
   });
 });
 

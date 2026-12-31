@@ -12,6 +12,7 @@ import {Icon} from './Icon';
 import {PANEL_TABS, type PanelTabId} from './layout';
 import {clearFocus, setFocus, type Target} from './keyboard/controller';
 import {TerminalView} from './TerminalView';
+import {SshLostBar} from './remote/SshLostBar';
 import {TerminalTabs} from './shell/TerminalTabs';
 import type {MarkerDTO} from './monaco/protocol';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
@@ -144,6 +145,7 @@ function PanelPage(props: Props & {tab: PanelTabId}) {
           lockedMods={props.termLockedMods}
           onCtrlUsed={props.onTermCtrlUsed}
         />
+        <SshLostBar ptyId={props.termNativeId} />
         <View style={styles.termInputRow}>
           {props.termNativeId ? null : (
             <>

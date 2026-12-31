@@ -162,6 +162,13 @@ describe('G-CMD', () => {
       'copyFilePath',
       'brcode.syncWorkspace',
       'brcode.deviceCheck',
+      'workbench.view.remote',
+      'brcode.ssh.openTerminal',
+      'openremotessh.explorer.add',
+      'openremotessh.openConfigFile',
+      'brcode.ssh.createKey',
+      'brcode.ssh.importKey',
+      'brcode.ssh.copyPublicKey',
     ]);
   });
 

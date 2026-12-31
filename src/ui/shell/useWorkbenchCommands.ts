@@ -26,6 +26,7 @@ import {
 } from '../../host/extHost';
 import { getConfiguration, updateConfiguration, type Json } from '../../host/configuration';
 import { selectTheme } from './selectTheme';
+import { SSH_COMMANDS } from '../remote/actions';
 import { installExtension } from '../../host/extensions';
 import { RESET_BUILDS_COMMAND_ID, resetBuildOverrides } from '../../host/glibcBuilds';
 import { definitionAt, hoverAt, workspaceSymbols, type WorkspaceSymbolHit } from '../../host/languageFeatures';
@@ -66,6 +67,7 @@ const VIEW_ACTIVITIES: Record<string, ActivityId> = {
   'workbench.view.scm': 'scm',
   'workbench.view.debug': 'debug',
   'workbench.view.extensions': 'extensions',
+  'workbench.view.remote': 'remote',
 };
 
 const setUserSetting = (key: string, value: Json) => void updateConfiguration(key, value, 'user').catch(() => {});
@@ -449,6 +451,8 @@ export function useWorkbenchCommands(ctx: Context) {
       if (!zoomPicture(id === 'imagePreview.zoomIn' ? 1 : -1)) {
         setStatus('Open an image first');
       }
+    } else if (SSH_COMMANDS[id]) {
+      return SSH_COMMANDS[id]();
     } else if (id === 'workbench.action.browser.openExternal') {
       ctx.pageInBrowser();
     } else if (id === 'markdown.showPreview' || id === 'markdown.showSource' || id === 'markdown.togglePreview') {
