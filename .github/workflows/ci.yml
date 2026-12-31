@@ -25,7 +25,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          submodules: true
           fetch-depth: 0
       - id: scope
         name: Check whether JavaScript validation is needed
@@ -48,11 +47,7 @@ jobs:
           fi
           while IFS= read -r file; do
             case "$file" in
-              *.md|*.mdx|*.markdown)
-                if [[ "$file" == docs/guide/GUIDE.md ]]; then
-                  echo "run=true" >> "$GITHUB_OUTPUT"
-                  exit 0
-                fi
+              site/*|.github/workflows/ci.yml|*.md|*.mdx|*.markdown)
                 ;;
               *)
                 echo "run=true" >> "$GITHUB_OUTPUT"
@@ -61,7 +56,10 @@ jobs:
             esac
           done <<< "$files"
           echo "run=false" >> "$GITHUB_OUTPUT"
-          echo "Markdown-only change. JavaScript typecheck, tests and lint are not needed."
+          echo "Documentation or CI workflow-only change. JavaScript typecheck, tests and lint are not needed."
+      - name: Initialize submodules
+        if: steps.scope.outputs.run == 'true'
+        run: git submodule update --init --recursive
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: steps.scope.outputs.run == 'true'
         with:
