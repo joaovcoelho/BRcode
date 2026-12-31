@@ -416,7 +416,7 @@ const timing = jest.fn((value: Animated.Value, config: Animated.TimingAnimationC
 const durations = () => timing.mock.calls.map(c => c[1].duration);
 
 /** The question card after three taps, on a screen of this size and font. */
-async function welcome(size = {width: 411, height: 914}, fontScale = 1) {
+async function welcome(size = {width: 411, height: 914}, fontScale = 1, keyboardDp = 0) {
   Object.assign(Animated, {timing});
   Dimensions.set({window: {...size, scale: 1, fontScale}, screen: {...size, scale: 1, fontScale}});
   connect('Brand-music-box');
@@ -425,6 +425,8 @@ async function welcome(size = {width: 411, height: 914}, fontScale = 1) {
     tree = ReactTestRenderer.create(<PhysicalKeyboardCard />);
   });
   frustrated();
+  // The keyboard is there before the card.
+  act(() => DeviceEventEmitter.emit('keyboardDidShow', {endCoordinates: {height: keyboardDp}}));
   height(300);
   return tree;
 }
@@ -528,8 +530,7 @@ test.each([
 });
 
 test('US5-AC5: sideways the card is flat: the buttons stand beside the last line', async () => {
-  // What the keyboard leaves of 411 dp.
-  const tree = await welcome({width: 914, height: 148}, 1);
+  const tree = await welcome({width: 914, height: 411}, 1, 263);
   const text = tree.root.findAll(n => n.props.children === "No: the on-screen keyboard opens again. The device's keys still type.")[0];
   let row = text.parent;
   while (row && !StyleSheet.flatten(row.props.style as never)) {
