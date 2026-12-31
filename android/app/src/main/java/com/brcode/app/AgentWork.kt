@@ -105,7 +105,8 @@ fun agentStatus(work: AgentWork, now: Long, pluggedIn: Boolean, choice: Boolean?
       waiting.isNotEmpty() -> "${count(waiting.size, "agent")} waiting for you"
       working.isEmpty() -> null
       working.all { it.agent.isEmpty() } -> "${count(working.size, "terminal")} working"
-      else -> "${count(working.size, "agent")} working"
+      working.none { it.agent.isEmpty() } -> "${count(working.size, "agent")} working"
+      else -> "${working.size} working" // agents and terminals: neither word is true of all
     }
   val more = if (lines.size > ROWS) listOf("+${lines.size - ROWS} more") else emptyList()
   return AgentStatus(
