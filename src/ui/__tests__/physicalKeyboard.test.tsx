@@ -353,6 +353,9 @@ test('US3-AC1: the third tap on a focused field turns its keyboard on by focusin
   expect(focused.focus).not.toHaveBeenCalled();
   press();
   expect(tree.root.findByType(RNTextInput).props.showSoftInputOnFocus).toBeUndefined();
+  // React Native runs a focus before the props of the same frame reach the view.
+  expect(focused.focus).not.toHaveBeenCalled();
+  wait(100);
   expect([focused.blur.mock.calls.length, focused.focus.mock.calls.length]).toEqual([1, 1]);
   current.mockRestore();
   act(() => tree.unmount());
