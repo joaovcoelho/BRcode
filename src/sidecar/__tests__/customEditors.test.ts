@@ -5,6 +5,7 @@
  */
 
 // The vendor TS does not load under the RN Jest preset; customEditors.ts is only required for its shape.
+jest.mock('../webviewBytes', () => ({pageBytes: {drop: () => {}}}));
 jest.mock('../../../vendor/vscode/src/vs/base/common/cancellation', () => ({CancellationToken: {None: {}}}));
 jest.mock('../../../vendor/vscode/src/vs/base/common/uri', () => ({URI: {file: (path: string) => ({path}), revive: () => ({fsPath: ''})}}));
 jest.mock('../../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol', () => ({ExtHostContext: {}}));

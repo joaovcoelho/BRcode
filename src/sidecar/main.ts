@@ -88,6 +88,7 @@ import {statusBarHandlers} from './statusBar.js';
 import {createTerminals} from './terminals.js';
 import {extensionThemes} from './themes.js';
 import {customEditors} from './customEditors.js';
+import {pageBytes} from './webviewBytes.js';
 import {isWebviewRequest, webviewHandlers, webviewRequest} from './webviews.js';
 
 export type StartDTO = {
@@ -271,6 +272,7 @@ function start(msg: StartDTO): void {
   } catch (err) {
     log(`brcode preview is off: ${err instanceof Error ? err.message : String(err)}`);
   }
+  pageBytes.start(dto.stateDir);
   const runDir = path.join(dto.stateDir, 'run');
   fs.mkdirSync(runDir, {recursive: true});
   // A unix socket path must stay under 108 bytes; filesDir/eh/run/<pid>.sock is about 50.

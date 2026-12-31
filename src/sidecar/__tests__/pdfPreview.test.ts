@@ -149,4 +149,16 @@ type Msg = {type: string; [key: string]: any};
     const load = await toPage('custom-4', 'load');
     expect(Buffer.from(load.data.data, 'base64').toString()).toContain('new');
   }, 30000);
+
+  test('a large file is left for its page as a private file, not sent as text, and goes when the page closes', async () => {
+    msgs.splice(0, msgs.length, ...msgs.filter(m => m.type !== 'webviewMessage'));
+    const large = `%PDF-1.4\n${'x'.repeat(2 * 1024 * 1024)}\n%%EOF\n`;
+    fs.writeFileSync(pdf, large);
+    const {data} = await toPage('custom-4', 'load');
+    expect(data.data).toBeUndefined();
+    const file = path.join(tmp, 'eh', 'page-bytes', 'custom-4', data.token);
+    expect(fs.readFileSync(file, 'utf8')).toBe(large);
+    await rpc('closeCustomEditor', {handle: 'custom-4'});
+    expect(fs.existsSync(file)).toBe(false);
+  }, 30000);
 });

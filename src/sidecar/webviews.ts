@@ -29,7 +29,7 @@ import {ExtHostContext} from '../../vendor/vscode/src/vs/workbench/api/common/ex
 import {SerializableObjectWithBuffers} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/proxyIdentifier.js';
 import type {RPCProtocol} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/rpcProtocol.js';
 import type {MainThreadHandlers} from './protocol';
-import {extractBytes, inlineBytes} from './webviewBytes';
+import {extractBytes, inlineBytes, pageBytes} from './webviewBytes';
 
 type Json = Record<string, unknown>;
 
@@ -42,10 +42,13 @@ const idOf = (ext: {id?: unknown} | undefined): string => {
 
 export function webviewHandlers(emit: (msg: Json) => void): MainThreadHandlers {
   return {
-    'MainThreadWebviews.$setHtml': (handle: string, html: string) => emit({type: 'webviewHtml', handle, html}),
+    'MainThreadWebviews.$setHtml': (handle: string, html: string) => {
+      pageBytes.html(handle, html);
+      emit({type: 'webviewHtml', handle, html});
+    },
     'MainThreadWebviews.$setOptions': (handle: string, options: unknown) => emit({type: 'webviewOptions', handle, options}),
     'MainThreadWebviews.$postMessage': (handle, message, ...buffers) => {
-      emit({type: 'webviewMessage', handle, message: inlineBytes(message, buffers)});
+      emit({type: 'webviewMessage', handle, message: inlineBytes(message, buffers, bytes => pageBytes.put(handle, bytes))});
       return true;
     },
     'MainThreadWebviewViews.$registerWebviewViewProvider': (
@@ -80,7 +83,10 @@ export function webviewHandlers(emit: (msg: Json) => void): MainThreadHandlers {
     // shortcut: no panel state is restored across restarts, so serializers are not tracked; keep a set when restore lands.
     'MainThreadWebviewPanels.$registerSerializer': () => {},
     'MainThreadWebviewPanels.$unregisterSerializer': () => {},
-    'MainThreadWebviewPanels.$disposeWebview': (handle: string) => emit({type: 'webviewPanelDispose', handle}),
+    'MainThreadWebviewPanels.$disposeWebview': (handle: string) => {
+      pageBytes.drop(handle);
+      emit({type: 'webviewPanelDispose', handle});
+    },
     'MainThreadWebviewPanels.$reveal': (handle: string, showOptions: unknown) => emit({type: 'webviewPanelReveal', handle, showOptions}),
     'MainThreadWebviewPanels.$setTitle': (handle: string, title: string) => emit({type: 'webviewPanelTitle', handle, title}),
   };
@@ -107,6 +113,7 @@ export async function webviewRequest(rpc: RPCProtocol, name: string, args: Reque
     throw new Error(`${name}: handle missing`);
   }
   if (name === 'disposeWebviewPanel') {
+    pageBytes.drop(args.handle);
     await rpc.getProxy(ExtHostContext.ExtHostWebviewPanels).$onDidDisposeWebviewPanel(args.handle);
     return null;
   }

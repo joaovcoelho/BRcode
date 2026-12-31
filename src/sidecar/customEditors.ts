@@ -17,6 +17,7 @@ import {URI} from '../../vendor/vscode/src/vs/base/common/uri.js';
 import {ExtHostContext} from '../../vendor/vscode/src/vs/workbench/api/common/extHost.protocol.js';
 import type {RPCProtocol} from '../../vendor/vscode/src/vs/workbench/services/extensions/common/rpcProtocol.js';
 import type {MainThreadHandlers} from './protocol';
+import {pageBytes} from './webviewBytes';
 
 type Json = Record<string, unknown>;
 type Editor = {key: string; opened: Promise<unknown>};
@@ -84,6 +85,7 @@ export function customEditors(emit: (msg: Json) => void) {
 
   async function close(rpc: RPCProtocol, handle: string): Promise<void> {
     starting.delete(handle);
+    pageBytes.drop(handle);
     const editor = editors.get(handle);
     if (!editor) {
       return;
