@@ -16,8 +16,10 @@ import {refresh, useRemote, type Machine} from '../../host/ssh/store';
 import {OPEN_FILE_COMMAND_ID} from '../../host/workbench';
 import {askMessage, askText, openPick, type Choice} from './prompts';
 
-export const KEY_NOTICE =
-  'This key stays in BRcode and is deleted with the app. Extensions, programs and agents in BRcode can read it. A passphrase protects it.';
+export const keyNotice = (count: number) =>
+  count > 1
+    ? 'These keys stay in BRcode and are deleted with the app. Extensions, programs and agents in BRcode can read them. A passphrase protects them.'
+    : 'This key stays in BRcode and is deleted with the app. Extensions, programs and agents in BRcode can read it. A passphrase protects it.';
 
 /** Closes what covers the terminal (the portrait drawer). */
 type Leave = (() => void) | undefined;
@@ -207,7 +209,7 @@ export const newKey = guard(async (leave?: () => void) => {
   const entry = await terminal('New key', bin('ssh-keygen'), ['-t', 'ed25519', '-C', 'BRcode', '-f', `${dir}/${name}`], leave);
   const code = await ended(entry.id);
   await refresh(sys);
-  if (code === 0 && (await askMessage(`Key ${name} created`, ['Copy Public Key'], KEY_NOTICE)) === 0) {
+  if (code === 0 && (await askMessage(`Key ${name} created`, ['Copy Public Key'], keyNotice(1))) === 0) {
     await copyPublicKey(name);
   }
 });

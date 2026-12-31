@@ -16,8 +16,9 @@ import {macSys} from '../../host/__tests__/fixtures/macSys';
 import {TYPE_A_COMMAND} from '../../host/ssh/config';
 import {useSshSessions} from '../../host/ssh/link';
 import * as keyboard from '../keyboard/controller';
-import {HOST_SCRIPT, keys, NOT_A_KEY, PUBLIC_SCRIPT} from '../../host/ssh/ssh';
-import {addHost, copyPublicKey, deleteKey, importKey, openRemoteList} from '../remote/actions';
+import {HOST_SCRIPT, keys, NOT_A_KEY, pickKey, PUBLIC_SCRIPT} from '../../host/ssh/ssh';
+import {refresh, useRemote} from '../../host/ssh/store';
+import {addHost, copyPublicKey, deleteKey, importKey, keyNotice, openRemoteList} from '../remote/actions';
 import {RemoteExplorer} from '../remote/RemoteExplorer';
 import {SshLostBar} from '../remote/SshLostBar';
 
@@ -289,4 +290,41 @@ test('a lost connection closes the terminal keyboard once, and Reconnect opens i
   expect(hidden).toHaveBeenCalledTimes(1);
   state.mockRestore();
   hidden.mockRestore();
+});
+
+const LEFTOVERS = ['.picked-old_key', '.brcode-entry', '.brcode-line.tmp', '.brcode-add.pub', 'config.brcode-4242'];
+
+test('files a killed run left are removed at the first read of the folder, and nothing else', async () => {
+  mockMac.keygen(`${mockMac.dir}/work_key`);
+  for (const name of [...LEFTOVERS, 'config', 'known_hosts']) {
+    writeFileSync(`${mockMac.dir}/${name}`, '');
+  }
+  await refresh(mockMac.sys);
+  expect(readdirSync(mockMac.dir).sort()).toEqual(['config', 'known_hosts', 'work_key', 'work_key.pub']);
+});
+
+test('the picked copy in use survives a first read and a second pick; a stale one goes before the pick', async () => {
+  mockMac.keygen(`${mockMac.appRoot}/a`);
+  writeFileSync(`${mockMac.dir}/.picked-old_key`, '');
+  picked('work_key', readFileSync(`${mockMac.appRoot}/a`));
+  const done = importKey();
+  await prompt();
+  expect(readdirSync(mockMac.dir)).toEqual(['.picked-work_key']);
+  await refresh(mockMac.sys);
+  await pickKey(mockMac.sys); // the user leaves this second picker
+  expect(readdirSync(mockMac.dir)).toEqual(['.picked-work_key']);
+  hide();
+  await done;
+  expect(readdirSync(mockMac.dir)).toEqual([]);
+});
+
+test('one key and two keys have their own notice words', () => {
+  expect(keyNotice(1)).toBe('This key stays in BRcode and is deleted with the app. Extensions, programs and agents in BRcode can read it. A passphrase protects it.');
+  expect(keyNotice(2)).toBe('These keys stay in BRcode and are deleted with the app. Extensions, programs and agents in BRcode can read them. A passphrase protects them.');
+});
+
+test('a host with no user set shows only the host name and port', async () => {
+  writeFileSync(mockMac.config, 'Host plain\n  HostName 10.0.2.2\nHost named\n  HostName 10.0.2.2\n  User ana\n');
+  await refresh(mockMac.sys);
+  expect(useRemote.getState().machines.map(m => m.detail)).toEqual(['10.0.2.2:22', 'ana@10.0.2.2:22']);
 });

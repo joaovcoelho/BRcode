@@ -7,7 +7,7 @@
 // What the Remote Explorer shows. Read from ~/.ssh each time: the files are the only record.
 
 import {create} from 'zustand';
-import {configError, deviceSys, keys, machines, resolve, type ConfigError, type Key, type Sys} from './ssh';
+import {configError, deviceSys, keys, machines, resolve, sweepOnce, type ConfigError, type Key, type Sys} from './ssh';
 
 export type Machine = {name: string; detail?: string};
 
@@ -23,6 +23,8 @@ export async function refresh(sys: Sys = deviceSys()): Promise<void> {
   const mine = ++generation;
   useRemote.setState({loading: true, failed: null});
   try {
+    await sweepOnce(sys).catch(() => {});
+    const me = (await sys.exec('/system/bin/id', ['-un'])).stdout.trim();
     const [names, found, error] = await Promise.all([machines(sys), keys(sys), configError(sys)]);
     if (mine !== generation) {
       return;
@@ -36,7 +38,9 @@ export async function refresh(sys: Sys = deviceSys()): Promise<void> {
         const i = next++;
         const config = await resolve(sys, rows[i].name).catch(() => null);
         if (config && mine === generation) {
-          rows[i] = {name: rows[i].name, detail: `${config.user}@${config.hostname}:${config.port}`};
+          // With no user set, ssh -G names the phone's own app user, which means nothing to a reader.
+          const user = config.user === me ? '' : `${config.user}@`;
+          rows[i] = {name: rows[i].name, detail: `${user}${config.hostname}:${config.port}`};
           useRemote.setState({machines: [...rows]});
         }
       }

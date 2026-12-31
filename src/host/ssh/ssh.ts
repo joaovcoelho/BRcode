@@ -52,6 +52,46 @@ const exists = async (sys: Sys, path: string) => (await sys.exec('/system/bin/ls
 
 const remove = (sys: Sys, ...files: string[]) => sys.exec('/system/bin/rm', ['-f', '--', ...files]);
 
+// ---- Temporary files -------------------------------------------------------
+
+// A run that Android ended leaves them behind: hidden from the list, readable by extensions.
+const TEMPORARY = /^\.picked-|^\.brcode-|\.brcode-\d+$/;
+/** Paths this run may still read. */
+const inUse = new Set<string>();
+/** Open pickers: their copy exists before its name is known here. */
+let picking = 0;
+const swept = new Set<string>();
+
+// Sweeps and config writes take turns, so a sweep never sees a write's files.
+let turn: Promise<unknown> = Promise.resolve();
+function inTurn<T>(task: () => Promise<T>): Promise<T> {
+  const result = turn.then(task);
+  turn = result.catch(() => {});
+  return result;
+}
+
+async function sweep(sys: Sys): Promise<void> {
+  const {dir} = paths(sys);
+  const names = await list(sys, dir);
+  const stale = names
+    .filter(name => TEMPORARY.test(name) && !(picking && name.startsWith('.picked-')))
+    .map(name => `${dir}/${name}`)
+    .filter(path => !inUse.has(path));
+  if (stale.length) {
+    await remove(sys, ...stale);
+  }
+}
+
+/** Before the first read of the folder in a run. */
+export function sweepOnce(sys: Sys): Promise<void> {
+  const {dir} = paths(sys);
+  if (swept.has(dir)) {
+    return turn.then(() => {});
+  }
+  swept.add(dir);
+  return inTurn(() => sweep(sys));
+}
+
 const configFs = (sys: Sys): ConfigFs => ({read: path => sys.read(path), list: dir => list(sys, dir)});
 
 /** The names to list. Also tells the editor which included files it may open. */
@@ -122,8 +162,10 @@ export async function addHost(sys: Sys, host: NewHost, key?: string): Promise<bo
   }
   const {dir, config} = paths(sys);
   const entry = `${dir}/.brcode-entry`;
-  await sys.write(entry, hostEntry(host, key));
-  const res = await script(sys, APPEND_SCRIPT, config, entry);
+  const res = await inTurn(async () => {
+    await sys.write(entry, hostEntry(host, key));
+    return script(sys, APPEND_SCRIPT, config, entry);
+  });
   if (res.exitCode !== 0) {
     throw new Error(res.stderr.trim() || 'Could not write the SSH configuration file');
   }
@@ -211,13 +253,21 @@ export type Picked = {temp: string; name: string; publicLine: string | null};
 export async function pickKey(sys: Sys): Promise<Picked | null> {
   const {dir, bin} = paths(sys);
   let temp: string;
+  // Counted inside the sweep's turn: no later sweep can miss it.
+  await inTurn(async () => {
+    await sweep(sys);
+    picking++;
+  });
   try {
     temp = await sys.pick(dir);
+    inUse.add(temp);
   } catch (err) {
     if ((err as {code?: string}).code === 'CANCELLED') {
       return null;
     }
     throw err;
+  } finally {
+    picking--;
   }
   try {
     const size = Number((await sys.exec('/system/bin/wc', ['-c', temp])).stdout.trim().split(/\s+/)[0]);
@@ -233,12 +283,16 @@ export async function pickKey(sys: Sys): Promise<Picked | null> {
     }
     throw new Error(NOT_A_KEY);
   } catch (err) {
+    inUse.delete(temp);
     await remove(sys, temp);
     throw err;
   }
 }
 
-export const dropPicked = (sys: Sys, picked: Picked) => remove(sys, picked.temp);
+export async function dropPicked(sys: Sys, picked: Picked): Promise<void> {
+  inUse.delete(picked.temp);
+  await remove(sys, picked.temp);
+}
 
 /** false: the name is taken, and the picked copy waits for another one. */
 export async function saveKey(sys: Sys, picked: Picked, name: string): Promise<boolean> {
@@ -253,6 +307,7 @@ export async function saveKey(sys: Sys, picked: Picked, name: string): Promise<b
   if (await exists(sys, picked.temp)) {
     return false;
   }
+  inUse.delete(picked.temp);
   if (picked.publicLine) {
     await sys.write(`${file}.pub`, picked.publicLine);
   }
@@ -295,8 +350,10 @@ export async function useKeyFor(sys: Sys, host: string, key: string): Promise<'l
     const indent = /^[ \t]+(?=\S)/.exec(lines[at] ?? '')?.[0] ?? '    ';
     const eol = lines[at - 1].endsWith('\r') ? '\r\n' : '\n';
     const line = `${dir}/.brcode-line`;
-    await sys.write(line, `${indent}IdentityFile ${quoted(`~/.ssh/${key}`)}${eol}`);
-    const res = await script(sys, INSERT_SCRIPT, path, String(at), line);
+    const res = await inTurn(async () => {
+      await sys.write(line, `${indent}IdentityFile ${quoted(`~/.ssh/${key}`)}${eol}`);
+      return script(sys, INSERT_SCRIPT, path, String(at), line);
+    });
     if (res.exitCode !== 0) {
       throw new Error(res.stderr.trim() || 'Could not write the SSH configuration file');
     }
@@ -364,6 +421,8 @@ export async function addKeyArgs(sys: Sys, host: string, key: string): Promise<s
     throw new Error('The public key is not there yet');
   }
   const file = `${dir}/.brcode-add.pub`;
+  // ssh opens it after this returns.
+  inUse.add(file);
   await sys.write(file, `${line}\n`);
   return ['-c', ADD_KEY_SCRIPT, 'sh', bin('ssh'), host, REMOTE_ADD, file];
 }

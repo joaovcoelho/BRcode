@@ -174,7 +174,7 @@ export function RemoteExplorer({shown, onLeave}: {shown: boolean; onLeave?: () =
             button={<IconButton icon="copy" label="Copy Public Key" onPress={() => void actions.copyPublicKey(k.name, onLeave)} />}
           />
         ))}
-        {keys.length ? <Text style={styles.note}>{actions.KEY_NOTICE}</Text> : null}
+        {keys.length ? <Text style={styles.note}>{actions.keyNotice(keys.length)}</Text> : null}
       </Section>
       <ActionTray tray={tray} label="Remote actions" />
     </ScrollView>
