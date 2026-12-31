@@ -5,7 +5,7 @@
  */
 
 import React from 'react';
-import {DeviceEventEmitter, StyleSheet, TextInput as RNTextInput} from 'react-native';
+import {AccessibilityInfo, Animated, DeviceEventEmitter, Dimensions, StyleSheet, TextInput as RNTextInput} from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 
 const keyboard = (name: string) => ({name, external: true, isVirtual: false, letters: true});
@@ -48,6 +48,7 @@ import {
   pageFlag,
 } from '../keyboard/physical';
 import {PhysicalKeyboardCard} from '../keyboard/PhysicalKeyboardCard';
+import {keyboardKeys, WAVE_MS} from '../keyboard/KeyboardArt';
 import * as hints from '../overlays/hint';
 import {clearFocus, setFocus, showTapHint, toggle} from '../keyboard/controller';
 import {TextInput} from '../TextInput';
@@ -406,5 +407,122 @@ test('US3-AC1: the card lies over the drawer and stays clear of the row of page 
   });
   const layer = tree.root.findAll(n => n.props.pointerEvents === 'box-none')[0];
   expect(StyleSheet.flatten(layer.props.style)).toMatchObject({zIndex: 30, elevation: 30, bottom: 48});
+  act(() => tree.unmount());
+});
+
+// Jest has no native driver: run the same timings on the script, and count them.
+const realTiming = Animated.timing;
+const timing = jest.fn((value: Animated.Value, config: Animated.TimingAnimationConfig) => realTiming(value, {...config, useNativeDriver: false}));
+const durations = () => timing.mock.calls.map(c => c[1].duration);
+
+/** The question card after three taps, on a screen of this size and font. */
+async function welcome(size = {width: 411, height: 914}, fontScale = 1) {
+  Object.assign(Animated, {timing});
+  Dimensions.set({window: {...size, scale: 1, fontScale}, screen: {...size, scale: 1, fontScale}});
+  connect('Brand-music-box');
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  await act(async () => {
+    tree = ReactTestRenderer.create(<PhysicalKeyboardCard />);
+  });
+  frustrated();
+  height(300);
+  return tree;
+}
+const hosts = (tree: ReactTestRenderer.ReactTestRenderer, id: string) => tree.root.findAll(n => n.props.testID === id && typeof n.type === 'string');
+const tap = (tree: ReactTestRenderer.ReactTestRenderer, label: string) =>
+  act(() => tree.root.findAll(n => n.props.accessibilityLabel === label && typeof n.props.onPress === 'function')[0].props.onPress());
+const card = (tree: ReactTestRenderer.ReactTestRenderer) => hosts(tree, 'keyboard-card').length;
+const opacityOf = (tree: ReactTestRenderer.ReactTestRenderer, id: string) => hosts(tree, id).map(n => StyleSheet.flatten(n.props.style).opacity);
+
+test('US5-AC1: 7, 6 and 5 keys and a space bar, lit from left to right, the top right one staying', () => {
+  const keys = keyboardKeys();
+  expect([5, 13, 21, 29].map(y => keys.filter(k => k.y === y).length)).toEqual([7, 6, 5, 1]);
+  expect(keys.filter(k => k.y === 5).map(k => k.x)).toEqual([5, 13, 21, 29, 37, 45, 53]);
+  expect(keys[keys.length - 1]).toMatchObject({x: 17, width: 30, start: 250});
+  const byPlace = [...keys].sort((a, b) => a.x + a.width / 2 - (b.x + b.width / 2)).map(k => k.start);
+  expect(byPlace).toEqual([...byPlace].sort((a, b) => a - b));
+  expect([byPlace[0], byPlace[byPlace.length - 1]]).toEqual([0, 500]);
+  expect(keys.filter(k => k.stays)).toEqual([expect.objectContaining({x: 53, y: 5})]);
+  // The wave starts 200 ms after the card: all is still by 1.1 s.
+  expect(200 + WAVE_MS).toBeLessThanOrEqual(1100);
+});
+
+test('US5-AC1: the card arrives, and after 1.1 s only the top right key is lit and nothing runs', async () => {
+  const tree = await welcome();
+  expect(hosts(tree, 'key')).toHaveLength(19);
+  expect(opacityOf(tree, 'keyboard-card')).toEqual([0]);
+  wait(1100);
+  expect(opacityOf(tree, 'keyboard-card')).toEqual([1]);
+  expect(opacityOf(tree, 'key-light').filter(o => o !== 0)).toEqual([1]);
+  expect(jest.getTimerCount()).toBe(0);
+  act(() => tree.unmount());
+});
+
+test('US5-AC2: "Keep" saves at the tap, then the card is gone within 450 ms', async () => {
+  const tree = await welcome();
+  wait(1100);
+  timing.mockClear();
+  tap(tree, 'Keep');
+  expect(mockSettings[DEVICES]).toEqual({'Brand-music-box': true});
+  expect(card(tree)).toBe(1);
+  expect(durations()).toEqual([440]);
+  wait(450);
+  expect(card(tree)).toBe(0);
+  // The last frame is flushed as the card goes.
+  wait(16);
+  expect(jest.getTimerCount()).toBe(0);
+  act(() => tree.unmount());
+});
+
+test.each(['No', 'Close'])('US5-AC3: "%s" fades the card out with no key lighting', async label => {
+  const tree = await welcome();
+  wait(1100);
+  timing.mockClear();
+  tap(tree, label);
+  expect(durations()).toEqual([150]);
+  wait(100);
+  expect(opacityOf(tree, 'key-light').filter(o => o !== 0)).toEqual([1]);
+  wait(100);
+  expect(card(tree)).toBe(0);
+  act(() => tree.unmount());
+});
+
+test('US5-AC3: the card about Android has no drawing and no motion', async () => {
+  connect('Brand-music-box');
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  await act(async () => {
+    tree = ReactTestRenderer.create(<PhysicalKeyboardCard />);
+  });
+  act(() => expectKeyboard(true));
+  Object.assign(Animated, {timing});
+  timing.mockClear();
+  wait(600);
+  expect([card(tree), hosts(tree, 'key').length]).toEqual([1, 0]);
+  tap(tree, 'Close');
+  expect(card(tree)).toBe(0);
+  expect(timing).not.toHaveBeenCalled();
+  act(() => tree.unmount());
+});
+
+test('US5-AC4: with animations removed nothing starts, and the screen reader skips the drawing', async () => {
+  jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValueOnce(true);
+  timing.mockClear();
+  const tree = await welcome();
+  expect(opacityOf(tree, 'keyboard-card')).toEqual([1]);
+  expect(opacityOf(tree, 'key-light').filter(o => o !== 0)).toEqual([1]);
+  expect(hosts(tree, 'keyboard-art')[0].props.importantForAccessibility).toBe('no-hide-descendants');
+  tap(tree, 'Keep');
+  expect(card(tree)).toBe(0);
+  expect(timing).not.toHaveBeenCalled();
+  act(() => tree.unmount());
+});
+
+test.each([
+  ['large text', {width: 411, height: 914}, 1.5],
+  ['sideways', {width: 800, height: 360}, 1],
+])('US5-AC5: %s leaves the drawing out, the words and buttons stay', async (_name, size, fontScale) => {
+  const tree = await welcome(size, fontScale);
+  expect([card(tree), hosts(tree, 'key').length]).toEqual([1, 0]);
+  expect(JSON.stringify(tree.toJSON())).toContain('has been identified as your keyboard. Keep?');
   act(() => tree.unmount());
 });
