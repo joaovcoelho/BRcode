@@ -5,7 +5,7 @@
  */
 
 import {useEffect, useMemo, useRef, useState, type ComponentProps, type RefObject} from 'react';
-import {Animated, FlatList, StyleSheet, Text, useWindowDimensions, View, type TextInputInstance, type TextStyle} from 'react-native';
+import {Animated, FlatList, Keyboard, StyleSheet, Text, useWindowDimensions, View, type TextInputInstance, type TextStyle} from 'react-native';
 import {read} from '../../host/files';
 import type {Keybinding} from '../../host/keybindings';
 import {workspaceSymbols, type WorkspaceSymbolHit} from '../../host/languageFeatures';
@@ -64,6 +64,8 @@ export type QuickAccessProps = {
 const TYPING_DELAY_MS = 200;
 /** Files scored between two turns of the JS thread. */
 const SLICE = 500;
+const KEYBOARD_DELAY_MS = 80;
+const KEYBOARD_RETRY_MS = 500;
 /** The keyboard comes back once the dialog is gone. */
 const RESTORE_DELAY_MS = 100;
 const PLACEHOLDER = 'Search files by name (append : to go to line or @ to go to symbol)';
@@ -74,6 +76,16 @@ export function QuickAccess(props: QuickAccessProps) {
   const opening = useQuickAccess(state => state.opening);
   const still = useReducedMotion();
   const field = useRef<TextInputInstance>(null);
+  // Android ignores a request for the keyboard until the dialog's window takes input, a little after it is shown.
+  const openKeyboard = () => {
+    setTimeout(() => field.current?.focus(), KEYBOARD_DELAY_MS);
+    setTimeout(() => {
+      if (!Keyboard.isVisible()) {
+        field.current?.blur();
+        field.current?.focus();
+      }
+    }, KEYBOARD_RETRY_MS);
+  };
   // An extension's question takes the list's place, as in VS Code.
   const asked = useExtensionPrompts(state => !!state.prompt);
   useEffect(() => {
@@ -89,7 +101,7 @@ export function QuickAccess(props: QuickAccessProps) {
     }
   };
   return (
-    <SafeModal visible={open} fade={!still.current} onRequestClose={() => dismiss(false)} onShow={() => field.current?.focus()}>
+    <SafeModal visible={open} fade={!still.current} onRequestClose={() => dismiss(false)} onShow={openKeyboard}>
       {open ? <List key={opening} {...props} field={field} still={still.current} onDismiss={() => dismiss(true)} /> : null}
     </SafeModal>
   );
