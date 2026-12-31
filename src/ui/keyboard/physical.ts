@@ -16,6 +16,7 @@ export const DEVICES_SETTING = 'brcode.keyboard.physicalKeyboard.devices';
 /** A shorter keyboard area is Android's thin bar, not a keyboard. */
 const OPEN_DP = 100;
 const ANSWER_MS = 600;
+const LATE_MS = 2000;
 const TAPS_MS = 1500;
 const TAPS_DP = 48;
 
@@ -116,6 +117,10 @@ function readDevices(): void {
   } catch {
     // no native module (tests)
   }
+  if (!devices.length) {
+    settle();
+    lifted = false;
+  }
   const gone = state.card && !devices.includes(state.card.name);
   update({devices, ...(gone && {card: null})});
 }
@@ -147,6 +152,9 @@ export function keyboardHeight(dp: number): void {
     lifted = false;
     update();
   } else if (dp >= OPEN_DP) {
+    if (question) {
+      lifted = true;
+    }
     const card: Card | null = question ? {kind: 'ask', name: question, y: tapY} : state.card?.kind === 'blocked' ? null : state.card;
     settle();
     // Also when nothing changes here: the pages are told that a keyboard is up.
@@ -171,21 +179,22 @@ export function expectKeyboard(asked = false): void {
     return;
   }
   clearTimeout(pending?.timer);
-  pending = {
-    asked,
-    timer: setTimeout(() => {
+  const judge = () => {
+    if (height >= OPEN_DP || !state.devices.length) {
       settle();
-      if (height >= OPEN_DP || !state.devices.length) {
-        return;
-      }
-      lifted = false;
-      const show = asked || !blockedShown;
-      blockedShown ||= !asked;
-      const answers = answersOf(setting(DEVICES_SETTING));
-      const name = [...state.devices].reverse().find(n => answers[n] !== false) ?? state.devices[state.devices.length - 1];
-      update(show ? {card: {kind: 'blocked', name, y: tapY}} : {});
-    }, ANSWER_MS),
+      return;
+    }
+    pending = undefined;
+    lifted = false;
+    const show = asked || !blockedShown;
+    blockedShown ||= !asked;
+    const answers = answersOf(setting(DEVICES_SETTING));
+    const name = [...state.devices].reverse().find(n => answers[n] !== false) ?? state.devices[state.devices.length - 1];
+    update(show ? {card: {kind: 'blocked', name, y: tapY}} : {});
   };
+  // The thin bar is the answer. With nothing there yet the keyboard may only be slow, as in its first opening.
+  const look = () => (height > 0 ? judge() : (pending = {asked, timer: setTimeout(judge, LATE_MS - ANSWER_MS)}));
+  pending = {asked, timer: setTimeout(look, ANSWER_MS)};
 }
 
 /** A tap on a field, editor or terminal while the rule holds. True on the third: the caller then asks for the keyboard. */
@@ -212,7 +221,10 @@ export function physicalTap(target: unknown, x: number, y: number): boolean {
   return false;
 }
 
-export const closeCard = (): void => update({card: null});
+export function closeCard(): void {
+  question = undefined;
+  update({card: null});
+}
 
 export async function answerKeyboard(keep: boolean): Promise<void> {
   const name = state.card?.name;

@@ -50,7 +50,7 @@ import {
 import {PhysicalKeyboardCard} from '../keyboard/PhysicalKeyboardCard';
 import {keyboardKeys, WAVE_MS} from '../keyboard/KeyboardArt';
 import * as hints from '../overlays/hint';
-import {clearFocus, setFocus, showTapHint, toggle} from '../keyboard/controller';
+import {ask, clearFocus, setFocus, showTapHint, toggle} from '../keyboard/controller';
 import {TextInput} from '../TextInput';
 import {parseWebMessage, WEBVIEW_FOCUS_JS} from '../monaco/protocol';
 
@@ -132,7 +132,7 @@ test('US2-AC3: asking opens it until it closes, then the rule applies again', ()
   expect(mockNative.showKeyboard).toHaveBeenCalledTimes(1);
   expect(isSuppressed()).toBe(false);
   height(300);
-  wait(600);
+  wait(2000);
   expect(getPhysical().card).toBeNull();
   height(0);
   expect(isSuppressed()).toBe(true);
@@ -144,6 +144,15 @@ test('US2-AC4: removing the device neither opens nor closes the keyboard', () =>
   expect(isSuppressed()).toBe(false);
   expect(mockNative.showKeyboard).not.toHaveBeenCalled();
   expect(mockNative.hideKeyboard).not.toHaveBeenCalled();
+});
+
+test('US2-AC4: removed while the asked keyboard is still on its way: a new device starts afresh', () => {
+  connect('Brand-music-box');
+  act(() => toggle());
+  connect();
+  wait(2000);
+  connect('Office Keys');
+  expect([isSuppressed(), getPhysical().card]).toEqual([true, null]);
 });
 
 test('US2-AC6: a keyboard that connects while the user types leaves the open one until it closes', () => {
@@ -170,7 +179,7 @@ test('US2-AC7: with no field in use Toggle Keyboard blames nobody', () => {
   act(() => clearFocus('editor'));
   wait(1000);
   act(() => toggle());
-  wait(600);
+  wait(2000);
   expect(getPhysical().card).toBeNull();
 });
 
@@ -178,11 +187,11 @@ test('US2-AC7: an ordinary request shows the card once in each run', () => {
   connect('Brand-music-box');
   act(() => answerKeyboardFor('Brand-music-box', false));
   act(() => expectKeyboard());
-  wait(600);
+  wait(2000);
   const first = getPhysical().card;
   act(() => closeCard());
   act(() => expectKeyboard());
-  wait(600);
+  wait(2000);
   expect([first?.kind, getPhysical().card]).toEqual(['blocked', null]);
 });
 
@@ -207,6 +216,26 @@ test('US3-AC1: three taps open the keyboard and ask by name', () => {
     expect(tree.root.findAll(n => n.props.accessibilityLabel === label).length).toBeGreaterThan(0);
   }
   act(() => tree.unmount());
+});
+
+test('US3-AC1: a keyboard that opens slowly is not blamed on Android, and the question still comes', () => {
+  connect('Brand-music-box');
+  expect(frustrated()).toBe(true);
+  act(() => ask());
+  wait(1200);
+  expect(getPhysical().card).toBeNull();
+  height(300);
+  expect(getPhysical().card).toMatchObject({kind: 'ask', name: 'Brand-music-box'});
+});
+
+test('US3-AC1: a very late keyboard takes the blame back and asks', () => {
+  connect('Brand-music-box');
+  frustrated();
+  act(() => ask());
+  wait(2000);
+  expect(getPhysical().card).toMatchObject({kind: 'blocked'});
+  height(300);
+  expect(getPhysical().card).toMatchObject({kind: 'ask'});
 });
 
 test('US3-AC2: Keep saves true, and later three taps open it without a card', () => {
@@ -279,7 +308,7 @@ test('US3-AC7: with the switch off, three taps show why and ask nothing; later t
   connect('Brand-music-box');
   frustrated();
   height(48);
-  wait(600);
+  wait(2000);
   expect(getPhysical().card?.kind).toBe('blocked');
   expect(mockSettings[DEVICES]).toBeUndefined();
   height(0);
@@ -498,7 +527,7 @@ test('US5-AC3: the card about Android has no drawing and no motion', async () =>
   act(() => expectKeyboard(true));
   Object.assign(Animated, {timing});
   timing.mockClear();
-  wait(600);
+  wait(2000);
   expect([card(tree), hosts(tree, 'key').length]).toEqual([1, 0]);
   tap(tree, 'Close');
   expect(card(tree)).toBe(0);
