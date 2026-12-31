@@ -82,6 +82,8 @@ export function QuickAccess(props: QuickAccessProps) {
       closeQuickAccess();
     }
   }, [asked]);
+  const stopFocus = useRef<() => void>(undefined);
+  useEffect(() => () => stopFocus.current?.(), [open]);
   const dismiss = (giveKeyboardBack: boolean) => {
     const {restore} = useQuickAccess.getState();
     closeQuickAccess();
@@ -90,7 +92,7 @@ export function QuickAccess(props: QuickAccessProps) {
     }
   };
   return (
-    <SafeModal visible={open} fade={!still.current} onRequestClose={() => dismiss(false)} onShow={() => void focusWithKeyboard(field)}>
+    <SafeModal visible={open} fade={!still.current} onRequestClose={() => dismiss(false)} onShow={() => (stopFocus.current = focusWithKeyboard(field))}>
       {open ? <List key={opening} {...props} field={field} still={still.current} onDismiss={() => dismiss(true)} /> : null}
     </SafeModal>
   );
