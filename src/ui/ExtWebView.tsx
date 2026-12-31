@@ -24,7 +24,7 @@ import {webviewKeyJs} from './keyboard/deliver';
 import {WEBVIEW_FOCUS_JS, parseWebviewFocus} from './monaco/protocol';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
 import {WEBVIEW_SELECTION_JS} from './webviewSelection';
-import {PARSE_WITH_BYTES, STRINGIFY_WITH_BYTES} from './webviewBytes';
+import {DELIVER_WITH_BYTES, STRINGIFY_WITH_BYTES} from './webviewBytes';
 
 const AnyWebView = WebView as unknown as React.ComponentType<Record<string, unknown>>;
 
@@ -189,7 +189,7 @@ export function ExtHostWebView({handle, stateKey}: {handle: string; stateKey?: s
   // origin. Webviews drop anything else (Codex checks the origin; Kilo Code also requires isTrusted,
   // which a synthetic MessageEvent never has). The page is the top frame, so source === window.parent.
   const inject = (json: string) =>
-    ref.current?.injectJavaScript(`window.postMessage(${PARSE_WITH_BYTES}(${JSON.stringify(json)}), location.origin);true;`);
+    ref.current?.injectJavaScript(`${DELIVER_WITH_BYTES}(${JSON.stringify(json)});true;`);
 
   const [registered, setRegistered] = useState(false);
   // Bumped when the html changes after the first load: remounts the WebView so it fetches the new html.
