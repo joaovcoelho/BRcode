@@ -9,8 +9,9 @@ import {searchExcluded} from '../core/search';
 import type {FileEntry} from './vscode-types';
 
 export const MAX_FILE_BYTES = 2 * 1024 * 1024;
-export const MAX_WALK_DEPTH = 8;
-export const MAX_WALK_FILES = 400;
+// Go to File lists every file; the caps only end a runaway walk.
+export const MAX_WALK_DEPTH = 32;
+export const MAX_WALK_FILES = 20000;
 
 function utf8Bytes(text: string): number {
   return unescape(encodeURIComponent(text)).length;
@@ -108,7 +109,7 @@ export class AndroidFileService {
         continue;
       }
       if (kid.type === 'file') {
-        acc.push(kid);
+        acc.push({...kid, path});
       } else {
         await this.walkFiles(treeUri, kid.uri, depth + 1, acc, excluded, `${path}/`);
       }

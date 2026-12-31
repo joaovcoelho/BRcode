@@ -12,4 +12,6 @@ export type FileEntry = {
   name: string;
   uri: string;
   type: FileType;
+  /** Relative to the walked folder; walkFiles sets it. */
+  path?: string;
 };

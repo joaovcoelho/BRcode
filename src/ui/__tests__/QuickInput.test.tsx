@@ -16,12 +16,15 @@ import {chromeTokens} from '../../host/themes';
 import {ExtensionName} from '../ExtensionName';
 import {refreshChrome} from '../shell/useChrome';
 import {ACTIVITY_BAR_SIZE, STATUS_BAR_HEIGHT} from '../layout';
-import {Palette} from '../overlays/Palette';
+import {QuickAccess} from '../overlays/QuickAccess';
+import {showQuickAccess} from '../quickAccess';
 import {ExtensionRequests, QuickInput} from '../overlays/QuickInput';
-import {NameDialog, QuickOpenDialog, SymbolDialog, VsixDialog} from '../shell/Dialogs';
+import {NameDialog, VsixDialog} from '../shell/Dialogs';
 
 // ExtensionDetail renders README markdown in a WebView.
 jest.mock('react-native-webview', () => ({WebView: () => null}));
+jest.mock('../../host/files', () => ({}));
+jest.mock('../explorer', () => ({}));
 
 let mockTheme = 'Dark 2026';
 jest.mock('../../host/configuration', () => ({
@@ -160,12 +163,11 @@ test.each([
 const noop = () => {};
 
 test.each([
-  ['Command Palette', <Palette visible query="" onQuery={noop} onClose={noop} onRun={noop} />],
-  ['Go to File', <QuickOpenDialog visible query="" onQuery={noop} files={[]} onClose={noop} onOpenFile={noop} />],
+  ['Search', <QuickAccess folderId={undefined} walk={async () => []} editorLines={async () => null} keys={[]} onOpenFile={noop} onFileGone={noop} onRun={noop} onSearchText={noop} onOpenSymbol={noop} onGotoLine={noop} />],
   ['Name', <NameDialog kind="file" value="" onValue={noop} onClose={noop} onOk={noop} />],
   ['VSIX', <VsixDialog visible error="" path="" onPath={noop} onClose={noop} onInstall={noop} />],
-  ['Symbol', <SymbolDialog visible query="" onQuery={noop} hits={[]} onClose={noop} onPick={noop} />],
 ])('the %s field the user opens keeps the keyboard (R4)', (_name, element) => {
+  ReactTestRenderer.act(() => showQuickAccess(''));
   let tree!: ReactTestRenderer.ReactTestRenderer;
   ReactTestRenderer.act(() => {
     tree = ReactTestRenderer.create(<SafeAreaProvider initialMetrics={METRICS}>{element}</SafeAreaProvider>);

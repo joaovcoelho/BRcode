@@ -137,6 +137,19 @@ export function show(): void {
   }
 }
 
+/** For a dialog that takes the keyboard: how to give it back to the editor or terminal that has it now. */
+export function captureKeyboard(): (() => void) | undefined {
+  const held = opener;
+  if (!state.visible || (state.surface !== 'editor' && state.surface !== 'terminal')) {
+    return undefined;
+  }
+  return () => {
+    if (held?.() !== 'deferred') {
+      raise();
+    }
+  };
+}
+
 export function hide(): void {
   native().hideKeyboard();
 }

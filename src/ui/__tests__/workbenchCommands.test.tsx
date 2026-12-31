@@ -17,6 +17,8 @@ jest.mock('../../host/commands', () => ({
   },
   listCommands: () => [
     {id: 'workbench.view.explorer', title: 'Show Explorer'},
+    {id: 'workbench.action.quickOpen', title: 'Go to File'},
+    {id: 'workbench.action.gotoLine', title: 'Go to Line'},
     {id: 'workbench.action.zoomIn', title: 'Zoom In'},
     {id: 'workbench.action.toggleAutoSave', title: 'Toggle Auto Save'},
     {id: 'editor.action.goToReferences', title: 'Go to References'},
@@ -39,8 +41,7 @@ jest.mock('../../host/configuration', () => ({
 jest.mock('../../host/debug', () => ({}));
 jest.mock('../../host/extHost', () => ({}));
 jest.mock('../../host/extensions', () => ({}));
-const mockWorkspaceSymbols = jest.fn(async (_query: string) => [{name: 'Widget', containerName: 'ui', uri: 'file:///w/b.ts', line: 12}]);
-jest.mock('../../host/languageFeatures', () => ({workspaceSymbols: (query: string) => mockWorkspaceSymbols(query)}));
+jest.mock('../../host/languageFeatures', () => ({}));
 jest.mock('../../host/marketplace', () => ({}));
 jest.mock('../../host/mirror', () => ({}));
 jest.mock('../../host/output', () => ({}));
@@ -60,21 +61,43 @@ jest.mock('../panelHost', () => ({}));
 jest.mock('../shell/useWorkbenchFeeds', () => ({}));
 
 import {commandIdForKey} from '../../host/keybindings';
+import {useQuickAccess} from '../quickAccess';
 import {useWorkbenchCommands} from '../shell/useWorkbenchCommands';
 
-test.each(['brcode.showPalette', 'workbench.action.showCommands'])('%s opens the empty command palette: the menus, the editor hold menu and Ctrl+Shift+P', async id => {
-  const setPaletteOpen = jest.fn();
-  const setPaletteQuery = jest.fn();
+jest.mock('../keyboard/controller', () => ({captureKeyboard: () => undefined, contributeToggleCommand: jest.fn(), useKeyboardVisibility: jest.fn()}));
+
+const run = async (id: string, ctx: object = {monaco: {current: null}}) => {
+  let commands!: ReturnType<typeof useWorkbenchCommands>;
   function Probe() {
-    useWorkbenchCommands({monaco: {current: null}, setPaletteOpen, setPaletteQuery} as unknown as Parameters<typeof useWorkbenchCommands>[0]);
+    commands = useWorkbenchCommands(ctx as unknown as Parameters<typeof useWorkbenchCommands>[0]);
     return null;
   }
   ReactTestRenderer.act(() => {
     ReactTestRenderer.create(<Probe />);
   });
-  await mockHandlers[id]();
-  expect(setPaletteQuery).toHaveBeenCalledWith('');
-  expect(setPaletteOpen).toHaveBeenCalledWith(true);
+  await ReactTestRenderer.act(async () => {
+    await mockHandlers[id]();
+  });
+  return commands;
+};
+
+test.each([
+  ['brcode.showPalette', '>'],
+  ['workbench.action.showCommands', '>'],
+  ['workbench.action.quickOpen', ''],
+])('US2-AC5: %s opens the one list with "%s" in the field and no help rows', async (id, value) => {
+  useQuickAccess.setState({open: false});
+  await run(id);
+  expect(useQuickAccess.getState()).toMatchObject({open: true, value, help: false});
+});
+
+test.each([
+  ['workbench.action.gotoLine', ':'],
+  ['workbench.action.showAllSymbols', '#'],
+])('US5-AC5: %s opens the list with "%s"', async (id, value) => {
+  useQuickAccess.setState({open: false});
+  await run(id);
+  expect(useQuickAccess.getState()).toMatchObject({open: true, value, help: false});
 });
 
 test('Go to References and Go to Symbol in Editor run the Monaco action of the same id', async () => {
@@ -96,28 +119,14 @@ test('Go to References and Go to Symbol in Editor run the Monaco action of the s
 async function pickWidget(openUri: string) {
   const loadFile = jest.fn(async () => {});
   const goto = jest.fn();
-  let props!: ReturnType<typeof useWorkbenchCommands>['symbolProps'];
-  function Probe() {
-    props = useWorkbenchCommands({monaco: {current: {goto}}, loadFile, selectedUriRef: {current: openUri}} as unknown as Parameters<typeof useWorkbenchCommands>[0]).symbolProps;
-    return null;
-  }
-  ReactTestRenderer.act(() => {
-    ReactTestRenderer.create(<Probe />);
-  });
+  const commands = await run('workbench.action.showAllSymbols', {monaco: {current: {goto}}, loadFile, selectedUriRef: {current: openUri}});
   await ReactTestRenderer.act(async () => {
-    await mockHandlers['workbench.action.showAllSymbols']();
+    await commands.openSymbol({name: 'Widget', containerName: 'ui', uri: 'file:///w/b.ts', line: 12});
   });
-  expect(mockWorkspaceSymbols).toHaveBeenCalledWith('');
-  expect(props.visible).toBe(true);
-  expect(props.hits).toEqual([{name: 'Widget', containerName: 'ui', uri: 'file:///w/b.ts', line: 12}]);
-  await ReactTestRenderer.act(async () => {
-    props.onPick(props.hits[0]);
-  });
-  expect(props.visible).toBe(false);
   return {loadFile, goto};
 }
 
-test('Go to Symbol in Workspace lists the symbols and a pick opens the file at its line', async () => {
+test('Go to Symbol in Workspace: a picked symbol opens the file at its line', async () => {
   const {loadFile, goto} = await pickWidget('content://saf/a.ts');
   expect(loadFile).toHaveBeenCalledWith({uri: 'file:///w/b.ts', name: 'b.ts'}, 12);
   expect(goto).not.toHaveBeenCalled();

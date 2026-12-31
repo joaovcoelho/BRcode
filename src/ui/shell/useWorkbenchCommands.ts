@@ -28,7 +28,7 @@ import { getConfiguration, updateConfiguration, type Json } from '../../host/con
 import { selectTheme } from './selectTheme';
 import { installExtension } from '../../host/extensions';
 import { RESET_BUILDS_COMMAND_ID, resetBuildOverrides } from '../../host/glibcBuilds';
-import { definitionAt, hoverAt, workspaceSymbols, type WorkspaceSymbolHit } from '../../host/languageFeatures';
+import { definitionAt, hoverAt, type WorkspaceSymbolHit } from '../../host/languageFeatures';
 import { setMarketplaceConsent } from '../../host/marketplace';
 import { COPY_GUIDE_COMMAND_ID, copyGuideForChat, DOCUMENTATION_COMMAND_ID } from '../../host/agentGuide';
 import { syncWorkspace } from '../../host/mirror';
@@ -38,7 +38,8 @@ import { lastTaskError, listTasks, runTask, type TaskDTO } from '../../host/task
 import { getWorkspaceIdentity, toFileUri } from '../../host/workspace';
 import { OPEN_FILE_COMMAND_ID, SHOW_EXTENSION_VIEWS_COMMAND_ID, SHOW_PALETTE_COMMAND_ID } from '../../host/workbench';
 import { confirmCode } from '../ExtensionsView';
-import { contributeToggleCommand, useKeyboardVisibility } from '../keyboard/controller';
+import { captureKeyboard, contributeToggleCommand, useKeyboardVisibility } from '../keyboard/controller';
+import { showQuickAccess } from '../quickAccess';
 import { zoomPicture } from '../ImagePreview';
 import { CUSTOMIZE_KEYS_COMMAND_ID, contributeCustomizeCommand } from '../keyboard/customize';
 import { finishCodeActions, presentCodeActions } from '../codeActions';
@@ -47,7 +48,7 @@ import { toggleTerminalPanel, type ActivityId, type PanelTabId } from '../layout
 import type { MonacoHandle } from '../MonacoEditor';
 import { autoSaveMode } from './useAutoSave';
 import { DEBUG_UNAVAILABLE, type useWorkbenchFeeds } from './useWorkbenchFeeds';
-import type { NameKind, SymbolDialog, TaskDialog, VsixDialog } from './Dialogs';
+import type { NameKind, TaskDialog, VsixDialog } from './Dialogs';
 import type { useTerminal } from './useTerminal';
 import { MAX_ZOOM_LEVEL, MIN_ZOOM_LEVEL } from './useChrome';
 
@@ -67,6 +68,8 @@ const VIEW_ACTIVITIES: Record<string, ActivityId> = {
   'workbench.view.debug': 'debug',
   'workbench.view.extensions': 'extensions',
 };
+
+const openList = (value: string) => showQuickAccess(value, { restore: captureKeyboard() });
 
 const setUserSetting = (key: string, value: Json) => void updateConfiguration(key, value, 'user').catch(() => {});
 
@@ -100,12 +103,9 @@ type Context = {
   setSidebarOpen: (open: boolean) => void;
   setNameKind: (kind: NameKind) => void;
   setNameValue: (value: string) => void;
-  setPaletteOpen: (open: boolean) => void;
-  setPaletteQuery: (query: string) => void;
   setDeviceCheckOpen: (open: boolean) => void;
   onSave: () => boolean;
   onNewUntitled: () => void;
-  openQuickOpen: () => Promise<void>;
   closeFolder: () => void;
   closeTab: (uri: string) => void;
   loadFile: (entry: { uri: string; name: string }, line?: number) => Promise<void>;
@@ -137,8 +137,6 @@ export function useWorkbenchCommands(ctx: Context) {
     setPanelTab,
     setActiveActivity,
     setSidebarOpen,
-    setPaletteOpen,
-    setPaletteQuery,
     loadFile,
   } = ctx;
   const [hover, setHover] = useState<string | null>(null);
@@ -148,10 +146,6 @@ export function useWorkbenchCommands(ctx: Context) {
   const [vsixOpen, setVsixOpen] = useState(false);
   const [vsixPath, setVsixPath] = useState('');
   const [vsixError, setVsixError] = useState('');
-  const [symbolOpen, setSymbolOpen] = useState(false);
-  const [symbolQuery, setSymbolQuery] = useState('');
-  const [symbolHits, setSymbolHits] = useState<WorkspaceSymbolHit[]>([]);
-  const symbolQueryRef = useRef('');
   const dispatchRef = useRef<(id: string, args?: unknown[]) => unknown>(() => {});
   const loadFileRef = useRef<Context['loadFile']>(async () => {});
 
@@ -221,22 +215,7 @@ export function useWorkbenchCommands(ctx: Context) {
     monaco.current?.goto(loc.line);
   };
 
-  const searchSymbols = async (query: string) => {
-    symbolQueryRef.current = query;
-    setSymbolQuery(query);
-    const hits = await workspaceSymbols(query);
-    if (symbolQueryRef.current === query) {
-      setSymbolHits(hits);
-    }
-  };
-
-  const openSymbols = () => {
-    setSymbolOpen(true);
-    return searchSymbols('');
-  };
-
-  const pickSymbol = async (hit: WorkspaceSymbolHit) => {
-    setSymbolOpen(false);
+  const openSymbol = async (hit: WorkspaceSymbolHit) => {
     const current = selectedUriRef.current;
     // The sidecar names the open file by its file:// mirror; reloading it would replace the unsaved buffer.
     if (current && toFileUri(current) === hit.uri) {
@@ -297,13 +276,12 @@ export function useWorkbenchCommands(ctx: Context) {
     } else if (id === 'editor.action.startFindReplaceAction') {
       monaco.current?.replace();
     } else if (id === 'workbench.action.gotoLine') {
-      ctx.setNameKind('goto');
-      ctx.setNameValue(String(ctx.line));
+      openList(':');
     } else if (id === 'workbench.action.findInFiles') {
       setActiveActivity('search');
       setSidebarOpen(true);
     } else if (id === 'workbench.action.quickOpen') {
-      void ctx.openQuickOpen();
+      openList('');
     } else if (id === 'editor.action.toggleWordWrap') {
       const next = !ctx.wrapOn;
       ctx.setWrapOn(next);
@@ -321,7 +299,7 @@ export function useWorkbenchCommands(ctx: Context) {
     } else if (id === 'editor.action.revealDefinition') {
       return revealDefinition();
     } else if (id === 'workbench.action.showAllSymbols') {
-      return openSymbols();
+      openList('#');
     } else if (id === 'editor.action.quickFix') {
       return showCodeActions('quickfix');
     } else if (id === 'editor.action.refactor') {
@@ -482,10 +460,7 @@ export function useWorkbenchCommands(ctx: Context) {
     });
     // VS Code's id too: the editor's hold menu, Ctrl+Shift+P and the user's own shortcuts use it.
     for (const id of [SHOW_PALETTE_COMMAND_ID, 'workbench.action.showCommands']) {
-      bindCommand(id, async () => {
-        setPaletteQuery('');
-        setPaletteOpen(true);
-      });
+      bindCommand(id, async () => openList('>'));
     }
     contributeToggleCommand();
     contributeCustomizeCommand(async () => dispatchRef.current(CUSTOMIZE_KEYS_COMMAND_ID));
@@ -525,22 +500,13 @@ export function useWorkbenchCommands(ctx: Context) {
     onInstall: () => void installVsixFromOverlay(),
   };
 
-  const symbolProps: ComponentProps<typeof SymbolDialog> = {
-    visible: symbolOpen,
-    query: symbolQuery,
-    onQuery: (query) => void searchSymbols(query),
-    hits: symbolHits,
-    onClose: () => setSymbolOpen(false),
-    onPick: (hit) => void pickSymbol(hit),
-  };
-
   return {
     onToggleBreakpoint,
     taskProps,
-    symbolProps,
+    openSymbol,
     vsixProps,
     hoverProps: { text: hover, onClose: () => setHover(null) },
     codeActionProps: { actions: codeActionChoices, onClose: closeCodeActions },
-    overlayOpen: vsixOpen || taskOpen || symbolOpen || codeActionChoices.length > 0 || !!hover,
+    overlayOpen: vsixOpen || taskOpen || codeActionChoices.length > 0 || !!hover,
   };
 }
