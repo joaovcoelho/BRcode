@@ -16,9 +16,11 @@ type Sessions = {
   lost: Record<string, true>;
   /** The session whose view must take the keyboard. */
   keyboardFor: string | null;
+  /** Sessions whose keyboard the lost connection closed: Reconnect opens it again. */
+  reopen: Record<string, true>;
 };
 
-export const useSshSessions = create<Sessions>(() => ({nonces: {}, lost: {}, keyboardFor: null}));
+export const useSshSessions = create<Sessions>(() => ({nonces: {}, lost: {}, keyboardFor: null, reopen: {}}));
 
 export function sshMark(url: string): void {
   const [, state, nonce] = url.split(':');

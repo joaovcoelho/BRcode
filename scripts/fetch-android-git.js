@@ -41,10 +41,10 @@ const ARTIFACTS = [
    sha256: {'arm64-v8a': 'a3e9cd4a587ab237676d0409759a222cfb415e46eaed7cbe3413f53ee5e2d9d6', 'x86_64': '1c12abfec14e124a78cc08b2d6bca760b6bfab18c506750e0f712c91d210b75f'}},
   openssh('ssh_exec', 'f0aa31810285ae112cef93fee32aed6bdb6db7d7f936a0bd4a406de6f3e647de'),
   openssh('ssh_keygen_exec', '22b0feb46a90f8f2a19f1986507bf45501dd29e81591dd9a4d9e05f5d415cab2'),
-  openssh('ssh_agent_exec', '9607a9712da077491bd0948b656e15dd9424a83a2c85eed2dd0b48b6f300096f'),
+  openssh('ssh_agent_exec', '62f3810e4a8f1e112e301fc86b9cdeb8aaad307c30960b4b315e5309f8059927'),
   openssh('ssh_add_exec', 'f891c6db7552d3001971c8c6e796d2fece5998b74948b1a3bab18874fd29f0c0'),
   openssh('scp_exec', '05745aaa585d9a82dc3fff4b63f567d1e10f333aafc7c5321e7a113129e68290'),
-  openssh('sftp_exec', '707bd426eb37227b8c96a1c51f0b931e304198618b2938b6606ccf344d1433a7'),
+  openssh('sftp_exec', 'fedb05b97fdfb4681560a24bc50dcb6ff57431f1ea501701743ef6048335893d'),
 ];
 
 const REPO = 'joaovcoelho/BRcode';

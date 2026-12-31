@@ -37,7 +37,42 @@ diff -ru a/misc.c b/misc.c
  			error("%s: setresgid %u: %s", tag, (u_int)pw->pw_gid,
  			    strerror(errno));
  			_exit(1);
-@@ -3440,3 +3442,74 @@
+@@ -3355,6 +3357,16 @@
+ 	return NULL;
+ }
+ 
++/*
++ * An Android app may search "/" and /data but not open them for reading.
++ * O_PATH needs only search permission and still anchors mkdirat and openat.
++ */
++#ifdef __ANDROID__
++#define WALK_FLAGS	(O_PATH|O_DIRECTORY)
++#else
++#define WALK_FLAGS	(O_RDONLY|O_DIRECTORY)
++#endif
++
+ int
+ mkdir_path(const char *target, mode_t mode)
+ {
+@@ -3365,7 +3377,7 @@
+ 	dir = odir = xstrdup(target);
+ 
+ 	if (*dir == '/' &&
+-	    (fd = open("/", O_RDONLY|O_DIRECTORY)) == -1) {
++	    (fd = open("/", WALK_FLAGS)) == -1) {
+ 		error_f("open(\"/\"): %s", strerror(errno));
+ 		free(odir);
+ 		return -1;
+@@ -3386,7 +3398,7 @@
+ 		}
+ 
+ 		/* descend */
+-		if ((fd2 = openat(fd, dir, O_RDONLY|O_DIRECTORY)) == -1) {
++		if ((fd2 = openat(fd, dir, WALK_FLAGS)) == -1) {
+ 			error_f("open(\"%.*s\"): %s",
+ 			    subpath_len, target, strerror(errno));
+ 			goto out;
+@@ -3440,3 +3452,74 @@
  	return ret;
  #endif
  }

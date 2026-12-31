@@ -384,3 +384,21 @@ test('OK is greyed out and does nothing while the extension disables the input',
   expect(StyleSheet.flatten(ok.props.style).opacity).toBe(0.4);
   expect(ok.props.onPress).toBeUndefined();
 });
+
+test('an app list with filterFrom shows the filter only from that many rows', () => {
+  const tree = render();
+  const open = (rows: number) =>
+    ReactTestRenderer.act(() =>
+      useExtensionPrompts.setState({
+        prompt: {
+          kind: 'pick', id: -1, extensionName: 'BRcode', reason: 'Hosts', back: false, busy: false, enabled: true,
+          canPickMany: false, selected: [], filterFrom: 5, send,
+          items: Array.from({length: rows}, (_, handle) => ({handle, label: `h${handle}`})),
+        },
+      }),
+    );
+  open(4);
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Filter'})).toHaveLength(0);
+  open(5);
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Filter'}).length).toBeGreaterThan(0);
+});

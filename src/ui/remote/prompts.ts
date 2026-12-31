@@ -82,6 +82,7 @@ export function openPick(reason: string, choices: Choice[]): {picked: Promise<nu
         ...card(id, reason),
         kind: 'pick',
         canPickMany: false,
+        filterFrom: 5,
         items: items.map((item, i) => ({...item, handle: i})),
         selected: [],
         send: event => {

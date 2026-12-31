@@ -208,17 +208,19 @@ function PickCard({prompt}: {prompt: Pick}) {
   };
   return (
     <Card extensionName={prompt.extensionName} reason={prompt.reason} onDismiss={dismiss} header={<Header prompt={prompt} />}>
-      <TextInput
-        {...keyboard}
-        value={filter}
-        onChangeText={type}
-        onKeyPress={escapeKey(dismiss)}
-        autoFocus
-        placeholder={prompt.placeHolder}
-        placeholderTextColor={tokens.placeholder}
-        accessibilityLabel="Filter"
-        style={styles.input}
-      />
+      {prompt.items.length < (prompt.filterFrom ?? 0) ? null : (
+        <TextInput
+          {...keyboard}
+          value={filter}
+          onChangeText={type}
+          onKeyPress={escapeKey(dismiss)}
+          autoFocus
+          placeholder={prompt.placeHolder}
+          placeholderTextColor={tokens.placeholder}
+          accessibilityLabel="Filter"
+          style={styles.input}
+        />
+      )}
       <Status prompt={prompt} />
       <ScrollView style={styles.list} keyboardShouldPersistTaps="handled">
         {visibleRows(prompt.items, filter).map((item, i) =>

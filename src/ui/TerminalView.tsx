@@ -152,6 +152,8 @@ export function TerminalView({
 const styles = StyleSheet.create({
   log: {flex: 1, paddingHorizontal: 12},
   // TerminalView draws from x = 0 and ignores padding.
-  native: {flex: 1, marginHorizontal: 6},
+  // Termux draws at least 4 rows, past a lower view and over what follows it.
+  // shortcut: 80 dp is 4 rows at the default 13 dp font, not at a pinched-up one; upgrade when the view reports its row height.
+  native: {flex: 1, minHeight: 80, marginHorizontal: 6},
   text: {fontFamily: 'monospace'},
 });
