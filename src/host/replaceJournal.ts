@@ -8,10 +8,12 @@
 // they are not searched or mirrored). Each write is atomic and flushed; index.json is the commit mark.
 
 export const KEPT_REPLACES = 20;
+/** Files in one block: one backup file, one mirror run. */
+export const BLOCK = 50;
 
 export type JournalRecord = {
   id: string;
-  /** The files to change, by workspace-relative path; `<id>.<n>.json` holds the backup of the nth. */
+  /** The files to change, by workspace-relative path; `<id>.<b>.json` holds the backups of the bth block. */
   files: string[];
   /** Matches in each file. */
   counts: number[];
@@ -30,7 +32,7 @@ export type JournalIo = {
 };
 
 const INDEX = 'index.json';
-const backupName = (id: string, n: number) => `${id}.${n}.json`;
+const backupName = (id: string, block: number) => `${id}.${block}.json`;
 
 /** Oldest first. */
 export async function records(io: JournalIo): Promise<JournalRecord[]> {
@@ -41,15 +43,15 @@ export async function records(io: JournalIo): Promise<JournalRecord[]> {
 const writeIndex = (io: JournalIo, all: JournalRecord[]) => io.write(INDEX, JSON.stringify(all));
 
 async function drop(io: JournalIo, {id, files}: JournalRecord): Promise<void> {
-  for (let n = 0; n < files.length; n++) {
-    await io.remove(backupName(id, n)).catch(() => {});
+  for (let block = 0; block * BLOCK < files.length; block++) {
+    await io.remove(backupName(id, block)).catch(() => {});
   }
 }
 
 /** Stores every backup, then the record. Only after this resolves may a file change. */
 export async function addRecord(io: JournalIo, record: JournalRecord, backups: Backup[]): Promise<void> {
-  for (let n = 0; n < backups.length; n++) {
-    await io.write(backupName(record.id, n), JSON.stringify(backups[n]));
+  for (let block = 0; block * BLOCK < backups.length; block++) {
+    await io.write(backupName(record.id, block), JSON.stringify(backups.slice(block * BLOCK, (block + 1) * BLOCK)));
   }
   const all = [...(await records(io)), record];
   await writeIndex(io, all.slice(-KEPT_REPLACES));
@@ -58,12 +60,27 @@ export async function addRecord(io: JournalIo, record: JournalRecord, backups: B
   }
 }
 
+/** The block read last: its files are asked for one after another. A backup is never rewritten. */
+const lastRead = new WeakMap<JournalIo, {name: string; backups: Promise<Backup[]>}>();
+
 export async function readBackup(io: JournalIo, id: string, n: number): Promise<Backup> {
-  const text = await io.read(backupName(id, n));
-  if (text === null) {
-    throw new Error('the backup is missing');
+  const name = backupName(id, Math.floor(n / BLOCK));
+  let cached = lastRead.get(io);
+  if (cached?.name !== name) {
+    cached = {
+      name,
+      backups: io.read(name).then(text => {
+        if (text === null) {
+          throw new Error('the backup is missing');
+        }
+        return JSON.parse(text) as Backup[];
+      }),
+    };
+    lastRead.set(io, cached);
+    // A failed read is asked again.
+    cached.backups.catch(() => lastRead.delete(io));
   }
-  return JSON.parse(text) as Backup;
+  return (await cached.backups)[n % BLOCK];
 }
 
 export async function updateRecord(io: JournalIo, record: JournalRecord): Promise<void> {

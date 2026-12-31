@@ -5,7 +5,8 @@
  */
 
 // Replace in files and its Undo. The order that keeps the user's text safe: check every file, back up
-// every old text, then write one file at a time through the app's save path, checking it again first.
+// every old text, then write block by block, each file checked again right before it is written. A block
+// is one mirror run, so the manifest is read and written once for it, and a few files go side by side.
 
 import {asFileUri, FileError, MAX_FILE_BYTES, posixRootPath, toWorkspaceUri} from '../core/files';
 import {textStamp} from '../core/searchTypes';
@@ -14,10 +15,10 @@ import {useEditorTabs} from '../ui/useEditorTabs';
 import {publishDirty, publishSaved} from './editors';
 import {read, write} from './files';
 import {baseStat} from './hotExit';
-import {beforeFullSync, pushFile, sameOnBothSides} from './mirror';
-import {addRecord, readBackup, records, removeRecord, updateRecord, type Backup, type JournalIo, type JournalRecord} from './replaceJournal';
+import {beforeFullSync, mirrorBlock, pushFile, sameOnBothSides} from './mirror';
+import {addRecord, BLOCK, readBackup, records, removeRecord, updateRecord, type Backup, type JournalIo, type JournalRecord} from './replaceJournal';
 import {applyReplacements, type Edit} from './replaceText';
-import {saveActive} from './workingCopy';
+import {markDirty, saveActive} from './workingCopy';
 import {getWorkspaceIdentity, relativeToWorkspace} from './workspace';
 
 export type ReplaceTarget = {path: string; edits: Edit[]; stamp?: string; disk?: string};
@@ -26,14 +27,22 @@ export type ReplaceResult = {files: number; occurrences: number; failed: Replace
 export type LastReplace = {occurrences: number; files: number; /** Set when the app stopped in the middle: files done. */ stoppedAfter?: number};
 export type UndoResult = {restored: number; failed: ReplaceFailure[]; /** Old texts of the files that were not restored. */ old: {path: string; text: string}[]};
 
-export type ReplaceIo = {
-  /** The file of the app's copy. */
-  read(path: string): Promise<string>;
+/** What writing needs; within one block they share a mirror run. */
+export type BlockIo = {
   /** The file in the user's own folder: the same text as `disk` when there is one copy, else what it holds. */
   folder(path: string, disk: string): Promise<string>;
-  /** The app's save path (saveActive): a `conflict` means the user's folder had newer text, which won. */
+  /** Writes the app's copy and syncs that file: a `conflict` means the user's folder had newer text, which won. */
   save(path: string, text: string): Promise<{conflict?: string}>;
   /** Puts `text` in both copies whatever they hold: only over our own unfinished or failed write. */
+  force(path: string, text: string): Promise<void>;
+};
+
+export type ReplaceIo = {
+  block(job: (inside: BlockIo) => Promise<void>): Promise<void>;
+  /** The file of the app's copy. */
+  read(path: string): Promise<string>;
+  /** As in BlockIo, outside a block. */
+  folder(path: string, disk: string): Promise<string>;
   force(path: string, text: string): Promise<void>;
   /** The unsaved text of the file's tab (null: none) and whether the disk changed under it. */
   tab(path: string): {text: string | null; stale: boolean};
@@ -63,13 +72,34 @@ const partOf = (text: string, ...whole: string[]) => whole.some(w => w.startsWit
 /** True while a replace or an Undo writes: a sync that starts then must not repair under it. */
 let writing = false;
 
+/** A few at once: each file waits mostly on the documents provider. */
+const PARALLEL = 4;
+
+async function sideBySide<T>(items: T[], job: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  await Promise.all(
+    Array.from({length: Math.min(PARALLEL, items.length)}, async () => {
+      while (next < items.length) {
+        await job(items[next++]);
+      }
+    }),
+  );
+}
+
+/** Each block of `items` as one mirror run. */
+async function inBlocks<T>(io: ReplaceIo, items: T[], job: (inside: BlockIo, item: T) => Promise<void>): Promise<void> {
+  for (let from = 0; from < items.length; from += BLOCK) {
+    await io.block(inside => sideBySide(items.slice(from, from + BLOCK), item => job(inside, item)));
+  }
+}
+
 /** Null: the file is as it was when searched; else why it may not be written. */
-async function check(io: ReplaceIo, {path, stamp, disk: diskStamp}: ReplaceTarget): Promise<{disk: string; tab: string | null} | {reason: string}> {
+async function check(io: ReplaceIo, inside: BlockIo | null, {path, stamp, disk: diskStamp}: ReplaceTarget): Promise<{disk: string; tab: string | null} | {reason: string}> {
   try {
     const disk = await io.read(path);
     const {text: tab, stale} = io.tab(path);
     const same = tab === null ? textStamp(disk) === stamp : textStamp(tab) === stamp && textStamp(disk) === diskStamp;
-    if (stale || !same || (await io.folder(path, disk)) !== disk) {
+    if (stale || !same || (inside && (await inside.folder(path, disk)) !== disk)) {
       return {reason: 'changed'};
     }
     return {disk, tab};
@@ -91,26 +121,31 @@ async function whileWriting<T>(job: () => Promise<T>): Promise<T> {
 }
 
 async function replaceEach(io: ReplaceIo, targets: ReplaceTarget[], progress: (done: number, total: number) => void = () => {}): Promise<ReplaceResult> {
-  const failed: ReplaceFailure[] = [];
-  const plan: {target: ReplaceTarget; backup: Backup}[] = [];
-  for (const target of targets) {
-    const now = await check(io, target);
+  // By position in `targets`, so what is reported keeps the order of the list whatever finishes first.
+  const failures: (string | undefined)[] = [];
+  const planned: ({target: ReplaceTarget; backup: Backup; at: number} | undefined)[] = [];
+  // The user's folder is looked at once, right before each write: here only the app's copy and the tabs.
+  await sideBySide(targets.map((target, at) => ({target, at})), async ({target, at}) => {
+    const now = await check(io, null, target);
     if ('reason' in now) {
-      failed.push({path: target.path, reason: now.reason});
-      continue;
+      failures[at] = now.reason;
+      return;
     }
     const after = applyReplacements(now.tab ?? now.disk, target.edits);
     if (after === undefined) {
-      failed.push({path: target.path, reason: 'changed'});
+      failures[at] = 'changed';
     } else if (utf8Length(after) > MAX_FILE_BYTES) {
-      failed.push({path: target.path, reason: 'it would be larger than 2 MB'});
+      failures[at] = 'it would be larger than 2 MB';
     } else {
-      plan.push({target, backup: {before: now.disk, tab: now.tab, after}});
+      planned[at] = {target, at, backup: {before: now.disk, tab: now.tab, after}};
     }
-  }
+  });
+  const plan = planned.filter(p => p !== undefined);
+  const failedOnes = () => targets.flatMap(({path}, at) => (failures[at] === undefined ? [] : [{path, reason: failures[at]!}]));
+  const failed: ReplaceFailure[] = [];
   const result: ReplaceResult = {files: 0, occurrences: 0, failed, written: []};
   if (!plan.length) {
-    return result;
+    return {...result, failed: failedOnes()};
   }
   const record: JournalRecord = {
     id: `${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`,
@@ -121,42 +156,48 @@ async function replaceEach(io: ReplaceIo, targets: ReplaceTarget[], progress: (d
   // A failure here stops the replace before any file changes.
   await addRecord(io.journal, record, plan.map(p => p.backup));
   const written = new Set<number>();
-  for (let n = 0; n < plan.length; n++) {
-    progress(n, plan.length);
-    const {target, backup} = plan[n];
+  const done: (string | undefined)[] = [];
+  let finished = 0;
+  progress(0, plan.length);
+  const writeOne = async (inside: BlockIo, {target, backup, at, n}: {target: ReplaceTarget; backup: Backup; at: number; n: number}) => {
     const {path} = target;
-    const now = await check(io, target);
+    const now = await check(io, inside, target);
     if ('reason' in now) {
-      failed.push({path, reason: now.reason});
-      continue;
+      failures[at] = now.reason;
+      return;
     }
     try {
-      if ((await io.save(path, backup.after)).conflict) {
-        failed.push({path, reason: 'changed'});
-        continue;
+      if ((await inside.save(path, backup.after)).conflict) {
+        failures[at] = 'changed';
+        return;
       }
     } catch (err) {
-      failed.push({path, reason: reason(err)});
+      failures[at] = reason(err);
       // The app's copy may hold the new text while the user's folder does not: put the old one back.
       try {
         const disk = await io.read(path);
         if (partOf(disk, backup.after)) {
-          await io.force(path, backup.before);
+          await inside.force(path, backup.before);
         }
       } catch (restoreError) {
         // The record stays, so Undo can still restore it.
         console.warn('[replace] could not restore', restoreError);
         written.add(n);
       }
-      continue;
+      return;
     }
     written.add(n);
-    result.files += 1;
+    done[n] = backup.after;
     result.occurrences += target.edits.length;
-    result.written.push({path, after: backup.after});
     await io.settle(path, null, target.edits).catch(err => console.warn('[replace] tab not refreshed', err));
-  }
-  progress(plan.length, plan.length);
+  };
+  await inBlocks(io, plan.map((p, n) => ({...p, n})), async (inside, item) => {
+    await writeOne(inside, item);
+    progress(++finished, plan.length);
+  });
+  result.written = plan.flatMap(({target}, n) => (done[n] === undefined ? [] : [{path: target.path, after: done[n]!}]));
+  result.files = result.written.length;
+  result.failed = failedOnes();
   if (written.size) {
     // Backups of files that were not written stay under their numbers; Undo finds them unchanged.
     await updateRecord(io.journal, {...record, counts: record.counts.map((count, n) => (written.has(n) ? count : 0)), open: false});
@@ -196,15 +237,12 @@ async function undoEach(io: ReplaceIo): Promise<UndoResult> {
   // Marked before the first write: an Undo that is cut short is run again with the same care.
   await updateRecord(io.journal, {...record, open: true});
   let retry = false;
-  for (let n = 0; n < record.files.length; n++) {
-    const path = record.files[n];
-    if (!record.open && !record.counts[n]) {
-      continue;
-    }
+  const kept: ({path: string; reason: string; text: string} | undefined)[] = [];
+  const wanted = record.files.map((path, n) => ({path, n})).filter(({n}) => record.open || record.counts[n]);
+  await inBlocks(io, wanted, async (inside, {path, n}) => {
     const {before, tab, after} = await readBackup(io.journal, record.id, n);
     const keep = (why: string) => {
-      result.failed.push({path, reason: why});
-      result.old.push({path, text: tab ?? before});
+      kept[n] = {path, reason: why, text: tab ?? before};
     };
     try {
       const disk = await io.read(path);
@@ -214,41 +252,47 @@ async function undoEach(io: ReplaceIo): Promise<UndoResult> {
       const edited = unsaved !== null && unsaved !== tab && unsaved !== after;
       if (disk === before) {
         // Never written, or an Undo that stopped after the app's copy: the user's folder may be behind.
-        const folder = record.open ? await io.folder(path, disk) : disk;
+        const folder = record.open ? await inside.folder(path, disk) : disk;
         if (folder !== disk) {
           if (!partOf(folder, after, before)) {
-            keep('changed');
-            continue;
+            // Someone else's newer file, never written by this replace: there is nothing to take back.
+            return;
           }
-          await io.force(path, before);
+          await inside.force(path, before);
         }
         if (tab !== null && unsaved === null) {
           await io.settle(path, tab);
           result.restored += 1;
         }
-        continue;
+        return;
       }
       if ((disk !== after && !torn) || edited) {
         keep('changed');
-        continue;
+        return;
       }
-      const folder = await io.folder(path, disk);
+      const folder = await inside.folder(path, disk);
       if (folder === disk && !torn) {
-        if ((await io.save(path, before)).conflict) {
+        if ((await inside.save(path, before)).conflict) {
           keep('changed');
-          continue;
+          return;
         }
       } else if (folder === disk || (record.open && partOf(folder, after, before))) {
-        await io.force(path, before);
+        await inside.force(path, before);
       } else {
         keep('changed');
-        continue;
+        return;
       }
       result.restored += 1;
       await io.settle(path, tab);
     } catch (err) {
       retry ||= !(err instanceof FileError && err.code === 'NOT_FOUND');
       keep(reason(err));
+    }
+  });
+  for (const file of kept) {
+    if (file) {
+      result.failed.push({path: file.path, reason: file.reason});
+      result.old.push({path: file.path, text: file.text});
     }
   }
   if (retry) {
@@ -314,7 +358,35 @@ export function nativeReplaceIo(): ReplaceIo {
   const dir = `${posixRootPath(identity)}.replace`;
   const fs = require('../../specs/NativeBRCoreFS').default;
   const mirrored = identity.policy === 'mirror' && !!identity.safTreeUri;
-  return {
+  const save = async (path: string, text: string) => {
+    const {uri} = workspaceFile(path);
+    const tab = tabOf(path);
+    const result = await saveActive({uri: tab?.uri ?? uri, text});
+    return result.ok ? {conflict: result.conflict} : {conflict: 'untitled'};
+  };
+  const put = (path: string, text: string) => write({uri: workspaceFile(path).uri, text, encoding: 'utf8'});
+  const io: ReplaceIo = {
+    async block(job) {
+      if (!mirrored) {
+        await job({folder: io.folder, save, force: io.force});
+        return;
+      }
+      // saveActive's two steps, the write and that file's sync, with the sync shared by the block.
+      await mirrorBlock(mirror =>
+        job({
+          // Full reads only where size and time do not already say the two sides are equal.
+          folder: async (path, disk) => ((await mirror.inSync(path)) ? disk : io.folder(path, disk)),
+          async save(path, text) {
+            await put(path, text);
+            return mirror.sync(path);
+          },
+          async force(path, text) {
+            await put(path, text);
+            await mirror.push(path);
+          },
+        }),
+      );
+    },
     journal: {
       read: name => fs.posixReadText(`${dir}/${name}`),
       write: (name, text) => fs.posixWriteTextAtomic(`${dir}/${name}`, text),
@@ -341,14 +413,8 @@ export function nativeReplaceIo(): ReplaceIo {
       // Another provider has no path for its documents: the bytes can only be compared.
       return (await sameOnBothSides(path)) ? disk : `${disk}\u0000`;
     },
-    async save(path, text) {
-      const {uri} = workspaceFile(path);
-      const tab = tabOf(path);
-      const result = await saveActive({uri: tab?.uri ?? (mirrored ? toWorkspaceUri(uri) : uri), text});
-      return result.ok ? {conflict: result.conflict} : {conflict: 'untitled'};
-    },
     async force(path, text) {
-      await write({uri: workspaceFile(path).uri, text, encoding: 'utf8'});
+      await put(path, text);
       if (mirrored) {
         const report = await pushFile(path);
         const failure = report.aborted ?? report.errors[0]?.reason;
@@ -373,6 +439,7 @@ export function nativeReplaceIo(): ReplaceIo {
         tabs.open(tab);
       }
       tabs.saved(tab.uri);
+      markDirty(tab.uri, unsaved !== null);
       tabs.setBase(tab.uri, await baseStat(tab.uri));
       if (unsaved !== null) {
         tabs.setText(tab.uri, unsaved);
@@ -383,6 +450,7 @@ export function nativeReplaceIo(): ReplaceIo {
       getEditorBridge().replaced(tab, edits?.map(({match, text}) => ({range: {startLine: match.line, startColumn: match.column, endLine: match.endLine, endColumn: match.endColumn}, text})));
     },
   };
+  return io;
 }
 
 beforeFullSync(async () => {

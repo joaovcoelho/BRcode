@@ -37,7 +37,8 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
 
   private var pendingTree: Promise? = null
   private var pendingDoc: Pair<Promise, String>? = null
-  private val mirrorIo = Executors.newSingleThreadExecutor()
+  // A few at once: a replace copies files side by side. The app queues whole mirror runs itself.
+  private val mirrorIo = Executors.newFixedThreadPool(4)
   // KTD21: hot-exit backups must not queue behind a long mirror sync.
   private val posixIo = Executors.newSingleThreadExecutor()
 

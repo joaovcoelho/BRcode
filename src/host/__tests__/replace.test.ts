@@ -6,7 +6,7 @@
 
 import {FileError} from '../../core/files';
 import {textStamp, type TextMatch} from '../../core/searchTypes';
-import {lastReplace, repairReplace, replaceFiles, undoReplace, type ReplaceIo, type ReplaceTarget} from '../replace';
+import {lastReplace, repairReplace, replaceFiles, undoReplace, type BlockIo, type ReplaceIo, type ReplaceTarget} from '../replace';
 import {records} from '../replaceJournal';
 import {applyReplacements, replacer, type ReplaceQuery} from '../replaceText';
 
@@ -80,7 +80,8 @@ function app(p: Phone, {killAt = Infinity, failSave = [] as string[], tear = fal
     }
     p.folder.set(path, text);
   };
-  const io: ReplaceIo = {
+  const io: ReplaceIo & BlockIo = {
+    block: job => job(io),
     read: async path => (step(), get(p.disk, path)),
     folder: async path => (step(), get(p.folder, path)),
     save: async (path, text) => {
@@ -165,7 +166,8 @@ test('the backups are written before the first file changes', async () => {
     return save(path, text);
   };
   await replaceFiles(io, targets(p, PATHS));
-  expect(backups).toHaveLength(PATHS.length + 1);
+  // One block of five files and the index.
+  expect(backups).toHaveLength(2);
 });
 
 test.each([false, true])('killed at any step (write cut in half: %s), every file is old or new and Undo restores it all', async tear => {
