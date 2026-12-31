@@ -15,7 +15,7 @@ import {getDecorations, getProviders, onDecorationsChanged, onProvidersChanged, 
 import {editorTheme} from '../host/themes';
 import {ask, clearFocus, getKeyboardState, hide, raise, setFocus, show, showTapHint, subscribe, takeModifiers} from './keyboard/controller';
 import type {Modifier} from './keyboard/keys';
-import {isSuppressed, pageFlag, physicalTap, watchSuppressed} from './keyboard/physical';
+import {isSuppressed, pageFlag, physicalTap, watchPageFlag} from './keyboard/physical';
 import {SelectionToolbar, type SelectionMenu} from './editor/SelectionToolbar';
 import {showHint} from './overlays/hint';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
@@ -249,7 +249,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
   useEffect(() => () => clearFocus('editor'), []);
 
   // Sent at once, not queued: 'ready' sends it to a page that loads later.
-  useEffect(() => watchSuppressed(on => web.current?.injectJavaScript(pageFlag(on))), []);
+  useEffect(() => watchPageFlag(flag => web.current?.injectJavaScript(flag)), []);
 
   useEffect(
     () => onProvidersChanged(items => send({type: 'providers', items})),
@@ -322,7 +322,7 @@ export const MonacoEditor = forwardRef<MonacoHandle, Props>(function MonacoEdito
       queued.current = null;
       pending.forEach(inject);
       if (isSuppressed()) {
-        web.current?.injectJavaScript(pageFlag(true));
+        web.current?.injectJavaScript(pageFlag());
       }
       if (getProviders().length) {
         send({type: 'providers', items: getProviders()});

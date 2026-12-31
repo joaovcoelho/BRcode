@@ -380,14 +380,15 @@ export const WEBVIEW_FOCUS_JS =
   "(function(){var post=function(m){window.ReactNativeWebView&&window.ReactNativeWebView.postMessage(JSON.stringify(m));};" +
   "var field=function(e){var t=e.composedPath?e.composedPath()[0]:e.target;" +
   "while(t&&!(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.isContentEditable)){t=t.parentElement;}return t;};" +
-  "var physical=function(){try{return !!window.top.brcodePhysical;}catch(e){return !!window.brcodePhysical;}};" +
+  "var flag=function(n){try{return !!window.top[n];}catch(e){return !!window[n];}};" +
+  "var physical=function(){return flag('brcodePhysical');};var shut=function(){return physical()&&!flag('brcodeKeyboardUp');};" +
   "var hold=function(t){if(t.inputMode!=='none'){t.brcodeInputMode=t.inputMode||'';t.inputMode='none';}};" +
-  "document.addEventListener('pointerdown',function(e){var t=field(e);if(t){t.brcodeDown=Date.now();if(physical()){hold(t);}}},true);" +
+  "document.addEventListener('pointerdown',function(e){var t=field(e);if(t){t.brcodeDown=Date.now();if(shut()){hold(t);}}},true);" +
   "document.addEventListener('click',function(e){var t=field(e);" +
   "if(t&&physical()){post({brcodeKeyboardTap:true});}" +
   "else if(t&&t.brcodeInputMode!==undefined){t.inputMode=t.brcodeInputMode;delete t.brcodeInputMode;post({brcodeKeyboardTap:true});}},true);" +
   "document.addEventListener('focusin',function(e){var t=field(e);" +
-  "if(t&&(physical()||!(Date.now()-t.brcodeDown<=1000))){hold(t);}post({brcodeKeyboardFocus:true});},true);" +
+  "if(t&&(shut()||!(Date.now()-t.brcodeDown<=1000))){hold(t);}post({brcodeKeyboardFocus:true});},true);" +
   "document.addEventListener('focusout',function(e){if(!e.relatedTarget){post({brcodeKeyboardFocus:false});}},true);})();true;";
 
 /** The focus state or a keyboard tap in a webview message, or null when the message belongs to the extension. */

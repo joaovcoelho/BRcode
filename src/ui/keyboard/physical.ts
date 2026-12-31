@@ -81,18 +81,20 @@ export const isSuppressed = (): boolean => state.suppressed;
 
 export const useSuppressed = (): boolean => useSyncExternalStore(subscribePhysical, isSuppressed);
 
-/** Calls `change` at once when the rule turns: a page needs it before the next script it is sent. */
-export function watchSuppressed(change: (suppressed: boolean) => void): () => void {
-  let last = state.suppressed;
+/** Calls `change` at once when the flag turns: a page needs it before the next script it is sent. */
+export function watchPageFlag(change: (flag: string) => void): () => void {
+  let last = pageFlag();
   return subscribePhysical(() => {
-    if (last !== state.suppressed) {
-      last = state.suppressed;
+    if (last !== pageFlag()) {
+      last = pageFlag();
       change(last);
     }
   });
 }
 
-export const pageFlag = (suppressed: boolean): string => `window.brcodePhysical=${suppressed};true;`;
+/** An open keyboard stays open: the page then holds no field closed. */
+export const pageFlag = (): string =>
+  `window.brcodePhysical=${state.suppressed};window.brcodeKeyboardUp=${state.suppressed && height >= OPEN_DP};true;`;
 
 function update(next: Partial<Physical> = {}): void {
   state = {...state, ...next};
@@ -137,15 +139,18 @@ function settle(): void {
 export function keyboardHeight(dp: number): void {
   const closed = height >= OPEN_DP && dp < OPEN_DP;
   height = dp;
+  if (!state.devices.length) {
+    lifted = false;
+    return;
+  }
   if (closed) {
     lifted = false;
     update();
   } else if (dp >= OPEN_DP) {
     const card: Card | null = question ? {kind: 'ask', name: question, y: tapY} : state.card?.kind === 'blocked' ? null : state.card;
     settle();
-    if (card !== state.card) {
-      update({card});
-    }
+    // Also when nothing changes here: the pages are told that a keyboard is up.
+    update({card});
   }
 }
 
@@ -185,17 +190,26 @@ export function expectKeyboard(asked = false): void {
 
 /** A tap on a field, editor or terminal while the rule holds. True on the third: the caller then asks for the keyboard. */
 export function physicalTap(target: unknown, x: number, y: number): boolean {
-  if (!state.suppressed) {
+  const open = height >= OPEN_DP;
+  if (!keeping || (lifted && !open)) {
     return false;
   }
   const next = threeTaps(taps, {target, x, y, t: Date.now()});
   taps = next.taps;
   tapY = y;
-  if (next.fired) {
-    const answers = answersOf(setting(DEVICES_SETTING));
-    question = [...state.devices].reverse().find(name => answers[name] === undefined);
+  if (!next.fired) {
+    return false;
   }
-  return next.fired;
+  const answers = answersOf(setting(DEVICES_SETTING));
+  const name = [...state.devices].reverse().find(n => answers[n] === undefined);
+  if (!open) {
+    question = name;
+    return true;
+  }
+  // Another way opened it: it stays until closed, and nothing is left to ask of the surface.
+  lifted = true;
+  update(name === undefined ? {} : {card: {kind: 'ask', name, y}});
+  return false;
 }
 
 export const closeCard = (): void => update({card: null});

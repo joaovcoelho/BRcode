@@ -22,7 +22,7 @@ import type {WebviewDTO} from '../host/webview';
 import {postMessage} from '../host/webview';
 import {ask, clearFocus, setFocus, show} from './keyboard/controller';
 import {webviewKeyJs} from './keyboard/deliver';
-import {isSuppressed, pageFlag, physicalTap, watchSuppressed} from './keyboard/physical';
+import {isSuppressed, pageFlag, physicalTap, watchPageFlag} from './keyboard/physical';
 import {WEBVIEW_FOCUS_JS, parseWebviewFocus} from './monaco/protocol';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
 import {WEBVIEW_SELECTION_JS} from './webviewSelection';
@@ -110,7 +110,7 @@ type WebRef = {injectJavaScript: (js: string) => void; requestFocus?: () => void
 function useWebviewKeyboard(web: React.RefObject<WebRef | null>) {
   const focused = useRef(false);
   const touch = useRef({x: 0, y: 0});
-  useEffect(() => watchSuppressed(on => web.current?.injectJavaScript(pageFlag(on))), [web]);
+  useEffect(() => watchPageFlag(flag => web.current?.injectJavaScript(flag)), [web]);
   const report = (next: boolean) => {
     if (next) {
       setFocus(
@@ -169,7 +169,7 @@ export function ExtWebView({dto}: Props) {
       mixedContentMode="never"
       allowFileAccess
       source={{html: dto.html, baseUrl: 'file:///android_asset/'}}
-      injectedJavaScriptBeforeContentLoaded={(isSuppressed() ? pageFlag(true) : '') + PAGE_JS}
+      injectedJavaScriptBeforeContentLoaded={(isSuppressed() ? pageFlag() : '') + PAGE_JS}
       onTouchStart={keyboard.onTouchStart}
       onMessage={(event: {nativeEvent: {data: string}}) => {
         if (keyboard.onFocusMessage(event.nativeEvent.data)) {
@@ -285,13 +285,13 @@ export function ExtHostWebView({handle, stateKey}: {handle: string; stateKey?: s
         }
         loaded.current = true;
         if (isSuppressed()) {
-          ref.current?.injectJavaScript(pageFlag(true));
+          ref.current?.injectJavaScript(pageFlag());
         }
         const pending = outbox.current;
         outbox.current = [];
         pending.forEach(inject);
       }}
-      injectedJavaScriptBeforeContentLoaded={(isSuppressed() ? pageFlag(true) : '') + kept + startScript(themeOf(themeId))}
+      injectedJavaScriptBeforeContentLoaded={(isSuppressed() ? pageFlag() : '') + kept + startScript(themeOf(themeId))}
       injectedJavaScriptBeforeContentLoadedForMainFrameOnly={false}
       setSupportMultipleWindows={false}
       onShouldStartLoadWithRequest={(req: {url: string; isTopFrame?: boolean}) => navigate(req)}
