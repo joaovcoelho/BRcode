@@ -46,6 +46,8 @@ async function build() {
     platform: 'neutral',
     target: 'es2020',
     charset: 'ascii',
+    // VS Code reads its platform from navigator, whose userAgent React Native does not have.
+    define: {navigator: '{"userAgent":"Linux; Android","language":"en","maxTouchPoints":1}'},
     logLevel: 'error',
     tsconfigRaw: {compilerOptions: {experimentalDecorators: true, useDefineForClassFields: false}},
     plugins: [{name: 'range-parser', setup: b => b.onLoad({filter: /contrib[\\/]search[\\/]common[\\/]search\.ts$/}, () => ({contents: rangeParser(), loader: 'ts'}))}],
