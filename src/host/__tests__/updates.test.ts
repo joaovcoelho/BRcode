@@ -19,6 +19,7 @@ jest.mock('../configuration', () => ({getConfiguration: (key: string) => mockSet
 
 import releases from './fixtures/releases.json';
 import {capabilities, openExternal} from '../app';
+import {BRCODE_VERSION} from '../version';
 import {checkForUpdates, pickUpdate, useUpdateStore} from '../updates';
 
 const caps = capabilities as jest.Mock;
@@ -30,13 +31,13 @@ beforeEach(() => {
   useUpdateStore.setState({result: null, manual: false});
 });
 
-test('full flavor picks v0.95-FULL with its assets; tooling and drafts are ignored', async () => {
+test('full flavor picks v0.99-FULL with its assets; tooling and drafts are ignored', async () => {
   feed(200);
   const result = await checkForUpdates({manual: false});
-  expect(result).toMatchObject({kind: 'available', update: {version: '0.95', current: '0.94.1', flavor: 'FULL'}});
+  expect(result).toMatchObject({kind: 'available', update: {version: '0.99', current: BRCODE_VERSION, flavor: 'FULL'}});
   expect(useUpdateStore.getState().result).toBe(result);
   const update = (result as {update: {asset: {url: string}}}).update;
-  expect(update.asset.url).toMatch(/BRcode-v0\.95-FULL-arm64-v8a\.apk$/);
+  expect(update.asset.url).toMatch(/BRcode-v0\.99-FULL-arm64-v8a\.apk$/);
 });
 
 test('the play build asks GitHub nothing; a manual check opens its store page', async () => {
@@ -50,12 +51,12 @@ test('the play build asks GitHub nothing; a manual check opens its store page', 
   expect(useUpdateStore.getState().result).toBeNull();
 });
 
-test('play flavor picks v0.95-PLAY', () => {
-  expect(pickUpdate(releases as never, 'PLAY', 'arm64-v8a')).toMatchObject({version: '0.95', body: 'Play notes'});
+test('play flavor picks v0.99-PLAY', () => {
+  expect(pickUpdate(releases as never, 'PLAY', 'arm64-v8a')).toMatchObject({version: '0.99', body: 'Play notes'});
 });
 
 test('same version is up to date; automatic check stays silent', async () => {
-  feed(200, [{tag_name: 'v0.94.1-FULL', draft: false, prerelease: false, body: '', assets: []}]);
+  feed(200, [{tag_name: `v${BRCODE_VERSION}-FULL`, draft: false, prerelease: false, body: '', assets: []}]);
   await expect(checkForUpdates({manual: false})).resolves.toEqual({kind: 'current'});
   expect(useUpdateStore.getState().result).toBeNull();
   await checkForUpdates({manual: true});
@@ -79,10 +80,10 @@ test('404 is a failure and does not throw', async () => {
 });
 
 test('a missing asset for the abi keeps the update without a download', () => {
-  expect(pickUpdate(releases as never, 'FULL', 'x86_64')).toMatchObject({version: '0.95', abi: 'x86_64', asset: undefined});
+  expect(pickUpdate(releases as never, 'FULL', 'x86_64')).toMatchObject({version: '0.99', abi: 'x86_64', asset: undefined});
 });
 
 test('the body is capped at 20000 characters', () => {
-  const long = [{tag_name: 'v0.95-PLAY', draft: false, prerelease: false, body: 'x'.repeat(30000), assets: []}];
+  const long = [{tag_name: 'v0.99-PLAY', draft: false, prerelease: false, body: 'x'.repeat(30000), assets: []}];
   expect(pickUpdate(long, 'PLAY', 'arm64-v8a')?.body).toHaveLength(20000);
 });
