@@ -622,7 +622,6 @@ test('US1-AC3: at zoom 2 and the largest font no button passes 40 dp and rows gr
   const {buttons, rows} = sizes(page);
   expect(new Set(buttons.flat())).toEqual(new Set([40]));
   expect(style(page.byLabel('Refresh')).width).toBe(48);
-  expect(page.tree.root.findAllByProps({testID: 'search-include'})[0].props.placeholder).toBe('e.g. *.ts');
   // 14 sp at zoom 2 is 20; twice that for the font, and its line.
   expect(rows).toBe(56);
   display(0, 1);
@@ -639,5 +638,17 @@ test('FR-15: at zoom 2 the shared button is drawn at most 40 dp high', () => {
   expect(face.minHeight).toBe(40);
   expect(label.fontSize * 1.2 + 2 * face.paddingVertical).toBeLessThanOrEqual(40);
   ReactTestRenderer.act(() => tree.unmount());
+  display(0, 1);
+});
+
+test.each([
+  [0, 1, 'e.g. *.ts, src/**/include', 'e.g. *.ts, src/**/exclude'],
+  [2, 1, 'e.g. *.ts, src/**', 'e.g. *.ts, src/**'],
+  [2, 2, 'e.g. *.ts', 'e.g. *.ts'],
+])('the hints are those of VS Code, shorter only for enlarged text (zoom %d, font %d)', async (zoom, fontScale, include, exclude) => {
+  display(zoom, fontScale);
+  const page = await everything();
+  const hint = (id: string) => page.tree.root.findAllByProps({testID: id})[0].props.placeholder;
+  expect([hint('search-include'), hint('search-exclude')]).toEqual([include, exclude]);
   display(0, 1);
 });
