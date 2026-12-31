@@ -9,8 +9,8 @@ import android.content.Context
 import com.facebook.react.bridge.Promise
 
 /**
- * play flavor: no loader. The Google Play build never runs a downloaded native program, so this adds
- * only a notice to the shell and installs nothing. The full flavor's FlavorSupport provides the real loader.
+ * play flavor: no loader. The Google Play build ships no way to run a downloaded native program, so this
+ * adds only a notice to the shell and installs nothing. The full flavor's FlavorSupport provides the real loader.
  */
 object FlavorSupport {
   const val HAS_LOADER = false
@@ -54,6 +54,6 @@ object FlavorSupport {
     promise.reject("UNSUPPORTED", "updates install through Google Play")
   }
 
-  /** No exec layer in the play build: it never runs a downloaded program. */
+  /** No exec layer in the play build: Android refuses to start a downloaded program directly. */
   fun execEnv(@Suppress("UNUSED_PARAMETER") ctx: Context): Map<String, String> = emptyMap()
 }

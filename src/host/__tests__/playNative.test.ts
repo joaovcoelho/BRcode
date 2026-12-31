@@ -39,14 +39,33 @@ const npm = (cwd: string, flavor: string, args: string[]) =>
     env: {PATH: process.env.PATH, HOME: tmp, BRCODE_REAL_PLATFORM: 'android', BRCODE_FLAVOR: flavor, npm_config_prefix: path.join(tmp, 'prefix')},
   });
 
-test('play: npm called directly runs no install script, even when asked to, and removes *.node', () => {
+test('play: npm called directly runs no install script, even when asked to', () => {
   const dir = project('play');
-  const res = npm(dir, 'play', ['rebuild', '--ignore-scripts=false']);
+  npm(dir, 'play', ['rebuild', '--ignore-scripts=false']);
+  expect(fs.existsSync(path.join(dir, 'ran.txt'))).toBe(false);
+  expect(fs.existsSync(path.join(dir, 'node_modules/x/y.node'))).toBe(true);
+  expect(npm(dir, 'play', ['run', 'hello']).stdout).toContain('hello');
+});
+
+test('play: a command that installs nothing deletes nothing', () => {
+  const dir = project('reading');
+  for (const args of [['ls'], ['-v']]) {
+    const res = npm(dir, 'play', args);
+    expect(res.stderr).not.toContain('removed native module');
+    expect(fs.existsSync(path.join(dir, 'node_modules/x/y.node'))).toBe(true);
+  }
+});
+
+test('play: an install removes only the *.node file it brought; the one that was there stays', () => {
+  const dep = write(path.join(tmp, 'dep'), {'package.json': JSON.stringify({name: 'dep', version: '1.0.0'}), 'z.node': '\x7fELF'});
+  execFileSync(process.execPath, [NPM, 'pack', '--offline', '--pack-destination', tmp], {cwd: dep, stdio: 'ignore'});
+  const dir = write(path.join(tmp, 'install'), {'package.json': JSON.stringify({name: 'i', version: '1.0.0'}), 'node_modules/.old/y.node': '\x7fELF'});
+  const res = npm(dir, 'play', ['install', path.join(tmp, 'dep-1.0.0.tgz')]);
   expect(res.stderr).toContain('removed native module');
   expect(res.status).toBe(1);
-  expect(fs.existsSync(path.join(dir, 'ran.txt'))).toBe(false);
-  expect(fs.existsSync(path.join(dir, 'node_modules/x/y.node'))).toBe(false);
-  expect(npm(dir, 'play', ['run', 'hello']).stdout).toContain('hello');
+  expect(fs.existsSync(path.join(dir, 'node_modules/dep/package.json'))).toBe(true);
+  expect(fs.existsSync(path.join(dir, 'node_modules/dep/z.node'))).toBe(false);
+  expect(fs.existsSync(path.join(dir, 'node_modules/.old/y.node'))).toBe(true);
 });
 
 test('full: npm is untouched', () => {
@@ -91,7 +110,19 @@ test('play: a script and a program of the system still run', () => {
 });
 
 test('play: naming the linker is not using it', () => {
-  expect(inApp("console.log(require('child_process').execSync('echo linker; echo /system/bin/linker64').toString())")).toBe('linker\n/system/bin/linker64');
+  // The shell is named: the preload's Android default, /system/bin/sh, is not on every host.
+  expect(inApp("console.log(require('child_process').execSync('echo linker; echo /system/bin/linker64', {shell: '/bin/sh'}).toString())")).toBe('linker\n/system/bin/linker64');
+});
+
+test('play: a child node started with an empty environment still loads no addon', () => {
+  const child = `try { require('./y.node'); console.log('loaded'); } catch (e) { console.log(e.code); }`;
+  const code = `const cp = require('child_process');
+const child = ${JSON.stringify(child)};
+console.log(cp.spawnSync(process.execPath, ['-e', child], {env: {}}).stdout.toString().trim());
+console.log(cp.execFileSync(process.execPath, ['-e', child], {env: {}}).toString().trim());
+delete process.env.NODE_OPTIONS;
+cp.spawn(process.execPath, ['-e', child], {env: {PATH: process.env.PATH}}).stdout.on('data', d => console.log(String(d).trim()));`;
+  expect(inApp(code).split('\n')).toEqual(Array(3).fill('BRCODE_NATIVE_BLOCKED'));
 });
 
 test('full: nothing is blocked', () => {
@@ -158,4 +189,18 @@ say('subprocess.Popen', 'grep', ['grep', 'linker', 'a.txt'])
 say('open', ext + 'elf', 'r')`;
   const out = execFileSync('python3', ['-c', code, path.join(HOOK_DIR, '_brcode_play.py'), data], {encoding: 'utf8'});
   expect(out.trim().split('\n')).toEqual(['True', 'True', 'True', 'True', 'True', 'False', 'False', 'False']);
+});
+
+test('python: a library named without a path is refused when LD_LIBRARY_PATH finds it in app storage', () => {
+  const data = write(path.join(tmp, 'ld'), {'files/home/lib/libx.so': 'x', 'files/home/lib/liby.so': 'x', 'system/liby.so': 'x'});
+  const code = `import os,runpy,sys
+r = runpy.run_path(sys.argv[1])['refused']
+data = sys.argv[2]
+os.environ['LD_LIBRARY_PATH'] = sys.argv[3]
+for name in ('libx.so', 'liby.so', 'libc.so'):
+    print(bool(r('ctypes.dlopen', (name,), data + '/files/python')))`;
+  // A system folder outside the app's data, first: it wins, as for the linker.
+  const system = write(path.join(tmp, 'ld-system'), {'liby.so': 'x'});
+  const out = execFileSync('python3', ['-c', code, path.join(HOOK_DIR, '_brcode_play.py'), data, `${system}:${data}/files/home/lib`], {encoding: 'utf8'});
+  expect(out.trim().split('\n')).toEqual(['True', 'False', 'False']);
 });

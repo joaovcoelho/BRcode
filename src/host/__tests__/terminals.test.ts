@@ -33,6 +33,16 @@ jest.mock('../../../specs/NativeBRCoreApp', () => ({
 
 jest.mock('../messages', () => ({showMessage: jest.fn(() => Promise.resolve())}));
 
+// One extension file that vsix-unpack.js replaced by its marker.
+jest.mock('../../core/extHost', () => ({extHostDirs: () => ({extensionsDir: '/data/files/extensions'})}));
+jest.mock('../../../specs/NativeBRCoreFS', () => ({
+  __esModule: true,
+  default: {
+    mirrorStat: async (_root: string, rel: string) => (rel === 'a.b-1/bin/tool' ? {size: 22} : null),
+    posixReadText: async () => 'BRCODE_NATIVE_BLOCKED\n',
+  },
+}));
+
 import {capabilities} from '../app';
 import {openInBrowser} from '../browserLink';
 import {showMessage} from '../messages';
@@ -242,6 +252,23 @@ test("play flavor runs Android's own shell with its args", async () => {
   (capabilities as jest.Mock).mockReturnValue({loader: false, abi: 'arm64-v8a'});
   await createExtensionTerminal(request({shellPath: '/system/bin/sh', shellArgs: ['-l']}), true);
   expect(spawn.mock.calls[0][0]).toMatchObject({shell: '/system/bin/sh', args: ['-l'], strictShell: true});
+});
+
+test('play flavor refuses a terminal that would run the linker or a removed program', async () => {
+  (capabilities as jest.Mock).mockReturnValue({loader: false, abi: 'arm64-v8a'});
+  const marker = '/data/files/extensions/a.b-1/bin/tool';
+  for (const launch of [
+    {shellPath: '/system/bin/linker64', shellArgs: ['/data/files/x']},
+    {shellPath: '/system/bin/sh', shellArgs: ['-c', 'linker64 /data/files/x']},
+    {shellArgs: ['-c', 'exec /apex/com.android.runtime/bin/linker64 ./x']},
+    {shellPath: marker},
+    {shellPath: '/system/bin/sh', shellArgs: ['-c', `${marker} --help`]},
+  ]) {
+    await expect(createExtensionTerminal(request(launch), true)).resolves.toMatchObject({error: expect.stringContaining('BRCODE_NATIVE_BLOCKED')});
+  }
+  expect(spawn).not.toHaveBeenCalled();
+  await createExtensionTerminal(request({shellPath: '/system/bin/sh', shellArgs: ['-c', 'echo linker']}), true);
+  expect(spawn).toHaveBeenCalledTimes(1);
 });
 
 test('play flavor does not run a shellPath that leaves the bundled directories with ..', async () => {

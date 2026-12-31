@@ -2,11 +2,12 @@
 # Licensed under the Business Source License 1.1 (BSL 1.1).
 # See LICENSE file for details.
 #
-# Play edition only. Every Python start imports this (sitecustomize.py and a .pth file, written by the
-# play FlavorSupport.kt). Google Play forbids native code from outside the APK, so pip, however it is
-# started, installs no wheel that holds an ELF file, no library in the app's storage is loaded
-# (the standard library's own, under the Python home, came with the app), and no program there or
-# through the system linker is started.
+# Play edition only. Python imports this at start (sitecustomize.py and a .pth file, written by the play
+# FlavorSupport.kt). Google Play forbids native code from outside the APK, so here pip installs no wheel
+# that holds an ELF file, Python loads no library from the app's storage (the standard library's own,
+# under the Python home, came with the app) and starts no program there or through the system linker.
+# Not covered: `python -S` does not import this, and what a person types in the terminal is not
+# controlled by it; Android itself refuses to start a downloaded program directly.
 import os
 import re
 import sys
@@ -43,9 +44,18 @@ def refused(event, args, home):
         path = args[0]
     else:
         return None
-    if not path or os.sep not in str(path):
+    if not path:
         return None
-    real = os.path.realpath(str(path))
+    path = os.fsdecode(path) if isinstance(path, bytes) else str(path)
+    if os.sep not in path:
+        if event != 'ctypes.dlopen':
+            return None
+        # A bare name: the linker looks through LD_LIBRARY_PATH first.
+        folders = os.environ.get('LD_LIBRARY_PATH', '').split(os.pathsep)
+        path = next((p for p in (os.path.join(f, path) for f in folders if f) if os.path.exists(p)), None)
+        if not path:
+            return None
+    real = os.path.realpath(path)
     home = os.path.realpath(home)
     # The Python home is <data>/files/python.
     data = os.path.dirname(os.path.dirname(home))
@@ -81,7 +91,7 @@ def refused_start(event, args, home):
 
 
 def audit(event, args):
-    message = 'BRCODE_NATIVE_BLOCKED: the Google Play edition cannot run native programs that were not part of the app'
+    message = 'BRCODE_NATIVE_BLOCKED: the Google Play edition does not start or load native programs that were not part of the app'
     path = refused(event, args, sys.base_prefix)
     if path:
         raise ImportError(f'{message} ({path})')

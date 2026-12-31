@@ -549,15 +549,50 @@ function cwdPath(cwd: unknown): string | undefined {
 // Android's own shell, which the Play policy allows.
 const SYSTEM_SHELLS = ['/system/bin/sh', '/bin/sh'];
 
-/** Full flavor runs a custom shell through bash (brexec and PATH apply); play only runs bundled ones and Android's. */
-function shellOptions(shellPath: unknown, args: string[]): Partial<PtySpawnDTO> {
-  if (typeof shellPath !== 'string' || !shellPath) {
-    return {args};
+// The system linker would run a downloaded program: named as the program, or in command position in a line.
+const LINKER = /^(\/(system|apex)\/\S*\/)?linker(64)?$/;
+const LINKER_IN_LINE = /(^|[;&|(]\s*|\bexec\s+)linker(64)?\s+\S|\/(system|apex)\/\S*\/linker(64)?\s+\S/;
+const MARKER = 'BRCODE_NATIVE_BLOCKED\n';
+
+/** Whether vsix-unpack.js put its marker here in place of an extension's native program. */
+async function isMarker(path: string): Promise<boolean> {
+  const {extensionsDir} = (require('../core/extHost') as typeof import('../core/extHost')).extHostDirs();
+  if (!path.startsWith(`${extensionsDir}/`)) {
+    return false;
   }
+  const fs = (require('../../specs/NativeBRCoreFS') as typeof import('../../specs/NativeBRCoreFS')).default;
+  // The size first: a downloaded file can be hundreds of MB.
+  const stat = await fs.mirrorStat(extensionsDir, path.slice(extensionsDir.length + 1)).catch(() => null);
+  return stat?.size === MARKER.length && (await fs.posixReadText(path).catch(() => null)) === MARKER;
+}
+
+/**
+ * Play: an extension's terminal may not be a way to run native code. Only its shell path and arguments are
+ * looked at; text typed or sent into a shell later is not.
+ */
+async function refuseNative(shellPath: string, args: string[]): Promise<void> {
+  let refused = LINKER.test(shellPath) ? shellPath : args.find(arg => LINKER_IN_LINE.test(arg));
+  for (const word of [shellPath, ...args.flatMap(arg => arg.split(/[\s;&|()'"]+/))]) {
+    if (!refused && (await isMarker(word))) {
+      refused = word;
+    }
+  }
+  if (refused) {
+    throw new Error(`BRCODE_NATIVE_BLOCKED: the Google Play edition does not start native programs that were not part of the app (${refused})`);
+  }
+}
+
+/** Full flavor runs a custom shell through bash (brexec and PATH apply); play only runs bundled ones and Android's. */
+async function shellOptions(shell: unknown, args: string[]): Promise<Partial<PtySpawnDTO>> {
+  const shellPath = typeof shell === 'string' ? shell : '';
   // Lazy: these load native specs that boot-time importers must not need.
   const {capabilities} = require('./app') as typeof import('./app');
   if (capabilities().loader) {
-    return {args: ['-c', 'exec "$0" "$@"', shellPath, ...args], strictShell: true};
+    return shellPath ? {args: ['-c', 'exec "$0" "$@"', shellPath, ...args], strictShell: true} : {args};
+  }
+  await refuseNative(shellPath, args);
+  if (!shellPath) {
+    return {args};
   }
   const app = require('../../specs/NativeBRCoreApp') as typeof import('../../specs/NativeBRCoreApp');
   const {appRoot, nativeLibDir} = app.default.appDirs();
@@ -592,6 +627,8 @@ export async function createExtensionTerminal(
     if (!trusted) {
       throw new Error('the workspace is not trusted');
     }
+    // Before the count below: nothing may be awaited between it and spawningForExtensions++.
+    const shell = await shellOptions(r.shellPath, strings(r.shellArgs));
     // Exited tabs keep their session and replay buffer until closed, so they count too.
     const open = list().filter(entry => entry.extHostTerminalId);
     if (open.length + spawningForExtensions >= MAX_EXTENSION_TERMINALS) {
@@ -607,7 +644,7 @@ export async function createExtensionTerminal(
       }
     }
     const options: TerminalOptions = {
-      ...shellOptions(r.shellPath, strings(r.shellArgs)),
+      ...shell,
       cwd: cwdPath(r.cwd),
       anyCwdUnderFiles: true,
       env,
