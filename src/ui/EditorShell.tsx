@@ -103,6 +103,7 @@ import { MoreSheet } from './keyboard/MoreSheet';
 import { HintLayer } from './overlays/HintLayer';
 import { watchKeyboards } from './keyboard/physical';
 import { PhysicalKeyboardCard } from './keyboard/PhysicalKeyboardCard';
+import { BubbleLayer } from './overlays/BubbleLayer';
 import { groupUris, isSplit, useEditorTabs, newUntitled, useHotExit, type GroupId, type Tab } from './useEditorTabs';
 import { EditorArea } from './shell/EditorArea';
 import {
@@ -2097,6 +2098,7 @@ export function EditorShell() {
       <HoverOverlay {...commands.hoverProps} />
       <HintLayer onCommand={(id, args) => void executeCommand(id, args)} />
       <PhysicalKeyboardCard />
+      <BubbleLayer />
       {moreOpen ? <MoreSheet onClose={() => setMoreOpen(false)} onCustomize={() => setCustomizeOpen(true)} /> : null}
       {customizeOpen ? <CustomizeKeys onClose={() => setCustomizeOpen(false)} onOpenSettings={openLayoutSetting} /> : null}
       {held ? <PreviewShield /> : null}
