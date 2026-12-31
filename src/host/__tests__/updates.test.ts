@@ -14,6 +14,9 @@ jest.mock('../../../specs/NativeBRCoreFS', () => ({
   default: {posixReadText: jest.fn(async () => null)},
 }));
 
+// A fixed installed version: the fixture's newest release is v0.99.
+jest.mock('../version', () => ({...jest.requireActual('../version'), BRCODE_VERSION: '0.96.0'}));
+
 const mockSettings: {[key: string]: string} = {};
 jest.mock('../configuration', () => ({getConfiguration: (key: string) => mockSettings[key]}));
 
@@ -86,4 +89,10 @@ test('a missing asset for the abi keeps the update without a download', () => {
 test('the body is capped at 20000 characters', () => {
   const long = [{tag_name: 'v0.99-PLAY', draft: false, prerelease: false, body: 'x'.repeat(30000), assets: []}];
   expect(pickUpdate(long, 'PLAY', 'arm64-v8a')?.body).toHaveLength(20000);
+});
+
+test('a phone on 0.96.0 is offered 1.0.0, not the higher minor of an older major', () => {
+  const release = (tag: string) => ({tag_name: tag, draft: false, prerelease: false, body: '', assets: []});
+  const list = ['v0.99-FULL', 'v1.0.0-FULL', 'v0.96.0-FULL'].map(release);
+  expect(pickUpdate(list as never, 'FULL', 'arm64-v8a')).toMatchObject({version: '1.0', current: '0.96.0'});
 });
