@@ -39,9 +39,9 @@ export async function reportAiContent(): Promise<void> {
       .filter(ext => ext.hasCode && ext.enablement === 'enabled')
       .map(async ext => ({label: ext.name, url: await readIssueUrl(ext)})),
   );
-  const targets = [...rows.filter((row): row is {label: string; url: string} => !!row.url), {label: 'BRcode', url: BRCODE_ISSUE}];
+  const targets = [{label: 'BRcode', url: BRCODE_ISSUE}, ...rows.filter((row): row is {label: string; url: string} => !!row.url)];
   const chosen = targets.length === 1 ? 0 : await pick(targets.map(t => t.label));
   if (chosen !== undefined) {
-    await openExternal(targets[chosen].url);
+    await openExternal(targets[chosen].url, true); // inside BRcode, whatever brcode.openLinks says
   }
 }

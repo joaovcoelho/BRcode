@@ -10,6 +10,8 @@ import {Pressable} from './Pressable';
 import type {MarketplaceDetail} from '../host/marketplace';
 import {MarkdownView} from './MarkdownView';
 import {ExtensionName} from './ExtensionName';
+import {ANTIGRAVITY_ID, needsNative} from '../host/extensions';
+import {ANTIGRAVITY_APP, GET_ANTIGRAVITY, getAntigravityApp, NEEDS_NATIVE, PROBABLY_NATIVE} from '../host/nativeNotice';
 import {answerRequest, showRequest, usePanels, type ExtensionRequest} from '../services/panels';
 import {useStyles, type Chrome} from './shell/useChrome';
 
@@ -140,6 +142,8 @@ export function ExtensionDetail(props: {
   const styles = useStyles(makeStyles);
   const action = !installedVersion ? 'Install' : props.updateTo ? 'Update' : 'Uninstall';
   const busy = !!props.busy && action !== 'Uninstall';
+  // Once installed, the package has had the final word: no "Probably".
+  const native = needsNative(d.id) ? NEEDS_NATIVE : !installedVersion && d.platformOnly ? PROBABLY_NATIVE : undefined;
   return (
     <View testID={`extension-detail-${d.id}`}>
       <Pressable style={styles.back} accessibilityRole="button" accessibilityLabel="Back to results" onPress={props.onBack}>
@@ -167,6 +171,23 @@ export function ExtensionDetail(props: {
         </>
       )}
       {installedVersion ? <Text style={styles.muted}>Installed: {installedVersion}</Text> : null}
+      {native ? (
+        <Text testID="native-mark" style={styles.warn}>
+          {native}
+        </Text>
+      ) : null}
+      {native && d.id.toLowerCase() === ANTIGRAVITY_ID ? (
+        <>
+          <Text style={styles.muted}>{ANTIGRAVITY_APP}</Text>
+          <Pressable
+            style={styles.getApp}
+            accessibilityRole="button"
+            accessibilityLabel={GET_ANTIGRAVITY}
+            onPress={() => void getAntigravityApp()}>
+            <Text style={styles.actionText}>{GET_ANTIGRAVITY}</Text>
+          </Pressable>
+        </>
+      ) : null}
       <Text style={styles.warn}>{COMPAT_NOTICE}</Text>
       <Pressable
         testID="extension-detail-action"
@@ -202,6 +223,7 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     warn: {color: tokens.warn, fontSize: z(14), marginVertical: z(4)},
     action: {minHeight: tap, justifyContent: 'center', alignItems: 'center', backgroundColor: tokens.primaryBg, marginVertical: z(8)},
     busy: {opacity: 0.5},
+    getApp: {minHeight: Math.max(48, tap), justifyContent: 'center', alignItems: 'center', backgroundColor: tokens.primaryBg, marginVertical: z(4)},
     attention: {backgroundColor: tokens.card, borderRadius: 6, padding: z(12), marginVertical: z(8)},
     attentionRow: {flexDirection: 'row', alignItems: 'center', gap: z(8)},
     attentionText: {color: tokens.fgSoft, fontSize: z(14), flex: 1},

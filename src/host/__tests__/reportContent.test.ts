@@ -7,6 +7,7 @@
 const mockList = jest.fn();
 const mockUrls: {[id: string]: string | undefined} = {};
 const mockPick = jest.fn();
+let mockChoice = 0;
 jest.mock('../app', () => ({openExternal: jest.fn(async () => {})}));
 jest.mock('../extensions', () => ({listExtensions: () => mockList(), readIssueUrl: async (ext: {id: string}) => mockUrls[ext.id]}));
 jest.mock('../updates', () => ({UPDATE_REPO: 'o/brcode'}));
@@ -14,7 +15,7 @@ jest.mock('../quickInput', () => ({
   quickPick: (args: {closed?: boolean; items?: {label: string}[]}, send: (id: number, e: unknown) => void) => {
     if (!args.closed) {
       mockPick(args.items!.map(i => i.label));
-      send(1, {event: 'selection', handles: [0]});
+      send(1, {event: 'selection', handles: [mockChoice]});
       send(1, {event: 'accept'});
     }
   },
@@ -31,13 +32,17 @@ test('with no extension to report to, BRcode issues open at once', async () => {
   mockList.mockReturnValue([ext('a.none')]);
   await reportAiContent();
   expect(mockPick).not.toHaveBeenCalled();
-  expect(openExternal).toHaveBeenCalledWith('https://github.com/o/brcode/issues/new');
+  expect(openExternal).toHaveBeenCalledWith('https://github.com/o/brcode/issues/new', true);
 });
 
-test('otherwise the user picks, and the issue opens in that repository', async () => {
+test('BRcode is first in the list, and every page opens inside BRcode', async () => {
   mockList.mockReturnValue([ext('a.agent')]);
   mockUrls['a.agent'] = 'https://github.com/a/agent/issues/new';
+  mockChoice = 0;
   await reportAiContent();
-  expect(mockPick).toHaveBeenCalledWith(['a.agent', 'BRcode']);
-  expect(openExternal).toHaveBeenCalledWith('https://github.com/a/agent/issues/new');
+  expect(mockPick).toHaveBeenCalledWith(['BRcode', 'a.agent']);
+  expect(openExternal).toHaveBeenLastCalledWith('https://github.com/o/brcode/issues/new', true);
+  mockChoice = 1;
+  await reportAiContent();
+  expect(openExternal).toHaveBeenLastCalledWith('https://github.com/a/agent/issues/new', true);
 });

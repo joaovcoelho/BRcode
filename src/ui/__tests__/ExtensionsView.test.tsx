@@ -18,6 +18,7 @@ jest.mock('../../host/extensions', () => ({
   EXTENSION_CODE_WARNING: 'runs code',
   contributedViews: jest.fn(() => []),
   installExtension: jest.fn(),
+  needsNative: jest.fn(() => false),
   listExtensions: jest.fn(() => [
     {id: 'esbenp.prettier-vscode', version: '12.3.0', name: 'Prettier', enablement: 'enabled', location: ''},
     {id: 'brcode.brcode-snippets', version: '0.0.1', name: 'Snippets', enablement: 'enabled', location: ''},

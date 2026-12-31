@@ -57,7 +57,7 @@ export const SORTS: Array<{id: SortBy; label: string}> = [
 export type SearchPage = {rows: MarketplaceRow[]; total: number};
 
 /** `size`: VSIX bytes from a HEAD request, undefined when the registry does not say. */
-export type MarketplaceDetail = MarketplaceRow & {license: string; readme: string; size?: number};
+export type MarketplaceDetail = MarketplaceRow & {license: string; readme: string; size?: number; platformOnly?: boolean};
 
 type Raw = {[key: string]: unknown};
 
@@ -221,6 +221,8 @@ export async function getMarketplaceDetail(id: string): Promise<MarketplaceDetai
     license: typeof raw.license === 'string' ? raw.license : 'unknown',
     readme,
     size,
+    // play: builds for named platforms only usually mean a native program.
+    platformOnly: !capabilities().loader && platformsOf(raw).length > 0 && !platformsOf(raw).some(p => ANY_PLATFORM.includes(p)),
   };
 }
 

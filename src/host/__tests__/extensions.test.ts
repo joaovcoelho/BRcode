@@ -37,7 +37,7 @@ import {
   registerExtensions,
   setEnablement,
   setVsixRunner,
-  nativeNeed,
+  needsNative,
   sweepStaging,
   uninstallExtension,
 } from '../extensions';
@@ -171,10 +171,22 @@ describe('G-EXT', () => {
 
   afterAll(() => fs.rmSync(mockFiles, {recursive: true, force: true}));
 
-  test('nativeNeed answers from the package and from the list of extensions that download their program', () => {
-    expect(nativeNeed({id: 'Google.google-antigravity'})).toMatch(/agy/);
-    expect(nativeNeed({id: 'a.b', needsNative: true})).toMatch(/native program/);
-    expect(nativeNeed({id: 'a.b'})).toBeUndefined();
+  test('play knows Antigravity by name, an installed package by what it holds, and keeps that after an uninstall', async () => {
+    const run = (needs: boolean) =>
+      setVsixRunner(async args => {
+        const out = args[0] === 'install' ? {id: 'brcode.brcode-noop', version: '0.0.1', dir: 'brcode.brcode-noop-0.0.1', staging: '.staging-1', manifest: {main: 'a.js'}, snippets: [], needsNative: needs} : {};
+        return {stdout: JSON.stringify(out), stderr: '', exitCode: 0};
+      });
+    const file = `${EXT_DIR}/x.vsix`;
+    expect(needsNative('Google.google-antigravity')).toBe(true);
+    run(true);
+    await installExtension(file);
+    expect(needsNative('brcode.brcode-noop')).toBe(true);
+    await uninstallExtension('brcode.brcode-noop');
+    expect(needsNative('brcode.brcode-noop')).toBe(true);
+    run(false);
+    await installExtension(file);
+    expect(needsNative('brcode.brcode-noop')).toBe(false);
   });
 
   test('sweepStaging removes leftovers of a killed install and keeps installed extensions', async () => {
