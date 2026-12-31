@@ -18,7 +18,7 @@ import {useBarVisible} from '../keyboard/controller';
 import {ACTIVITY_BAR_SIZE, EXTRA_KEYS_HEIGHT, STATUS_BAR_HEIGHT, useKeyboardInset} from '../layout';
 import {useLayoutMode} from '../layout/policy';
 import {useChrome, useStyles, type Chrome} from '../shell/useChrome';
-import {SafeModal} from './SafeModal';
+import {focusWithKeyboard, SafeModal} from './SafeModal';
 import {useSheet} from './sheet';
 import {TextInput} from '../TextInput';
 
@@ -177,11 +177,14 @@ function useTapKeyboard(asked = false) {
   const ref = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [tapped, setTapped] = useState(asked);
   useEffect(() => {
+    if (asked) {
+      return focusWithKeyboard(ref);
+    }
     if (tapped) {
       ref.current?.blur();
       ref.current?.focus();
     }
-  }, [tapped]);
+  }, [asked, tapped]);
   return {ref, showSoftInputOnFocus: tapped, onPressIn: () => setTapped(true)};
 }
 
