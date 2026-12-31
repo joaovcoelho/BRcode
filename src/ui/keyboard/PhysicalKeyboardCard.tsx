@@ -27,13 +27,12 @@ const FLAT_SCREEN_DP = 200;
 /** A card that moves to a dialog's window does not arrive again. */
 const welcomed = new WeakSet<Card>();
 
-type ViewProps = {card: Card; leaving: boolean; onGone: () => void; still: RefObject<boolean>; area?: ViewStyle};
+type ViewProps = {card: Card; leaving: boolean; onGone: () => void; still: RefObject<boolean>; keyboard: number; area?: ViewStyle};
 
-function CardView({card, leaving, onGone, still, area}: ViewProps) {
+function CardView({card, leaving, onGone, still, keyboard, area}: ViewProps) {
   const {tokens, z} = useChrome();
   const styles = useStyles(makeStyles);
   const {height, fontScale} = useWindowDimensions();
-  const keyboard = useKeyboardInset();
   const ask = card.kind === 'ask';
   const atTop = card.y > (height - keyboard) / 2;
   const drawn = ask && height - keyboard >= DRAWING_SCREEN_DP && fontScale <= DRAWING_FONT;
@@ -157,6 +156,8 @@ function CardView({card, leaving, onGone, still, area}: ViewProps) {
 export function PhysicalKeyboardCard({host, area}: {host?: number; area?: ViewStyle}) {
   const {card, modals} = usePhysical();
   const still = useReducedMotion();
+  // Measured here: the card comes after the keyboard and would never hear its height.
+  const keyboard = useKeyboardInset();
   const mine = host === modals[modals.length - 1];
   // Kept while it leaves.
   const [held, setHeld] = useState<{card: Card; id: number} | null>(null);
@@ -166,7 +167,7 @@ export function PhysicalKeyboardCard({host, area}: {host?: number; area?: ViewSt
     setHeld(null);
   }
   const [gone] = useState(() => () => setHeld(null));
-  return mine && held ? <CardView key={held.id} card={card ?? held.card} leaving={!card} onGone={gone} still={still} area={area} /> : null;
+  return mine && held ? <CardView key={held.id} card={card ?? held.card} leaving={!card} onGone={gone} still={still} keyboard={keyboard} area={area} /> : null;
 }
 
 const makeStyles = ({tokens, z}: Chrome) =>
