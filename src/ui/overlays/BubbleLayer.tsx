@@ -29,17 +29,15 @@ import {
   place,
   setBubbleRoom,
   showBubble,
+  tailDrops,
   useBubble,
   useBubbleObstacles,
   useBubbleRoom,
   type Bubble,
   type Rect,
-  type Tail,
 } from './bubble';
 
 const TOUCH = 48;
-const TAIL_WIDTH = 12;
-const TAIL_SIDE = TAIL_WIDTH / Math.SQRT2;
 const ENTER_MS = 300;
 const EXIT_MS = 150;
 const HOVER_MS = 3000;
@@ -47,14 +45,6 @@ const BUILD_UP_MS = 600;
 const BACK = 8;
 /** Under this Android shows no keyboard, only its thin bar for a physical one. */
 const KEYBOARD_OPEN = 100;
-
-/** The two outer sides of a square turned 45 degrees, by where its point goes. */
-const OUTLINE = {
-  left: {borderLeftWidth: 1, borderBottomWidth: 1},
-  right: {borderRightWidth: 1, borderTopWidth: 1},
-  down: {borderRightWidth: 1, borderBottomWidth: 1},
-  up: {borderLeftWidth: 1, borderTopWidth: 1},
-};
 
 type ViewProps = {
   bubble: Bubble;
@@ -145,36 +135,27 @@ function BubbleView({bubble, leaving, onGone, box, still}: ViewProps) {
         ],
       };
 
-  const tail = (side: Exclude<Tail, null>) => {
-    const flat = side === 'left' || side === 'right';
-    const stretch = at.reach / (TAIL_WIDTH / 2);
-    const edgeX = side === 'left' ? 0 : side === 'right' ? width : at.tailAt;
-    const edgeY = side === 'up' ? 0 : side === 'down' ? height : at.tailAt;
-    return (
-      <View
-        testID="bubble-tail"
-        style={[
-          styles.tail,
-          {left: edgeX - TAIL_SIDE / 2, top: edgeY - TAIL_SIDE / 2, transform: [flat ? {scaleX: stretch} : {scaleY: stretch}, {rotate: '45deg'}]},
-          OUTLINE[side],
-        ]}
-      />
-    );
-  };
-
   return (
     <>
       <Animated.View
         testID="bubble"
         pointerEvents="none"
+        // One texture moves by parts of a pixel; letters drawn each frame jump by whole ones.
+        renderToHardwareTextureAndroid
         importantForAccessibility="no-hide-descendants"
         style={[styles.bubble, {left: at.x, top: at.y}, motion]}>
+        {at.tail && measured ? (
+          <View testID="bubble-tail" style={StyleSheet.absoluteFill}>
+            {tailDrops(at, {width, height}).map(({x, y, size}) => (
+              <View key={size} style={[styles.drop, {width: size, height: size, borderRadius: size / 2, left: x - size / 2, top: y - size / 2}]} />
+            ))}
+          </View>
+        ) : null}
         <View testID="bubble-pill" style={[styles.pill, {height, borderRadius: height / 2}]} onLayout={e => setWidth(e.nativeEvent.layout.width)}>
           <Text style={styles.label} numberOfLines={1} maxFontSizeMultiplier={1.2}>
             {bubble.label}
           </Text>
         </View>
-        {at.tail && measured ? tail(at.tail) : null}
       </Animated.View>
       {leaving ? null : (
         <Pressable
@@ -286,14 +267,7 @@ const makeStyles = ({tokens, z}: Chrome) =>
       borderColor: tokens.outline,
       elevation: 4,
     },
-    label: {color: tokens.menuFg, fontSize: Math.min(15, z(13))},
-    tail: {
-      position: 'absolute',
-      width: TAIL_SIDE,
-      height: TAIL_SIDE,
-      backgroundColor: tokens.menuBg,
-      borderColor: tokens.outline,
-      elevation: 4,
-    },
+    label: {color: tokens.fg, fontSize: Math.min(15, z(13))},
+    drop: {position: 'absolute', backgroundColor: tokens.menuBg, borderWidth: 1, borderColor: tokens.outline},
     touch: {position: 'absolute', height: TOUCH, borderRadius: TOUCH / 2, overflow: 'hidden', elevation: 4},
   });

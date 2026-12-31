@@ -152,3 +152,17 @@ export function hoverPath(pillWidth: number, pillHeight: number): {x: number; y:
     return {x: (Math.cos(angle) * short * HOVER_WIDTH) / 2, y: (Math.sin(angle) * short * HOVER_HEIGHT) / 2};
   });
 }
+
+/** The tail: two drops, centres from the pill's corner. The far one touches the panel or field, each overlaps the next, the near one the pill. */
+export function tailDrops({tail, tailAt, reach}: Placed, {width, height}: Size): {x: number; y: number; size: number}[] {
+  const far = height / 5;
+  const near = height / 3;
+  return [
+    {size: far, out: reach - far / 2},
+    {size: near, out: near / 8},
+  ].map(({size, out}) => ({
+    size,
+    x: tail === 'left' ? -out : tail === 'right' ? width + out : tailAt,
+    y: tail === 'up' ? -out : tail === 'down' ? height + out : tailAt,
+  }));
+}
