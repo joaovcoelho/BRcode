@@ -44,7 +44,13 @@ git clone https://github.com/owner/project.git .
 | `git clone` over HTTPS | Checked on the emulator |
 | `git pull`, `git push` | Not tested yet |
 
-BRcode has no GitHub sign-in button and sets up no SSH key.
+BRcode has no GitHub sign-in button. To use SSH, make a key in the terminal (see [SSH](./terminal#ssh)), add the public key to your Git host, then clone with the SSH address:
+
+```sh
+git clone git@github.com:owner/project.git .
+```
+
+Connect to a new host once from the terminal: the Source Control view cannot answer the fingerprint question or ask for a passphrase. The view does not run git in a repository that sets `core.sshCommand`.
 
 ## Safety rule
 

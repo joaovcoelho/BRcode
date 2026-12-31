@@ -11,7 +11,10 @@ This page lets you check what BRcode cannot do before you depend on it.
 | PDF preview | None |
 | iPhone and iPad | No version |
 | Google Play | Not published |
-| GitHub sign-in and SSH setup | None built in |
+| GitHub sign-in | None built in |
+| SSH setup screen and key import | None. Use `ssh-keygen` in the terminal. |
+| SSH server, security keys, smart cards | Not included |
+| SSH host keys from DNS (`VerifyHostKeyDNS`) | Not read |
 | Pull and push buttons | None. Use the terminal. |
 | Docker, root, x86 programs | Do not work |
 
@@ -19,6 +22,7 @@ This page lets you check what BRcode cannot do before you depend on it.
 
 - A physical phone or tablet. Checks run on an Android 14 emulator.
 - `git push` and `git pull`.
+- `ssh`, `scp`, `sftp` and `git` over SSH on a physical device.
 - A named language server, such as one for Python or Rust.
 - Agents that work in parallel on real tasks.
 - Sessions that continue with the screen off, on a real device.

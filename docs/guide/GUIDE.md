@@ -20,11 +20,14 @@ Read this before you install software, start services or debug an error that loo
 ## Programs that are here
 
 - `bash`, `git`, `node`, `python3`, `curl`, `jq`, `rg`, and Android's own small tools (`ls`, `sed`, `tar`, `unzip`, `ps`).
+- `ssh`, `ssh-keygen`, `scp`, `sftp`, `ssh-agent` and `ssh-add` (OpenSSH). `git` uses `ssh` for `git@host:path` addresses. There is no SSH server.
+- SSH keys and `known_hosts` are in `~/.ssh`, private to this app. Every program in the app can read them, extensions and agents too: give a key a passphrase (`ssh-keygen -t ed25519` asks for one). Never keep a key on shared storage. No `ssh-agent` runs unless you start one.
+- A new server shows its fingerprint and asks. A program without a terminal cannot answer, so the user connects once from a terminal first. Do not turn the check off.
 - `npm`, `npx` and `pip` are bash functions, not files. In a terminal they work. From a program, or from `bash -c`, load them first: `bash -c '. "$BRCODE_RC"; npm install'`. If `BRCODE_RC` is not set, use `node "$BRCODE_NPM/bin/npm-cli.js" install` and `python3 -m pip install <name>`.
 - `python3 -m venv <dir>` fails while it installs pip. Use `python3 -m venv --without-pip <dir>`, or install with `pip` for the user.
 - `node` reports the platform `android`. A package that has only a glibc Linux build may not load. Look for a musl or a pure JavaScript version.
 <!-- full -->
-- More programs: `apk add <name>` (Alpine Linux packages, no root needed), for example `apk add openssh-client-default make tmux`. `apk search <name>` finds them.
+- More programs: `apk add <name>` (Alpine Linux packages, no root needed), for example `apk add make tmux`. `apk search <name>` finds them.
 - Linux arm64 programs run, best when built for musl. Programs for x86 do not run.
 <!-- /full -->
 <!-- play -->

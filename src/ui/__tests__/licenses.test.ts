@@ -23,6 +23,7 @@ const DEST = [
   'musl-1.2.6-COPYRIGHT.txt',
   'zlib-1.3.2-LICENSE.txt',
   'MPL-2.0.txt',
+  'openssh-10.7p2-LICENCE.txt',
   'GCC-RLE-3.1.txt',
   'Apache-2.0.txt',
 ];
