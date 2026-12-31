@@ -373,7 +373,7 @@ test('the Installed tab lists a waiting request at the top, even for an extensio
   });
   const tree = await render();
   expect(has(tree, {testID: 'needs-attention'})).toBe(true);
-  await press(tree, 'Respond to Gone');
+  await press(tree, 'Respond to Gone, Enter text: Token');
   expect(show).toHaveBeenCalledWith(true);
   usePanels.setState({waiting: []});
 });
