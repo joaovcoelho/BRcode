@@ -11,6 +11,9 @@
 The **BRcode** project (*BUS Reinforced development*) literally stands for "development reinforced by bus travel". This nomenclature reflects the critical mission of improving the mobile software development experience for people who are constantly commuting in large metropolises.
 
 The central objective is to democratize access to the robustness of a modern IDE on mobile devices—which already possess full hardware capacity to offer an excellent development experience—to everyone who needs it, for whatever reason.
+
+Started building this in December 2025 for myself, and on my spare time. 
+A year later, it is alive. Couldn't be happier. 
 <!-- #endregion story -->
 
 <details>
@@ -35,6 +38,9 @@ O objetivo central é democratizar o acesso à robustez de uma IDE moderna em di
 ## The whole loop, on the phone
 
 Ask an agent for something small. Open what it wrote, change a line with your thumb, run it, read the diff, commit. The editor, the terminal, the extensions and the agent run on the device itself. BRcode needs no cloud machine, account or subscription of its own.
+
+Yes, it is REALLY entirely on your hands. I dreamed about this. 
+No one made it, then I did. And it is yours to use as weeell! 🙏🙏 🎉 🎉 
 
 <p align="center">
 <img src="./site/public/media/brcode-C1-api.gif" alt="An agent writes a small API, the file is opened and changed by hand, then it runs and answers, on a phone" width="400">
