@@ -30,3 +30,15 @@ describe('device check', () => {
     expect(deviceIssues({...ok, sdk: 31}).find(i => i.id === 'phantom')?.fix).toBeUndefined();
   });
 });
+
+test('US4-AC1: agents on battery, unless charging or the setting already allows it', () => {
+  const restricted = {...ok, batteryUnrestricted: false};
+  const issues = deviceIssues(restricted, 'whenPluggedIn');
+  expect(issues.find(i => i.id === 'battery')?.detail).toBe(
+    'Android can pause your agents when the screen is off. Open App info, then Battery, and choose Unrestricted.',
+  );
+  expect(issues.find(i => i.id === 'agentsOnBattery')).toMatchObject({title: 'Agents may pause on battery', action: 'keepAwakeOnBattery', blocking: false});
+  for (const other of [deviceIssues({...restricted, charging: true}, 'whenPluggedIn'), deviceIssues(restricted, 'always'), deviceIssues(restricted, 'never')]) {
+    expect(other.map(i => i.id)).not.toContain('agentsOnBattery');
+  }
+});

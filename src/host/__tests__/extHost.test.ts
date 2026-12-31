@@ -6,10 +6,11 @@
 
 import fs from 'fs';
 import path from 'path';
+import { DeviceEventEmitter } from 'react-native';
 import { bootServices, disposeServices } from '../../core';
 import { listCommands, registerCommands } from '../../core/commands';
 import { registerConfiguration } from '../../core/configuration';
-import { IExtHostService, RPC_METHODS, START_TIMEOUT_MS, registerExtHost } from '../../core/extHost';
+import { IExtHostService, RPC_METHODS, START_TIMEOUT_MS, nativeSpawn, registerExtHost } from '../../core/extHost';
 import { getServices } from '../../core/instantiation';
 import { storageSet } from '../configuration';
 import {
@@ -523,6 +524,7 @@ describe('G-EH', () => {
     proc.read.mockImplementation(async () => chunks.shift() ?? '');
     proc.write.mockImplementationOnce(async () => {
       chunks.push('lized","pid":99}\n');
+      DeviceEventEmitter.emit('brcodeOutput', 's1');
     });
     const status = await startExtHost({ posixRoot: POSIX, extensionsDir: EXT_DIR });
     expect(status).toEqual({ state: 'ready', protocol: 'vscode-ext-host', pid: 99 });
@@ -531,5 +533,66 @@ describe('G-EH', () => {
       ['--require', `${DIST}/eh-preload.cjs`, `${DIST}/sidecar.js`],
       '/tmp/brcode-ws',
     );
+  });
+
+  describe('native output is read on its event, with no timer', () => {
+    const onLines = jest.fn();
+    const onExit = jest.fn();
+    const settle = async () => {
+      for (let i = 0; i < 20; i++) {
+        await Promise.resolve();
+      }
+    };
+    const output = () => DeviceEventEmitter.emit('brcodeOutput', 's2');
+    let spawnAdapter: any;
+    let handle: { kill(): void };
+
+    // The supervisor keeps its native spawn private: a stand-in start hands it to the test.
+    beforeEach(async () => {
+      jest.useFakeTimers();
+      onLines.mockClear();
+      onExit.mockClear();
+      proc.read.mockReset();
+      proc.spawn.mockResolvedValue({ id: 's2', pid: 1 });
+      spawnAdapter = async () => (handle = await nativeSpawn({ execPath: EXEC, args: [], cwd: '/w', onStdout: onLines, onExit }));
+    });
+    afterEach(() => {
+      handle.kill();
+      jest.useRealTimers();
+    });
+
+    test('output that came before the listener is read at once', async () => {
+      proc.read.mockResolvedValueOnce('early\n').mockResolvedValue('');
+      await spawnAdapter();
+      await settle();
+      expect(onLines.mock.calls).toEqual([['early']]);
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    test('an event during a read causes one more pass, never two reads at once', async () => {
+      let answer!: (chunk: string) => void;
+      proc.read.mockImplementationOnce(() => new Promise(resolve => (answer = resolve))).mockResolvedValue('');
+      await spawnAdapter();
+      output();
+      output();
+      expect(proc.read).toHaveBeenCalledTimes(1);
+      proc.read.mockResolvedValueOnce('late\n');
+      answer('');
+      await settle();
+      expect(onLines.mock.calls).toEqual([['late']]);
+    });
+
+    test('a process that ended with text still unread delivers it, then exits once', async () => {
+      proc.read.mockResolvedValueOnce('').mockResolvedValueOnce('a\nlast').mockRejectedValue(new Error('DEAD'));
+      await spawnAdapter();
+      await settle();
+      output();
+      await settle();
+      output();
+      await settle();
+      expect(onLines.mock.calls).toEqual([['a'], ['last']]);
+      expect(onExit.mock.calls).toEqual([[1]]);
+      expect(jest.getTimerCount()).toBe(0);
+    });
   });
 });

@@ -24,6 +24,12 @@ export type SignalState = {
 
 const words = (icon: string) => icon.split('/').pop()!.replace(/\.[a-z]+$/i, '').toLowerCase().split(/[^a-z]+/);
 
+/** What the icon's name says by itself, seen or not. */
+export function iconSays(icon: string | undefined): 'waiting' | 'finished' | undefined {
+  const said = icon ? words(icon) : [];
+  return said.some(w => WAITING.has(w)) ? 'waiting' : said.some(w => FINISHED.has(w)) ? 'finished' : undefined;
+}
+
 export function signalOf({icon, restIcon, badge, seenIcon, seenBadge}: SignalState): WebviewSignal | undefined {
   const said = icon ? words(icon) : [];
   if (said.some(w => WAITING.has(w))) {

@@ -102,6 +102,9 @@ contributeConfigurationDefaults({
   'brcode.extraKeys.layout': {default: null},
   'brcode.extraKeys.background': {default: '#0f1f14'},
   'brcode.extraKeys.foreground': {default: '#9cf29c'},
+  'sessions.keepAwakeWhileWorking': {default: 'whenPluggedIn'},
+  'chat.notifyWindowOnConfirmation': {default: 'windowNotFocused'},
+  'chat.notifyWindowOnResponseReceived': {default: 'windowNotFocused'},
 });
 
 export function toFontMessage(size: number): {type: 'font'; size: number} {

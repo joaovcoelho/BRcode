@@ -50,6 +50,8 @@ import { diff as scmDiff, refreshScm, type ScmChangeDTO } from '../host/scm';
 import { runActive, runFailureMessage } from '../host/run';
 import { clipboard, moveTaskToBack } from '../host/app';
 import { DeviceCheck, deviceCheckWillAutoOpen } from './DeviceCheck';
+import { AgentWorkBridge } from './AgentWorkBridge';
+import { startsOnSession, takeStoppedNotice } from './agentWork';
 import { UpdateDialog } from './UpdateDialog';
 import { checkForUpdates } from '../host/updates';
 import { openPageInBrowser } from '../host/pageBrowser';
@@ -297,6 +299,16 @@ export function EditorShell() {
   const openLayoutSetting = () => openSettingsJsonAt('brcode.extraKeys.layout');
   const [deviceCheckOpen, setDeviceCheckOpen] = useState(false);
   const [launchCardsDone, setLaunchCardsDone] = useState(() => !deviceCheckWillAutoOpen());
+  // Start cards come one at a time: this message, then Device Check, then the update.
+  const [killNotice, setKillNotice] = useState(takeStoppedNotice);
+  // Started from a notification: the editor stays blank until its session is there, not the restored file first.
+  const [landing, setLanding] = useState(startsOnSession);
+  useEffect(() => {
+    if (landing) {
+      const limit = setTimeout(() => setLanding(false), 10_000);
+      return () => clearTimeout(limit);
+    }
+  }, [landing]);
   useEffect(() => {
     if (bootDone) {
       void checkForUpdates({manual: false});
@@ -349,6 +361,39 @@ export function EditorShell() {
   const showSession = (next: AgentSession) => {
     setExtPanelHandle(next.kind === 'panel' ? next.id : null);
     selectOpenView(next.kind === 'view' ? next.id : null);
+  };
+  /** A notification leads to its place with nothing over it. */
+  const uncover = () => {
+    setPaletteOpen(false);
+    setQuickOpen(false);
+    setMoreOpen(false);
+    setNameKind(null);
+    setStatusItemsOpen(false);
+    setCustomizeOpen(false);
+    setDeviceCheckOpen(false);
+    settings.settingsProps.onClose();
+    settings.licensesProps.onClose();
+    menuTray.close();
+  };
+  const shownKey = openViews.activeId ? `view:${openViews.activeId}` : extPanelHandle ? `panel:${extPanelHandle}` : null;
+  const openAgentSession = (key: string) => {
+    const found = sessions.find((s) => s.key === key);
+    if (!found) {
+      return;
+    }
+    // The same session keeps what was typed and its keyboard.
+    if (key !== shownKey) {
+      hideKeyboard();
+    }
+    uncover();
+    showSession(found);
+    setSidebarOpen(false);
+    setLanding(false);
+  };
+  const showAgentList = () => {
+    uncover();
+    setActiveActivity('agent');
+    setSidebarOpen(true);
   };
   const sessionStart = useStartSession(
     (view) => {
@@ -1882,6 +1927,7 @@ export function EditorShell() {
               : undefined
           }
         />
+        {landing ? <View testID="landing-cover" style={[StyleSheet.absoluteFill, { backgroundColor: tokens.bg }]} /> : null}
         </View>
         {layout.panelOpen || shown.panelOpen ? (
           <PanelHandle
@@ -1983,16 +2029,33 @@ export function EditorShell() {
       />
 
       <ConfirmDialog {...deleteDialogProps} />
+      <AgentWorkBridge
+        agents={agentGroups.map((g) => ({ id: g.extensionId, name: g.name }))}
+        sessions={sessions}
+        shownKey={shownKey}
+        onOpenSession={openAgentSession}
+        onShowAgents={showAgentList}
+        onUncover={uncover}
+        onSessionClosed={() => {
+          setLanding(false);
+          setStatus('That session is closed');
+        }}
+        onStatus={setStatus}
+        killed={killNotice}
+        onKilledClose={() => setKillNotice(false)}
+        onDeviceCheck={() => setDeviceCheckOpen(true)}
+      />
       <ScriptQuestion page={askPage?.page ?? null} onClose={() => setAskPage(null)} onAllowed={() => askPage && void showInBrowser(askPage.page, askPage.uri)} />
 
       <DeviceCheck
+        hold={killNotice}
         forceOpen={deviceCheckOpen}
         onClose={() => {
           setDeviceCheckOpen(false);
           setLaunchCardsDone(true);
         }}
       />
-      <UpdateDialog autoReady={launchCardsDone} />
+      <UpdateDialog autoReady={launchCardsDone && !killNotice} />
       <SettingsView {...settings.settingsProps} onCommand={(id, args) => void executeCommand(id, args)} />
       <LicensesDialog {...settings.licensesProps} />
       <StatusItemsDialog visible={statusItemsOpen} onClose={() => setStatusItemsOpen(false)} />

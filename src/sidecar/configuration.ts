@@ -143,6 +143,39 @@ registry.registerConfiguration({
     'terminal.integrated.fontSize': {type: 'number', default: 14, minimum: 6, maximum: 100, description: 'Controls the font size in pixels of the terminal.'},
   },
 });
+const notifyWindow = (description: string, off: string, unfocused: string, always: string): IConfigurationPropertySchema => ({
+  type: 'string', enum: ['off', 'windowNotFocused', 'always'], enumDescriptions: [off, unfocused, always],
+  description, default: 'windowNotFocused',
+});
+registry.registerConfiguration({
+  id: 'chat',
+  title: 'Chat',
+  properties: {
+    // workbench/contrib/chat/browser/chat.shared.contribution.ts
+    'chat.notifyWindowOnConfirmation': notifyWindow(
+      'Controls whether a chat session should present the user with an OS notification when a confirmation or question needs attention. This includes a window badge as well as notification toast.',
+      'Never show OS notifications for confirmations.',
+      'Show OS notifications for confirmations when the window is not focused.',
+      'Always show OS notifications for confirmations, even when the window is focused.',
+    ),
+    'chat.notifyWindowOnResponseReceived': notifyWindow(
+      'Controls whether a chat session should present the user with an OS notification when a response is received. This includes a window badge as well as notification toast.',
+      'Never show OS notifications for responses.',
+      'Show OS notifications for responses when the window is not focused.',
+      'Always show OS notifications for responses, even when the window is focused.',
+    ),
+    // platform/agentHost/common/agentHostSchema.ts (key: spec of the agent host, under the sessions section)
+    'sessions.keepAwakeWhileWorking': {
+      type: 'string', enum: ['never', 'always', 'whenPluggedIn'], default: 'whenPluggedIn',
+      enumDescriptions: [
+        'Allow idle sleep while a chat is working.',
+        'Prevent idle sleep while a chat is working, even on battery power.',
+        'Prevent idle sleep only while the host is plugged in. On Linux desktop, the power source is unavailable, so this option allows idle sleep.',
+      ],
+      description: 'Controls when this Agent Host prevents idle sleep while a chat is working. The display can turn off and explicit sleep is not inhibited.',
+    },
+  },
+});
 // Where BRcode's editor differs from desktop VS Code (src/core/configuration.ts DEFAULTS, src/ui/layout.ts WRAP_DEFAULT_ON).
 registry.registerDefaultConfigurations([{overrides: {'editor.fontSize': 14, 'editor.wordWrap': 'on', 'editor.minimap.enabled': false}}]);
 

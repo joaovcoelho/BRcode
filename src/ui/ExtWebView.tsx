@@ -11,6 +11,7 @@ import NativeBRCoreApp from '../../specs/NativeBRCoreApp';
 import {openExternal} from '../host/app';
 import {
   getExtWebview,
+  markPageTouched,
   postToExtWebview,
   subscribeExtWebviews,
   subscribeWebviewMessages,
@@ -253,8 +254,10 @@ export function ExtHostWebView({handle}: {handle: string}) {
       source={{uri: url}}
       onLoadStart={() => {
         loaded.current = false;
+        markPageTouched(handle, false);
         keyboard.blur(); // a reloaded page sends no focusout
       }}
+      onTouchStart={() => markPageTouched(handle)}
       onLoadEnd={() => {
         loaded.current = true;
         const pending = outbox.current;

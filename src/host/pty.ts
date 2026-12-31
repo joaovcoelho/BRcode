@@ -4,6 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
+import {DeviceEventEmitter} from 'react-native';
 import NativeBRCoreApp from '../../specs/NativeBRCoreApp';
 import NativeBRCorePty from '../../specs/NativeBRCorePty';
 import {FileError, posixRootPath, toAbs} from '../core/files';
@@ -123,7 +124,11 @@ export async function spawn(
     dto.strictShell ?? false,
   );
   NativeBRCorePty.waitFor(id).then(
-    code => exits.set(id, code),
+    code => {
+      exits.set(id, code);
+      // The end event can come before the code: read once more, with no timer.
+      DeviceEventEmitter.emit('brcodeOutput', id);
+    },
     () => {},
   );
   return {id, title: shellName(shell), cwd, pid};

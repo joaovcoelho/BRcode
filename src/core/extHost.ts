@@ -712,54 +712,80 @@ async function resolveExecPath(explicit?: string): Promise<string> {
   throw new Error('node execPath missing');
 }
 
-async function nativeSpawn(req: ExtHostSpawnRequest): Promise<ExtHostSpawnHandle> {
+export async function nativeSpawn(req: ExtHostSpawnRequest): Promise<ExtHostSpawnHandle> {
   const proc = loadProc();
   if (typeof proc.spawn !== 'function') {
     throw new Error('node execPath missing');
   }
   const spawned = await proc.spawn(req.execPath, req.args, req.cwd);
-  let alive = true;
   // A read returns whatever bytes arrived, so a line can straddle two reads.
   let carry = '';
-  const pump = setInterval(() => {
+  let alive = true;
+  let reading = false;
+  let again = false;
+  const deliver = (chunk: string) => {
+    const lines = (carry + chunk).split('\n');
+    carry = lines.pop() ?? '';
+    for (const line of lines) {
+      if (line) {
+        req.onStdout(line);
+      }
+    }
+  };
+  const ended = () => {
     if (!alive) {
       return;
     }
-    proc.read(spawned.id).then(
-      chunk => {
-        if (!chunk) {
+    stop();
+    if (carry) {
+      req.onStdout(carry);
+      carry = '';
+    }
+    req.onExit(1);
+  };
+  // Never two reads at once; an event that arrives during a pass causes one more.
+  const drain = async () => {
+    if (reading) {
+      again = true;
+      return;
+    }
+    reading = true;
+    do {
+      again = false;
+      let chunk: string;
+      do {
+        try {
+          chunk = await proc.read(spawned.id);
+        } catch {
+          ended();
           return;
         }
-        const lines = (carry + chunk).split('\n');
-        carry = lines.pop() ?? '';
-        for (const line of lines) {
-          if (line) {
-            req.onStdout(line);
-          }
+        if (chunk) {
+          deliver(chunk);
         }
-      },
-      () => {
-        if (!alive) {
-          return;
-        }
-        alive = false;
-        clearInterval(pump);
-        if (carry) {
-          req.onStdout(carry);
-          carry = '';
-        }
-        req.onExit(1);
-      },
-    );
-  }, 40);
+      } while (alive && chunk);
+    } while (alive && again);
+    reading = false;
+  };
+  // Native says when unread output appears: JavaScript timers stop while the app is in the background.
+  const {DeviceEventEmitter} = require('react-native') as typeof import('react-native');
+  const output = DeviceEventEmitter.addListener('brcodeOutput', (id: string) => {
+    if (id === spawned.id) {
+      void drain();
+    }
+  });
+  const stop = () => {
+    alive = false;
+    output.remove();
+  };
+  void drain(); // what came before the listener
   return {
     pid: spawned.pid,
     write(data: string) {
       proc.write(spawned.id, data).catch(() => {});
     },
     kill() {
-      alive = false;
-      clearInterval(pump);
+      stop();
       proc.kill(spawned.id).catch(() => {});
     },
   };
