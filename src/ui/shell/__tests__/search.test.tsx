@@ -6,13 +6,15 @@
 
 import {expectHouse} from '../../testing/expectHouse';
 import ReactTestRenderer from 'react-test-renderer';
-import {AppState, FlatList, Text, View} from 'react-native';
+import {AppState, Dimensions, FlatList, StyleSheet, Text, View} from 'react-native';
+import {Pressable} from '../../Pressable';
 import type {FileMatches, TextSearchRequest} from '../../../core/searchTypes';
 import {startTextSearch} from '../../../host/search';
 import {chromeTokens, contrastRatio, flatten} from '../../../host/themes';
 import {comparePaths, searchRows} from '../../searchModel';
 import {replaceQuestion, ResultRow, SearchActions, SearchPane} from '../SearchPane';
 import {requestSearch} from '../../searchRequests';
+import {refreshChrome} from '../useChrome';
 import {useWorkspaceSearch, type SearchState} from '../useWorkspaceSearch';
 
 jest.mock('../../../host/search', () => ({startTextSearch: jest.fn()}));
@@ -532,4 +534,91 @@ test('time to render 2000 result rows', () => {
     );
   });
   console.log(`2000 search rows rendered in ${Date.now() - from} ms (test renderer on this machine, all mounted)`);
+});
+
+const style = (node: ReactTestRenderer.ReactTestInstance) => StyleSheet.flatten(node.props.style) as Record<string, number>;
+const host = (tree: ReactTestRenderer.ReactTestRenderer, testID: string) => tree.root.find(n => n.props.testID === testID && typeof n.type === 'string');
+/** The labels of the buttons drawn inside a field's box. */
+const inside = (tree: ReactTestRenderer.ReactTestRenderer, field: string) =>
+  [...new Set(host(tree, `${field}-box`).findAll(n => !!n.props.onPress && !!n.props.accessibilityLabel).map(n => n.props.accessibilityLabel))];
+function display(zoom: number, fontScale: number) {
+  mockSettings = {'window.zoomLevel': zoom};
+  Dimensions.set({window: {width: 411, height: 914, scale: 1, fontScale}, screen: {width: 411, height: 914, scale: 1, fontScale}});
+  ReactTestRenderer.act(refreshChrome);
+}
+/** Height of every button and field on the page, below the title row. */
+function sizes(page: ReturnType<typeof render>) {
+  const buttons = page.tree.root
+    .findByType(SearchPane)
+    .findAll(n => typeof n.type === 'function' && n.type.name === 'IconButton')
+    .map(n => n.findByType(Pressable));
+  return {
+    buttons: buttons.map(n => [style(n).width, style(n).height]),
+    fields: ['search-query', 'search-replace', 'search-include', 'search-exclude'].map(id => style(host(page.tree, `${id}-box`)).minHeight),
+    rows: page.tree.root.findByType(FlatList).props.getItemLayout(null, 0).length,
+  };
+}
+async function everything() {
+  const page = await searched();
+  page.press('Toggle Replace');
+  page.press('Toggle Search Details');
+  return page;
+}
+
+test('US2-AC1: the three options sit inside the query field, and Match Case looks selected and searches again', () => {
+  const page = render();
+  page.type('needle');
+  expect(inside(page.tree, 'search-query')).toEqual(['Match Case', 'Match Whole Word', 'Use Regular Expression']);
+  page.press('Match Case');
+  expect(page.byLabel('Match Case').props.accessibilityState).toEqual({selected: true});
+  expect(engines.at(-1)!.request.isCaseSensitive).toBe(true);
+});
+
+test('US2-AC7: an empty field offers Recent searches inside it; a row runs the search and the button goes', () => {
+  const page = render();
+  page.type('needle');
+  ReactTestRenderer.act(() => state.onSubmit());
+  page.type('');
+  expect(inside(page.tree, 'search-query')).toContain('Recent searches');
+  page.press('Recent searches');
+  expect(style(page.byLabel('Search for needle')).minHeight).toBe(31);
+  page.press('Search for needle');
+  expect(state.query).toBe('needle');
+  expect(page.byLabel('Recent searches')).toBeUndefined();
+});
+
+test('US2-AC2: Preserve Case is inside the Replace field and Replace All beside it', async () => {
+  const page = await everything();
+  expect(inside(page.tree, 'search-replace')).toEqual(['Preserve Case']);
+  expect(page.byLabel('Replace All')).toBeTruthy();
+});
+
+test('US2-AC3: the include and exclude buttons sit inside their fields; "..." stays on the first line under the fields', async () => {
+  const page = await searched();
+  const first = () => host(page.tree, 'search-first-line').findAll(n => n.props.accessibilityLabel === 'Toggle Search Details' && !!n.props.onPress).length;
+  expect(first()).toBeGreaterThan(0);
+  page.press('Toggle Search Details');
+  expect(first()).toBeGreaterThan(0);
+  expect(inside(page.tree, 'search-include')).toEqual(['Search only in Changed Files (Source Control)', 'Search only in Open Editors']);
+  expect(inside(page.tree, 'search-exclude')).toEqual(['Use Exclude Settings and Ignore Files']);
+});
+
+test('US1-AC1: rows, fields and buttons are 31 dp at app zoom 0', async () => {
+  display(0, 1);
+  const page = await everything();
+  const {buttons, fields, rows} = sizes(page);
+  expect(buttons.length).toBeGreaterThanOrEqual(10);
+  expect(new Set(buttons.flat())).toEqual(new Set([31]));
+  expect(fields).toEqual([31, 31, 31, 31]);
+  expect(rows).toBe(31);
+});
+
+test('US1-AC3: at zoom 2 and the largest font no button passes 40 dp and rows grow for their text', async () => {
+  display(2, 2);
+  const page = await everything();
+  const {buttons, rows} = sizes(page);
+  expect(new Set(buttons.flat())).toEqual(new Set([40]));
+  // 14 sp at zoom 2 is 20; twice that for the font, and its line.
+  expect(rows).toBe(56);
+  display(0, 1);
 });
