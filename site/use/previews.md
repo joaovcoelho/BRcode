@@ -1,6 +1,6 @@
 # Previews
 
-After this page you can see Markdown, HTML pages and pictures without leaving the app.
+After this page you can see Markdown, HTML pages, pictures and PDF files without leaving the app.
 
 ## Open a preview
 
@@ -13,6 +13,14 @@ For Markdown and HTML, tap **Preview** above the file. Tap **Source** to go back
 | SVG, PNG, JPEG, GIF, WebP, BMP, ICO, AVIF | The picture, with zoom |
 
 Text files over 2 MB and pictures over 25 MB do not open. Zoom with two fingers is not tested yet.
+
+## PDF files
+
+A PDF file opens in a tab. You can zoom, find text and go to a page. For a protected file, type its password.
+
+- The limit is 50 MB.
+- Android System WebView must be version 113 or later. The tab says so when yours is older.
+- If an installed extension opens PDF files, that extension is used.
 
 ## Scripts are off
 

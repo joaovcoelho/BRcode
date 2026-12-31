@@ -6,7 +6,7 @@ After this page you can find every part of the BRcode screen.
 
 | Part | Where | What it holds |
 |---|---|---|
-| Title bar | Top | Folder and file name, and the main buttons |
+| Title bar | Top | The search box with folder and file name, and the main buttons |
 | Editor | Middle | File tabs and the open file |
 | Side bar | Left, over or beside the editor | The view you chose in the activity bar |
 | Panel | Under the editor | Terminal, Problems, Output and Testing |
@@ -18,19 +18,32 @@ After this page you can find every part of the BRcode screen.
 | Button | What it does |
 |---|---|
 | Files | Opens the Explorer |
-| Command palette | Lists every command. Type to filter. |
+| Search box (folder and file name) | Opens files and commands. See below. |
 | Run | A tap opens the run menu. Touch and hold to run the file. |
 | Terminal | Shows or hides the terminal |
 | Menu | File, Edit, Selection, View, Go, Run, Terminal and Help |
 
-Swipe the title to the side to read a long folder or file name.
+Swipe the title in the box to the side to read a long folder or file name.
+
+## The search box
+
+Tap the box, then type part of a file name. Or start with one of these:
+
+| Type | What you get |
+|---|---|
+| `>` | Commands (the command palette) |
+| `:12` | Line 12 of the open file |
+| `#` | Symbols in the workspace |
+| `%` | Text in your files |
+
+To open the commands, tap the box, then **Show and Run Commands**. Or use the menu: **View** > **Command Palette...**.
 
 ## Activity bar buttons
 
 | Button | What it opens |
 |---|---|
 | Explorer | Your files |
-| Search | Search in all files, with match case and regular expression |
+| Search | [Search and replace](../use/search) in all files |
 | Source Control | Changes and commits. A number shows how many files changed. |
 | Agent | Agent sessions. A number shows how many requests wait for you. |
 | Extension Views | Views that your extensions add |
@@ -38,6 +51,8 @@ Swipe the title to the side to read a long folder or file name.
 | Panel | Shows or hides the panel |
 
 ## Status bar
+
+The button at the left end opens a list of your [SSH](../use/ssh) hosts.
 
 Tap an item to use it. For example, **Ln, Col** opens Go to Line. Touch and hold an item to hide it. To bring items back, use the menu: **View** > **Status Bar Items...**.
 

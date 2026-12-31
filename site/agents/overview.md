@@ -37,6 +37,19 @@ In the window, tap the title to see the list and switch. A session that needs yo
 
 Agents that work on real tasks in parallel are not tested yet. The list holds sessions of extensions, not agents that you run in the terminal.
 
+## Agents in the background
+
+Agents keep working when you leave BRcode.
+
+- A notification says which agent works and which one waits for you. It also counts terminals that run a command.
+- An alert comes when an agent waits or is done. A tap opens that session.
+- On battery, Android may pause the work. To prevent this, tap **Keep awake on battery** in the notification. The setting is `sessions.keepAwakeWhileWorking`, and its default is `whenPluggedIn`.
+- **Stop** in the notification asks first, then stops all agent work. When agents are at work, all extensions restart, and work that is not saved can be lost.
+
+Allow notifications, and check the battery setting with **Help** > **Device Check**.
+
+This was checked on an Android 14 emulator, not on a physical phone.
+
 ## Review a change
 
 When an extension offers a comparison with its own answers, BRcode shows them as buttons, such as **Accept** and **Reject**. This is checked with a test extension, not yet with a real agent.

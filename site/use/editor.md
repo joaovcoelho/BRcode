@@ -7,7 +7,7 @@ The editor is Monaco, the editor that VS Code uses.
 ## Open a file
 
 - Tap it in the Explorer.
-- Or use the menu: **Go** > **Go to File...**, and type part of the name.
+- Or tap the search box in the title bar, and type part of the name.
 
 ## Files and folders
 
@@ -37,7 +37,7 @@ Auto save is on. To change it, open **Settings** and set **Files: Auto Save**.
 |---|---|
 | Find in this file | **Edit** > **Find** |
 | Replace | **Edit** > **Replace** |
-| Search all files | **Edit** > **Find in Files** |
+| Search all files | **Edit** > **Find in Files** (see [Search and replace](./search)) |
 | Go to a line | **Go** > **Go to Line/Column...** |
 | Go to a symbol | **Go** > **Go to Symbol in Editor...** |
 
@@ -64,4 +64,4 @@ There is no debugger. **Start Debugging** and breakpoints do not debug your prog
 
 ## Next
 
-[Touch and keys](./touch)
+[Search and replace](./search)
