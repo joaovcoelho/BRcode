@@ -497,7 +497,8 @@ const makeStyles = ({ tokens, z }: Chrome) => {
     recentText: { color: tokens.fg, fontSize: z(14) },
     link: { minWidth: touch, minHeight: touch, justifyContent: 'center', alignSelf: 'flex-start' },
     linkText: { color: tokens.link, fontSize: z(14) },
-    progress: { height: 2, backgroundColor: tokens.accent },
+    // Over the page: it comes and goes with each search, and nothing may move.
+    progress: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 1, height: 2, backgroundColor: tokens.accent },
     note: { color: tokens.fgMuted, fontSize: z(13), marginBottom: z(4) },
     error: { color: tokens.error, fontSize: z(13), marginBottom: z(4) },
     openFolder: { minHeight: touch, alignItems: 'center', justifyContent: 'center', borderRadius: 4, backgroundColor: tokens.buttonBg },
