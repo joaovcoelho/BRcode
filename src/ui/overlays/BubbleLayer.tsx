@@ -140,6 +140,8 @@ function BubbleView({bubble, leaving, onGone, box, still}: ViewProps) {
       <Animated.View
         testID="bubble"
         pointerEvents="none"
+        // One texture moves by parts of a pixel; letters drawn each frame jump by whole ones.
+        renderToHardwareTextureAndroid
         importantForAccessibility="no-hide-descendants"
         style={[styles.bubble, {left: at.x, top: at.y}, motion]}>
         {at.tail && measured ? (
