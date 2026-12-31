@@ -90,7 +90,7 @@ import { useLayoutMode } from './layout/policy';
 import { Drawer } from './overlays/Drawer';
 import { EdgeSwipe } from './overlays/EdgeSwipe';
 import { QuickAccess } from './overlays/QuickAccess';
-import { showQuickAccess, useQuickAccess } from './quickAccess';
+import { closeQuickAccess, showQuickAccess, useQuickAccess } from './quickAccess';
 import { addRecentFile } from '../host/quickHistory';
 import { useExtensionFocus } from '../services/extensionFocus';
 import { ExtensionProgress, ExtensionRequests, QuickInput } from './overlays/QuickInput';
@@ -360,8 +360,7 @@ export function EditorShell() {
   };
   /** A notification leads to its place with nothing over it. */
   const uncover = () => {
-    setPaletteOpen(false);
-    setQuickOpen(false);
+    closeQuickAccess();
     setMoreOpen(false);
     setNameKind(null);
     setStatusItemsOpen(false);
