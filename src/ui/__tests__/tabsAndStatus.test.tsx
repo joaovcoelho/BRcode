@@ -759,6 +759,14 @@ describe('title and activity bars', () => {
     expect(StyleSheet.flatten(box.props.style)).toMatchObject({height: 48});
     act(() => box.props.onPress());
     expect(onSearch).toHaveBeenCalledTimes(1);
+    // A sideways swipe reads the name and opens nothing.
+    const at = (pageX: number) => ({nativeEvent: {pageX}});
+    act(() => box.props.onPressIn(at(100)));
+    act(() => box.props.onPress(at(160)));
+    expect(onSearch).toHaveBeenCalledTimes(1);
+    act(() => box.props.onPressIn(at(100)));
+    act(() => box.props.onPress(at(103)));
+    expect(onSearch).toHaveBeenCalledTimes(2);
   });
 
   test('the glyphs and the title grow with zoom up to level +2', () => {

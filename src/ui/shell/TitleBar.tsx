@@ -5,7 +5,7 @@
  */
 
 import { useMemo, useRef, useState, type ElementRef } from 'react';
-import { ScrollView, StyleSheet, Text, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
+import { type GestureResponderEvent, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 import { Pressable } from '../Pressable';
 import type { ChromeTokens } from '../../host/themes';
 import { Icon } from '../Icon';
@@ -101,6 +101,7 @@ export function TitleBar({
 
 const ICON_SIZE = 24;
 const WIDE_DP = 600;
+const SWIPE_DP = 12;
 
 /** VS Code's Command Center: folder and file, and a tap opens the list of files and commands. */
 function SearchBox({ tokens, workspaceName, openFile, onSearch }: Pick<Props, 'tokens' | 'workspaceName' | 'openFile' | 'onSearch'>) {
@@ -111,17 +112,25 @@ function SearchBox({ tokens, workspaceName, openFile, onSearch }: Pick<Props, 't
   const [slot, setSlot] = useState({ x: 0, width: 0 });
   const box = useRef<ElementRef<typeof View>>(null);
   const anchor = useRef<Anchor>(undefined);
+  const startX = useRef<number>(undefined);
   const titleRef = useRef<ScrollViewInstance>(null);
   // On a wide window the box sits in the middle of the bar, as far as the buttons leave room.
   const boxWidth = Math.min(Math.max(width * 0.38, 240), 600, slot.width || width);
   const centred = width >= WIDE_DP && slot.width > 0;
   const press = {
-    onPressIn: () => {
+    onPressIn: (event?: GestureResponderEvent) => {
+      startX.current = event?.nativeEvent?.pageX;
       setDown(true);
       box.current?.measureInWindow((x, _y, w) => (anchor.current = { x, width: w }));
     },
     onPressOut: () => setDown(false),
-    onPress: () => onSearch(anchor.current),
+    // A name that fits has nothing to scroll, so a sideways swipe on it ends here as a press.
+    onPress: (event?: GestureResponderEvent) => {
+      const moved = Math.abs((event?.nativeEvent?.pageX ?? 0) - (startX.current ?? event?.nativeEvent?.pageX ?? 0));
+      if (moved < SWIPE_DP) {
+        onSearch(anchor.current);
+      }
+    },
   };
   const color = down ? tokens.ccActiveFg : tokens.ccFg;
   const spoken = `Search ${workspaceName || 'BRcode'}` + (openFile ? `, ${openFile.name}${openFile.dirty ? ', unsaved changes' : ''}` : '');
