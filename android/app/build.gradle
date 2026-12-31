@@ -171,11 +171,24 @@ repositories {
     }
 }
 
+configurations { termuxEmulator }
+
+def termuxEmulatorClasses = tasks.register("termuxEmulatorClasses", Copy) {
+    from({ zipTree(configurations.termuxEmulator.singleFile) }) { include "classes.jar" }
+    into layout.buildDirectory.dir("termux")
+    rename { "terminal-emulator.jar" }
+}
+
 dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
     // Pinned: TermBridge.kt reaches into TerminalSession internals of this exact version.
-    implementation("com.github.termux.termux-app:terminal-view:v0.118.3")
+    implementation("com.github.termux.termux-app:terminal-view:v0.118.3") {
+        exclude group: "com.github.termux.termux-app", module: "terminal-emulator"
+    }
+    // terminal-emulator's classes without its libtermux.so, which src/main/jni/CMakeLists.txt builds.
+    termuxEmulator("com.github.termux.termux-app:terminal-emulator:v0.118.3@aar")
+    implementation(files(termuxEmulatorClasses.map { new File(it.destinationDir, "terminal-emulator.jar") }))
     // Same version react-native-webview uses; it declares it `implementation`, so the app needs its own line.
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.browser:browser:1.8.0")
