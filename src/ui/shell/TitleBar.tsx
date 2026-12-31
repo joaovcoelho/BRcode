@@ -4,12 +4,13 @@
  * See LICENSE file in the project root for details.
  */
 
-import { useMemo, useRef, type ElementRef } from 'react';
-import { ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
+import { useMemo, useRef, useState, type ElementRef } from 'react';
+import { type GestureResponderEvent, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 import { Pressable } from '../Pressable';
 import type { ChromeTokens } from '../../host/themes';
 import { Icon } from '../Icon';
 import { TITLE_BAR_HEIGHT, titleFor } from '../layout';
+import type { Anchor } from '../quickAccess';
 import { useTrayAnchor } from './DropTray';
 import { RunMenu } from './RunMenu';
 import { useChrome, type Chrome } from './useChrome';
@@ -25,7 +26,8 @@ type Props = {
   debugStopped: boolean;
   commands: MenuCommands;
   press: (button: 'files' | 'terminal') => PagePress;
-  onPalette: () => void;
+  /** A tap on the search box; `anchor` is where the box is in the window. */
+  onSearch: (anchor?: Anchor) => void;
   onRun: () => void;
   onContinueDebug: () => void;
   onStopDebug: () => void;
@@ -43,7 +45,7 @@ export function TitleBar({
   debugStopped,
   commands,
   press,
-  onPalette,
+  onSearch,
   onRun,
   onContinueDebug,
   onStopDebug,
@@ -52,7 +54,6 @@ export function TitleBar({
   const runTray = useTrayAnchor();
   const runRef = useRef<Target>(null);
   const menuRef = useRef<Target>(null);
-  const titleRef = useRef<ScrollViewInstance>(null);
   const { zb } = useChrome();
   const styles = useMemo(() => makeStyles(tokens, zb), [tokens, zb]);
   const icon = zb(ICON_SIZE);
@@ -61,21 +62,7 @@ export function TitleBar({
       <Pressable {...press('files')} style={styles.iconBtn} hitSlop={SLOP} accessibilityLabel="Files">
         <Icon name="menu" size={icon} />
       </Pressable>
-      {/* The whole title, scrolled to its end so the file name shows; swipe left for the folder. */}
-      <ScrollView
-        ref={titleRef}
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.titleScroll}
-        contentContainerStyle={styles.titleContent}
-        onContentSizeChange={() => titleRef.current?.scrollToEnd({ animated: false })}>
-        <Text testID="title-text" style={styles.title} numberOfLines={1}>
-          {titleFor(workspaceName, openFile)}
-        </Text>
-      </ScrollView>
-      <Pressable onPress={onPalette} style={styles.iconBtn} hitSlop={SLOP} accessibilityLabel="Command palette">
-        <Icon name="keyboard" size={icon} />
-      </Pressable>
+      <SearchBox tokens={tokens} workspaceName={workspaceName} openFile={openFile} onSearch={onSearch} />
       {debugStopped ? (
         <>
           <Pressable onPress={onContinueDebug} style={styles.iconBtn} hitSlop={SLOP} accessibilityLabel="Continue">
@@ -113,6 +100,69 @@ export function TitleBar({
 }
 
 const ICON_SIZE = 24;
+const WIDE_DP = 600;
+const SWIPE_DP = 12;
+
+/** VS Code's Command Center: folder and file, and a tap opens the list of files and commands. */
+function SearchBox({ tokens, workspaceName, openFile, onSearch }: Pick<Props, 'tokens' | 'workspaceName' | 'openFile' | 'onSearch'>) {
+  const { zb } = useChrome();
+  const styles = useMemo(() => makeStyles(tokens, zb), [tokens, zb]);
+  const { width } = useWindowDimensions();
+  const [down, setDown] = useState(false);
+  const [slot, setSlot] = useState({ x: 0, width: 0 });
+  const box = useRef<ElementRef<typeof View>>(null);
+  const anchor = useRef<Anchor>(undefined);
+  const startX = useRef<number>(undefined);
+  const titleRef = useRef<ScrollViewInstance>(null);
+  // On a wide window the box sits in the middle of the bar, as far as the buttons leave room.
+  const boxWidth = Math.min(Math.max(width * 0.38, 240), 600, slot.width || width);
+  const centred = width >= WIDE_DP && slot.width > 0;
+  const press = {
+    onPressIn: (event?: GestureResponderEvent) => {
+      startX.current = event?.nativeEvent?.pageX;
+      setDown(true);
+      box.current?.measureInWindow((x, _y, w) => (anchor.current = { x, width: w }));
+    },
+    onPressOut: () => setDown(false),
+    // A name that fits has nothing to scroll, so a sideways swipe on it ends here as a press.
+    onPress: (event?: GestureResponderEvent) => {
+      const moved = Math.abs((event?.nativeEvent?.pageX ?? 0) - (startX.current ?? event?.nativeEvent?.pageX ?? 0));
+      if (moved < SWIPE_DP) {
+        onSearch(anchor.current);
+      }
+    },
+  };
+  const color = down ? tokens.ccActiveFg : tokens.ccFg;
+  const spoken = `Search ${workspaceName || 'BRcode'}` + (openFile ? `, ${openFile.name}${openFile.dirty ? ', unsaved changes' : ''}` : '');
+  return (
+    <View style={styles.slot} onLayout={(e) => setSlot({ x: e.nativeEvent.layout.x, width: e.nativeEvent.layout.width })}>
+      <Pressable
+        {...press}
+        feedback={false}
+        style={[styles.boxTouch, centred && { width: boxWidth, marginLeft: Math.min(Math.max((width - boxWidth) / 2 - slot.x, 0), slot.width - boxWidth) }]}
+        accessibilityRole="button"
+        accessibilityLabel={spoken}>
+        <View ref={box} testID="search-box" style={[styles.box, down && styles.boxDown]}>
+          <Icon name="search" size={zb(16)} color={color} />
+          {/* The whole title, scrolled to its end so the file name shows; swipe for the folder. */}
+          <ScrollView
+            ref={titleRef}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.titleScroll}
+            contentContainerStyle={styles.titleContent}
+            onContentSizeChange={() => titleRef.current?.scrollToEnd({ animated: false })}>
+            <Pressable {...press} feedback={false} accessible={false} style={styles.titlePress}>
+              <Text testID="title-text" style={[styles.title, { color }]} numberOfLines={1}>
+                {titleFor(workspaceName, openFile)}
+              </Text>
+            </Pressable>
+          </ScrollView>
+        </View>
+      </Pressable>
+    </View>
+  );
+}
 
 // The bar and its buttons keep their size at every zoom level: only the glyphs and the title text grow.
 const makeStyles = (tokens: ChromeTokens, zb: Chrome['zb']) =>
@@ -127,7 +177,23 @@ const makeStyles = (tokens: ChromeTokens, zb: Chrome['zb']) =>
       borderBottomColor: tokens.border,
     },
     iconBtn: { width: 36, height: 44, alignItems: 'center', justifyContent: 'center' },
-    titleScroll: { flex: 1, marginHorizontal: 4 },
-    titleContent: { alignItems: 'center', flexGrow: 1 },
-    title: { color: tokens.fg, fontSize: zb(15), fontWeight: '600' },
+    slot: { flex: 1, marginHorizontal: 4 },
+    boxTouch: { height: 48, justifyContent: 'center' },
+    box: {
+      height: 32,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      paddingHorizontal: 8,
+      borderRadius: 6,
+      borderWidth: 1,
+      borderColor: tokens.ccBorder,
+      backgroundColor: tokens.ccBg,
+    },
+    boxDown: { backgroundColor: tokens.ccActiveBg, borderColor: tokens.ccActiveBorder },
+    titleScroll: { flexGrow: 0, flexShrink: 1 },
+    titleContent: { alignItems: 'center' },
+    titlePress: { height: 30, justifyContent: 'center' },
+    title: { fontSize: zb(14) },
   });

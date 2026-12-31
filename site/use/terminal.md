@@ -39,6 +39,10 @@ There is no root and no `sudo`. You do not need them to install packages.
 
 Open the file and touch and hold **Run**. Or use the menu: **Terminal** > **Run Active File**. **Terminal** > **Run Task...** runs a task of your project.
 
+## SSH
+
+The OpenSSH client is in the app. To add hosts and keys, see [SSH](./ssh).
+
 ## Linux packages
 
 ::: tip Full edition only
@@ -49,7 +53,7 @@ The APK from GitHub is the full edition. A Play Store edition cannot run program
 
 ```sh
 apk search tmux
-apk add make tmux openssh-client-default
+apk add make tmux
 ```
 
 Linux programs for arm64 run, best when they are built for musl. Programs for x86 do not run.

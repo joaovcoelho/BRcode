@@ -86,4 +86,47 @@ class BrcodeWebViewClientTest {
     assertEquals(false, isLoopback("127.0.0.1.evil.com"))
     assertEquals(false, isLoopback("example.com"))
   }
+
+  private val token = "0123456789abcdef0123456789abcdef"
+
+  private fun pageBytes(handle: String = "h1", name: String = token) =
+    File(filesDir, "eh/page-bytes/$handle/$name").apply {
+      parentFile!!.mkdirs()
+      writeText("pdf")
+    }
+
+  private fun take(viewHandle: String?, vararg path: String, origin: String? = null) =
+    takePageBytes(filesDir.path, viewHandle, path.toList(), origin)?.use { it.readBytes().decodeToString() }
+
+  @Test
+  fun pageBytesGoOnceToTheirPageAndAreDeleted() {
+    val file = pageBytes()
+    assertEquals("pdf", take("h1", "h1", "bytes", token))
+    assertEquals(false, file.exists())
+    assertNull(take("h1", "h1", "bytes", token))
+  }
+
+  @Test
+  fun pageBytesAreRefusedToOtherPagesAndOrigins() {
+    val file = pageBytes()
+    assertNull(take("h2", "h1", "bytes", token))
+    assertNull(take("h2", "h2", "bytes", token))
+    assertNull(take(null, "h1", "bytes", token))
+    assertNull(take("h1", "h1", "bytes", token, origin = "https://evil.example"))
+    assertNull(take("h1", "h1", "bytes", token, origin = "null"))
+    assertEquals(true, file.exists())
+    assertEquals("pdf", take("h1", "h1", "bytes", token, origin = "http://localhost"))
+  }
+
+  @Test
+  fun aTokenOrHandleOfAnotherShapeNamesNoFile() {
+    pageBytes()
+    File(filesDir, "secret").writeText("s")
+    for (bad in listOf("", "..", "../../../secret", token.uppercase(), token.dropLast(1), "$token/x")) {
+      assertNull(take("h1", "h1", "bytes", bad))
+    }
+    assertNull(take("..", "..", "bytes", token))
+    assertNull(take("h1", "h1", "bytes"))
+    assertNull(take("h1", "h1", "other", token))
+  }
 }

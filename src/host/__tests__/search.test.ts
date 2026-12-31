@@ -6,13 +6,14 @@
 
 import {bootServices, disposeServices, getServices} from '../../core';
 import {memoryFs, registerConfiguration} from '../../core/configuration';
+import {IExtHostService, registerExtHost} from '../../core/extHost';
 import {IFileService, memoryPosix, registerFiles} from '../../core/files';
-import {registerSearch} from '../../core/search';
+import {registerSearch, searchExcludeGlobs} from '../../core/search';
 import {registerWorkspace} from '../../core/workspace';
-import {searchInText} from '../../ui/searchHits';
+import type {FileMatches, TextSearchRequest} from '../../core/searchTypes';
 import {updateConfiguration} from '../configuration';
-import {list, read, write} from '../files';
-import {searchFiles} from '../search';
+import {list, write} from '../files';
+import {onTextSearchMessage, startTextSearch} from '../search';
 import {closeFolder, getWorkspaceIdentity, openFolder} from '../workspace';
 
 const GRANT = 'content://com.android.externalstorage.documents/tree/primary%3AProj';
@@ -44,6 +45,16 @@ function fakeSaf() {
   };
 }
 
+/** No extension host runs here, so the in-app scan answers. */
+async function search(pattern: string, patch: Partial<TextSearchRequest> = {}) {
+  const found: FileMatches[] = [];
+  const request = {pattern, isRegExp: false, isCaseSensitive: false, isWordMatch: false, excludes: searchExcludeGlobs(), includes: [], useIgnoreFiles: true, useGlobalIgnoreFiles: false, useParentIgnoreFiles: false, followSymlinks: true, dirty: [], ...patch};
+  const run = startTextSearch(request, files => found.push(...files));
+  return {...(await run.done), ripgrep: run.ripgrep, found};
+}
+
+const matched = (files: FileMatches[]) => files.flatMap(f => f.matches.map(m => `${f.path}:${m.line}:${m.column} ${m.inside}`)).sort();
+
 describe('G-SEARCH', () => {
   beforeEach(async () => {
     await closeFolder();
@@ -53,6 +64,7 @@ describe('G-SEARCH', () => {
     registerFiles({saf: fakeSaf(), posix: memoryPosix(POSIX)});
     registerConfiguration({fs: memoryFs(), userDataPath: '/data/user', posixRoot: ''});
     registerSearch();
+    registerExtHost();
     await openFolder(GRANT);
   });
 
@@ -61,29 +73,37 @@ describe('G-SEARCH', () => {
     disposeServices();
   });
 
-  test('foo in a.txt matches searchInText line/preview plus nested dir', async () => {
+  test('matches carry line, column and the row text, in nested folders too', async () => {
     const root = getWorkspaceIdentity()?.posixRoot as string;
-    const aUri = `${root}/a.txt`;
-    const nestedUri = `${root}/sub/b.txt`;
-    await write({uri: aUri, text: 'a\nfoo bar\n', encoding: 'utf8'});
-    await write({uri: nestedUri, text: 'foo nested\n', encoding: 'utf8'});
+    await write({uri: `${root}/a.txt`, text: 'a\n  foo bar foo\r\n', encoding: 'utf8'});
+    await write({uri: `${root}/sub/b.txt`, text: 'foo nested\n', encoding: 'utf8'});
 
-    const hits = await searchFiles({
-      pattern: 'foo',
-      isRegex: false,
-      isCaseSensitive: false,
-      maxResults: 200,
-    });
+    const {found, ripgrep, limitHit} = await search('foo');
 
-    const aHit = hits.find(h => h.name === 'a.txt');
-    expect(aHit).toMatchObject({uri: aUri, name: 'a.txt', line: 2, preview: 'foo bar'});
-    const {text} = await read(aUri);
-    const expected = searchInText(text, 'foo', {uri: aUri, name: 'a.txt'})[0];
-    expect(aHit?.line).toBe(expected.line);
-    expect(aHit?.preview).toBe(expected.preview);
-
-    expect(hits.some(h => h.name === 'b.txt' && h.uri === nestedUri)).toBe(true);
+    expect(ripgrep).toBe(false);
+    expect(limitHit).toBe(false);
+    expect(matched(found)).toEqual(['a.txt:2:11 foo', 'a.txt:2:3 foo', 'sub/b.txt:1:1 foo']);
+    expect(found.find(f => f.path === 'a.txt')?.matches[0]).toEqual({line: 2, column: 3, endLine: 2, endColumn: 6, before: '', inside: 'foo', after: ' bar foo', context: '  foo bar foo', contextStart: 2, contextEnd: 5});
     expect((await list(`${root}/sub`)).map(e => e.name)).toEqual(['b.txt']);
+  });
+
+  test('whole word, case and regular expression', async () => {
+    const root = getWorkspaceIdentity()?.posixRoot as string;
+    await write({uri: `${root}/a.txt`, text: 'useTheme\nuseThemeColor\nUSETHEME\n', encoding: 'utf8'});
+    const lines = async (pattern: string, patch: Partial<TextSearchRequest> = {}) => (await search(pattern, patch)).found.flatMap(f => f.matches.map(m => m.line));
+
+    expect(await lines('useTheme')).toEqual([1, 2, 3]);
+    expect(await lines('useTheme', {isWordMatch: true})).toEqual([1, 3]);
+    expect(await lines('useTheme', {isWordMatch: true, isCaseSensitive: true})).toEqual([1]);
+    expect(await lines('use(Theme|Color)\\b', {isRegExp: true})).toEqual([1, 3]);
+    expect((await search('(', {isRegExp: true})).error).toBeTruthy();
+  });
+
+  test('unsaved text of a tab is searched instead of its file', async () => {
+    const root = getWorkspaceIdentity()?.posixRoot as string;
+    await write({uri: `${root}/a.txt`, text: 'old needle\n', encoding: 'utf8'});
+    const {found} = await search('needle', {dirty: [{path: 'a.txt', text: 'x\nnew needle\n'}]});
+    expect(matched(found)).toEqual(['a.txt:2:5 needle']);
   });
 
   test('a binary or oversize file that native rejects is skipped, not a failed search', async () => {
@@ -105,73 +125,77 @@ describe('G-SEARCH', () => {
     await write({uri: `${root}/.git/objects/ab/cdef`, text: 'x', encoding: 'utf8'});
     await write({uri: `${root}/big.txt`, text: 'x', encoding: 'utf8'});
     await write({uri: `${root}/README.md`, text: '# workspace\n', encoding: 'utf8'});
-    const hits = await searchFiles({pattern: 'workspace', isRegex: false, isCaseSensitive: false});
-    expect(hits.map(h => h.name)).toEqual(['README.md']);
+    expect((await search('workspace')).found.map(f => f.path)).toEqual(['README.md']);
   });
 
-  test('omitted maxResults defaults to 200', async () => {
+  test('the results stop at maxResults and say so', async () => {
     const root = getWorkspaceIdentity()?.posixRoot as string;
-    const body = Array.from({length: 201}, () => 'foo').join('\n');
-    await write({uri: `${root}/many.txt`, text: body, encoding: 'utf8'});
-    const hits = await searchFiles({
-      pattern: 'foo',
-      isRegex: false,
-      isCaseSensitive: false,
+    await write({uri: `${root}/many.txt`, text: 'foo foo\nfoo foo\n', encoding: 'utf8'});
+    const {found, limitHit} = await search('foo', {maxResults: 3});
+    expect(matched(found)).toHaveLength(3);
+    expect(limitHit).toBe(true);
+  });
+
+  test('with the extension host ready the search goes to the sidecar; cancel and a lost host end it', async () => {
+    const host = getServices().get(IExtHostService);
+    const status = jest.spyOn(host, 'getStatus').mockReturnValue({state: 'ready', protocol: 'vscode-ext-host'});
+    const sent = jest.spyOn(host, 'sendEditorEvent').mockImplementation(() => {});
+    let change!: Parameters<typeof host.onStatus>[0];
+    jest.spyOn(host, 'onStatus').mockImplementation(fn => {
+      change = fn;
+      return () => {};
     });
-    expect(hits).toHaveLength(200);
+    const request = {pattern: 'x'} as TextSearchRequest;
+    const found: FileMatches[] = [];
+
+    const run = startTextSearch(request, files => found.push(...files));
+    const {id} = sent.mock.calls[0][0] as unknown as {id: number};
+    expect(sent).toHaveBeenLastCalledWith({type: 'textSearch', id, query: request});
+    onTextSearchMessage({type: 'textSearchResults', id, files: [{path: 'a', matches: []}]});
+    onTextSearchMessage({type: 'textSearchDone', id, limitHit: true});
+    await expect(run.done).resolves.toEqual({limitHit: true});
+    expect(run.ripgrep).toBe(true);
+    expect(found).toHaveLength(1);
+
+    const cancelled = startTextSearch(request, files => found.push(...files));
+    cancelled.cancel();
+    const second = id + 1;
+    expect(sent).toHaveBeenLastCalledWith({type: 'textSearchCancel', id: second});
+    onTextSearchMessage({type: 'textSearchResults', id: second, files: [{path: 'late', matches: []}]});
+    expect(found).toHaveLength(1);
+
+    const lost = startTextSearch(request, () => {});
+    change({state: 'crashed', protocol: 'vscode-ext-host'});
+    await expect(lost.done).resolves.toEqual({limitHit: false, lost: true});
+    status.mockRestore();
   });
 
-  test('maxResults 10001 clamps to 10000', async () => {
-    const root = getWorkspaceIdentity()?.posixRoot as string;
-    const body = Array.from({length: 10001}, () => 'foo').join('\n');
-    await write({uri: `${root}/many.txt`, text: body, encoding: 'utf8'});
-    const hits = await searchFiles({
-      pattern: 'foo',
-      isRegex: false,
-      isCaseSensitive: false,
-      maxResults: 10001,
+  test('while the host starts the scan answers and says when to ask again; a failed host does not', async () => {
+    const host = getServices().get(IExtHostService);
+    const status = jest.spyOn(host, 'getStatus').mockReturnValue({state: 'starting', protocol: 'vscode-ext-host'});
+    let change!: Parameters<typeof host.onStatus>[0];
+    jest.spyOn(host, 'onStatus').mockImplementation(fn => {
+      change = fn;
+      return () => {};
     });
-    expect(hits).toHaveLength(10000);
-  });
+    const request = {pattern: 'x', excludes: [], includes: [], dirty: []} as unknown as TextSearchRequest;
 
-  test('whitespace pattern yields no hits', async () => {
-    const root = getWorkspaceIdentity()?.posixRoot as string;
-    await write({uri: `${root}/a.txt`, text: 'foo\n', encoding: 'utf8'});
-    await expect(
-      searchFiles({pattern: '  ', isRegex: false, isCaseSensitive: false, maxResults: 200}),
-    ).resolves.toEqual([]);
-  });
+    const run = startTextSearch(request, () => {});
+    expect(run).toMatchObject({ripgrep: false, failed: false});
+    change({state: 'ready', protocol: 'vscode-ext-host'});
+    await expect(run.ready).resolves.toBeUndefined();
+    await run.done;
 
-  test('case-sensitive pattern misses different casing', async () => {
-    const root = getWorkspaceIdentity()?.posixRoot as string;
-    await write({uri: `${root}/a.txt`, text: 'Foo bar\n', encoding: 'utf8'});
-    const hits = await searchFiles({
-      pattern: 'foo',
-      isRegex: false,
-      isCaseSensitive: true,
-    });
-    expect(hits).toEqual([]);
-  });
-
-  test('include filter limits to matching basenames', async () => {
-    const root = getWorkspaceIdentity()?.posixRoot as string;
-    await write({uri: `${root}/a.txt`, text: 'needle\n', encoding: 'utf8'});
-    await write({uri: `${root}/b.ts`, text: 'needle\n', encoding: 'utf8'});
-    const hits = await searchFiles({
-      pattern: 'needle',
-      isRegex: false,
-      isCaseSensitive: false,
-      include: '*.txt',
-    });
-    expect(hits).toHaveLength(1);
-    expect(hits[0]?.name).toBe('a.txt');
+    status.mockReturnValue({state: 'crashed', protocol: 'vscode-ext-host'});
+    const failed = startTextSearch(request, () => {});
+    expect(failed).toMatchObject({failed: true, ready: undefined});
+    await failed.done;
+    status.mockRestore();
   });
 
   describe('excludes', () => {
     let reads: jest.SpyInstance;
     let root: string;
-    const query = {pattern: 'needle', isRegex: false, isCaseSensitive: false};
-
     beforeEach(async () => {
       root = getWorkspaceIdentity()?.posixRoot as string;
       for (const name of ['README.md', '.git/config', 'node_modules/pkg.js', 'dist/bundle.js']) {
@@ -180,13 +204,17 @@ describe('G-SEARCH', () => {
       reads = jest.spyOn(getServices().get(IFileService), 'read');
     });
 
-    const hitPaths = async () =>
-      (await searchFiles(query)).map(hit => hit.uri.slice(root.length + 1)).sort();
+    const hitPaths = async () => (await search('needle')).found.map(f => f.path).sort();
     const readPaths = () => reads.mock.calls.map(([uri]) => (uri as string).slice(root.length + 1));
 
     test('defaults skip .git and node_modules without reading them', async () => {
       expect(await hitPaths()).toEqual(['README.md', 'dist/bundle.js']);
       expect(readPaths().sort()).toEqual(['README.md', 'dist/bundle.js']);
+    });
+
+    test('ripgrep gets the same exclusions as globs', async () => {
+      await updateConfiguration('search.exclude', {dist: true}, 'user');
+      expect(searchExcludeGlobs()).toEqual(expect.arrayContaining(['**/.git', '**/node_modules', 'dist']));
     });
 
     test('files.exclude set to false brings .git back', async () => {

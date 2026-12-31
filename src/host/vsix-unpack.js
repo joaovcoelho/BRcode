@@ -14,7 +14,11 @@
  * id (older versions included) and renames staging to <publisher>.<name>-<version>; cancel is
  * `remove` of the staging dir. Download (U8b) writes the registry VSIX next to the extensions and
  * prints its sha256; the caller compares it with the published one before `install` (which deletes
- * it like a picked copy). A failed download prints "NETWORK: <reason>" on stderr with exit 4.
+ * it like a picked copy).
+ * In the play edition (BRCODE_FLAVOR, set by the app) install never writes an ELF file, whatever its
+ * name: Google Play forbids native code from outside the APK. In place of a program or a .node addon
+ * it writes a marker, so that starting it fails with BRCODE_NATIVE_BLOCKED (brcode-node-preload.cjs);
+ * a .so is left out. The result has `needsNative` when the extension cannot work without that code. A failed download prints "NETWORK: <reason>" on stderr with exit 4.
  * Any other failure removes the staging dir and prints
  * "CORRUPT_VSIX: <reason>" on stderr with exit 3.
  * Zip: central directory, STORE + DEFLATE only, rejects path escape.
@@ -82,7 +86,7 @@ function install(vsix, extensionsDir) {
     if (path.dirname(path.resolve(vsix)) === path.resolve(extensionsDir) && /^\.(picked|download)-/.test(path.basename(vsix))) {
       fs.rmSync(vsix, {force: true}); // the document picker's copy (NativeBRCoreFS.pickDocument) or a registry download
     }
-    unzip(buf, staging);
+    const {natives, target, optional} = unzip(buf, staging, process.env.BRCODE_FLAVOR === 'play');
     const pkgText = readOr(path.join(staging, 'package.json'));
     if (pkgText === undefined) {
       throw new Error('no extension/package.json');
@@ -95,6 +99,8 @@ function install(vsix, extensionsDir) {
     if (pkg.publisher !== undefined && !(typeof pkg.publisher === 'string' && /^[\w.-]+$/.test(pkg.publisher))) {
       throw new Error('package.json has an invalid publisher');
     }
+    // A universal or web build is published to run on any platform, so its native files are extras.
+    const needsNative = !!target && target !== 'universal' && target !== 'web' && !natives.every(file => optionalNative(staging, optional, file));
     const publisher = pkg.publisher || 'brcode';
     const version = typeof pkg.version === 'string' && /^[\w.+-]+$/.test(pkg.version) ? pkg.version : '0.0.0';
     const id = `${publisher}.${pkg.name}`;
@@ -108,10 +114,31 @@ function install(vsix, extensionsDir) {
       }
     }
     const dir = `${id}-${version}`.toLowerCase();
-    return {id, version, dir, staging: path.basename(staging), manifest: pkg, snippets};
+    return {id, version, dir, staging: path.basename(staging), manifest: pkg, snippets, needsNative};
   } catch (err) {
     fs.rmSync(staging, {recursive: true, force: true});
     throw err;
+  }
+}
+
+/**
+ * Native code the extension can do without: a node_modules package that another one lists in
+ * optionalDependencies. npm also lists the required per-platform binaries there (esbuild and others);
+ * those declare `os` or `cpu`, so they do not count.
+ * shortcut: any other native file in a per-platform build counts as required, until a manifest can say otherwise.
+ */
+function optionalNative(root, optional, file) {
+  const own = /^(?:.*\/)?node_modules\/(?:@[^/]+\/)?([^/]+)\//.exec(file);
+  if (!own) {
+    return false;
+  }
+  const dir = own[0];
+  const name = dir.slice(dir.lastIndexOf('node_modules/') + 13, -1);
+  try {
+    const {os, cpu} = JSON.parse(readOr(path.join(root, dir, 'package.json')) || '{}');
+    return !os && !cpu && optional.has(name);
+  } catch {
+    return false;
   }
 }
 
@@ -280,7 +307,11 @@ function readOr(file) {
   }
 }
 
-function unzip(buf, outDir) {
+/** Writes extension/** under outDir. With `noNative`, ELF files are left out and listed. */
+function unzip(buf, outDir, noNative) {
+  const natives = [];
+  const optional = new Set(); // every optionalDependencies name in any package.json
+  let target;
   let eocd = -1;
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) {
     if (buf.readUInt32LE(i) === 0x06054b50) {
@@ -307,12 +338,13 @@ function unzip(buf, outDir) {
     const local = buf.readUInt32LE(p + 42);
     const name = buf.toString('utf8', p + 46, p + 46 + nameLen);
     p += 46 + nameLen + extraLen + commentLen;
-    if (!name.startsWith('extension/') || name.endsWith('/')) {
-      continue; // [Content_Types].xml, extension.vsixmanifest, directories
+    const meta = name === 'extension.vsixmanifest';
+    if (!meta && (!name.startsWith('extension/') || name.endsWith('/'))) {
+      continue; // [Content_Types].xml, directories
     }
     const rel = name.slice('extension/'.length);
-    const target = path.resolve(root, rel);
-    if (rel.split('/').includes('..') || !target.startsWith(root + path.sep)) {
+    const dest = path.resolve(root, rel);
+    if (!meta && (rel.split('/').includes('..') || !dest.startsWith(root + path.sep))) {
       throw new Error('path escape');
     }
     if (buf.readUInt32LE(local) !== 0x04034b50) {
@@ -328,7 +360,26 @@ function unzip(buf, outDir) {
     } else {
       throw new Error('unsupported zip method');
     }
-    fs.mkdirSync(path.dirname(target), {recursive: true});
-    fs.writeFileSync(target, body);
+    if (meta) {
+      target = /<Identity\b[^>]*\sTargetPlatform="([^"]*)"/.exec(body.toString('utf8'))?.[1];
+    } else if (noNative && body.length >= 4 && body.readUInt32BE(0) === 0x7f454c46) {
+      natives.push(rel);
+      // No marker for a library: Python would take it before the .py of the same name.
+      if (!/\.so(\.\d+)*$/.test(rel)) {
+        fs.mkdirSync(path.dirname(dest), {recursive: true});
+        fs.writeFileSync(dest, 'BRCODE_NATIVE_BLOCKED\n', {mode: 0o755}); // an extension may check before it starts it
+      }
+    } else {
+      fs.mkdirSync(path.dirname(dest), {recursive: true});
+      fs.writeFileSync(dest, body);
+      if (noNative && path.basename(rel) === 'package.json') {
+        try {
+          Object.keys(JSON.parse(body.toString('utf8')).optionalDependencies || {}).forEach(dep => optional.add(dep));
+        } catch {
+          // not every file of that name is a manifest
+        }
+      }
+    }
   }
+  return {natives, target, optional};
 }

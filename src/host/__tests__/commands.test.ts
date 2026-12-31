@@ -76,6 +76,7 @@ describe('G-CMD', () => {
       'editor.action.startFindReplaceAction',
       'workbench.action.gotoLine',
       'workbench.action.findInFiles',
+      'workbench.action.replaceInFiles',
       'workbench.action.quickOpen',
       'editor.action.toggleWordWrap',
       'editor.action.fontZoomIn',
@@ -136,6 +137,7 @@ describe('G-CMD', () => {
       'brcode.openLicenses',
       'workbench.action.openDocumentationUrl',
       'brcode.copyGuideForChat',
+      'brcode.reportAiContent',
       'imagePreview.zoomIn',
       'imagePreview.zoomOut',
       'workbench.action.browser.openExternal',
@@ -162,6 +164,13 @@ describe('G-CMD', () => {
       'copyFilePath',
       'brcode.syncWorkspace',
       'brcode.deviceCheck',
+      'workbench.view.remote',
+      'brcode.ssh.openTerminal',
+      'openremotessh.explorer.add',
+      'openremotessh.openConfigFile',
+      'brcode.ssh.createKey',
+      'brcode.ssh.importKey',
+      'brcode.ssh.copyPublicKey',
     ]);
   });
 

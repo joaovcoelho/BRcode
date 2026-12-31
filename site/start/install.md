@@ -42,7 +42,8 @@ On macOS, use `shasum -a 256` in place of `sha256sum`.
 | Item | What it means | What to do |
 |---|---|---|
 | Notifications are off | BRcode shows a notification while sessions run. Without it, Android can stop them. | Allow notifications for BRcode. |
-| Battery restrictions are on | Android can limit BRcode to save battery. | In App info, open Battery and choose Unrestricted. |
+| Battery restrictions are on | Android can pause your agents when the screen is off. | In App info, open Battery and choose Unrestricted. |
+| Agents may pause on battery | BRcode keeps the phone awake only while charging. | If you want, tap **Keep awake on battery**. See [Agents in the background](../agents/overview#agents-in-the-background). |
 
 Xiaomi phones also get **Turn on Autostart**, and their battery setting is under Battery saver.
 

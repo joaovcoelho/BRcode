@@ -3,7 +3,9 @@
  * Licensed under the Business Source License 1.1 (BSL 1.1).
  * See LICENSE file in the project root for details.
  *
- * Run by Node from filesDir/bin (sibling of `node`), see src/host/glibcRuntime.ts.
+ * Run by Node from filesDir/bin (sibling of `node`), see src/host/glibcRuntime.ts. Only the full APK
+ * carries this file, so the Debian addresses live here and not in the app's JavaScript.
+ *   glibc-unpack.js mirrors                                  -> stdout the addresses the debs come from, as JSON
  *   glibc-unpack.js unpack <filesDir> <deb> <name,name,...>  copies those files out of the deb into <filesDir>/glibc.tmp/lib
  *   glibc-unpack.js commit <filesDir>                        removes <filesDir>/glibc, renames glibc.tmp to glibc
  *   glibc-unpack.js discard <filesDir>                       removes <filesDir>/glibc.tmp
@@ -20,8 +22,13 @@ const path = require('path');
 
 const [mode, root, deb, names] = process.argv.slice(2);
 
+// deb.debian.org drops a version once a point release supersedes it; the snapshot archive keeps it.
+const MIRRORS = ['https://deb.debian.org/debian/', 'https://snapshot.debian.org/archive/debian/20261207T000000Z/'];
+
 try {
-  if (mode === 'unpack' && root && deb && names) {
+  if (mode === 'mirrors') {
+    process.stdout.write(JSON.stringify(MIRRORS));
+  } else if (mode === 'unpack' && root && deb && names) {
     unpack(root, deb, names.split(','));
   } else if (mode === 'commit' && root) {
     fs.rmSync(path.join(root, 'glibc'), {recursive: true, force: true});

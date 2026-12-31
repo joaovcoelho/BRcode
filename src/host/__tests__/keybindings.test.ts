@@ -35,7 +35,7 @@ test('hardware chords map to the editor commands', () => {
   for (const row of DEFAULT_KEYBINDINGS.slice(3)) {
     expect(commandIdForKey(row.key)).toBe(row.command);
   }
-  expect(DEFAULT_KEYBINDINGS.slice(3)).toHaveLength(10);
+  expect(DEFAULT_KEYBINDINGS.slice(3)).toHaveLength(11);
   expect(commandIdForKey(chordFromNativeEvent({key: 'w', ctrlKey: true}))).toBe(
     'workbench.action.closeActiveEditor',
   );

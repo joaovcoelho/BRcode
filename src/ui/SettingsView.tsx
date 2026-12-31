@@ -20,7 +20,9 @@ import {SettingItem} from './settings/SettingItem';
 import {box} from './shell/box';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
 import {TextInput} from './TextInput';
+import {openExternal} from '../host/app';
 
+const PRIVACY_URL = 'https://joaovcoelho.github.io/BRcode/help/privacy';
 const OPEN_SETTINGS = 'workbench.action.openSettings';
 const ABOUT = 'about';
 const HTML_PREVIEW = 'HTML Preview';
@@ -95,6 +97,7 @@ export function SettingsView(props: {
       ...settings,
       ...pages,
       {kind: 'header', id: ABOUT, label: 'About', depth: 0},
+      {kind: 'action', section: ABOUT, label: 'Privacy Policy', testID: 'settings-privacy', onPress: () => void openExternal(PRIVACY_URL).catch(() => {})},
       {kind: 'action', section: ABOUT, label: 'Open-source licenses', testID: 'settings-licenses', onPress: leave(onOpenLicenses)},
       {kind: 'action', section: ABOUT, label: 'Check for updates', testID: 'settings-check-updates', onPress: leave(onCheckUpdates)},
     ];

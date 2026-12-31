@@ -1,0 +1,14 @@
+--- a/src/vs/base/node/ripgrep.ts
++++ b/src/vs/base/node/ripgrep.ts
+@@ -5,10 +5,7 @@
+ 
+ import { Lazy } from '../common/lazy.js';
+ 
+-const _rgDiskPath = new Lazy(async () => {
+-	const m = await import('@vscode/ripgrep-universal');
+-	return m.rgPath.replace(/\bnode_modules\.asar\b/, 'node_modules.asar.unpacked');
+-});
++const _rgDiskPath = new Lazy(async () => 'rg');
+ 
+ export function rgDiskPath(): Promise<string> {
+ 	return _rgDiskPath.value;

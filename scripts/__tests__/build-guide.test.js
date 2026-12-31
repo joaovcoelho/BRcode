@@ -21,7 +21,7 @@ test('each edition states itself and only its own limits (US1-AC7)', () => {
   expect(built.full).toContain('{{version}}, full edition');
   expect(built.full).toContain('apk add');
   expect(built.play).toContain('{{version}}, Play Store edition');
-  expect(built.play).toContain('cannot run in this edition');
+  expect(built.play).toContain('Android does not start programs that you download in this edition');
   expect(built.play).not.toMatch(/`apk add|Linux arm64 programs run/);
   expect(headings(built.play)).toEqual(headings(built.full));
   expect(built.full + built.play).not.toMatch(/<!-- \/?(full|play)/);

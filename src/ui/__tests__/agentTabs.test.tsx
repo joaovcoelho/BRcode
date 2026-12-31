@@ -281,7 +281,7 @@ describe('title bar Run button', () => {
         debugStopped={debugStopped}
         commands={commands}
         press={() => ({})}
-        onPalette={noop}
+        onSearch={noop}
         onRun={run}
         onContinueDebug={noop}
         onStopDebug={noop}

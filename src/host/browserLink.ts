@@ -9,6 +9,7 @@
 
 import {Alert} from 'react-native';
 import {openExternal} from './app';
+import {SSH_MARK, sshMark} from './ssh/link';
 
 const WEB_URL = /^https?:\/\/[^\s\x00-\x1f\x7f]{1,2000}$/i;
 
@@ -24,6 +25,10 @@ const askUser = (url: string) =>
   );
 
 export async function openInBrowser(url: string, confirm = askUser): Promise<boolean> {
+  if (url.startsWith(SSH_MARK)) {
+    sshMark(url);
+    return false;
+  }
   // One dialog at a time: a program that prints the request in a loop must not stack dialogs.
   if (!WEB_URL.test(url) || asking) {
     return false;

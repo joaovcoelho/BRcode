@@ -4,6 +4,7 @@
  * See LICENSE file for details.
  */
 
+import {expectHouse} from '../testing/expectHouse';
 import {act, create, type ReactTestRenderer} from 'react-test-renderer';
 import {StyleSheet, Text, type StyleProp, type TextStyle, type ViewStyle} from 'react-native';
 import {chromeTokens} from '../../host/themes';
@@ -49,6 +50,8 @@ describe('terms gate', () => {
     const r = render();
     expect(texts(r)).toContain('BRcode Terms of Use');
     expect(texts(r)).not.toContain('editor');
+    expectHouse(r, 'Accept the terms'); // US4-AC2
+    expectHouse(r, 'Decline the terms and close BRcode');
     act(() => r.root.findByProps({accessibilityLabel: 'Accept the terms'}).props.onPress());
     expect(texts(r)).toEqual(['editor']);
     expect(mockStore.get('brcode.terms.accepted')).toBe(TERMS_VERSION);

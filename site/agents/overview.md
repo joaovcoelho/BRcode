@@ -11,6 +11,8 @@ After this page you know how to run coding agents on the phone and what they can
 
 The agent program runs on your phone. The model runs where the agent sends its requests: the provider's servers, or [a computer of yours](./local-model).
 
+In the Google Play edition, an agent that needs a native program cannot run on the phone.
+
 Trust the folder first. Extensions that run code do not start in [restricted mode](../use/extensions#restricted-mode-and-trust).
 
 <!-- image: G2 -->
@@ -34,6 +36,19 @@ In the window, tap the title to see the list and switch. A session that needs yo
 </div>
 
 Agents that work on real tasks in parallel are not tested yet. The list holds sessions of extensions, not agents that you run in the terminal.
+
+## Agents in the background
+
+Agents keep working when you leave BRcode.
+
+- A notification says which agent works and which one waits for you. It also counts terminals that run a command.
+- An alert comes when an agent waits or is done. A tap opens that session.
+- On battery, Android may pause the work. To prevent this, tap **Keep awake on battery** in the notification. The setting is `sessions.keepAwakeWhileWorking`, and its default is `whenPluggedIn`.
+- **Stop** in the notification asks first, then stops all agent work. When agents are at work, all extensions restart, and work that is not saved can be lost.
+
+Allow notifications, and check the battery setting with **Help** > **Device Check**.
+
+This was checked on an Android 14 emulator, not on a physical phone.
 
 ## Review a change
 

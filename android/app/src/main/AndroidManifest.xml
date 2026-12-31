@@ -4,6 +4,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application
       android:name=".MainApplication"
@@ -33,6 +34,14 @@
             <data android:scheme="brcode" />
         </intent-filter>
       </activity>
+      <!-- What notifications open. Not exported: MainActivity takes their actions only through this name. -->
+      <activity-alias
+        android:name=".NotificationAction"
+        android:targetActivity=".MainActivity"
+        android:exported="false" />
+      <receiver
+        android:name=".KeepAwakeReceiver"
+        android:exported="false" />
       <service
         android:name=".SessionService"
         android:exported="false"

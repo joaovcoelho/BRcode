@@ -4,6 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
+import type {AgentWork, KeepAwake} from './agentActivity';
 import {getConfiguration} from './configuration';
 
 function loadApp(): {
@@ -14,6 +15,9 @@ function loadApp(): {
   setLightNavigationBar(light: boolean): void;
   setStartColor(color: string): void;
   haptic?(kind: string): void;
+  setAgentWork?(work: string): boolean;
+  takeNotificationAction?(): string | null;
+  lastExit?(): string | null;
 } {
   return require('../../specs/NativeBRCoreApp').default;
 }
@@ -73,22 +77,59 @@ export function haptic(kind: 'longPress' | 'confirm' | 'reject'): void {
   }
 }
 
+/** JSON from the native side, else null: an older build, no module, or nothing to say. */
+function nativeJson<T>(read: () => string | null | undefined): T | null {
+  try {
+    const text = read();
+    return text ? (JSON.parse(text) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setAgentWork(work: AgentWork): void {
+  try {
+    loadApp().setAgentWork?.(JSON.stringify(work));
+  } catch {
+    // no native module (tests) or an older native build
+  }
+}
+
+export type NotificationAction = {kind: 'openSession'; key: string} | {kind: 'stop'} | {kind: 'keepAwakeOnBattery'} | {kind: 'onlyWhileCharging'};
+
+export const takeNotificationAction = () => nativeJson<NotificationAction>(() => loadApp().takeNotificationAction?.());
+
+export const lastExit = () => nativeJson<{reason?: unknown; at?: unknown}>(() => loadApp().lastExit?.());
+
+export const KEEP_AWAKE_SETTING = 'sessions.keepAwakeWhileWorking';
+
+export function keepAwakeMode(): KeepAwake {
+  try {
+    const value = getConfiguration(KEEP_AWAKE_SETTING);
+    return value === 'always' || value === 'never' ? value : 'whenPluggedIn';
+  } catch {
+    return 'whenPluggedIn';
+  }
+}
+
 export type DeviceIssue = {
-  id: 'notifications' | 'battery' | 'autostart' | 'phantom';
+  id: 'notifications' | 'battery' | 'agentsOnBattery' | 'autostart' | 'phantom';
   title: string;
   detail: string;
   /** openDeviceSetting kind; absent when there is nothing to open. */
   fix?: string;
+  /** A button that changes a setting instead of opening Android's. */
+  action?: 'keepAwakeOnBattery';
   /** Blocking issues open the check on launch; advisory ones only list. */
   blocking: boolean;
 };
 
-type DeviceCheck = {sdk: number; manufacturer: string; notifications: boolean; batteryUnrestricted: boolean};
+type DeviceCheck = {sdk: number; manufacturer: string; notifications: boolean; batteryUnrestricted: boolean; charging?: boolean};
 
 const XIAOMI = /xiaomi|redmi|poco/;
 
 /** What this device still needs so terminal and Run sessions survive in the background. */
-export function deviceIssues(c: DeviceCheck): DeviceIssue[] {
+export function deviceIssues(c: DeviceCheck, keepAwake?: KeepAwake): DeviceIssue[] {
   const out: DeviceIssue[] = [];
   const xiaomi = XIAOMI.test(c.manufacturer);
   if (!c.notifications) {
@@ -104,11 +145,20 @@ export function deviceIssues(c: DeviceCheck): DeviceIssue[] {
     out.push({
       id: 'battery',
       title: 'Battery restrictions are on',
-      detail: xiaomi
-        ? 'Open App info, then Battery saver, and choose No restrictions.'
-        : 'Open App info, then Battery, and choose Unrestricted.',
+      detail: `Android can pause your agents when the screen is off. ${
+        xiaomi ? 'Open App info, then Battery saver, and choose No restrictions.' : 'Open App info, then Battery, and choose Unrestricted.'
+      }`,
       fix: 'battery',
       blocking: true,
+    });
+  }
+  if (keepAwake === 'whenPluggedIn' && c.charging !== true) {
+    out.push({
+      id: 'agentsOnBattery',
+      title: 'Agents may pause on battery',
+      detail: 'BRcode keeps the phone awake only while charging.',
+      action: 'keepAwakeOnBattery',
+      blocking: false,
     });
   }
   if (xiaomi) {
@@ -138,7 +188,7 @@ export function deviceIssues(c: DeviceCheck): DeviceIssue[] {
 
 export function deviceCheck(): DeviceIssue[] {
   const app = require('../../specs/NativeBRCoreApp').default as {deviceCheck(): DeviceCheck};
-  return deviceIssues(app.deviceCheck());
+  return deviceIssues(app.deviceCheck(), keepAwakeMode());
 }
 
 export async function openDeviceSetting(kind: string): Promise<void> {

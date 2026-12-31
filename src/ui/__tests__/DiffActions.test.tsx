@@ -4,6 +4,7 @@
  * See LICENSE file for details.
  */
 
+import {expectHouse} from '../testing/expectHouse';
 import ReactTestRenderer from 'react-test-renderer';
 
 const mockContext: Record<string, unknown> = {};
@@ -67,6 +68,8 @@ test('labels are short when they stay distinct', () => {
 test('US5-AC2, US5-AC3: each button runs its command, and reads its full title aloud', async () => {
   await mount();
   expect(readTitleActions).toHaveBeenCalledTimes(1);
+  expectHouse(root, ACCEPT.title); // US4-AC2
+  expectHouse(root, REJECT.title);
   expect(buttons().map(b => b.props.accessibilityLabel)).toEqual([ACCEPT.title, REJECT.title]);
   for (const command of ['agent.accept', 'agent.reject']) {
     await ReactTestRenderer.act(async () => root.root.findAll(n => n.props.testID === `diff-action-${command}` && n.props.onPress)[0].props.onPress());

@@ -23,6 +23,7 @@ import {registerCommands} from '../../core/commands';
 import {memoryFs, registerConfiguration} from '../../core/configuration';
 import {registerExtHost} from '../../core/extHost';
 import {registerWorkspace} from '../../core/workspace';
+import {resetCapabilities} from '../app';
 import {executeCommand, listCommands} from '../commands';
 import {getConfiguration, updateConfiguration} from '../configuration';
 import {listExtensions, registerExtensions, setVsixRunner, type ExtensionDTO} from '../extensions';
@@ -51,7 +52,10 @@ jest.mock('../../../specs/NativeBRCoreFS', () => ({
 }));
 jest.mock('../../../specs/NativeBRCoreApp', () => ({
   __esModule: true,
-  default: {appDirs: jest.fn(() => ({appRoot: mockFiles, extensionsPath: `${mockFiles}/extensions`, userDataPath: `${mockFiles}/user`}))},
+  default: {
+    capabilities: jest.fn(() => ({loader: true, abi: 'arm64-v8a'})),
+    appDirs: jest.fn(() => ({appRoot: mockFiles, extensionsPath: `${mockFiles}/extensions`, userDataPath: `${mockFiles}/user`})),
+  },
 }));
 jest.mock('../../../specs/NativeBRCoreProc', () => ({__esModule: true, default: {which: jest.fn(async () => process.execPath)}}));
 
@@ -367,6 +371,31 @@ describe('pickPlatform', () => {
   test('the downloads map counts as well', () => {
     expect(pickPlatform({targetPlatform: 'linux-arm64', downloads: {'linux-arm64': 'u', 'alpine-arm64': 'v'}}).platform).toBe('alpine-arm64');
   });
+});
+
+test('the play page knows when only per-platform builds exist; the full one does not say (US1-AC2)', async () => {
+  const {capabilities} = jest.requireMock('../../../specs/NativeBRCoreApp').default;
+  const only = (platforms: string[]) => ({...PRETTIER, targetPlatform: platforms[0], allTargetPlatformVersions: [], downloads: Object.fromEntries(platforms.map(p => [p, 'u'])), files: {}});
+  const ask = async (platforms: string[], loader: boolean) => {
+    resetCapabilities();
+    capabilities.mockReturnValueOnce({loader, abi: 'arm64-v8a'});
+    fetchMock.mockImplementationOnce(async () => respond(only(platforms)));
+    return (await getMarketplaceDetail('esbenp.prettier-vscode')).platformOnly;
+  };
+  await allow();
+  expect(await ask(['alpine-arm64', 'linux-arm64'], false)).toBe(true);
+  expect(await ask(['alpine-arm64', 'universal'], false)).toBe(false);
+  expect(await ask(['alpine-arm64', 'web'], false)).toBe(false);
+  expect(await ask(['alpine-arm64'], true)).toBe(false);
+  resetCapabilities();
+});
+
+test('play takes the universal or web build before alpine-arm64, full does not', () => {
+  const raw = (downloads: string[]) => ({targetPlatform: 'alpine-arm64', downloads: Object.fromEntries(downloads.map(p => [p, 'u']))});
+  expect(pickPlatform(raw(['alpine-arm64', 'web', 'universal']), true).platform).toBe('universal');
+  expect(pickPlatform(raw(['alpine-arm64', 'web']), true).platform).toBe('web');
+  expect(pickPlatform(raw(['alpine-arm64', 'linux-arm64']), true).platform).toBe('alpine-arm64');
+  expect(pickPlatform(raw(['alpine-arm64', 'universal']))).toEqual({platform: 'alpine-arm64', separate: false});
 });
 
 test('an extension with an alpine-arm64 build installs that file, not the default one', async () => {

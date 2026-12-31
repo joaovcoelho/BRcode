@@ -4,7 +4,8 @@
  * See LICENSE file in the project root for details.
  */
 
-import {Keyboard, StyleSheet, TextInput} from 'react-native';
+import {expectHouse} from '../testing/expectHouse';
+import {Keyboard, Modal, StyleSheet, TextInput} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import ReactTestRenderer from 'react-test-renderer';
 import {useExtensionFocus} from '../../services/extensionFocus';
@@ -16,12 +17,15 @@ import {chromeTokens} from '../../host/themes';
 import {ExtensionName} from '../ExtensionName';
 import {refreshChrome} from '../shell/useChrome';
 import {ACTIVITY_BAR_SIZE, STATUS_BAR_HEIGHT} from '../layout';
-import {Palette} from '../overlays/Palette';
+import {QuickAccess} from '../overlays/QuickAccess';
+import {showQuickAccess} from '../quickAccess';
 import {ExtensionRequests, QuickInput} from '../overlays/QuickInput';
-import {NameDialog, QuickOpenDialog, SymbolDialog, VsixDialog} from '../shell/Dialogs';
+import {NameDialog, VsixDialog} from '../shell/Dialogs';
 
 // ExtensionDetail renders README markdown in a WebView.
 jest.mock('react-native-webview', () => ({WebView: () => null}));
+jest.mock('../../host/files', () => ({}));
+jest.mock('../explorer', () => ({}));
 
 let mockTheme = 'Dark 2026';
 jest.mock('../../host/configuration', () => ({
@@ -160,26 +164,38 @@ test.each([
 const noop = () => {};
 
 test.each([
-  ['Command Palette', <Palette visible query="" onQuery={noop} onClose={noop} onRun={noop} />],
-  ['Go to File', <QuickOpenDialog visible query="" onQuery={noop} files={[]} onClose={noop} onOpenFile={noop} />],
+  ['Search', <QuickAccess folderId={undefined} walk={async () => []} editorLines={async () => null} keys={[]} onOpenFile={noop} onFileGone={noop} onRun={noop} onSearchText={noop} onOpenSymbol={noop} onGotoLine={noop} />],
   ['Name', <NameDialog kind="file" value="" onValue={noop} onClose={noop} onOk={noop} />],
   ['VSIX', <VsixDialog visible error="" path="" onPath={noop} onClose={noop} onInstall={noop} />],
-  ['Symbol', <SymbolDialog visible query="" onQuery={noop} hits={[]} onClose={noop} onPick={noop} />],
-])('the %s field the user opens keeps the keyboard (R4)', (_name, element) => {
+])('the %s field the user opens keeps the keyboard (R4)', async (_name, element) => {
+  ReactTestRenderer.act(() => showQuickAccess(''));
   let tree!: ReactTestRenderer.ReactTestRenderer;
   ReactTestRenderer.act(() => {
     tree = ReactTestRenderer.create(<SafeAreaProvider initialMetrics={METRICS}>{element}</SafeAreaProvider>);
   });
   const field = tree.root.findByType(TextInput);
-  expect(field.props.autoFocus).toBe(true);
+  // The search list takes the focus when its window is there.
+  const onShow = tree.root.findAllByType(Modal).find(m => m.props.onShow)?.props.onShow;
+  if (onShow) {
+    const focus = jest.spyOn(field.instance as {focus: () => void}, 'focus').mockImplementation(() => {});
+    focus.mockClear();
+    ReactTestRenderer.act(() => onShow());
+    await new Promise<void>(resolve => setTimeout(resolve, 100));
+    expect(focus).toHaveBeenCalled();
+  } else {
+    expect(field.props.autoFocus).toBe(true);
+  }
   expect(field.props.showSoftInputOnFocus).toBeUndefined();
   ReactTestRenderer.act(() => tree.unmount());
 });
 
+const face = (tree: ReactTestRenderer.ReactTestRenderer) => StyleSheet.flatten(tree.root.findAllByProps({testID: 'button-face'})[0].props.style);
+
 test('a password input hides the text and OK accepts', async () => {
   const tree = await open(() => inputBox({password: true}));
   expect(tree.root.findByType(TextInput).props.secureTextEntry).toBe(true);
-  expect(StyleSheet.flatten(tree.root.findByProps({accessibilityLabel: 'OK'}).props.style)).toMatchObject({backgroundColor: DARK.primaryBg, minHeight: 44});
+  expect(face(tree).backgroundColor).toBe(DARK.primaryBg);
+  expectHouse(tree, 'OK'); // US4-AC2
   press(tree, 'OK');
   expect(send).toHaveBeenCalledWith(shown().id, {event: 'accept'});
 });
@@ -189,7 +205,7 @@ test('a light theme paints the card and the OK button from the light tokens', as
   ReactTestRenderer.act(() => refreshChrome());
   try {
     const tree = await open(() => inputBox({}));
-    expect(StyleSheet.flatten(tree.root.findByProps({accessibilityLabel: 'OK'}).props.style).backgroundColor).toBe(LIGHT.primaryBg);
+    expect(face(tree).backgroundColor).toBe(LIGHT.primaryBg);
     expect(JSON.stringify(tree.toJSON())).not.toContain(DARK.card);
   } finally {
     mockTheme = 'Dark 2026';
@@ -270,6 +286,7 @@ test('the extension page lists a waiting request and Respond opens the prompt', 
   const text = JSON.stringify(page.toJSON());
   expect(text).toContain('Needs your attention');
   expect(text).toContain('Enter a password');
+  expectHouse(page, 'Respond to Ext'); // US4-AC2
   await ReactTestRenderer.act(async () => {
     page.root.findByProps({accessibilityLabel: 'Respond to Ext'}).props.onPress();
     await tick();
@@ -369,6 +386,25 @@ test('OK is greyed out and does nothing while the extension disables the input',
   usePanels.setState({open: 0, waiting: [], chipHidden: false, direct: {until: 0}});
   const tree = await open(() => inputBox({enabled: false}));
   const ok = tree.root.findAllByProps({accessibilityLabel: 'OK'})[0];
-  expect(StyleSheet.flatten(ok.props.style).opacity).toBe(0.4);
+  expect(face(tree).opacity).toBe(0.5);
+  expect(ok.props.disabled).toBe(true);
   expect(ok.props.onPress).toBeUndefined();
+});
+
+test('an app list with filterFrom shows the filter only from that many rows', () => {
+  const tree = render();
+  const open = (rows: number) =>
+    ReactTestRenderer.act(() =>
+      useExtensionPrompts.setState({
+        prompt: {
+          kind: 'pick', id: -1, extensionName: 'BRcode', reason: 'Hosts', back: false, busy: false, enabled: true,
+          canPickMany: false, selected: [], filterFrom: 5, send,
+          items: Array.from({length: rows}, (_, handle) => ({handle, label: `h${handle}`})),
+        },
+      }),
+    );
+  open(4);
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Filter'})).toHaveLength(0);
+  open(5);
+  expect(tree.root.findAllByProps({accessibilityLabel: 'Filter'}).length).toBeGreaterThan(0);
 });

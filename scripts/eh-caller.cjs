@@ -6,7 +6,7 @@
 
 // Extension host side: tag the title of every quick pick and input box (showX and createX) with the calling extension id,
 // because MainThreadQuickOpen carries no caller. The sidecar strips the tag (src/sidecar/quickInput.ts).
-// Also reports extension programs that exit 126 (watchPrograms).
+// Also reports extension programs that exit 126, or that the play edition blocked (watchPrograms).
 'use strict';
 
 const fs = require('fs');
@@ -227,8 +227,13 @@ function watchPrograms(extensionsDir) {
   ChildProcess.prototype.spawn = Object.assign(
     function () {
       const result = spawn.apply(this, arguments);
-      const extensionId = this.stderr && callerOf(extensionsDir);
-      if (extensionId) {
+      // Set by brcode-node-preload.cjs in the play edition: the program was never started.
+      const refused = this.brcodeBlocked;
+      const extensionId = (this.stderr || refused) && callerOf(extensionsDir);
+      if (extensionId && refused) {
+        const payload = {extensionId, exitCode: 126, output: 'BRCODE_NATIVE_BLOCKED', program: String(refused).slice(0, MAX_URL), urls: []};
+        process.stderr.write(`${REPORT}${JSON.stringify(payload)}\n`);
+      } else if (extensionId) {
         // Tee at push: a 'data' listener here would switch the stream to flowing and starve the extension's own reader.
         let tail = Buffer.alloc(0);
         const push = this.stderr.push;
@@ -260,6 +265,116 @@ function watchPrograms(extensionsDir) {
   );
 }
 
+const PEEK = 4096;
+// Content types worth reading; a chat stream (text/event-stream) or JSON is never held back.
+const BINARY_TYPE = /octet-stream|gzip|zip|tar|binary|executable|^$/i;
+
+/** Whether these first bytes of a download are a program: ELF, or gzip, tar or zip whose first file is ELF. */
+function holdsNative(head) {
+  const {Buffer} = require('buffer');
+  const zlib = require('zlib');
+  const elf = at => head.length >= at + 4 && head.readUInt32BE(at) === 0x7f454c46;
+  const partial = {finishFlush: zlib.constants.Z_SYNC_FLUSH};
+  try {
+    if (elf(0)) {
+      return true;
+    }
+    if (head[0] === 0x1f && head[1] === 0x8b) {
+      return holdsNative(Buffer.from(zlib.gunzipSync(head, partial)));
+    }
+    if (head.toString('latin1', 257, 262) === 'ustar') {
+      return elf(512);
+    }
+    if (head.length > 30 && head.readUInt32LE(0) === 0x04034b50) {
+      const data = head.subarray(30 + head.readUInt16LE(26) + head.readUInt16LE(28));
+      return holdsNative(head.readUInt16LE(8) === 8 ? zlib.inflateRawSync(data, partial) : data);
+    }
+  } catch {
+    // too short to tell, or not what its first bytes say
+  }
+  return false;
+}
+
+/**
+ * Play edition: a download an extension asked for that is a native program fails with
+ * BRCODE_NATIVE_BLOCKED before its bytes reach the extension, and is reported like a blocked launch.
+ * shortcut: only the first file of an archive is looked at, and only fetch, http and https of the
+ * extension host are seen; what still gets in cannot start (brcode-node-preload.cjs).
+ */
+function blockNativeDownloads(extensionsDir, env = {}) {
+  const {Buffer} = require('buffer');
+  const who = env.callerOf ?? callerOf;
+  const scope = env.global ?? globalThis;
+  const refusal = (extensionId, url) => {
+    const program = bare(url).slice(-MAX_URL);
+    process.stderr.write(`${REPORT}${JSON.stringify({extensionId, exitCode: 126, output: 'BRCODE_NATIVE_BLOCKED', program, urls: []})}\n`);
+    return Object.assign(new Error(`BRCODE_NATIVE_BLOCKED: the Google Play edition does not download native programs (${program})`), {
+      code: 'BRCODE_NATIVE_BLOCKED',
+    });
+  };
+
+  const originalFetch = scope.fetch;
+  if (typeof originalFetch === 'function') {
+    scope.fetch = async function (input, init) {
+      const extensionId = who(extensionsDir);
+      const response = await originalFetch.apply(this, arguments);
+      if (!extensionId || !response.ok || !response.body || !BINARY_TYPE.test(response.headers.get('content-type') ?? '')) {
+        return response;
+      }
+      // A clone is read, so the extension gets the response as it was.
+      const reader = response.clone().body.getReader();
+      let head = Buffer.alloc(0);
+      try {
+        while (head.length < PEEK) {
+          const {done, value} = await reader.read();
+          if (done) {
+            break;
+          }
+          head = Buffer.concat([head, value]);
+        }
+      } catch {
+        // the extension's own read reports it
+      }
+      reader.cancel().catch(() => {});
+      if (!holdsNative(head)) {
+        return response;
+      }
+      response.body.cancel().catch(() => {});
+      throw refusal(extensionId, typeof input === 'object' && input.url ? input.url : input);
+    };
+  }
+
+  for (const [protocol, mod] of Object.entries({'http:': env.http ?? require('http'), 'https:': env.https ?? require('https')})) {
+    for (const name of ['request', 'get']) {
+      const original = mod[name];
+      mod[name] = function (...args) {
+        const extensionId = who(extensionsDir);
+        const request = original.apply(this, args);
+        if (extensionId) {
+          request.prependListener('response', response => {
+            if (response.statusCode !== 200 || !BINARY_TYPE.test(response.headers['content-type'] ?? '')) {
+              return;
+            }
+            let head = Buffer.alloc(0);
+            const push = response.push;
+            response.push = function (chunk) {
+              if (chunk && head.length < PEEK) {
+                head = Buffer.concat([head, Buffer.from(chunk)]);
+                if (holdsNative(head)) {
+                  this.destroy(refusal(extensionId, `${protocol}//${request.host}${request.path}`));
+                  return false;
+                }
+              }
+              return push.apply(this, arguments);
+            };
+          });
+        }
+        return request;
+      };
+    }
+  }
+}
+
 function parseRewrites(text) {
   try {
     const list = JSON.parse(text || '[]');
@@ -269,14 +384,18 @@ function parseRewrites(text) {
   }
 }
 
-function install(extensionsDir) {
+function install(extensionsDir, builtinDir) {
   watchPrograms(extensionsDir);
   watchDownloads(extensionsDir, parseRewrites(process.env.BRCODE_URL_REWRITES));
+  if (process.env.BRCODE_FLAVOR === 'play') {
+    blockNativeDownloads(extensionsDir);
+  }
   const Module = require('module');
   const intercept = load =>
     function (request, parent) {
       const result = load.apply(this, arguments);
-      const id = request === 'vscode' && result ? extensionIdOf(parent?.filename, extensionsDir) : undefined;
+      const idUnder = dir => (dir ? extensionIdOf(parent?.filename, dir) : undefined);
+      const id = request === 'vscode' && result ? idUnder(extensionsDir) ?? idUnder(builtinDir) : undefined;
       return id ? tagApi(result, id) : result;
     };
   // The vendor sets Module._load after this preload; the setter keeps our wrapper around its function.
@@ -284,4 +403,4 @@ function install(extensionsDir) {
   Object.defineProperty(Module, '_load', {get: () => current, set: load => (current = intercept(load)), configurable: true});
 }
 
-module.exports = {MARK, END, REPORT, tagTitle, untagTitle, extensionIdOf, callerOf, watchPrograms, watchDownloads, recentUrls, install};
+module.exports = {MARK, END, REPORT, tagTitle, untagTitle, extensionIdOf, callerOf, watchPrograms, watchDownloads, holdsNative, blockNativeDownloads, recentUrls, install};

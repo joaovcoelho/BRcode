@@ -10,7 +10,7 @@
 
 if ((process.platform === 'android' || process.env.BRCODE_REAL_PLATFORM === 'android') && !process.__brcodeNodePreload) {
   process.__brcodeNodePreload = true;
-  for (const step of [procEntry, xdgOpen, brcodeCommand, idCalls, androidShells, linuxMuslForInstalls, dnsProxy]) {
+  for (const step of [procEntry, xdgOpen, brcodeCommand, idCalls, androidShells, linuxMuslForInstalls, dnsProxy, playEdition]) {
     try {
       step();
     } catch {
@@ -19,6 +19,210 @@ if ((process.platform === 'android' || process.env.BRCODE_REAL_PLATFORM === 'and
   }
   // ESM `import {spawn} from 'child_process'` reads a snapshot of the builtin's exports.
   require('module').syncBuiltinESMExports();
+}
+
+/**
+ * Play edition: Google Play forbids native code from outside the APK. Node loads no addon (the app ships
+ * none) and starts no such program; npm runs no install script of a package and removes the *.node files
+ * that it brought. What a person types in the terminal is not controlled here; Android itself refuses to
+ * start a downloaded program directly.
+ */
+function playEdition() {
+  if (process.env.BRCODE_FLAVOR !== 'play') {
+    return;
+  }
+  const fs = require('fs');
+  const path = require('path');
+  process.dlopen = (module, file) => {
+    throw blocked(new Error(), file);
+  };
+  blockPrograms();
+  let cli = process.argv[1] || '';
+  try {
+    cli = fs.realpathSync(cli);
+  } catch {
+    // not a file: not npm
+  }
+  if (!/[\\/](npm|npx)-cli\.js$/.test(cli)) {
+    return;
+  }
+  // Below --ignore-scripts: no flag or config file turns install scripts back on.
+  const Module = require('module');
+  const load = Module._load;
+  Module._load = function (request) {
+    const exports = load.apply(this, arguments);
+    if (request !== '@npmcli/run-script') {
+      return exports;
+    }
+    return Object.assign(async options => (/^(preinstall|install|postinstall|prepare)$/.test(options.event) ? {code: 0} : exports(options)), exports);
+  };
+  removeAddedAddons(path.basename(cli));
+}
+
+/**
+ * At the end of an npm command that installs, removes the *.node files it created or changed. A file that
+ * was there before stays: it may be the user's own, from a computer. Loading it is blocked anyway.
+ */
+function removeAddedAddons(cli) {
+  // npm's commands, with their aliases, that can bring files into node_modules.
+  const INSTALLS = /^(i|in|ins|inst|insta|instal|install|isnt|isnta|isntal|isntall|add|ci|ic|clean-install|install-clean|isntall-clean|update|up|upgrade|udpate|rebuild|rb|link|ln|dedupe|ddp|exec|x|install-test|it|cit|sit|install-ci-test|clean-install-test|audit)$/;
+  const words = process.argv.slice(2);
+  if (cli === 'npm-cli.js' && !words.some(word => INSTALLS.test(word))) {
+    return;
+  }
+  const fs = require('fs');
+  const path = require('path');
+  let project = process.cwd();
+  while (!['package.json', 'node_modules'].some(name => fs.existsSync(path.join(project, name))) && path.dirname(project) !== project) {
+    project = path.dirname(project);
+  }
+  const given = words.flatMap((word, i) => (word === '--prefix' ? [words[i + 1] || ''] : word.startsWith('--prefix=') ? [word.slice(9)] : []));
+  const prefix = process.env.npm_config_prefix;
+  const roots = [
+    path.join(path.dirname(project) === project ? process.cwd() : project, 'node_modules'),
+    ...given.flatMap(dir => [path.resolve(dir, 'node_modules'), path.resolve(dir, 'lib', 'node_modules')]),
+    ...(prefix ? [path.join(prefix, 'lib', 'node_modules')] : []),
+  ];
+  const addons = root => {
+    const found = new Map();
+    for (const name of fs.existsSync(root) ? fs.readdirSync(root, {recursive: true}) : []) {
+      const file = path.join(root, name);
+      const stat = file.endsWith('.node') && fs.lstatSync(file, {throwIfNoEntry: false});
+      if (stat && stat.isFile()) {
+        found.set(file, `${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`);
+      }
+    }
+    return found;
+  };
+  const before = new Map();
+  for (const root of roots) {
+    try {
+      before.set(root, addons(root));
+    } catch {
+      // not listed: nothing under it is removed
+    }
+  }
+  process.on('exit', () => {
+    let removed = false;
+    for (const [root, old] of before) {
+      for (const [file, state] of addons(root)) {
+        if (old.get(file) !== state) {
+          fs.rmSync(file, {force: true});
+          process.stderr.write(`BRcode Play edition: removed native module ${file}, which this edition cannot run.\n`);
+          removed = true;
+        }
+      }
+    }
+    if (removed) {
+      // npm's own exit listener, which runs after this one, would set 0 again.
+      process.exit(1);
+    }
+  });
+}
+
+/** The one error of the play edition for native code; `BRCODE_NATIVE_BLOCKED` is what code looks for. */
+function blocked(error, file) {
+  error.code = 'BRCODE_NATIVE_BLOCKED';
+  error.message = `BRCODE_NATIVE_BLOCKED: the Google Play edition does not start or load native programs that were not part of the app (${file})`;
+  return error;
+}
+
+/**
+ * The file a launch may not run, or undefined: a program in the app's own storage (an ELF file, or the
+ * marker vsix-unpack.js leaves for one), or anything handed to the system linker, which would run it.
+ * shortcut: a shell command line is only searched for the linker; Android itself refuses the rest.
+ */
+function refusedProgram(file, args, cwd) {
+  const fs = require('fs');
+  const path = require('path');
+  const {Buffer} = require('buffer');
+  // In a command line: the linker in command position, or by its path, followed by what it would run.
+  const inLine = /(^|[;&|(]\s*|\bexec\s+)linker(64)?\s+\S|\/(system|apex)\/\S*\/linker(64)?\s+\S/;
+  const linker = /^(\/(system|apex)\/\S*\/)?linker(64)?$/.test(String(file)) ? file : (args || []).find(a => inLine.test(String(a)));
+  if (linker) {
+    return String(linker);
+  }
+  const places = String(file).includes('/') ? [path.resolve(cwd || process.cwd(), String(file))] : (process.env.PATH || '').split(':').map(dir => path.join(dir, String(file)));
+  try {
+    const real = fs.realpathSync(places.find(p => fs.existsSync(p)));
+    // This file is <data>/files/bin/brcode-node-preload.cjs.
+    if (!real.startsWith(fs.realpathSync(path.resolve(__dirname, '../..')) + path.sep)) {
+      return undefined;
+    }
+    const head = Buffer.alloc(8);
+    const fd = fs.openSync(real, 'r');
+    try {
+      fs.readSync(fd, head, 0, 8, 0);
+    } finally {
+      fs.closeSync(fd);
+    }
+    return head.toString('latin1').startsWith('\x7fELF') || head.toString('latin1') === 'BRCODE_N' ? real : undefined;
+  } catch {
+    return undefined; // not there: the launch fails on its own
+  }
+}
+
+/** The environment a child gets: with this guard, also when its caller left it out. */
+function guarded(env) {
+  const options = env.NODE_OPTIONS || '';
+  return {
+    ...env,
+    BRCODE_FLAVOR: 'play',
+    ...(process.env.BRCODE_REAL_PLATFORM ? {BRCODE_REAL_PLATFORM: process.env.BRCODE_REAL_PLATFORM} : {}),
+    NODE_OPTIONS: options.includes(module.filename) ? options : `--require=${module.filename} ${options}`.trim(),
+  };
+}
+
+/** Every child_process way to start a program ends in the BRCODE_NATIVE_BLOCKED error for a refused one. */
+function blockPrograms() {
+  const cp = require('child_process');
+  const proto = cp.ChildProcess.prototype;
+  const spawn = proto.spawn;
+  proto.spawn = function (options) {
+    if (Array.isArray(options.envPairs)) {
+      const env = Object.fromEntries(options.envPairs.map(pair => [pair.slice(0, pair.indexOf('=')), pair.slice(pair.indexOf('=') + 1)]));
+      options = {...options, envPairs: Object.entries(guarded(env)).map(([name, value]) => `${name}=${value}`)};
+    }
+    const file = refusedProgram(options.file, (options.args || []).slice(1), options.cwd);
+    if (!file) {
+      return spawn.call(this, options);
+    }
+    // Node reports a missing program through 'error', as callers expect; that error gets our code.
+    const emit = this.emit;
+    this.emit = function (event, error) {
+      if (event === 'error') {
+        blocked(error, file);
+      }
+      return emit.apply(this, arguments);
+    };
+    this.brcodeBlocked = file; // eh-caller.cjs reports it to the app
+    return spawn.call(this, {...options, file: '/brcode-native-blocked'});
+  };
+  const {spawnSync, execFileSync, execSync} = cp;
+  const parts = (args, options) => (Array.isArray(args) ? [args, options] : [[], args]);
+  const withGuard = options => ({...options, env: guarded(options?.env || process.env)});
+  cp.spawnSync = function (file, ...rest) {
+    const [args, options] = parts(...rest);
+    const refused = refusedProgram(file, args, options?.cwd);
+    return refused
+      ? {error: blocked(new Error(), refused), status: null, signal: null, pid: 0, output: null, stdout: null, stderr: null}
+      : spawnSync.call(this, file, args, withGuard(options));
+  };
+  cp.execFileSync = function (file, ...rest) {
+    const [args, options] = parts(...rest);
+    const refused = refusedProgram(file, args, options?.cwd);
+    if (refused) {
+      throw blocked(new Error(), refused);
+    }
+    return execFileSync.call(this, file, args, withGuard(options));
+  };
+  cp.execSync = function (command, options) {
+    const refused = refusedProgram(String(command).trim().split(/\s+/)[0], [command], options?.cwd);
+    if (refused) {
+      throw blocked(new Error(), refused);
+    }
+    return execSync.call(this, command, withGuard(options));
+  };
 }
 
 /**

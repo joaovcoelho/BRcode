@@ -6,6 +6,7 @@
 
 import {useEffect, useRef, useState} from 'react';
 import {ScrollView, StyleSheet, Text, useWindowDimensions, View} from 'react-native';
+import {Button} from '../Button';
 import {Pressable} from '../Pressable';
 import {dismissCard, useExtensionPrompts, type PickItem, type Prompt, type Separator} from '../../host/quickInput';
 import type {ChromeTokens} from '../../host/themes';
@@ -17,8 +18,8 @@ import {Icon} from '../Icon';
 import {useBarVisible} from '../keyboard/controller';
 import {ACTIVITY_BAR_SIZE, EXTRA_KEYS_HEIGHT, STATUS_BAR_HEIGHT, useKeyboardInset} from '../layout';
 import {useLayoutMode} from '../layout/policy';
-import {useChrome, useStyles, type Chrome} from '../shell/useChrome';
-import {SafeModal} from './SafeModal';
+import {useChrome, useStyles, useThemeTokens, type Chrome} from '../shell/useChrome';
+import {focusWithKeyboard, SafeModal} from './SafeModal';
 import {useSheet} from './sheet';
 import {TextInput} from '../TextInput';
 
@@ -89,16 +90,8 @@ function Status({prompt}: {prompt: Quick}) {
 
 function OkButton({onPress, enabled}: {onPress: () => void; enabled: boolean}) {
   const styles = useStyles(makeStyles);
-  return (
-    <Pressable
-      style={[styles.ok, !enabled && styles.okDisabled]}
-      onPress={enabled ? onPress : undefined}
-      accessibilityRole="button"
-      accessibilityState={{disabled: !enabled}}
-      accessibilityLabel="OK">
-      <Text style={styles.okLabel}>OK</Text>
-    </Pressable>
-  );
+  const tokens = useThemeTokens();
+  return <Button label="OK" style={styles.ok} fill={tokens.primaryBg} disabled={!enabled} onPress={enabled ? onPress : undefined} />;
 }
 
 function Row(props: {label: string; onPress: () => void; detail?: string; checked?: boolean}) {
@@ -173,15 +166,18 @@ function useTyped(prompt: Quick) {
  * A prompt the extension opened shows no keyboard until its field is tapped (R1). The native showKeyboard only
  * sees the activity window, not this Modal, so the tap turns the field's own keyboard on and focuses it again.
  */
-function useTapKeyboard() {
+function useTapKeyboard(asked = false) {
   const ref = useRef<React.ComponentRef<typeof TextInput>>(null);
-  const [tapped, setTapped] = useState(false);
+  const [tapped, setTapped] = useState(asked);
   useEffect(() => {
+    if (asked) {
+      return focusWithKeyboard(ref);
+    }
     if (tapped) {
       ref.current?.blur();
       ref.current?.focus();
     }
-  }, [tapped]);
+  }, [asked, tapped]);
   return {ref, showSoftInputOnFocus: tapped, onPressIn: () => setTapped(true)};
 }
 
@@ -205,17 +201,19 @@ function PickCard({prompt}: {prompt: Pick}) {
   };
   return (
     <Card extensionName={prompt.extensionName} reason={prompt.reason} onDismiss={dismiss} header={<Header prompt={prompt} />}>
-      <TextInput
-        {...keyboard}
-        value={filter}
-        onChangeText={type}
-        onKeyPress={escapeKey(dismiss)}
-        autoFocus
-        placeholder={prompt.placeHolder}
-        placeholderTextColor={tokens.placeholder}
-        accessibilityLabel="Filter"
-        style={styles.input}
-      />
+      {prompt.items.length < (prompt.filterFrom ?? 0) ? null : (
+        <TextInput
+          {...keyboard}
+          value={filter}
+          onChangeText={type}
+          onKeyPress={escapeKey(dismiss)}
+          autoFocus
+          placeholder={prompt.placeHolder}
+          placeholderTextColor={tokens.placeholder}
+          accessibilityLabel="Filter"
+          style={styles.input}
+        />
+      )}
       <Status prompt={prompt} />
       <ScrollView style={styles.list} keyboardShouldPersistTaps="handled">
         {visibleRows(prompt.items, filter).map((item, i) =>
@@ -245,7 +243,8 @@ function InputCard({prompt}: {prompt: Input}) {
   const [text, type] = useTyped(prompt);
   const dismiss = () => dismissCard(prompt);
   const submit = () => prompt.send({event: 'accept'});
-  const keyboard = useTapKeyboard();
+  // Below zero: the app's own card, which the user asked for by a tap, so the keyboard comes with it.
+  const keyboard = useTapKeyboard(prompt.id < 0);
   return (
     <Card extensionName={prompt.extensionName} reason={prompt.reason} onDismiss={dismiss} header={<Header prompt={prompt} />}>
       <TextInput
@@ -388,9 +387,7 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     header: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'},
     back: {minHeight: tap, minWidth: tap, justifyContent: 'center'},
     backLabel: {color: tokens.link, fontSize: z(16)},
-    ok: {minHeight: tap, justifyContent: 'center', alignItems: 'center', backgroundColor: tokens.primaryBg, marginTop: z(8)},
-    okDisabled: {opacity: 0.4},
-    okLabel: {color: tokens.buttonFg, fontWeight: '700', fontSize: z(16)},
+    ok: {marginTop: z(3)},
     validation: {fontSize: z(13), marginBottom: z(8)},
     busy: {height: 2, backgroundColor: tokens.primaryBg, marginBottom: z(8)},
     separator: {color: tokens.fgMuted, fontSize: z(11), letterSpacing: 1, paddingHorizontal: z(16), paddingTop: z(12), paddingBottom: z(4)},

@@ -20,10 +20,12 @@ const FILES = [
   ['licenses/cpython-3.13-LICENSE.txt', 'cpython-3.13-LICENSE.txt', 'CPython 3.13 and its bundled components (full build)'],
   ['licenses/musl-1.2.6-COPYRIGHT.txt', 'musl-1.2.6-COPYRIGHT.txt', 'musl 1.2.6 (MIT)'],
   ['licenses/jq-1.8.2-COPYING.txt', 'jq-1.8.2-COPYING.txt', 'jq 1.8.2 (MIT, with decNumber and strptime terms)'],
+  ['licenses/openssh-10.7p2-LICENCE.txt', 'openssh-10.7p2-LICENCE.txt', 'OpenSSH 10.7p2 (BSD and freer)'],
   ['licenses/oniguruma-COPYING.txt', 'oniguruma-COPYING.txt', 'Oniguruma (BSD-2-Clause, in jq)'],
   ['licenses/zlib-1.3.2-LICENSE.txt', 'zlib-1.3.2-LICENSE.txt', 'zlib 1.3.2 (full build)'],
   ['licenses/MPL-2.0.txt', 'MPL-2.0.txt', 'Mozilla Public License 2.0 (CA certificates; full build)'],
   ['licenses/GCC-RLE-3.1.txt', 'GCC-RLE-3.1.txt', 'GCC Runtime Library Exception 3.1 (libstdc++, libgcc_s; full build)'],
+  ['licenses/pdfjs-6.4.299-components.txt', 'pdfjs-6.4.299-components.txt', 'pdf.js 6.4.299 parts (CMaps, Foxit fonts, core-js)'],
   [
     'node_modules/typescript/LICENSE.txt',
     'Apache-2.0.txt',

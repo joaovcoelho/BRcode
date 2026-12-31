@@ -8,6 +8,7 @@ import {bindCommand} from '../core/commands';
 import {contributeConfigurationDefaults} from '../core/configuration';
 import {asFileUri, toAbs} from '../core/files';
 import {getPublishedIdentity} from '../core/workspace';
+import {capabilities} from './app';
 import {storageGet, storageSet} from './configuration';
 import {extHostDirs} from '../core/extHost';
 import type {CompletionDTO} from '../ui/monaco/protocol';
@@ -25,6 +26,8 @@ export type ExtensionDTO = {
   hasCode?: boolean;
   /** Registry build installed from the marketplace (for example alpine-arm64); absent for a VSIX install. */
   targetPlatform?: string;
+  /** Play edition: cannot work without native code its package held (see needsNative). */
+  needsNative?: boolean;
 };
 
 export type ExtensionErrorCode = 'CorruptVsix' | 'Foreign' | 'Cancelled' | 'NotInstalled' | 'Network' | 'IdMismatch';
@@ -44,12 +47,16 @@ const ENABLEMENT_KEY = 'extensions.enablement';
 const INSTALLED_KEY = 'extensions.installed';
 const SNIPPETS_KEY = 'extensions.snippets';
 const CONTRIBUTES_KEY = 'extensions.contributes';
+// Ids an install on this phone found to need a native program: the Marketplace marks them after an uninstall too.
+const NATIVE_KEY = 'extensions.native';
 const listeners = new Set<() => void>();
 const extraLang = new Map<string, string>();
 type ContributedView = {id: string; name: string; type: 'webview' | 'tree'; extensionId: string; location?: string; when?: string};
 const views: ContributedView[] = [];
 const customPatterns: string[] = [];
 let installed: ExtensionDTO[] = [];
+// Ids of NATIVE_KEY, kept in memory: rows ask while they are drawn.
+let remembered = new Set<string>();
 let runner: VsixRunner | undefined;
 
 function notify(): void {
@@ -154,6 +161,27 @@ export async function pickVsix(): Promise<string> {
   return require('../../specs/NativeBRCoreFS').default.pickDocument(extensionsDirAbs());
 }
 
+// Extensions that download their program after the install, so their package shows nothing.
+export const ANTIGRAVITY_ID = 'google.google-antigravity';
+
+/**
+ * Play edition only (the full one runs these programs): the extension is known to need a native
+ * program, by its identifier or from an install on this phone.
+ */
+export function needsNative(id: ExtensionId): boolean {
+  if (capabilities().loader) {
+    return false;
+  }
+  const key = id.toLowerCase();
+  const row = installed.find(r => r.id.toLowerCase() === key);
+  return key === ANTIGRAVITY_ID || (row ? !!row.needsNative : remembered.has(key));
+}
+
+function readRemembered(): Set<string> {
+  const raw = storageGet(NATIVE_KEY, 'app');
+  return new Set(Array.isArray(raw) ? raw.filter((id): id is string => typeof id === 'string') : []);
+}
+
 /**
  * Unpacks with Node into filesDir/extensions and adds it to the running host with no restart.
  * `confirm` sees an extension with a `main` while it is only staged; false discards the staging dir.
@@ -172,7 +200,7 @@ export async function installExtension(
     throw extError('Foreign', 'the VSIX must be in the workspace or picked with Install from VSIX');
   }
   const res = await runVsix(['install', vsixAbs, destRoot]);
-  let out: {id: string; version: string; dir: string; staging: string; manifest: Record<string, unknown>; snippets: Array<{language: string; text: string}>};
+  let out: {id: string; version: string; dir: string; staging: string; manifest: Record<string, unknown>; snippets: Array<{language: string; text: string}>; needsNative?: boolean};
   try {
     out = JSON.parse(res.stdout);
   } catch {
@@ -191,6 +219,7 @@ export async function installExtension(
     location: asFileUri(`${destRoot}/${out.dir}`),
     hasCode: typeof pkg.main === 'string',
     targetPlatform,
+    ...(out.needsNative ? {needsNative: true} : {}),
   };
   // Staged in a dot dir the sidecar never scans; only a confirmed install replaces what is on disk.
   if (dto.hasCode && confirm && !(await confirm({...dto}))) {
@@ -206,7 +235,14 @@ export async function installExtension(
   delete bag[dto.id];
   const contributes = contributesBag();
   contributes[out.id] = {publisher: pkg.publisher, name: pkg.name, contributes: pkg.contributes ?? {}};
+  const key = dto.id.toLowerCase();
+  if (dto.needsNative) {
+    remembered.add(key);
+  } else {
+    remembered.delete(key);
+  }
   await Promise.all([
+    storageSet(NATIVE_KEY, [...remembered], 'app'),
     storageSet(SNIPPETS_KEY, snippets, 'app'),
     storageSet(ENABLEMENT_KEY, bag, 'app'),
     storageSet(INSTALLED_KEY, installed, 'app'),
@@ -325,6 +361,19 @@ function commandsOf({commands}: Record<string, unknown>): {command: string; titl
   return out;
 }
 
+/** "New issue" of the extension's GitHub repository (`bugs` or `repository` of its package.json), or undefined. */
+export async function readIssueUrl(ext: ExtensionDTO): Promise<string | undefined> {
+  const manifest = await readManifest(toAbs(ext.location)).catch((): Record<string, unknown> => ({}));
+  for (const field of [manifest.bugs, manifest.repository]) {
+    const url = String((isObj(field) ? field.url : field) ?? '');
+    const repo = /(?:github\.com[/:]|^github:|^(?=[\w.-]+\/[\w.-]+$))([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:[/#?]|$)/.exec(url);
+    if (repo) {
+      return `https://github.com/${repo[1]}/${repo[2]}/issues/new`;
+    }
+  }
+  return undefined;
+}
+
 export type TitleAction = {command: string; title: string; when?: string};
 
 /** The buttons an extension puts in the title bar of an editor (contributes.menus "editor/title"), in manifest order. */
@@ -413,6 +462,7 @@ async function applyToHost(id: ExtensionId): Promise<void> {
 
 export function registerExtensions(): void {
   installed = readInstalled();
+  remembered = readRemembered();
   reapplyContributes();
   bindCommand('workbench.extensions.action.refresh', async () => listExtensions());
   bindCommand('workbench.extensions.action.installVSIX', async args => {
@@ -626,6 +676,7 @@ function readInstalled(): ExtensionDTO[] {
       enablement: enablementOf(row.id),
       location: typeof row.location === 'string' ? row.location : '',
       hasCode: row.hasCode === true,
+      ...(row.needsNative === true ? {needsNative: true} : {}),
     });
   }
   return out;

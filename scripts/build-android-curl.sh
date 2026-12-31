@@ -16,15 +16,6 @@
 # Env:   ANDROID_NDK_HOME (required), JOBS (default 4)
 set -euo pipefail
 
-OPENSSL_VERSION=3.5.9
-OPENSSL_SHA256=603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a
-# Primary key of the OpenSSL release-signing certificate (signatures come from its
-# subkey C46ED3F2CBEFDA1FDAADA44264ED7B1DCCE71CB2). Listed in
-# https://openssl-library.org/source/ and doc/fingerprints.txt in openssl/openssl.
-OPENSSL_SIGNER_FPR=B146647E45A7B33947AB226B2A2C87D161692D40
-OPENSSL_URL=https://github.com/openssl/openssl/releases/download/openssl-${OPENSSL_VERSION}/openssl-${OPENSSL_VERSION}.tar.gz
-OPENSSL_KEY_URL=https://openssl-library.org/source/pubkeys.asc
-
 CURL_VERSION=8.23.0
 CURL_SHA256=8dadd7d2536a314f982ad05a651b713f426bf7d02cc2c76cffb9796f2218e6c5
 # Daniel Stenberg's signing key, from https://daniel.haxx.se/mykey.asc; the same
@@ -43,44 +34,12 @@ TC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
 [ -x "$TC/clang" ] || { echo "NDK toolchain not found at $TC" >&2; exit 1; }
 JOBS="${JOBS:-4}"
 
-sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
-
 DL="$WORK/dl"
 mkdir -p "$DL"
 
-fetch() { # fetch <url> <dest>: skip when present
-  [ -f "$2" ] && return 0
-  curl -fL --retry 3 -o "$2.part" "$1"
-  mv "$2.part" "$2"
-}
+. "$ROOT/scripts/lib-android-openssl.sh"
 
-check() { # check <file> <sha256>: fail and delete on mismatch
-  [ "$(sha256 "$1")" = "$2" ] || { echo "sha256 mismatch for $1" >&2; rm -f "$1"; exit 1; }
-}
-
-GNUPGHOME="$(mktemp -d)"
-export GNUPGHOME
-trap 'rm -rf "$GNUPGHOME"' EXIT
-
-verify() { # verify <file> <fpr> <key-url> <name>: gpgv with a keyring holding only <fpr>
-  local file="$1" fpr="$2" name="$4" kbx="$DL/$4-signer.kbx"
-  fetch "$3" "$DL/$name-keys.asc"
-  rm -f "$kbx" "$kbx~" "$DL/$name-all.kbx" "$DL/$name-all.kbx~" "$DL/$name-signer.asc"
-  gpg --batch --no-default-keyring --keyring "$DL/$name-all.kbx" --import "$DL/$name-keys.asc" 2>/dev/null
-  gpg --batch --no-default-keyring --keyring "$DL/$name-all.kbx" --export "$fpr" > "$DL/$name-signer.asc"
-  [ -s "$DL/$name-signer.asc" ] || { echo "signer key $fpr not in $3" >&2; exit 1; }
-  gpg --batch --no-default-keyring --keyring "$kbx" --import "$DL/$name-signer.asc" 2>/dev/null
-  # needs a VALIDSIG from the pinned key (primary fpr is the last field)
-  gpgv --keyring "$kbx" --status-fd 1 "$file.asc" "$file" 2>/dev/null \
-    | grep -qE "^\[GNUPG:\] VALIDSIG ($fpr |.* $fpr\$)" \
-    || { echo "bad or missing signature for $file" >&2; exit 1; }
-}
-
-OPENSSL_TAR="$DL/openssl-${OPENSSL_VERSION}.tar.gz"
-fetch "$OPENSSL_URL" "$OPENSSL_TAR"
-fetch "$OPENSSL_URL.asc" "$OPENSSL_TAR.asc"
-check "$OPENSSL_TAR" "$OPENSSL_SHA256"
-verify "$OPENSSL_TAR" "$OPENSSL_SIGNER_FPR" "$OPENSSL_KEY_URL" openssl
+fetch_openssl
 
 CURL_TAR="$DL/curl-${CURL_VERSION}.tar.xz"
 fetch "$CURL_URL" "$CURL_TAR"
@@ -91,18 +50,9 @@ verify "$CURL_TAR" "$CURL_SIGNER_FPR" "$CURL_KEY_URL" curl
 PREFIX="$WORK/prefix-$ABI"
 rm -rf "$WORK/src-openssl" "$WORK/src-curl" "$PREFIX"
 mkdir -p "$WORK/src-openssl" "$WORK/src-curl" "$PREFIX"
-tar -xzf "$OPENSSL_TAR" -C "$WORK/src-openssl" --strip-components=1
 tar -xJf "$CURL_TAR" -C "$WORK/src-curl" --strip-components=1
 
-# OpenSSL: its Android target finds clang through PATH and ANDROID_NDK_ROOT.
-(
-  export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME" PATH="$TC:$PATH"
-  cd "$WORK/src-openssl"
-  ./Configure android-arm64 -D__ANDROID_API__=$API no-shared no-tests no-docs \
-    --prefix="$PREFIX" --libdir=lib
-  make -j"$JOBS"
-  make install_sw
-)
+build_openssl "$WORK/src-openssl" "$PREFIX"
 
 (cd "$WORK/src-curl" && ./configure --host=aarch64-linux-android \
   --with-openssl="$PREFIX" --disable-shared --enable-static \

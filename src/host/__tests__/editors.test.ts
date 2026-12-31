@@ -32,6 +32,7 @@ import {
   applyEditsToText,
   publishDirty,
   publishEditor,
+  selectedText,
   saveDocumentRequest,
   setSelectionRequest,
   previewFileRequest,
@@ -63,6 +64,8 @@ const bridge = {
   select: jest.fn(),
   saveActive: jest.fn(async () => true),
   preview: jest.fn(async (_uri: string) => {}),
+  replaced: jest.fn(async () => true),
+  flush: jest.fn(async () => {}),
 } satisfies EditorBridge;
 
 beforeEach(() => {
@@ -329,4 +332,15 @@ describe('the user settings file stays hidden from the sidecar', () => {
     stop();
     expect(sent.mock.calls.map(c => c[0])).toEqual([{type: 'editor', uri: null, selection: range(1, 1, 1, 1)}]);
   });
+});
+
+test('Search in Files takes the words selected on one line, unsaved text included', async () => {
+  (read as jest.Mock).mockResolvedValue({text: 'const a = useTheme();\n'});
+  publishEditor({uri: A, selection: range(1, 11, 1, 19)}, true);
+  await expect(selectedText()).resolves.toBe('useTheme');
+  tabs().setText(A, 'x\r\nuseColors\r\n');
+  publishEditor({uri: A, selection: range(2, 10, 2, 1)}, true);
+  await expect(selectedText()).resolves.toBe('useColors');
+  publishEditor({uri: A, selection: range(1, 1, 2, 2)}, true);
+  await expect(selectedText()).resolves.toBe('');
 });

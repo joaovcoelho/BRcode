@@ -4,34 +4,30 @@
  * See LICENSE file in the project root for details.
  */
 
-import { ScrollView, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
+import { Button } from '../Button';
 import { Pressable } from '../Pressable';
-import type { FileEntry } from '../../services/vscode-types';
 import type { TaskDTO } from '../../host/tasks';
-import type { WorkspaceSymbolHit } from '../../host/languageFeatures';
 import type { CodeActionDTO } from '../monaco/protocol';
-import { filterFiles } from '../commands';
 import { LicensesView } from '../LicensesView';
 import { CardField, CardModal, onEscapeKey } from '../overlays/CardModal';
 import { useShared } from './styles';
-import { FileIcon } from '../FileIcon';
 import { useChrome } from './useChrome';
 import { TextInput } from '../TextInput';
 
 function useDialogStyle() {
   const shared = useShared();
-  const { tokens, z } = useChrome();
-  return { shared, placeholder: tokens.placeholder, listMax: { maxHeight: z(280) } };
+  const { tokens } = useChrome();
+  return { shared, placeholder: tokens.placeholder };
 }
 
-export type NameKind = 'new' | 'file' | 'folder' | 'rename' | 'copy' | 'goto' | null;
+export type NameKind = 'new' | 'file' | 'folder' | 'rename' | 'copy' | null;
 const NAME_TITLE: Record<Exclude<NameKind, null>, string> = {
   new: 'New file',
   file: 'New file',
   folder: 'New folder',
   rename: 'Rename',
   copy: 'Copy as',
-  goto: 'Go to Line',
 };
 const NAME_LABEL: Record<Exclude<NameKind, null>, string> = {
   new: 'File name',
@@ -39,43 +35,9 @@ const NAME_LABEL: Record<Exclude<NameKind, null>, string> = {
   folder: 'Folder name',
   rename: 'New name',
   copy: 'New name',
-  goto: 'Line number',
 };
 
 export type DeleteRequest = { title: string; message: string; onDelete: () => void };
-
-export function QuickOpenDialog(props: {
-  visible: boolean;
-  query: string;
-  onQuery: (query: string) => void;
-  files: Array<FileEntry>;
-  onClose: () => void;
-  onOpenFile: (file: FileEntry) => void;
-}) {
-  const { shared, placeholder, listMax } = useDialogStyle();
-  return (
-    <CardModal visible={props.visible} onClose={props.onClose} title="Go to File">
-      <TextInput
-        value={props.query}
-        onChangeText={props.onQuery}
-        onKeyPress={onEscapeKey(props.onClose)}
-        autoFocus
-        placeholder="Filename"
-        accessibilityLabel="Go to file"
-        placeholderTextColor={placeholder}
-        style={shared.input}
-      />
-      <ScrollView style={listMax} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
-        {filterFiles(props.query, props.files).map((file) => (
-          <Pressable key={file.uri} style={[shared.menuRow, shared.fileRow]} onPress={() => props.onOpenFile(file)}>
-            <FileIcon name={file.name} />
-            <Text style={[shared.menuLabel, shared.fileName]}>{file.name}</Text>
-          </Pressable>
-        ))}
-      </ScrollView>
-    </CardModal>
-  );
-}
 
 export function NameDialog(props: {
   kind: NameKind;
@@ -107,12 +69,8 @@ export function NameDialog(props: {
         }
         buttons={
           <>
-            <Pressable onPress={props.onClose} style={shared.cardBtn}>
-              <Text style={shared.menuLabel}>Cancel</Text>
-            </Pressable>
-            <Pressable onPress={props.onOk} style={[shared.cardBtn, shared.cardOk]}>
-              <Text style={shared.primaryLabel}>OK</Text>
-            </Pressable>
+            <Button label="Cancel" plain onPress={props.onClose} />
+            <Button label="OK" onPress={props.onOk} />
           </>
         }
       />
@@ -127,20 +85,14 @@ export function ConfirmDialog(props: { request: DeleteRequest | null; onClose: (
     <CardModal visible={request !== null} onClose={onClose} title={request?.title}>
       <Text style={shared.menuLabel}>{request?.message}</Text>
       <View style={shared.cardRow}>
-        <Pressable onPress={onClose} style={shared.cardBtn} accessibilityRole="button" accessibilityLabel="Cancel">
-          <Text style={shared.menuLabel}>Cancel</Text>
-        </Pressable>
-        <Pressable
+        <Button label="Cancel" plain onPress={onClose} />
+        <Button
+          label="Delete"
           onPress={() => {
             onClose();
             request?.onDelete();
           }}
-          style={[shared.cardBtn, shared.cardOk]}
-          accessibilityRole="button"
-          accessibilityLabel="Delete"
-        >
-          <Text style={shared.primaryLabel}>Delete</Text>
-        </Pressable>
+        />
       </View>
     </CardModal>
   );
@@ -181,12 +133,8 @@ export function VsixDialog(props: {
         style={shared.input}
       />
       <View style={shared.cardRow}>
-        <Pressable onPress={props.onClose} style={shared.cardBtn}>
-          <Text style={shared.menuLabel}>Cancel</Text>
-        </Pressable>
-        <Pressable onPress={props.onInstall} style={[shared.cardBtn, shared.cardOk]}>
-          <Text style={shared.primaryLabel}>Install</Text>
-        </Pressable>
+        <Button label="Cancel" plain onPress={props.onClose} />
+        <Button label="Install" onPress={props.onInstall} />
       </View>
     </CardModal>
   );
@@ -211,45 +159,6 @@ export function TaskDialog(props: {
           <Text style={shared.menuLabel}>{task.label}</Text>
         </Pressable>
       ))}
-    </CardModal>
-  );
-}
-
-export function SymbolDialog(props: {
-  visible: boolean;
-  query: string;
-  onQuery: (query: string) => void;
-  hits: WorkspaceSymbolHit[];
-  onClose: () => void;
-  onPick: (hit: WorkspaceSymbolHit) => void;
-}) {
-  const { shared, placeholder, listMax } = useDialogStyle();
-  return (
-    <CardModal visible={props.visible} onClose={props.onClose} title="Go to Symbol in Workspace">
-      <TextInput
-        value={props.query}
-        onChangeText={props.onQuery}
-        onKeyPress={onEscapeKey(props.onClose)}
-        autoFocus
-        placeholder="Symbol name"
-        accessibilityLabel="Symbol"
-        placeholderTextColor={placeholder}
-        style={shared.input}
-      />
-      <ScrollView style={listMax} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
-        {props.hits.map((hit) => (
-          <Pressable
-            key={`${hit.uri}:${hit.line}:${hit.name}`}
-            style={shared.menuRow}
-            onPress={() => props.onPick(hit)}
-            accessibilityRole="button"
-            accessibilityLabel={hit.name}
-          >
-            <Text style={shared.menuLabel}>{hit.name}</Text>
-            <Text style={shared.menuLabel}>{hit.containerName || hit.uri.split('/').pop()}</Text>
-          </Pressable>
-        ))}
-      </ScrollView>
     </CardModal>
   );
 }

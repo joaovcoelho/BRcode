@@ -23,7 +23,7 @@ export const isPicture = (name: string): boolean => PICTURE.test(name);
 
 const MAX_BYTES = 25 * 1024 * 1024;
 const TOO_LARGE = 'The image is too large to preview (limit 25 MB).';
-const NO_COPY = 'This file is not copied into BRcode, so it cannot be previewed.';
+export const NO_COPY = 'This file is not copied into BRcode, so it cannot be previewed.';
 const BROKEN = 'An error occurred while loading the image.';
 /** Nothing tells the app that one file changed, so the shown picture is asked: a stat costs less than a frame. */
 const POLL_MS = 1000;
@@ -85,11 +85,30 @@ export function zoomPicture(direction: 1 | -1): boolean {
   return !!shown;
 }
 
-type Stat = {size: number; mtime: number} | null;
+export type Stat = {size: number; mtime: number} | null;
 function statOf(abs: string): Promise<Stat> {
   const fs = require('../../specs/NativeBRCoreFS').default as {mirrorStat(root: string, rel: string): Promise<Stat>};
   const cut = abs.lastIndexOf('/');
   return fs.mirrorStat(abs.slice(0, cut), abs.slice(cut + 1)).catch(() => null);
+}
+
+/** The app's copy of the tab's file: undefined until looked at, null when the app keeps none. */
+export function useFileStat(uri: string): {abs: string; stat: Stat | undefined} {
+  const abs = toAbs(toFileUri(uri));
+  const [stat, setStat] = useState<Stat | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    const look = () =>
+      statOf(abs).then(next => live && setStat(was => (was && next && was.size === next.size && was.mtime === next.mtime ? was : next)));
+    // The user's folder may hold a newer file than the app's copy.
+    void syncOpened(uri).catch(() => {}).then(look);
+    const timer = setInterval(() => AppState.currentState !== 'background' && void look(), POLL_MS);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [abs, uri]);
+  return {abs, stat};
 }
 
 type Props = {tab: Tab; group: GroupId; onInfo: (info: PictureInfo | null) => void};
@@ -98,10 +117,9 @@ type Props = {tab: Tab; group: GroupId; onInfo: (info: PictureInfo | null) => vo
 export function ImagePreview({tab, group, onInfo}: Props) {
   const {tokens, themeId, z} = useChrome();
   const web = useRef<{injectJavaScript: (js: string) => void; requestFocus?: () => void} | null>(null);
-  const abs = toAbs(toFileUri(tab.uri));
+  const {abs, stat} = useFileStat(tab.uri);
   const [ready, setReady] = useState(false);
   const [starts, setStarts] = useState(0);
-  const [stat, setStat] = useState<Stat | undefined>(undefined);
   const [broken, setBroken] = useState(false);
   // Only an SVG can have unsaved text.
   const unsaved = useEditorTabs(s => s.dirty[tab.uri]?.text);
@@ -109,19 +127,7 @@ export function ImagePreview({tab, group, onInfo}: Props) {
   info.current = onInfo;
   const page = useMemo(() => picturePage(isLightTheme(themeId)), [themeId]);
 
-  useEffect(() => {
-    let live = true;
-    const look = () =>
-      statOf(abs).then(next => live && setStat(was => (was && next && was.size === next.size && was.mtime === next.mtime ? was : next)));
-    // The user's folder may hold a newer file than the app's copy.
-    void syncOpened(tab.uri).catch(() => {}).then(look);
-    const timer = setInterval(() => AppState.currentState !== 'background' && void look(), POLL_MS);
-    return () => {
-      live = false;
-      clearInterval(timer);
-      info.current(null);
-    };
-  }, [abs, tab.uri]);
+  useEffect(() => () => info.current(null), [abs]);
 
   const tooLarge = !!stat && stat.size > MAX_BYTES;
   useEffect(() => {

@@ -22,6 +22,7 @@ jest.mock('../../host/configuration', () => ({
   },
 }));
 
+import {expectHouse} from '../testing/expectHouse';
 import {StyleSheet, Text} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import ReactTestRenderer from 'react-test-renderer';
@@ -52,4 +53,43 @@ test('in a light theme the card, title, detail and button use the light tokens',
   expect(backgrounds).not.toContain(DARK_TOKENS.card);
   expect(color('Battery is limited')).toBe(LIGHT_TOKENS.fg);
   expect(color('Allow background use.')).toBe(LIGHT_TOKENS.fgDim);
+  // US4-AC2
+  ['Fix: Battery is limited', 'Do not show Device Check again', 'Close Device Check'].forEach(label => expectHouse(tree, label));
+});
+
+test('change 13: while another start card is up it does not open by itself', () => {
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  const at = (hold: boolean) => (
+    <SafeAreaProvider initialMetrics={METRICS}>
+      <DeviceCheck forceOpen={false} hold={hold} onClose={() => {}} />
+    </SafeAreaProvider>
+  );
+  ReactTestRenderer.act(() => {
+    tree = ReactTestRenderer.create(at(true));
+  });
+  const titles = () => tree.root.findAllByType(Text).map(t => t.props.children);
+  expect(titles()).not.toContain('Device Check');
+  ReactTestRenderer.act(() => tree.update(at(false)));
+  expect(titles()).toContain('Device Check');
+});
+
+// Last in this file: closing it counts for the rest of the app start.
+test('it opens by itself once per app start, also after the screen is mounted anew', () => {
+  const shown = () => {
+    let tree!: ReactTestRenderer.ReactTestRenderer;
+    ReactTestRenderer.act(() => {
+      tree = ReactTestRenderer.create(
+        <SafeAreaProvider initialMetrics={METRICS}>
+          <DeviceCheck forceOpen={false} onClose={() => {}} />
+        </SafeAreaProvider>,
+      );
+    });
+    return tree;
+  };
+  const titles = (tree: ReactTestRenderer.ReactTestRenderer) => tree.root.findAllByType(Text).map(t => t.props.children);
+  const first = shown();
+  expect(titles(first)).toContain('Device Check');
+  ReactTestRenderer.act(() => first.root.findAll(n => n.props.accessibilityLabel === 'Close Device Check' && !!n.props.onPress)[0].props.onPress());
+  ReactTestRenderer.act(() => first.unmount());
+  expect(titles(shown())).not.toContain('Device Check');
 });

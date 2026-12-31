@@ -6,9 +6,9 @@
 
 import {useState, type ReactNode} from 'react';
 import {BackHandler, ScrollView, StyleSheet, Text, View} from 'react-native';
-import {Pressable} from './Pressable';
+import {Button} from './Button';
 import {storageGet, storageSet} from '../host/configuration';
-import {useStyles, type Chrome} from './shell/useChrome';
+import {useStyles, useThemeTokens, type Chrome} from './shell/useChrome';
 import {TERMS_TEXT, TERMS_VERSION} from './terms';
 
 const ACCEPTED_KEY = 'brcode.terms.accepted';
@@ -16,6 +16,7 @@ const ACCEPTED_KEY = 'brcode.terms.accepted';
 /** Shows TERMS.md until the user accepts this version; declining closes the app. */
 export function TermsGate(props: {children: ReactNode}) {
   const styles = useStyles(makeStyles);
+  const tokens = useThemeTokens();
   const [accepted, setAccepted] = useState(() => storageGet(ACCEPTED_KEY, 'app') === TERMS_VERSION);
   if (accepted) {
     return <>{props.children}</>;
@@ -26,25 +27,21 @@ export function TermsGate(props: {children: ReactNode}) {
         {TERMS_TEXT.split('\n').map((line, i) => termsLine(line, i, styles))}
       </ScrollView>
       <View style={styles.row}>
-        <Pressable
-          style={styles.plain}
-          accessibilityRole="button"
+        <Button
+          label="Decline"
+          plain
+          ink={tokens.fgDim}
           accessibilityLabel="Decline the terms and close BRcode"
           onPress={() => BackHandler.exitApp()}
-        >
-          <Text style={styles.plainText}>Decline</Text>
-        </Pressable>
-        <Pressable
-          style={styles.primary}
-          accessibilityRole="button"
+        />
+        <Button
+          label="Accept"
           accessibilityLabel="Accept the terms"
           onPress={() => {
             void storageSet(ACCEPTED_KEY, TERMS_VERSION, 'app');
             setAccepted(true);
           }}
-        >
-          <Text style={styles.primaryText}>Accept</Text>
-        </Pressable>
+        />
       </View>
     </View>
   );
@@ -75,20 +72,11 @@ const makeStyles = ({tokens}: Chrome) =>
     gap: {height: 8},
     row: {
       flexDirection: 'row',
+      flexWrap: 'wrap',
       justifyContent: 'flex-end',
       gap: 8,
       padding: 12,
       borderTopWidth: 1,
       borderTopColor: tokens.separator,
     },
-    primary: {
-      minHeight: 44,
-      paddingHorizontal: 20,
-      justifyContent: 'center',
-      backgroundColor: tokens.buttonBg,
-      borderRadius: 4,
-    },
-    primaryText: {color: tokens.buttonFg, fontWeight: '600'},
-    plain: {minHeight: 44, paddingHorizontal: 20, justifyContent: 'center'},
-    plainText: {color: tokens.fgDim},
   });

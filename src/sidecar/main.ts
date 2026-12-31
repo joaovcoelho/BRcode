@@ -77,6 +77,8 @@ import {ModalSourceMessages} from './hostServices.js';
 import {MainThreadQuickOpen} from '../../vendor/vscode/src/vs/workbench/api/browser/mainThreadQuickOpen.js';
 import {HostSchemeGuardFileSystem} from './fileSystem.js';
 import {searchHandlers} from './search.js';
+import type {TextSearchRequest} from '../core/searchTypes';
+import {createTextSearch} from './textSearch.js';
 import {createStorage, type ExtensionStorage} from './state.js';
 import {handleInboundUri, urlHandlers} from './uris.js';
 import {workbenchCommands} from './workbenchCommands.js';
@@ -85,6 +87,8 @@ import {isTreeViewRequest, treeViewHandlers, treeViewRequest} from './treeViews.
 import {statusBarHandlers} from './statusBar.js';
 import {createTerminals} from './terminals.js';
 import {extensionThemes} from './themes.js';
+import {customEditors} from './customEditors.js';
+import {pageBytes} from './webviewBytes.js';
 import {isWebviewRequest, webviewHandlers, webviewRequest} from './webviews.js';
 
 export type StartDTO = {
@@ -94,6 +98,7 @@ export type StartDTO = {
   name?: string;
   /** Absolute; filesDir/extensions on device (KTD22). */
   extensionsDir: string;
+  builtinDir?: string;
   /** Absolute; filesDir/eh on device: storage, logs, and run/ for the socket. */
   stateDir: string;
   /** Untrusted: restricted mode, extensions with a `main` are not activated. */
@@ -194,6 +199,8 @@ function initData(dto: StartDTO, runnable: Json[], workspaceId: string, name: st
   };
 }
 
+const editorsOfExtensions = customEditors(emit);
+
 function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: string, name: string, state: ExtensionStorage): RPCProtocol {
   const r = new RPCProtocol(protocol);
   terminals = createTerminals(hostRequest, () => r.getProxy(ExtHostContext.ExtHostTerminalService) as never, log);
@@ -202,6 +209,7 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
     ...editorHandlers(hostRequest, () => r, log, readFile),
     ...decorationHandlers(emit, isShownEditor),
     ...webviewHandlers(emit),
+    ...editorsOfExtensions.handlers,
     ...treeViewHandlers(emit),
     ...statusBarHandlers(emit),
     ...terminalEnvHandlers(),
@@ -245,7 +253,9 @@ function startRpc(protocol: PersistentProtocol, dto: StartDTO, workspaceId: stri
   return r;
 }
 
-function start(dto: StartDTO): void {
+function start(msg: StartDTO): void {
+  // The extensions VS Code builds in (scripts/build-pdf.js) are part of the host bundle.
+  const dto = {...msg, builtinDir: path.join(DIST, 'extensions')};
   const name = dto.name || path.basename(dto.posixRoot);
   const workspaceId = path.basename(dto.posixRoot);
   const {runnable, restricted} = scanExtensions(dto);
@@ -262,6 +272,7 @@ function start(dto: StartDTO): void {
   } catch (err) {
     log(`brcode preview is off: ${err instanceof Error ? err.message : String(err)}`);
   }
+  pageBytes.start(dto.stateDir);
   const runDir = path.join(dto.stateDir, 'run');
   fs.mkdirSync(runDir, {recursive: true});
   // A unix socket path must stay under 108 bytes; filesDir/eh/run/<pid>.sock is about 50.
@@ -299,6 +310,7 @@ function start(dto: StartDTO): void {
         VSCODE_EXTHOST_IPC_HOOK: socketPath,
         VSCODE_HANDLES_UNCAUGHT_ERRORS: 'true',
         BRCODE_EXTENSIONS_DIR: dto.extensionsDir,
+        BRCODE_BUILTIN_EXTENSIONS_DIR: dto.builtinDir,
         BRCODE_URL_REWRITES: JSON.stringify(dto.urlRewrites ?? []),
       },
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
@@ -508,6 +520,10 @@ async function handleRpc(msg: {id: number; name: string; args?: unknown}): Promi
       emit({type: 'rpcResult', id: msg.id, result: await webviewRequest(rpc, msg.name, msg.args as never)});
       return;
     }
+    if (editorsOfExtensions.isRequest(msg.name)) {
+      emit({type: 'rpcResult', id: msg.id, result: await editorsOfExtensions.request(rpc, msg.name, msg.args as never)});
+      return;
+    }
     if (isTreeViewRequest(msg.name)) {
       emit({type: 'rpcResult', id: msg.id, result: await treeViewRequest(rpc, msg.name, msg.args as never)});
       return;
@@ -526,6 +542,8 @@ async function handleRpc(msg: {id: number; name: string; args?: unknown}): Promi
   }
 }
 
+let textSearch: ReturnType<typeof createTextSearch> | undefined;
+
 function onLine(line: string): void {
   let msg: {type?: unknown; id?: unknown; name?: unknown; args?: unknown; result?: unknown; message?: unknown};
   try {
@@ -542,6 +560,12 @@ function onLine(line: string): void {
     }
   } else if (isEditorMessage(msg.type) && rpc) {
     onEditorMessage(rpc, msg as never);
+  } else if (msg.type === 'textSearch' && current) {
+    const {id, query} = msg as {id: number; query: TextSearchRequest};
+    textSearch ??= createTextSearch(current.posixRoot, path.join(current.stateDir, 'searchCopies'), emit, log);
+    void textSearch.start(id, query);
+  } else if (msg.type === 'textSearchCancel') {
+    textSearch?.cancel(msg.id as number);
   } else if (msg.type === 'terminalEvent' && rpc) {
     terminals?.onEvent(msg as never);
   } else if (msg.type === 'delta') {

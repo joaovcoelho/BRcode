@@ -158,7 +158,7 @@ type HostToWebMessage =
   | {type: 'diff'; original: string; modified: string; language?: string}
   | {type: 'diffClose'}
   // A1: the extension host edits the buffer (one undoable edit) or moves the selection.
-  | {type: 'applyEdits'; edits: TextEditDTO[]}
+  | {type: 'applyEdits'; edits: TextEditDTO[]; saved?: boolean}
   | {type: 'setSelection'; range: RangeDTO; reveal: boolean}
   // The full decoration set of the shown document; the page replaces what it drew.
   | {type: 'decorations'; items: DecorationDTO[]}
@@ -203,7 +203,9 @@ type WebToHostMessage =
   // A key typed while a modifier of the extra keys bar was on, or (with `mods`) an app shortcut of a hardware keyboard; it was not inserted.
   | {type: 'chord'; key: string; mods?: Modifier[]}
   // Debounced full text of a dirty model; versionId increases on every change (KTD9).
-  | {type: 'bufferText'; uri: string; text: string; versionId: number};
+  | {type: 'bufferText'; uri: string; text: string; versionId: number}
+  // The text after edits that are already on disk (applyEdits with `saved`): the model stays clean.
+  | {type: 'savedText'; uri: string; text: string; versionId: number};
 
 /** Every page event names the group it came from; `focusGroup` says an editor gained focus. */
 export type WebToHost = (WebToHostMessage & {group?: Group}) | {type: 'focusGroup'; group: Group};
@@ -252,6 +254,9 @@ function parseTyped(parsed: object): WebToHostMessage | {type: 'focusGroup'} | n
   }
   if (msg.type === 'dirty' && typeof msg.dirty === 'boolean') {
     return {type: 'dirty', dirty: msg.dirty};
+  }
+  if (msg.type === 'savedText' && typeof msg.text === 'string' && typeof msg.uri === 'string' && Number.isInteger(msg.versionId)) {
+    return {type: 'savedText', uri: msg.uri, text: msg.text, versionId: msg.versionId as number};
   }
   if (msg.type === 'text' && typeof msg.text === 'string') {
     return {

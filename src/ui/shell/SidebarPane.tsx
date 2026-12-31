@@ -37,8 +37,8 @@ import {
   sessionSidebarWidth,
   stepWidth,
 } from '../overlays/drawerGestures';
+import { RemoteExplorer } from '../remote/RemoteExplorer';
 import { ScmView } from '../ScmView';
-import type { SearchHit } from '../searchHits';
 import type { ExtWebviewDTO } from '../../host/extWebviews';
 import { AgentPane } from '../AgentPane';
 import { RestartExtHostAction, WebviewViewsPane, type ViewRow } from '../WebviewViewsPane';
@@ -46,24 +46,12 @@ import { useTreeLines } from '../useTreeLines';
 import { ActionTray, useActionTray, type MenuItem } from './DropTray';
 import { ExplorerSectionHeader, useExplorerSection } from './ExplorerSection';
 import { useTreeDrag } from './treeDrag';
+import { SearchActions, SearchPane } from './SearchPane';
+import type { SearchState, SearchTarget } from './useWorkspaceSearch';
 import { useShared } from './styles';
 import { useChrome, useStyles, type Chrome } from './useChrome';
 import { usePreviewed } from './PageLayers';
 import { useTouched } from './useTouched';
-import { TextInput } from '../TextInput';
-
-export type SearchPaneState = {
-  query: string;
-  onQuery: (query: string) => void;
-  matchCase: boolean;
-  onToggleCase: () => void;
-  regex: boolean;
-  onToggleRegex: () => void;
-  note: string;
-  hits: SearchHit[];
-  onRun: () => void;
-  onOpenHit: (hit: SearchHit) => void;
-};
 
 const SIDEBAR_HEADER_HEIGHT = 48;
 
@@ -77,7 +65,11 @@ type Props = {
   expanded: Record<string, boolean>;
   childrenByUri: Record<string, FileEntryDTO[]>;
   scm: ScmStateDTO;
-  search: SearchPaneState;
+  search: SearchState;
+  onOpenHit: (target: SearchTarget) => void;
+  onOpenFolder: () => void;
+  onPreviewReplace: (name: string, original: string, modified: string) => void;
+  onShowText: (name: string, text: string) => void;
   debugStopped: DebugStoppedDTO | undefined;
   breakLines: number[];
   /** Explorer row to scroll to; `onRevealed` clears it. */
@@ -123,6 +115,10 @@ export function SidebarPane({
   childrenByUri,
   scm,
   search,
+  onOpenHit,
+  onOpenFolder,
+  onPreviewReplace,
+  onShowText,
   debugStopped,
   breakLines,
   revealUri,
@@ -254,6 +250,7 @@ export function SidebarPane({
             <RestartExtHostAction />
           </>
         ) : null}
+        {activeActivity === 'search' ? <SearchActions search={search} /> : null}
         <Pressable
           onPress={onClose}
           style={shared.iconBtn}
@@ -330,59 +327,7 @@ export function SidebarPane({
       ) : activeActivity === 'scm' ? (
         <ScmView scm={scm} onOpenDiff={onOpenDiff} onStatus={onStatus} />
       ) : activeActivity === 'search' ? (
-        <View testID="activity-search" style={styles.placeholderBox}>
-          <TextInput
-            testID="search-query"
-            value={search.query}
-            onChangeText={search.onQuery}
-            onSubmitEditing={search.onRun}
-            placeholder="Search"
-            accessibilityLabel="Search in files"
-            placeholderTextColor={tokens.placeholder}
-            style={shared.input}
-          />
-          <View style={shared.cardRow}>
-            <Pressable
-              onPress={search.onToggleCase}
-              style={shared.cardBtn}
-              accessibilityLabel="Match Case"
-              accessibilityState={{ selected: search.matchCase }}
-            >
-              <Text style={shared.menuLabel}>{search.matchCase ? 'Aa · on' : 'Aa'}</Text>
-            </Pressable>
-            <Pressable
-              onPress={search.onToggleRegex}
-              style={shared.cardBtn}
-              accessibilityLabel="Use Regular Expression"
-              accessibilityState={{ selected: search.regex }}
-            >
-              <Text style={shared.menuLabel}>{search.regex ? '.* · on' : '.*'}</Text>
-            </Pressable>
-            <Pressable onPress={search.onRun} style={shared.cardBtn}>
-              <Text style={shared.menuLabel}>Search</Text>
-            </Pressable>
-          </View>
-          {search.note ? <Text style={styles.searchNote}>{search.note}</Text> : null}
-          <ScrollView testID="search-hits" keyboardShouldPersistTaps="handled">
-            {search.hits.map((hit) => (
-              <Pressable
-                key={`${hit.uri}:${hit.line}:${hit.preview}`}
-                style={shared.menuRow}
-                onPress={() => search.onOpenHit(hit)}
-              >
-                <View style={shared.fileRow}>
-                  <FileIcon name={hit.name} />
-                  <Text style={[shared.menuLabel, shared.fileName]}>
-                    {hit.name}:{hit.line}
-                  </Text>
-                </View>
-                <Text style={styles.hitPreview} numberOfLines={1}>
-                  {hit.preview}
-                </Text>
-              </Pressable>
-            ))}
-          </ScrollView>
-        </View>
+        <SearchPane search={search} visible={!landscape || sidebarOpen} onOpen={onOpenHit} onOpenFolder={onOpenFolder} onPreview={onPreviewReplace} onShowText={onShowText} />
       ) : activeActivity === 'debug' ? (
         <ScrollView testID="activity-debug" style={styles.placeholderBox}>
           <Text style={styles.placeholderText}>
@@ -409,6 +354,8 @@ export function SidebarPane({
           onSelectPanel={onSelectPanel}
           onOpenFile={onOpenFile}
         />
+      ) : activeActivity === 'remote' ? (
+        <RemoteExplorer shown={sidebarOpen} onLeave={landscape ? undefined : onClose} />
       ) : activeActivity === 'webviews' ? (
         <WebviewViewsPane onOpen={onOpenView} onShowExtensions={onShowExtensions} />
       ) : (
@@ -495,6 +442,4 @@ const makeStyles = ({ tokens, z }: Chrome) =>
     },
     placeholderBox: { flex: 1, paddingHorizontal: z(16), paddingTop: z(8) },
     placeholderText: { color: tokens.fgMuted, fontSize: z(15) },
-    searchNote: { color: tokens.link, marginBottom: z(8), fontSize: z(14) },
-    hitPreview: { color: tokens.fgMuted, fontSize: z(13) },
   });

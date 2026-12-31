@@ -81,6 +81,8 @@ type Run = {
   report: SyncReport;
   hashes: Map<string, string>;
   isCancelled: () => boolean;
+  /** Paths a block reconciled by itself, outside the plan's steps: the manifest is written for them. */
+  touched: Set<string>;
 };
 
 const EXCLUDED = '.brcode/cache';
@@ -144,7 +146,106 @@ export function getMirrorStatus(): MirrorStatusDTO {
 
 /** Full three-way sync: folder open, app resume, "Sync Workspace". Lists both trees. */
 export function syncWorkspace(opts: SyncOptions = {}): Promise<SyncReport> {
-  return run('full', fullSteps, opts);
+  const full = () => run('full', fullSteps, opts);
+  return prepare ? prepare().catch(err => console.warn('[G-MIRROR] before sync', err)).then(full) : full();
+}
+
+let prepare: (() => Promise<void>) | undefined;
+
+/** Runs before each full sync, outside its queue. */
+export function beforeFullSync(fn: () => Promise<void>): void {
+  prepare = fn;
+}
+
+/** Both sides of `path`, with no hash kept from an earlier look. */
+async function bothSides(r: Run, path: string): Promise<{path: string; s: MirrorStat | null; p: MirrorStat | null}> {
+  r.hashes.delete(`saf:${path}`);
+  r.hashes.delete(`posix:${path}`);
+  const [s, p] = await Promise.all([r.fs.stat(r.roots.saf, path), r.fs.stat(r.roots.posix, path)]);
+  return {path, s, p};
+}
+
+/** A step whose sync copies the app's file over the folder's, whatever that holds. */
+async function overFolder(r: Run, path: string) {
+  const step = await bothSides(r, path);
+  // Recorded as unchanged in the folder and changed in the copy, so the copy goes over it.
+  delete r.old[path];
+  if (step.s) {
+    r.old[path] = {size: step.s.size, safMtime: step.s.mtime, posixMtime: -1, sha256: await hashOf(r, 'saf', path)};
+  }
+  return step;
+}
+
+/** Copies the app's file over the one in the user's folder, whatever that holds, and records it. */
+export function pushFile(path: string): Promise<SyncReport> {
+  return run('path', async r => [await overFolder(r, path)]);
+}
+
+export type MirrorBlock = {
+  /** True when both sides hold the same file: each unchanged since the last sync, else equal hashes. */
+  inSync(path: string): Promise<boolean>;
+  /** syncFile's work for one path; `conflict` names the file the app's text was saved as. */
+  sync(path: string): Promise<{conflict?: string}>;
+  /** pushFile's work for one path. */
+  push(path: string): Promise<void>;
+};
+
+/** One step of a block, with a report of its own so paths can run side by side. Throws as syncFile reports. */
+async function reconcile(r: Run, step: Step): Promise<string | undefined> {
+  const own: Run = {...r, report: {errors: [], conflicts: []}};
+  const action = await decide(own, step);
+  if (action.kind !== 'keep') {
+    await apply(own, step.path, action);
+    r.touched.add(step.path);
+  }
+  r.report.conflicts.push(...own.report.conflicts);
+  return own.report.conflicts[0];
+}
+
+/**
+ * Runs `job` as one mirror run: the manifest is read once before it and written once after it. A kill
+ * in between leaves files the next full sync records as equal, or copies from the side that changed.
+ */
+export async function mirrorBlock(job: (block: MirrorBlock) => Promise<void>): Promise<void> {
+  let ran = false;
+  const report = await run('path', async r => {
+    await job({
+      async inSync(path) {
+        const {s, p} = await bothSides(r, path);
+        if (!s || !p || s.isDir || p.isDir) {
+          return false;
+        }
+        const m = r.old[path];
+        if (m && !(await changed(r, 'saf', path, s, m)) && !(await changed(r, 'posix', path, p, m))) {
+          return true;
+        }
+        if (s.size !== p.size || (await hashOf(r, 'saf', path)) !== (await hashOf(r, 'posix', path))) {
+          return false;
+        }
+        r.old[path] = r.next[path] = await entryFor(r, path, s, p);
+        r.touched.add(path);
+        return true;
+      },
+      sync: async path => ({conflict: await reconcile(r, await bothSides(r, path))}),
+      push: async path => void (await reconcile(r, await overFolder(r, path))),
+    });
+    ran = true;
+    return [];
+  });
+  if (!ran) {
+    throw new Error(report.aborted ?? 'the folder could not be synced');
+  }
+}
+
+/** True when the app's copy and the user's folder hold the same bytes. */
+export async function sameOnBothSides(path: string): Promise<boolean> {
+  const identity = requireIdentity();
+  if (!identity.safTreeUri) {
+    return true;
+  }
+  const fs = fsImpl ?? nativeMirrorFs();
+  const [s, p] = await Promise.all([fs.sha256(identity.safTreeUri, path), fs.sha256(posixRootPath(identity), path)]);
+  return s === p;
 }
 
 /** After terminal/task/SCM work: stat-walks posixRoot against the manifest, never lists SAF. */
@@ -216,6 +317,7 @@ function run(
         next: {...old},
         report,
         hashes: new Map(),
+        touched: new Set(),
         isCancelled: () => cancelRequested || opts.isCancelled?.() === true,
       };
       const steps = await plan(r);
@@ -227,7 +329,7 @@ function run(
         }
       });
       if (done) {
-        if (steps.length) {
+        if (steps.length || r.touched.size) {
           await fs.writeTextAtomic(manifestPath, JSON.stringify({version: 1, entries: r.next}));
         }
       } else {
@@ -238,8 +340,8 @@ function run(
       if (kind === 'full') {
         errors = new Map();
       } else {
-        for (const step of steps) {
-          errors.delete(step.path);
+        for (const path of [...steps.map(step => step.path), ...r.touched]) {
+          errors.delete(path);
         }
       }
       for (const e of report.errors) {

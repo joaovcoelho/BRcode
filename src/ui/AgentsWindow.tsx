@@ -7,6 +7,8 @@
 import React, {useRef, useState} from 'react';
 import {StyleSheet, Text, View, type HostInstance} from 'react-native';
 import {Pressable} from './Pressable';
+import {needsNative} from '../host/extensions';
+import {NATIVE_TAG, NativeTag} from './NativeTag';
 import {NewSessionPicker, useSessionStatus} from './AgentPane';
 import type {AgentSession} from './agentSessions';
 import {Icon} from './Icon';
@@ -130,13 +132,16 @@ export function AgentsEmpty({groups, starting, onStart}: {groups: ViewGroup[]; s
               key={g.extensionId}
               testID={`agents-start-${g.extensionId}`}
               accessibilityRole="button"
-              accessibilityLabel={`New ${g.name} session`}
+              accessibilityLabel={needsNative(g.extensionId) ? `New ${g.name} session, ${NATIVE_TAG}` : `New ${g.name} session`}
               style={styles.agent}
               onPress={() => onStart(g)}>
               <ExtensionIcon uri={g.info?.icon} size={z(24)} />
-              <Text numberOfLines={1} style={styles.agentName}>
-                {g.name}
-              </Text>
+              <View style={styles.agentTexts}>
+                <Text numberOfLines={1} style={styles.agentName}>
+                  {g.name}
+                </Text>
+                {needsNative(g.extensionId) ? <NativeTag /> : null}
+              </View>
             </Pressable>
           ))}
     </View>
@@ -201,6 +206,7 @@ const makeStyles = ({tokens, z, zb}: Chrome) =>
       borderRadius: 4,
       backgroundColor: tokens.card,
     },
+    agentTexts: {flexShrink: 1},
     agentName: {flex: 1, color: tokens.fg, fontSize: z(15)},
     backStrip: {minHeight: TARGET, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, backgroundColor: tokens.titleBar},
     startStrip: {minHeight: TARGET, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 12, backgroundColor: tokens.titleBar},

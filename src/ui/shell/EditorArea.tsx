@@ -22,6 +22,7 @@ import { Icon } from '../Icon';
 import { HtmlPreview } from '../HtmlPreview';
 import { ImagePreview, isPicture, type PictureInfo } from '../ImagePreview';
 import { MarkdownPreview, usePreviewButton } from '../MarkdownPreview';
+import { isPdfPreview, PdfPreview } from '../PdfPreview';
 import type { RangeDTO, SaveAck } from '../monaco/protocol';
 import { MonacoEditor, type MonacoHandle } from '../MonacoEditor';
 import { SyncConflictToast } from '../SyncStatus';
@@ -43,6 +44,7 @@ import { middleEllipsis, tabLabels } from './tabLabels';
 import { hasPreview, isHtml, isSvg, tabKind, tabMenuItems } from './tabMenu';
 import { ToastStack } from './ToastStack';
 import { useChrome, type Chrome } from './useChrome';
+import { TAB_FONT, TAB_HEIGHT, TAB_NAME_MAX, TAB_SHAPE } from './tabShape';
 import { useTabInSight } from './useTabInSight';
 
 type Props = {
@@ -100,6 +102,7 @@ type Props = {
   onDirty: (dirty: boolean, group?: GroupId) => void;
   onText: (text: string, ack: SaveAck) => void;
   onBufferText: (uri: string, text: string, versionId: number) => void;
+  onSavedText?: (uri: string, text: string, versionId: number) => void;
   onCursor: (line: number, col: number, group?: GroupId) => void;
   onSelection: (selection: RangeDTO, visibleRange?: RangeDTO, group?: GroupId) => void;
   onToggleBreakpoint: (line: number, group?: GroupId) => void;
@@ -162,6 +165,7 @@ export function EditorArea({
   onDirty,
   onText,
   onBufferText,
+  onSavedText,
   onCursor,
   onSelection,
   onToggleBreakpoint,
@@ -219,6 +223,13 @@ export function EditorArea({
       return (
         <View key={`${group}:${picture.uri}`} style={overGroup(group)}>
           <ImagePreview tab={picture} group={group} onInfo={(info) => onPictureInfo?.(group, info)} />
+        </View>
+      );
+    }
+    if (picture && isPdfPreview(picture.name)) {
+      return (
+        <View key={`${group}:${picture.uri}`} style={overGroup(group)}>
+          <PdfPreview tab={picture} group={group} focused={!splitUi?.split || splitUi.focused === group} />
         </View>
       );
     }
@@ -479,6 +490,7 @@ export function EditorArea({
               onDirty={onDirty}
               onText={onText}
               onBufferText={onBufferText}
+              onSavedText={onSavedText}
               onCursor={onCursor}
               onSelection={onSelection}
               onComplete={(requestId, position) => {
@@ -493,7 +505,7 @@ export function EditorArea({
               chords={chords}
               covered={([0, 1] as const).filter((group) => {
                 const file = shownFile(group);
-                return !!file && (isPicture(file.name) || previewed(file.uri, group));
+                return !!file && (isPicture(file.name) || isPdfPreview(file.name) || previewed(file.uri, group));
               })}
               onReady={onReady}
             />
@@ -541,25 +553,15 @@ const makeStyles = (tokens: ChromeTokens, zb: Chrome['zb']) =>
       borderBottomColor: tokens.border,
     },
     tabRow: { alignItems: 'center', paddingHorizontal: 4 },
-    tab: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      minHeight: 36,
-      paddingLeft: 10,
-      marginRight: 4,
-      backgroundColor: tokens.tabInactive,
-      borderColor: tokens.tabBorder,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderRadius: 4,
-    },
+    tab: { ...TAB_SHAPE, backgroundColor: tokens.tabInactive, borderColor: tokens.tabBorder },
     tabActive: {
       backgroundColor: tokens.tabActive,
       borderColor: tokens.accent,
     },
-    tabHit: { maxWidth: 140, minHeight: 36, justifyContent: 'center' },
+    tabHit: { maxWidth: TAB_NAME_MAX, minHeight: TAB_HEIGHT, justifyContent: 'center' },
     tabLabelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-start', gap: 6, maxWidth: 162 },
     tabLabelText: { flexShrink: 1 },
-    tabLabel: { color: tokens.tabFg, fontSize: zb(13) },
+    tabLabel: { color: tokens.tabFg, fontSize: zb(TAB_FONT) },
     tabPinned: { fontWeight: '700' },
-    tabClose: { minWidth: 32, minHeight: 36, alignItems: 'center', justifyContent: 'center' },
+    tabClose: { minWidth: 32, minHeight: TAB_HEIGHT, alignItems: 'center', justifyContent: 'center' },
   });

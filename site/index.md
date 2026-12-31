@@ -27,13 +27,13 @@ features:
     details: Keep several agent sessions open and switch between them from one list, or run agents in the terminal.
     link: /agents/overview
   - title: A real terminal
-    details: bash, git, node, python and npm run on the device. No cloud machine.
+    details: bash, git, node, python, npm and ssh run on the device. No cloud machine.
     link: /use/terminal
   - title: Made for thumbs
     details: A key bar for code, long press to select, and trays instead of tiny menus.
     link: /use/touch
   - title: See the result
-    details: Preview Markdown, HTML pages and pictures next to your code.
+    details: Preview Markdown, HTML pages, pictures and PDF files next to your code.
     link: /use/previews
   - title: Themes and settings you know
     details: VS Code's own themes, and settings by their VS Code names.

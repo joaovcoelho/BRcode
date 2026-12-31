@@ -72,6 +72,9 @@ jest.mock('../NativeBRCoreApp', () => ({
     secretSet: jest.fn(),
     secretDelete: jest.fn(),
     secretKeys: jest.fn(),
+    setAgentWork: jest.fn(),
+    takeNotificationAction: jest.fn(),
+    lastExit: jest.fn(),
   },
 }));
 
@@ -130,6 +133,9 @@ describe('C-NATIVE TurboModule inventory (G-JSI)', () => {
       'secretSet',
       'secretDelete',
       'secretKeys',
+      'setAgentWork',
+      'takeNotificationAction',
+      'lastExit',
     ]);
   });
 

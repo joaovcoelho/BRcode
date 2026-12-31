@@ -24,6 +24,8 @@ export type DeviceCheck = {
   manufacturer: string;
   notifications: boolean;
   batteryUnrestricted: boolean;
+  /** Plugged in, the source the wake lock uses. */
+  charging?: boolean;
 };
 
 export interface Spec extends TurboModule {
@@ -70,6 +72,12 @@ export interface Spec extends TurboModule {
   secretSet(extensionId: string, key: string, value: string): Promise<void>;
   secretDelete(extensionId: string, key: string): Promise<void>;
   secretKeys(extensionId: string): Promise<Array<string>>;
+  /** The agent work to show and to stay awake for: AgentWork as JSON. Sent when it changes, and at most every 15 s while work goes on. */
+  setAgentWork(work: string): boolean;
+  /** What the user tapped in a notification since the last call, as JSON, else null. Read at the start, on resume and on the event. */
+  takeNotificationAction(): string | null;
+  /** Why Android ended the last process, as JSON {reason, at}, else null (before Android 11, or nothing recorded). */
+  lastExit(): string | null;
 }
 
 export default TurboModuleRegistry.getEnforcing<Spec>('NativeBRCoreApp');

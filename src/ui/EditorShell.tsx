@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   BackHandler,
@@ -17,7 +17,6 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createFileService } from '../services/HeadlessHost';
 import { useWorkspaceStore } from '../services/workspaceStore';
-import type { FileEntry } from '../services/vscode-types';
 import { documentation } from '../host/agentGuide';
 import { EDITOR_MENU_COMMANDS, executeCommand, listCommands } from '../host/commands';
 import { SHOW_PALETTE_COMMAND_ID } from '../host/workbench';
@@ -45,18 +44,20 @@ import { continueDebug, getBreakpoints, stopDebug } from '../host/debug';
 import { startExtHost, stopExtHost, syncExtHostDocument } from '../host/extHost';
 import { publishDirty, publishEditor, publishSaved, watchEditorTabs } from '../host/editors';
 import { closeExtDiff, type ExtDiff } from '../host/extDiffs';
-import { setEditorBridge } from '../services/editorBridge';
+import { askEditorPage, pageAnswered, pageEdits, setEditorBridge } from '../services/editorBridge';
 import { diff as scmDiff, refreshScm, type ScmChangeDTO } from '../host/scm';
 import { runActive, runFailureMessage } from '../host/run';
 import { clipboard, moveTaskToBack } from '../host/app';
 import { DeviceCheck, deviceCheckWillAutoOpen } from './DeviceCheck';
+import { AgentWorkBridge } from './AgentWorkBridge';
+import { startsOnSession, takeStoppedNotice } from './agentWork';
 import { UpdateDialog } from './UpdateDialog';
 import { checkForUpdates } from '../host/updates';
 import { openPageInBrowser } from '../host/pageBrowser';
 import { hasScripts, OUTSIDE_FOLDER, pageOf, pageScripts, type AllowedPage } from '../host/pageScripts';
 import { baseStat, flushHotExit, loadHotExit, scheduleHotExit, staleUris } from '../host/hotExit';
 import { chromeTokens } from '../host/themes';
-import type { SaveAck } from './monaco/protocol';
+import type { RangeDTO, SaveAck } from './monaco/protocol';
 import { HoverOverlay } from './hover';
 import { EmptyWorkspace } from './EmptyWorkspace';
 import {
@@ -66,6 +67,7 @@ import {
 import { ActivityBar } from './ActivityBar';
 import { ScriptQuestion } from './HtmlPreview';
 import { isPicture, type PictureInfo } from './ImagePreview';
+import { isPdfPreview } from './PdfPreview';
 import { GUIDE_NAME, languageOf } from './languageOf';
 import {
   ACTIVITY_BAR_SIZE,
@@ -87,12 +89,14 @@ import { monacoOptionsFor, wordWrapSetting, wrapStateFor } from './layout/monaco
 import { useLayoutMode } from './layout/policy';
 import { Drawer } from './overlays/Drawer';
 import { EdgeSwipe } from './overlays/EdgeSwipe';
-import { Palette } from './overlays/Palette';
+import { QuickAccess } from './overlays/QuickAccess';
+import { closeQuickAccess, showQuickAccess, useQuickAccess } from './quickAccess';
+import { addRecentFile } from '../host/quickHistory';
 import { useExtensionFocus } from '../services/extensionFocus';
 import { ExtensionProgress, ExtensionRequests, QuickInput } from './overlays/QuickInput';
 import type { MonacoHandle } from './MonacoEditor';
 import { nameOf } from './ScmView';
-import { hide as hideKeyboard, useBarVisible, useKeyboardState } from './keyboard/controller';
+import { captureKeyboard, hide as hideKeyboard, useBarVisible, useKeyboardState } from './keyboard/controller';
 import { ExtraKeysBar } from './keyboard/ExtraKeysBar';
 import { CustomizeKeys } from './keyboard/CustomizeKeys';
 import { MoreSheet } from './keyboard/MoreSheet';
@@ -104,8 +108,6 @@ import {
   ConfirmDialog,
   LicensesDialog,
   NameDialog,
-  QuickOpenDialog,
-  SymbolDialog,
   TaskDialog,
   VsixDialog,
   type NameKind,
@@ -273,13 +275,9 @@ export function EditorShell() {
   };
   const [line, setLine] = useState(1);
   const [col, setCol] = useState(1);
-  const [paletteOpen, setPaletteOpen] = useState(false);
-  const [paletteQuery, setPaletteQuery] = useState('');
-  const [quickOpen, setQuickOpen] = useState(false);
-  const [quickQuery, setQuickQuery] = useState('');
-  const [quickFiles, setQuickFiles] = useState<Array<FileEntry>>([]);
-  const search = useWorkspaceSearch(workspaceUri, setError);
-  const { runChord, chords, onHardwareKey } = useKeybindings(workspaceUri);
+  const listOpen = useQuickAccess((s) => s.open);
+  const search = useWorkspaceSearch(workspaceUri);
+  const { bindings, runChord, chords, onHardwareKey } = useKeybindings(workspaceUri);
   const wrapSetting = wordWrapSetting();
   const [wrapOn, setWrapOn] = useState(() => wrapStateFor(wrapSetting));
   const [customizeOpen, setCustomizeOpen] = useState(false);
@@ -297,6 +295,16 @@ export function EditorShell() {
   const openLayoutSetting = () => openSettingsJsonAt('brcode.extraKeys.layout');
   const [deviceCheckOpen, setDeviceCheckOpen] = useState(false);
   const [launchCardsDone, setLaunchCardsDone] = useState(() => !deviceCheckWillAutoOpen());
+  // Start cards come one at a time: this message, then Device Check, then the update.
+  const [killNotice, setKillNotice] = useState(takeStoppedNotice);
+  // Started from a notification: the editor stays blank until its session is there, not the restored file first.
+  const [landing, setLanding] = useState(startsOnSession);
+  useEffect(() => {
+    if (landing) {
+      const limit = setTimeout(() => setLanding(false), 10_000);
+      return () => clearTimeout(limit);
+    }
+  }, [landing]);
   useEffect(() => {
     if (bootDone) {
       void checkForUpdates({manual: false});
@@ -350,6 +358,38 @@ export function EditorShell() {
     setExtPanelHandle(next.kind === 'panel' ? next.id : null);
     selectOpenView(next.kind === 'view' ? next.id : null);
   };
+  /** A notification leads to its place with nothing over it. */
+  const uncover = () => {
+    closeQuickAccess();
+    setMoreOpen(false);
+    setNameKind(null);
+    setStatusItemsOpen(false);
+    setCustomizeOpen(false);
+    setDeviceCheckOpen(false);
+    settings.settingsProps.onClose();
+    settings.licensesProps.onClose();
+    menuTray.close();
+  };
+  const shownKey = openViews.activeId ? `view:${openViews.activeId}` : extPanelHandle ? `panel:${extPanelHandle}` : null;
+  const openAgentSession = (key: string) => {
+    const found = sessions.find((s) => s.key === key);
+    if (!found) {
+      return;
+    }
+    // The same session keeps what was typed and its keyboard.
+    if (key !== shownKey) {
+      hideKeyboard();
+    }
+    uncover();
+    showSession(found);
+    setSidebarOpen(false);
+    setLanding(false);
+  };
+  const showAgentList = () => {
+    uncover();
+    setActiveActivity('agent');
+    setSidebarOpen(true);
+  };
   const sessionStart = useStartSession(
     (view) => {
       setExtPanelHandle(null);
@@ -379,7 +419,8 @@ export function EditorShell() {
   const sessionViews = sessions.filter((s) => s.kind === 'view').map((s) => s.id);
   useSessionLifecycle(webviewPanels, openViews.activeId ? null : extPanelHandle, sessionViews, openViews.close, setStatus);
   const shownName = tabs.find((t) => t.uri === selectedUri)?.name ?? '';
-  const pictureShown = !!selectedUri && (isPicture(shownName) || (isSvg(shownName) && !!previews[focusedGroup][selectedUri]));
+  // A picture or a PDF: a file with no text, so no editor, line or saved state.
+  const pictureShown = !!selectedUri && (isPicture(shownName) || isPdfPreview(shownName) || (isSvg(shownName) && !!previews[focusedGroup][selectedUri]));
   const editorCovered = pictureShown || !!activeWebview || !!extPanelHandle || !!openViews.activeId;
   const extDiffId = diff?.id && !editorCovered ? diff.id : undefined;
   const diffName = diff && (!diff.id || extDiffId) ? diff.name : null;
@@ -527,7 +568,7 @@ export function EditorShell() {
     }
     editorTabs().restore(id, saved, changed);
     if (active) {
-      void loadFile(active);
+      void loadFile(active, undefined, undefined, undefined, true);
     }
   };
 
@@ -543,7 +584,9 @@ export function EditorShell() {
 
   /** An SVG opens as a picture; from then on its tab keeps the view the user chose. */
   const svgsSeen = useRef(new Set<string>());
-  const loadFile = async (opened: { uri: string; name: string }, line?: number, groupArg?: GroupId) => {
+  /** `keepSidebar`: nobody picked this file, so what the user looks at stays. */
+  const loadFile = async (opened: { uri: string; name: string }, line?: number, groupArg?: GroupId, select?: RangeDTO, keepSidebar = false) => {
+    const dismissSidebar = () => keepSidebar || setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
     // Search, symbols, definitions and extensions name a mirrored file by its file:// uri; tabs, buffers and saves use the workspace uri when SAF has the file.
     const entry = { ...opened, uri: await resolveOpenUri(opened.uri, (uri) => editorTabs().tabs.some((t) => t.uri === uri)) };
     const group = groupArg ?? focusedGroupRef.current;
@@ -552,9 +595,13 @@ export function EditorShell() {
     }
     // Going to a line in the shown file must not reload it: the live buffer holds unsaved text.
     if (line && line > 0 && group === focusedGroupRef.current && entry.uri === activeTextRef.current) {
-      withEditor((m) => m.goto(line));
-      setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
-      setQuickOpen(false);
+      withEditor((m) => {
+        m.goto(line);
+        if (select) {
+          m.setSelection(select, true, group);
+        }
+      });
+      dismissSidebar();
       return;
     }
     if (isSvg(entry.name) && !line && !(svgsSeen.current.has(entry.uri) && editorTabs().tabs.some((t) => t.uri === entry.uri))) {
@@ -568,15 +615,14 @@ export function EditorShell() {
     }
     clearExtTabs();
     setDiff(null); // the page drops its diff on the next load
-    if (isPicture(entry.name) && !matchesCustomEditor(entry.name, customEditorPatterns())) {
+    if ((isPicture(entry.name) && !matchesCustomEditor(entry.name, customEditorPatterns())) || isPdfPreview(entry.name)) {
       hideKeyboard();
       setActiveWebview(null);
       focusGroup(group);
       dirtyGroups.current[group] = false;
       setDirty(false);
       setSelectedUri(entry.uri);
-      setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
-      setQuickOpen(false);
+      dismissSidebar();
       editorTabs().open(editorTab(entry), group);
       setError(null);
       return;
@@ -595,10 +641,7 @@ export function EditorShell() {
         setLang(nextLang);
         setSelectedUri(entry.uri);
         setDirty(false);
-        setSidebarOpen((open) =>
-          dismissSidebarAfterPick(orientation, open),
-        );
-        setQuickOpen(false);
+        dismissSidebar();
         editorTabs().open(editorTab(entry), group);
         setError(null);
         return;
@@ -611,6 +654,9 @@ export function EditorShell() {
         if (line && line > 0) {
           m.goto(line);
         }
+        if (select) {
+          m.setSelection(select, true, group);
+        }
         m.breakpoints(lines);
       });
       focusGroup(group);
@@ -619,10 +665,7 @@ export function EditorShell() {
       setSelectedUri(entry.uri);
       setBreakLines(lines);
       setDirty(!!buffered);
-      setSidebarOpen((open) =>
-        dismissSidebarAfterPick(orientation, open),
-      );
-      setQuickOpen(false);
+      dismissSidebar();
       editorTabs().open(editorTab(entry), group);
       setError(null);
     } catch (err) {
@@ -796,8 +839,12 @@ export function EditorShell() {
     try {
       await read(uri);
     } catch (err) {
-      setStatus(err instanceof FileError && err.code === 'NOT_FOUND' ? `File not found: ${path}` : formatFileError(err));
-      return;
+      const missing = err instanceof FileError && err.code === 'NOT_FOUND';
+      // A picture or a PDF is not text and may pass the editor's 2 MB: that it is there is enough.
+      if (missing || !(isPicture(entry.name) || isPdfPreview(entry.name))) {
+        setStatus(missing ? `File not found: ${path}` : formatFileError(err));
+        return;
+      }
     }
     await (hasPreview(entry.name) ? openPreview(entry, group) : loadFile(entry, undefined, group));
   };
@@ -888,7 +935,7 @@ export function EditorShell() {
 
   /** Fills a group without taking focus or changing the selection (the other group stays as it is). */
   const showInGroup = async (tab: Tab, group: GroupId) => {
-    if (isPicture(tab.name)) {
+    if (isPicture(tab.name) || isPdfPreview(tab.name)) {
       editorTabs().open(tab, group);
       return;
     }
@@ -994,6 +1041,27 @@ export function EditorShell() {
   };
   const onSave = () => saveGroup(focusedGroupRef.current);
   onSaveRef.current = saveGroup;
+
+  /** Search: the "Replace Preview" comparison of a file, and the old text of one Undo did not restore. */
+  const showReplacePreview = (name: string, original: string, modified: string) => {
+    const show = (m: MonacoHandle) => m.diff(original, modified, contributedLanguage(name) ?? languageOf(name));
+    clearExtTabs();
+    setActiveWebview(null);
+    withEditor(show);
+    setDiff({ name: `${name} ↔ ${name} (Replace Preview)`, show });
+    setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
+  };
+  const showOldText = (name: string, text: string) => {
+    const buf = newUntitled(openUntitled);
+    setDiff(null);
+    withEditor((m) => m.load(text, languageOf(name), { uri: buf.uri, dirty: true }));
+    setSelectedUri(buf.uri);
+    setLang(languageOf(name));
+    editorTabs().open({ uri: buf.uri, name: buf.name });
+    editorTabs().setText(buf.uri, text);
+    setDirty(true);
+    setSidebarOpen((open) => dismissSidebarAfterPick(orientation, open));
+  };
 
   const onText = async (text: string, ack: SaveAck) => {
     const ok = await saveBuffer(text, ack);
@@ -1136,13 +1204,6 @@ export function EditorShell() {
     if (!kind) {
       return;
     }
-    if (kind === 'goto') {
-      const line = Number(name);
-      if (Number.isInteger(line) && line > 0) {
-        monaco.current?.goto(line);
-      }
-      return;
-    }
     if (!workspaceUri || !name) {
       return;
     }
@@ -1249,18 +1310,28 @@ export function EditorShell() {
     });
   };
 
-  const openQuickOpen = async () => {
-    if (!workspaceUri) {
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- files() is one service for the life of the shell
+  const walkFolder = useCallback(async () => (workspaceUri ? files().walkFiles(workspaceUri, workspaceUri) : []), [workspaceUri]);
+  const editorLines = async () => {
+    const uri = activeTextRef.current;
+    return uri ? (useEditorTabs.getState().dirty[uri]?.text ?? (await savedText(uri)).text).split('\n') : null;
+  };
+
+  // The files the search box lists under "recently opened".
+  useEffect(() => {
+    const identity = getWorkspaceIdentity();
+    const name = editorTabs().tabs.find((t) => t.uri === selectedUri)?.name ?? selectedUri?.split('/').pop();
+    if (!identity || !selectedUri || !name || isUntitled(selectedUri)) {
       return;
     }
+    let path: string | null = null;
     try {
-      setQuickFiles(await files().walkFiles(workspaceUri, workspaceUri));
-      setQuickQuery('');
-      setQuickOpen(true);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      path = relativeToWorkspace(identity, selectedUri);
+    } catch {
+      // a file outside the folder is listed by its name
     }
-  };
+    void addRecentFile(identity.id, { uri: selectedUri, name, path: path ?? selectedUri.replace(/^file:\/\//, '') });
+  }, [selectedUri]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** `savedUri`: called from onText after the pre-run save of exactly that file. */
   const onRunActive = async (savedUri?: string) => {
@@ -1289,15 +1360,6 @@ export function EditorShell() {
     terminal.resize();
   };
 
-  const closePalette = () => {
-    setPaletteOpen(false);
-    setPaletteQuery('');
-  };
-  const closeQuickOpen = () => {
-    setQuickOpen(false);
-    setQuickQuery('');
-  };
-
   const commands = useWorkbenchCommands({
     monaco,
     lineRef,
@@ -1318,12 +1380,9 @@ export function EditorShell() {
     setSidebarOpen,
     setNameKind,
     setNameValue,
-    setPaletteOpen,
-    setPaletteQuery,
     setDeviceCheckOpen,
     onSave,
     onNewUntitled,
-    openQuickOpen,
     closeFolder,
     // Close Editor closes the active tab, so its dirty flag decides the prompt, as the tab's X does.
     closeTab: (uri: string) => confirmIfDirty(() => closeTab(uri)),
@@ -1391,7 +1450,7 @@ export function EditorShell() {
   };
 
   const overlayOpen =
-    paletteOpen || quickOpen || menuOpen || statusItemsOpen || !!nameKind || settings.settingsOpen || settings.licensesOpen || moreOpen || customizeOpen || commands.overlayOpen;
+    listOpen || menuOpen || statusItemsOpen || !!nameKind || settings.settingsOpen || settings.licensesOpen || moreOpen || customizeOpen || commands.overlayOpen;
   // A Modal consumes its own Back without reaching this handler: the next exit needs a fresh toast.
   useEffect(() => {
     if (overlayOpen) {
@@ -1532,7 +1591,11 @@ export function EditorShell() {
         const state = useEditorTabs.getState();
         return isSplit(state) && state.active[other] === uri ? other : null;
       },
-      applyEdits: (edits, group) => monaco.current?.applyEdits(edits, group),
+      // To the page an empty list is flush's question, so an extension's empty edit is not sent.
+      applyEdits: (edits, group) => edits.length > 0 && monaco.current?.applyEdits(edits, group),
+      // An empty list of edits asks the page for the text it has not sent yet.
+      flush: () => askEditorPage(monaco.current ? () => monaco.current?.applyEdits([], 0) : undefined).then(() => {}),
+      replaced: (change) => askEditorPage(monaco.current ? () => monaco.current?.applyEdits(pageEdits(change), 0, change.saved) : undefined),
       select: (range, reveal, group) => afterEditorReady((m) => m.setSelection(range, reveal, group)),
       saveActive: (group = focusedGroupRef.current) =>
         new Promise<boolean>((resolve) => {
@@ -1548,11 +1611,6 @@ export function EditorShell() {
     });
     return () => setEditorBridge(null);
   }, []);
-
-  const runCommand = (id: string) => {
-    closePalette();
-    void executeCommand(id);
-  };
 
   const tokens = chromeTokens(settings.themeId);
   const shared = useShared();
@@ -1619,10 +1677,14 @@ export function EditorShell() {
       expanded={expanded}
       childrenByUri={childrenByUri}
       scm={scm}
-      search={{
-        ...search,
-        onOpenHit: (hit) => void loadFile({uri: hit.uri, name: hit.name}, hit.line),
+      search={search}
+      onOpenHit={({uri, name, line: at, range}) => {
+        hideKeyboard();
+        void loadFile({uri, name}, at, undefined, range);
       }}
+      onOpenFolder={() => void openFolder()}
+      onPreviewReplace={showReplacePreview}
+      onShowText={showOldText}
       debugStopped={debugStopped}
       breakLines={breakLines}
       revealUri={revealUri}
@@ -1687,10 +1749,7 @@ export function EditorShell() {
   };
   const sidebarShown = shown.sidebarOpen ? shown.activeActivity : null;
   const openFiles = () => keepPages(pagesAfter('files', now));
-  const openPalette = () => {
-    setPaletteQuery('');
-    setPaletteOpen(true);
-  };
+  const openPalette = () => showQuickAccess('>', { restore: captureKeyboard() });
   const toggleTerminal = () => keepPages(pagesAfter('terminal', now));
 
   const keysBar = <ExtraKeysBar key="keys" onMore={() => setMoreOpen(true)} />;
@@ -1732,7 +1791,7 @@ export function EditorShell() {
           openFile={diffName ? { name: diffName, dirty: false } : selectedUri && selectedName ? { name: selectedName, dirty } : null}
           debugStopped={!!debugStopped}
           press={press}
-          onPalette={openPalette}
+          onSearch={(anchor) => showQuickAccess('', { help: true, anchor, restore: captureKeyboard() })}
           commands={menuCommands}
           onRun={() => void onRunActive()}
           onContinueDebug={() => continueDebug()}
@@ -1814,7 +1873,7 @@ export function EditorShell() {
             setActiveActivity('explorer');
             setSidebarOpen(true);
           }}
-          onQuickOpen={() => void openQuickOpen()}
+          onQuickOpen={() => showQuickAccess('')}
           onNewFile={onNewUntitled}
           onDirty={(isDirty, group = 0) => {
             dirtyGroups.current[group] = isDirty;
@@ -1830,6 +1889,7 @@ export function EditorShell() {
             editorTabs().setText(uri, text);
             syncExtHostDocument(toFileUri(uri), text, versionId);
           }}
+          onSavedText={(uri, text, versionId) => pageAnswered(uri) || syncExtHostDocument(toFileUri(uri), text, versionId)}
           onCursor={(nextLine, nextCol, group = 0) => {
             if (group === focusedGroupRef.current) {
               setLine(nextLine);
@@ -1882,6 +1942,7 @@ export function EditorShell() {
               : undefined
           }
         />
+        {landing ? <View testID="landing-cover" style={[StyleSheet.absoluteFill, { backgroundColor: tokens.bg }]} /> : null}
         </View>
         {layout.panelOpen || shown.panelOpen ? (
           <PanelHandle
@@ -1955,25 +2016,42 @@ export function EditorShell() {
       {closeQuestion}
       <WorkbenchMenu anchor={menuTray.anchor} onClose={menuTray.close} commands={menuCommands} />
 
-      <Palette
-        visible={paletteOpen}
-        query={paletteQuery}
-        onQuery={setPaletteQuery}
-        onClose={closePalette}
-        onRun={runCommand}
+      <QuickAccess
+        folderId={workspaceUri ? getWorkspaceIdentity()?.id : undefined}
+        walk={walkFolder}
+        editorLines={editorLines}
+        keys={bindings}
+        onOpenFile={(file, at, column) => {
+          hideKeyboard();
+          const select = at && column && column > 1 ? { startLine: at, startColumn: column, endLine: at, endColumn: column } : undefined;
+          void loadFile(file, at, undefined, select);
+        }}
+        onFileGone={(file) => setStatus(`File not found: ${file.path}`)}
+        onRun={(id) => void executeCommand(id)}
+        onSearchText={(text) => {
+          if (text) {
+            search.onQuery(text);
+            search.onRun();
+          }
+          setActiveActivity('search');
+          setSidebarOpen(true);
+        }}
+        onOpenSymbol={(hit) => {
+          hideKeyboard();
+          void commands.openSymbol(hit);
+        }}
+        onGotoLine={(at, column) => {
+          if (column > 1) {
+            monaco.current?.setSelection({ startLine: at, startColumn: column, endLine: at, endColumn: column }, true);
+          } else {
+            monaco.current?.goto(at);
+          }
+        }}
       />
       <QuickInput />
       <ExtensionProgress />
       <ExtensionRequests />
 
-      <QuickOpenDialog
-        visible={quickOpen}
-        query={quickQuery}
-        onQuery={setQuickQuery}
-        files={quickFiles}
-        onClose={closeQuickOpen}
-        onOpenFile={onOpenFile}
-      />
       <NameDialog
         kind={nameKind}
         value={nameValue}
@@ -1983,22 +2061,34 @@ export function EditorShell() {
       />
 
       <ConfirmDialog {...deleteDialogProps} />
+      <AgentWorkBridge
+        agents={agentGroups.map((g) => ({ id: g.extensionId, name: g.name }))}
+        sessions={sessions}
+        shownKey={shownKey}
+        onOpenSession={openAgentSession}
+        onShowAgents={showAgentList}
+        onUncover={uncover}
+        onSessionClosed={() => setLanding(false)}
+        killed={killNotice}
+        onKilledClose={() => setKillNotice(false)}
+        onDeviceCheck={() => setDeviceCheckOpen(true)}
+      />
       <ScriptQuestion page={askPage?.page ?? null} onClose={() => setAskPage(null)} onAllowed={() => askPage && void showInBrowser(askPage.page, askPage.uri)} />
 
       <DeviceCheck
+        hold={killNotice}
         forceOpen={deviceCheckOpen}
         onClose={() => {
           setDeviceCheckOpen(false);
           setLaunchCardsDone(true);
         }}
       />
-      <UpdateDialog autoReady={launchCardsDone} />
+      <UpdateDialog autoReady={launchCardsDone && !killNotice} />
       <SettingsView {...settings.settingsProps} onCommand={(id, args) => void executeCommand(id, args)} />
       <LicensesDialog {...settings.licensesProps} />
       <StatusItemsDialog visible={statusItemsOpen} onClose={() => setStatusItemsOpen(false)} />
       <VsixDialog {...commands.vsixProps} />
       <TaskDialog {...commands.taskProps} />
-      <SymbolDialog {...commands.symbolProps} />
       <CodeActionsDialog {...commands.codeActionProps} />
 
       <HoverOverlay {...commands.hoverProps} />

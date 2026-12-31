@@ -20,6 +20,8 @@ import com.reactnativecommunity.webview.RNCWebViewClient
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileInputStream
+import java.io.IOException
+import java.io.InputStream
 import java.util.Collections
 import java.util.WeakHashMap
 import org.json.JSONObject
@@ -57,6 +59,26 @@ fun resolveResource(path: String?, roots: List<String>, filesDir: String): File?
   return null
 }
 
+private val BYTES_TOKEN = Regex("[0-9a-f]{32}")
+private val PAGE_HANDLE = Regex("[A-Za-z0-9_-]+")
+
+/**
+ * A large buffer the extension host left for one page (src/sidecar/webviewBytes.ts), for the request
+ * /<handle>/bytes/<token>: only to the view that loaded that handle, only from its own origin, and once, since the
+ * file is deleted as it is opened. The path is built from a handle and a token of known shapes only.
+ */
+fun takePageBytes(filesDir: String, viewHandle: String?, path: List<String>, origin: String?): InputStream? {
+  if (path.size != 3 || path[1] != "bytes" || path[0] != viewHandle) return null
+  if (origin != null && origin != "http://$WEBVIEW_HOST") return null
+  val (handle, _, token) = path
+  if (!PAGE_HANDLE.matches(handle) || !BYTES_TOKEN.matches(token)) return null
+  val file = File(filesDir, "eh/page-bytes/$handle/$token")
+  val stream = try { FileInputStream(file) } catch (e: IOException) { return null }
+  if (file.delete()) return stream
+  stream.close()
+  return null
+}
+
 private var swBlocked = false
 
 /** Service workers would run outside the per-webview checks, so every request they make gets 403. */
@@ -78,7 +100,7 @@ private fun forbidden() =
 private const val LOOPBACK = "http://127.0.0.1:* http://localhost:*"
 private const val WEBVIEW_CSP =
   "connect-src https://*.vscode-cdn.net $LOOPBACK ws://127.0.0.1:* ws://localhost:*; " +
-    "frame-src https://*.vscode-cdn.net $LOOPBACK; worker-src https://*.vscode-cdn.net"
+    "frame-src https://*.vscode-cdn.net $LOOPBACK; worker-src https://*.vscode-cdn.net blob:"
 
 /** The extension host can already reach these; the webview gets nothing new. */
 internal fun isLoopback(host: String) = host == "127.0.0.1" || host == "localhost"
@@ -196,6 +218,10 @@ class BrcodeWebViewClient : RNCWebViewClient() {
       )
     }
     val handle = handles[view]
+    if (ours && request.url.pathSegments.getOrNull(1) == "bytes") {
+      val bytes = takePageBytes(view.context.filesDir.path, handle, request.url.pathSegments, request.requestHeaders["Origin"]) ?: return forbidden()
+      return WebResourceResponse("application/octet-stream", null, 200, "OK", mapOf("Cache-Control" to "no-store"), bytes)
+    }
     if (handle == null) {
       if (host != RESOURCE_HOST) return super.shouldInterceptRequest(view, request)
       // ponytail: roots are all of filesDir/extensions for non-extension webviews; they have no localResourceRoots.

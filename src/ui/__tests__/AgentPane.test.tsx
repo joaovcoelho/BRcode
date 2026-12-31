@@ -4,6 +4,7 @@
  * See LICENSE file for details.
  */
 
+import {expectHouse} from '../testing/expectHouse';
 import React from 'react';
 import {StyleSheet} from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
@@ -35,6 +36,7 @@ jest.mock('../../host/extensions', () => ({
     categories: e.id === 'pub.ai' ? ['Machine Learning', 'ai'] : ['Themes'],
   })),
   subscribeExtensions: jest.fn(() => () => {}),
+  needsNative: jest.fn(() => false),
   readManifestCommands: jest.fn(async () => []),
 }));
 jest.mock('../../core/workspace', () => ({getPublishedIdentity: jest.fn(() => null)}));
@@ -72,7 +74,7 @@ import {useExtensionPrompts} from '../../host/quickInput';
 import {showMessage} from '../../host/messages';
 import {cancelRequests, usePanels} from '../../services/panels';
 
-const {contributedViews, readManifestCommands} = jest.requireMock('../../host/extensions');
+const {contributedViews, needsNative, readManifestCommands} = jest.requireMock('../../host/extensions');
 const files = jest.requireMock('../../host/files');
 const AI_VIEW = {viewType: 'ai.chat', extensionId: 'pub.ai', title: 'Chat', tree: false};
 const AI_VIEWS = [
@@ -207,12 +209,35 @@ test('with no AI extension it shows the empty state and Open Extensions works', 
 });
 
 
+test('play: an agent that needs a native program is tagged and noted, and still opens (US3-AC1)', async () => {
+  contributedViews.mockReturnValue(AI_VIEWS);
+  needsNative.mockReturnValue(true);
+  await render();
+  const text = JSON.stringify(root.toJSON());
+  expect(text).toContain('Needs native program');
+  expect(text).toContain("An agent marked 'Needs native program' cannot run on this phone. To use it, open a terminal, connect to your own computer with ssh, and run it there.");
+  const row = root.root.findByProps({accessibilityLabel: 'Open AI Helper, Needs native program'});
+  await ReactTestRenderer.act(async () => row.props.onPress());
+  expect(onOpen).toHaveBeenCalled();
+  needsNative.mockReturnValue(false);
+});
+
+test('play: no tag and no note for an agent without a native program; the empty page says what cannot run (US3-AC3)', async () => {
+  contributedViews.mockReturnValue(AI_VIEWS);
+  await render();
+  expect(JSON.stringify(root.toJSON())).not.toContain('native program');
+  contributedViews.mockReturnValue([]);
+  await render();
+  expect(JSON.stringify(root.toJSON())).toContain('In the Google Play edition, agents that need a native program cannot run on the phone.');
+});
+
 test('with one agent New session starts it at once: the view opens, then its New command runs', async () => {
   readManifestCommands.mockResolvedValue([
     {command: 'ai.settings', title: 'Open Settings'},
     {command: 'ai.newChat', title: 'New Chat'},
   ]);
   await render();
+  expectHouse(root, 'New session'); // US4-AC2
   await press('new-session');
   expect(executeCommand).toHaveBeenCalledTimes(1);
   expect(executeCommand).toHaveBeenCalledWith('ai.newChat');
@@ -349,7 +374,7 @@ test('Needs input lists only agent extensions requests and counts them for the A
 test('Sessions shows an open agent view with its status and a tap selects it', async () => {
   usePanels.setState({waiting: [request(1, 'pub.ai', 'AI Helper')]});
   await render([AI_VIEW]);
-  expect(labelled('agent-session-ai.chat').accessibilityLabel).toBe('Chat, AI Helper, Needs input');
+  expect(labelled('agent-session-ai.chat').accessibilityLabel).toBe('Chat, AI Helper, Waiting for you');
   await press('agent-session-ai.chat');
   expect(onSelectView).toHaveBeenCalledWith('ai.chat');
 });
@@ -396,6 +421,7 @@ test('US3-AC4: a message is answered from the list with its own button, and the 
   await render();
   const id = usePanels.getState().waiting[0].id;
   expect(texts('agent-needs-input')).toEqual(expect.arrayContaining(['Allow', 'Deny']));
+  expectHouse(root, 'Allow, AI Helper'); // US4-AC2
   await press(`answer-${id}-0`);
   await expect(answer).resolves.toBe(7);
   expect(usePanels.getState().waiting).toHaveLength(0);
@@ -432,11 +458,29 @@ test('Customizations counts AGENTS.md, a workspace and a user skill, and two MCP
 });
 
 test('the list does not say "No sessions yet" while a manifest is still being read', async () => {
-  const {readRowInfo} = jest.requireMock('../../host/extensions');
+  const {listExtensions, readRowInfo} = jest.requireMock('../../host/extensions');
   const real = readRowInfo.getMockImplementation();
+  // Another build of each, so nothing read before counts for them.
+  const installed = listExtensions();
+  listExtensions.mockReturnValue(installed.map((e: {location: string}) => ({...e, location: `${e.location}-new`})));
   // The agent's manifest is read, the other one not yet: the header shows, and the list may still grow.
   readRowInfo.mockImplementation((e: {id: string}) => (e.id === 'pub.ai' ? real(e) : new Promise(() => {})));
   await render();
   expect(texts('agent-sessions')).toEqual(['Sessions']);
   readRowInfo.mockImplementation(real);
+  listExtensions.mockReturnValue(installed);
+});
+
+test('the rows stay while the host starts, at once on a second mount, with the state in the header', async () => {
+  const {getExtHostStatus} = jest.requireMock('../../host/extHost');
+  const {readRowInfo} = jest.requireMock('../../host/extensions');
+  getExtHostStatus.mockReturnValue({state: 'starting'});
+  await render([AI_VIEW]);
+  await ReactTestRenderer.act(() => root.unmount());
+  // The manifests answer late, as they do while the host starts.
+  readRowInfo.mockImplementation(() => new Promise(() => {}));
+  await render([AI_VIEW]);
+  expect(find('agent-row-pub.ai').length).toBeGreaterThan(0);
+  expect(find('webview-starting')).toHaveLength(0);
+  expect(JSON.stringify(root.toJSON())).toContain('Sessions - Starting extensions...');
 });

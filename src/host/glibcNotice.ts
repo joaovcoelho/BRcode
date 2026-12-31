@@ -14,6 +14,7 @@ import {addBuildOverride, probeBuilds, type FoundBuild} from './glibcBuilds';
 import {getGlibcRuntimeState, installGlibcRuntime, refreshGlibcRuntime} from './glibcRuntime';
 import {installFromMarketplace, muslBuildVersion} from './marketplace';
 import {showMessage} from './messages';
+import {nativeRefused} from './nativeNotice';
 import {quickPick, type QuickInputEvent} from './quickInput';
 
 export const INSTALL_GLIBC = 'Install glibc support';
@@ -116,6 +117,14 @@ export async function glibcProgramRequest(args: unknown): Promise<void> {
   const a = (args ?? {}) as Record<string, unknown>;
   const id = typeof a.extensionId === 'string' ? a.extensionId.toLowerCase() : '';
   const ext = listExtensions().find(e => e.id.toLowerCase() === id);
+  if (!capabilities().loader) {
+    // play: there is no build to offer, only to say that the program did not start.
+    const output = String(a.output);
+    if (ext && (output.includes('BRCODE_NATIVE_BLOCKED') || (a.exitCode === 126 && /permission denied/i.test(output)))) {
+      await nativeRefused(ext);
+    }
+    return;
+  }
   if (!ext || told.has(id) || checking.has(id) || !isGlibcRefusal(a.exitCode, a.output)) {
     return;
   }

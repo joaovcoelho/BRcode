@@ -6,3 +6,4 @@ Apply with `git apply patches/<name>.patch` after checking out the `vendor/vscod
 Do not edit files inside the submodule working tree.
 
 - `files-nodejs-recursive-watch.patch`: the vendor Node.js file watcher also serves recursive requests (no @parcel/watcher on Android).
+- `ripgrep-path.patch`: VS Code's ripgrep engine runs the bundled `rg` on PATH (no @vscode/ripgrep-universal on Android).

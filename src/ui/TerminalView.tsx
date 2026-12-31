@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import BRTerminalView, {Commands} from '../../specs/BRTerminalViewNativeComponent';
 import {getConfiguration} from '../host/configuration';
+import {useSshSessions} from '../host/ssh/link';
 import {terminalPalette} from '../host/themes';
 import {clearFocus, getKeyboardState, hide, setFocus, show, showTapHint, type Stroke} from './keyboard/controller';
 import {sendNativeKey} from './keyboard/deliver';
@@ -74,6 +75,14 @@ export function TerminalView({
       });
     }
   };
+  // A terminal on a machine opens ready to type the password.
+  const wantsKeyboard = useSshSessions(s => !!nativeSessionId && s.keyboardFor === nativeSessionId);
+  useEffect(() => {
+    if (wantsKeyboard && editable !== false && native.current) {
+      Commands.openKeyboard(native.current);
+      useSshSessions.setState({keyboardFor: null});
+    }
+  }, [wantsKeyboard, editable]);
   // A tap means Termux has the focus, even when its focus event was lost.
   const focusSelf = () => setFocus('terminal', undefined, sendStroke);
   const following = useRef(true);
@@ -143,6 +152,8 @@ export function TerminalView({
 const styles = StyleSheet.create({
   log: {flex: 1, paddingHorizontal: 12},
   // TerminalView draws from x = 0 and ignores padding.
-  native: {flex: 1, marginHorizontal: 6},
+  // Termux draws at least 4 rows, past a lower view and over what follows it.
+  // shortcut: 80 dp is 4 rows at the default 13 dp font, not at a pinched-up one; upgrade when the view reports its row height.
+  native: {flex: 1, minHeight: 80, marginHorizontal: 6},
   text: {fontFamily: 'monospace'},
 });

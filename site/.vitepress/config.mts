@@ -52,8 +52,10 @@ export default defineConfig({
         text: 'Use it',
         items: [
           {text: 'Editor', link: '/use/editor'},
+          {text: 'Search and replace', link: '/use/search'},
           {text: 'Touch and keys', link: '/use/touch'},
           {text: 'Terminal', link: '/use/terminal'},
+          {text: 'SSH', link: '/use/ssh'},
           {text: 'Git', link: '/use/git'},
           {text: 'Previews', link: '/use/previews'},
           {text: 'Extensions', link: '/use/extensions'},
@@ -74,6 +76,7 @@ export default defineConfig({
         items: [
           {text: 'FAQ', link: '/help/faq'},
           {text: 'Safety', link: '/help/safety'},
+          {text: 'Privacy Policy', link: '/help/privacy'},
           {text: 'Known limits', link: '/help/known-limits'},
           {text: 'Contribute', link: '/help/contribute'},
         ],

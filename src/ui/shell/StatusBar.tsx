@@ -14,6 +14,7 @@ import type { PictureInfo } from '../ImagePreview';
 import { languageLabel } from '../languageOf';
 import { StatusEntries } from '../StatusEntries';
 import { SyncStatus } from '../SyncStatus';
+import { REMOTE_BUTTON_WIDTH, RemoteButton } from '../remote/RemoteButton';
 import { ActionTray, useActionTray } from './DropTray';
 import { StatusItem } from './StatusItem';
 import { useHiddenStatusItems } from './useStatusHidden';
@@ -71,7 +72,7 @@ export function StatusBar({ tokens, hasFile, picture, line, col, dirty, wrapOn, 
   const entries = { hidden, openMenu: menu.open, onHide: (id: string) => setItemHidden(id, true) };
   return (
     <View testID="part-status" style={styles.statusBar}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
+      <ScrollView horizontal style={styles.scroll} showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
         {picture ? [picture.pixels, picture.size].map((text) => <StatusItem key={text} label={`Status: ${text}`} text={text} onMenu={() => {}} />) : null}
         {item('brcode.position')}
         {item('brcode.saved')}
@@ -83,6 +84,7 @@ export function StatusBar({ tokens, hasFile, picture, line, col, dirty, wrapOn, 
         {item('brcode.branch')}
         <SyncStatus />
       </ScrollView>
+      <RemoteButton tokens={tokens} />
       <ActionTray tray={menu} label="Status item menu" />
     </View>
   );
@@ -94,6 +96,8 @@ const makeStyles = (tokens: ChromeTokens) =>
       height: STATUS_BAR_HEIGHT,
       backgroundColor: tokens.status,
     },
+    // Room for the remote button at the left end.
+    scroll: {marginLeft: REMOTE_BUTTON_WIDTH},
     row: {
       flexGrow: 1,
       justifyContent: 'space-between',

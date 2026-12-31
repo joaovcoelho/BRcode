@@ -18,6 +18,8 @@ module.exports = [
       '**/build/',
       '**/node_modules/',
       'site/',
+      // Bundled from the vendor source.
+      'src/host/generated/',
     ],
   },
 ];

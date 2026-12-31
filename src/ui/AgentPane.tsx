@@ -6,9 +6,11 @@
 
 import React, {useEffect, useRef, useState} from 'react';
 import {StyleSheet, Text, View, type HostInstance} from 'react-native';
+import {Button} from './Button';
 import {Pressable} from './Pressable';
 import {subscribeContext} from '../host/commands';
-import {contributedViews, listExtensions, subscribeExtensions, type RowInfo} from '../host/extensions';
+import {contributedViews, listExtensions, needsNative, subscribeExtensions, type RowInfo} from '../host/extensions';
+import {capabilities} from '../host/app';
 import {listOpenViewWebviews, type ExtWebviewDTO} from '../host/extWebviews';
 import type {FileEntryDTO} from '../host/files';
 import {getMirrorStatus, subscribeMirror} from '../host/mirror';
@@ -16,10 +18,13 @@ import {getWorkspaceIdentity} from '../host/workspace';
 import {useExtensionPrompts} from '../host/quickInput';
 import {usePanels, type Waiting} from '../services/panels';
 import {NO_CUSTOMIZATIONS, readCustomizations, type CustomFile, type Customizations} from './agentCustomizations';
-import {SIGNAL_TEXT, agentSessions, bySignal, closeSession, newSessionOf, type AgentSession} from './agentSessions';
+import {agentSessions, bySignal, closeSession, newSessionOf, type AgentSession} from './agentSessions';
 import {useStartSession} from './useStartSession';
+import {shortAgentName, stateWord} from '../host/agentActivity';
+import {useAgentStates} from './agentStates';
 import {AttentionCard, hasRequests} from './ExtensionDetail';
 import {Icon} from './Icon';
+import {NATIVE_TAG, NativeTag} from './NativeTag';
 import {CardModal} from './overlays/CardModal';
 import {ActionTray, useActionTray} from './shell/DropTray';
 import {ExtensionIcon, ExtensionViewGroups, readRows, useExtensionInfos, visibleViews, type ViewGroup, type ViewRow} from './WebviewViewsPane';
@@ -27,6 +32,9 @@ import {useChrome, useStyles, type Chrome} from './shell/useChrome';
 import {box} from './shell/box';
 
 const AGENT_CATEGORIES = ['ai', 'chat'];
+
+const NATIVE_NOTE = "An agent marked 'Needs native program' cannot run on this phone. To use it, open a terminal, connect to your own computer with ssh, and run it there.";
+const NATIVE_EMPTY = 'In the Google Play edition, agents that need a native program cannot run on the phone.';
 
 const isAgent = (info?: RowInfo) => !!info?.categories.some(c => AGENT_CATEGORIES.includes(c.toLowerCase()));
 
@@ -77,6 +85,7 @@ export function useSessionStatus(close: (session: AgentSession) => void) {
   const waiting = usePanels(s => s.waiting);
   const progress = useExtensionPrompts(s => s.progress);
   const [closing, setClosing] = useState<AgentSession | null>(null);
+  const states = useAgentStates(s => s.states);
   const isWorking = (g: ViewGroup) => {
     const names = [g.name, g.extensionId].map(n => n.toLowerCase());
     return Object.values(progress).some(p => p.extensionName && names.includes(p.extensionName.toLowerCase()));
@@ -85,7 +94,8 @@ export function useSessionStatus(close: (session: AgentSession) => void) {
   // BRcode sees which extension works, not which of its sessions.
   const statusIn = (s: AgentSession, sessions: AgentSession[], groups: ViewGroup[]) => {
     const group = groups.find(g => g.extensionId === s.extensionId);
-    return (s.signal && SIGNAL_TEXT[s.signal]) || (group && sessions.filter(o => o.extensionId === s.extensionId).length === 1 ? statusOf(group) : '');
+    const own = group && sessions.filter(o => o.extensionId === s.extensionId).length === 1 ? statusOf(group) : '';
+    return stateWord(states[s.key] ?? (own === 'Needs input' ? 'waiting' : own ? 'working' : undefined), s.signal);
   };
   const question = (
     <CardModal visible={!!closing} onClose={() => setClosing(null)} title="Close this session?">
@@ -145,25 +155,26 @@ export function AgentPane(props: Props) {
       <ExtensionViewGroups
         onShowExtensions={onShowExtensions}
         emptyText="No agent extensions installed"
+        emptyNote={capabilities().loader ? undefined : NATIVE_EMPTY}
         accept={isAgent}
         footer={<CustomizationsSection onOpenFile={onOpenFile} />}
-        renderHeader={(groups, loading) => {
+        renderHeader={(groups, loading, hostStarting) => {
           const sessions = agentSessions(groups.map(g => g.extensionId), openViews, webviewPanels, listOpenViewWebviews());
           const groupOf = (s: AgentSession) => groups.find(g => g.extensionId === s.extensionId)!;
           return (
             <>
-              <Pressable
+              <Button
+                label="New session"
+                icon="add"
                 testID="new-session"
-                accessibilityRole="button"
-                accessibilityLabel="New session"
+                fill={tokens.primaryBg}
                 style={styles.newSession}
-                onPress={() => (groups.length === 1 ? start(groups[0]) : setPicking(true))}>
-                <Icon name="add" size={z(18)} color={tokens.buttonFg} />
-                <Text style={styles.newSessionText}>New session</Text>
-              </Pressable>
+                onPress={() => (groups.length === 1 ? start(groups[0]) : setPicking(true))}
+              />
               <AttentionCard extensionIds={groups.map(g => g.extensionId)} title="Needs input" testID="agent-needs-input" answerInPlace />
               <View testID="agent-sessions">
-                <Text style={styles.section}>Sessions</Text>
+                {/* In the header's own line: the rows under it do not move. */}
+                <Text numberOfLines={1} style={styles.section}>{hostStarting ? 'Sessions - Starting extensions...' : 'Sessions'}</Text>
                 {sessions.length || starting || loading ? null : <Text style={styles.empty}>No sessions yet</Text>}
                 {starting ? (
                   <View testID="agent-starting" style={styles.row} accessibilityLiveRegion="polite">
@@ -196,6 +207,7 @@ export function AgentPane(props: Props) {
                 ))}
               </View>
               <Text style={styles.section}>Agents</Text>
+              {groups.some(g => needsNative(g.extensionId)) ? <Text style={styles.empty}>{NATIVE_NOTE}</Text> : null}
               <NewSessionPicker visible={picking} groups={groups} sessions={sessions} onClose={() => setPicking(false)} onPick={start} />
             </>
           );
@@ -208,14 +220,17 @@ export function AgentPane(props: Props) {
               <Pressable
                 testID={`agent-row-${g.extensionId}`}
                 accessibilityRole="button"
-                accessibilityLabel={views.length === 1 ? `Open ${g.name}` : `${g.name}, ${views.length} views`}
+                accessibilityLabel={[views.length === 1 ? `Open ${g.name}` : `${g.name}, ${views.length} views`, needsNative(g.extensionId) && NATIVE_TAG].filter(Boolean).join(', ')}
                 accessibilityState={views.length === 1 ? undefined : {expanded: open}}
                 style={styles.row}
                 onPress={() => (views.length === 1 ? onOpen(views[0]) : setExpanded(open ? null : g.extensionId))}>
                 <ExtensionIcon uri={g.info?.icon} size={z(24)} />
-                <Text numberOfLines={1} style={[styles.name, styles.grow]}>
-                  {g.name}
-                </Text>
+                <View style={styles.grow}>
+                  <Text numberOfLines={1} style={styles.name}>
+                    {g.name}
+                  </Text>
+                  {needsNative(g.extensionId) ? <NativeTag /> : null}
+                </View>
                 <Text style={styles.muted}>{statusOf(g)}</Text>
                 <Icon name={open ? 'chevron-down' : 'chevron-right'} size={z(18)} color={tokens.fgMuted} />
               </Pressable>
@@ -251,13 +266,13 @@ function SessionRow(props: {session: AgentSession; group: ViewGroup; status: str
   const {z, tokens} = useChrome();
   const styles = useStyles(makeStyles);
   const more = useRef<HostInstance | null>(null);
-  const detail = [group.name, status].filter(Boolean).join(' - ');
+  const detail = [shortAgentName(group.name), status].filter(Boolean).join(' - ');
   return (
     <View style={[styles.session, selected && styles.sessionSelected]}>
       <Pressable
         testID={`agent-session-${session.id}`}
         accessibilityRole="button"
-        accessibilityLabel={[session.title, group.name, status].filter(Boolean).join(', ')}
+        accessibilityLabel={[session.title, shortAgentName(group.name), status].filter(Boolean).join(', ')}
         accessibilityState={{selected}}
         style={[styles.row, styles.grow]}
         onPress={onPress}>
@@ -325,12 +340,13 @@ function NewSessionChoice({group, replaces, onPress}: {group: ViewGroup; replace
     <Pressable
       testID={`new-session-${group.extensionId}`}
       accessibilityRole="button"
-      accessibilityLabel={[group.name, warning].filter(Boolean).join(' - ')}
+      accessibilityLabel={[group.name, needsNative(group.extensionId) && NATIVE_TAG, warning].filter(Boolean).join(' - ')}
       style={styles.row}
       onPress={onPress}>
       <ExtensionIcon uri={group.info?.icon} size={z(24)} />
       <View style={styles.grow}>
         <Text style={styles.name}>{group.name}</Text>
+        {needsNative(group.extensionId) ? <NativeTag /> : null}
         {warning ? <Text style={styles.muted}>{warning}</Text> : null}
       </View>
     </Pressable>
@@ -424,18 +440,8 @@ const AGENT_TARGET = 48;
 const makeStyles = ({tokens, z, tap: appTap}: Chrome) => {
   const tap = Math.max(AGENT_TARGET, appTap);
   return StyleSheet.create({
-    newSession: {
-      minHeight: tap,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: z(8),
-      margin: z(12),
-      marginBottom: 0,
-      borderRadius: 4,
-      backgroundColor: tokens.primaryBg,
-    },
-    newSessionText: {color: tokens.buttonFg, fontSize: z(15), fontWeight: '600'},
+    // The button's own box adds 5 dp above what it draws.
+    newSession: {marginHorizontal: z(12), marginTop: z(7)},
     section: {color: tokens.fgMuted, fontSize: z(12), fontWeight: '600', marginHorizontal: z(12), marginTop: z(16), marginBottom: z(4)},
     empty: {color: tokens.fgMuted, fontSize: z(13), marginHorizontal: z(12), marginVertical: z(8)},
     card: {marginHorizontal: z(12), marginTop: z(8), ...box(tokens), borderRadius: 4, backgroundColor: tokens.card},

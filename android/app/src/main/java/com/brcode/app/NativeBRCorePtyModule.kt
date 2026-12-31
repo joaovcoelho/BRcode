@@ -5,10 +5,7 @@
  */
 package com.brcode.app
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.system.Os
 import android.system.OsConstants
@@ -70,7 +67,6 @@ class NativeBRCorePtyModule(reactContext: ReactApplicationContext) :
       promise.reject("FOREIGN", "outside posixRoot")
       return
     }
-    askNotificationsOnce()
     Thread {
       try {
         prepareExecDirs(reactApplicationContext)
@@ -97,7 +93,9 @@ class NativeBRCorePtyModule(reactContext: ReactApplicationContext) :
           // The shell is already running: keep it, just without background protection.
           android.util.Log.w("BRCorePty", "foreground service refused: ${err.message}")
         }
-        session.start { SessionService.release(reactApplicationContext, tag) }
+        session.start({ reactApplicationContext.emitIfActive("brcodeOutput", id) }) {
+          SessionService.release(reactApplicationContext, tag)
+        }
         promise.resolve(
           Arguments.createMap().apply {
             putString("id", id)
@@ -175,22 +173,6 @@ class NativeBRCorePtyModule(reactContext: ReactApplicationContext) :
     super.invalidate()
   }
 
-  /** API 33+: ask once per process before the first session; the service runs either way. */
-  private fun askNotificationsOnce() {
-    if (Build.VERSION.SDK_INT < 33 || asked) {
-      return
-    }
-    asked = true
-    val activity = reactApplicationContext.currentActivity ?: return
-    if (activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
-      PackageManager.PERMISSION_GRANTED
-    ) {
-      activity.runOnUiThread {
-        activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
-      }
-    }
-  }
-
   private fun resolveCwd(cwd: String): File? {
     val path =
       when {
@@ -239,7 +221,8 @@ class NativeBRCorePtyModule(reactContext: ReactApplicationContext) :
       }
     }
 
-    fun start(onDone: () -> Unit) {
+    /** [onOutput]: unread text appeared where there was none, and once after the exit code is set. */
+    fun start(onOutput: () -> Unit, onDone: () -> Unit) {
       val reader =
         Thread {
           val input = FileInputStream(pfd.fileDescriptor)
@@ -256,30 +239,34 @@ class NativeBRCorePtyModule(reactContext: ReactApplicationContext) :
               val text = utf8.decode(buf, n)
               val hits = marks.scan(buf, n)
               val requests = links.scan(text)
+              var first = false
               val term =
                 synchronized(lock) {
+                  val wasEmpty = out.isEmpty()
                   // JS still polls read(): it keeps getting the OSC 633;D markers (mirror sync) and the
                   // browser-open requests (the app asks the user, then opens them).
                   terminal?.also {
                     repeat(hits) { out.append(COMMAND_END) }
                     requests.forEach { out.append(BrowserLinkScanner.sequence(it)) }
+                    outputSign(buf, marks.rest, n, out)?.let(out::append)
                   } ?: run {
                     out.append(text)
                     keepForReplay(buf, n)
                     null
-                  }
+                  }.also { first = wasEmpty && out.isNotEmpty() }
                 }
+              if (first) onOutput()
               term?.feed(buf, n)
             }
           } catch (_: Exception) {
             // EIO once the last slave fd closes.
           }
           val tail = utf8.finish()
-          synchronized(lock) {
-            if (terminal == null) {
-              out.append(tail)
+          val first =
+            synchronized(lock) {
+              (terminal == null && out.isEmpty() && tail.isNotEmpty()).also { if (terminal == null) out.append(tail) }
             }
-          }
+          if (first) onOutput()
         }
       reader.start()
       Thread {
@@ -293,6 +280,7 @@ class NativeBRCorePtyModule(reactContext: ReactApplicationContext) :
           }
         term?.exited(code)
         listeners.forEach { it(code) }
+        onOutput()
         onDone()
       }.start()
     }
@@ -336,23 +324,35 @@ class NativeBRCorePtyModule(reactContext: ReactApplicationContext) :
     internal val sessions = ConcurrentHashMap<String, Session>()
     private const val COMMAND_END = "\u001b]633;D\u0007"
     private const val REPLAY_CAP = 256 * 1024
-    @Volatile private var asked = false
   }
 }
 
 /** Counts OSC 633;D command-end markers (KTD23) in raw PTY bytes, across read boundaries. */
 class CommandEndScanner {
   private var matched = 0
+  private var endedByEsc = false
+
+  /** Where the bytes after the last marker start in the chunk just scanned; 0 without a marker. */
+  var rest = 0
+    private set
 
   fun scan(buf: ByteArray, n: Int): Int {
     var hits = 0
+    rest = 0
     for (i in 0 until n) {
       val b = buf[i]
+      // The backslash of an ESC \ terminator belongs to the marker.
+      if (endedByEsc && b == '\\'.code.toByte()) rest = i + 1
+      endedByEsc = false
       matched =
         when {
           // Terminator: BEL, or ESC of ESC \.
           matched == PREFIX.size -> {
-            if (b == BEL || b == ESC) hits++
+            if (b == BEL || b == ESC) {
+              hits++
+              rest = i + 1
+              endedByEsc = b == ESC
+            }
             if (b == ESC) 1 else 0
           }
           b == PREFIX[matched] -> matched + 1
@@ -368,6 +368,16 @@ class CommandEndScanner {
     const val ESC: Byte = 0x1b
     const val BEL: Byte = 0x07
   }
+}
+
+/**
+ * With a view attached JavaScript gets no output, only this sign that a command printed: "\n" for a new line since
+ * its last marker, else NUL for any byte. Null when [waiting] ends with it already, so it does not grow unread.
+ */
+fun outputSign(buf: ByteArray, from: Int, n: Int, waiting: CharSequence): String? {
+  if (from >= n) return null
+  val sign = if ((from until n).any { buf[it] == '\n'.code.toByte() }) "\n" else "\u0000"
+  return sign.takeUnless { waiting.endsWith(it) }
 }
 
 /** Finds `ESC ] 7777 ; open ; <url> BEL` (written by the xdg-open shim) in PTY text, across read boundaries. */

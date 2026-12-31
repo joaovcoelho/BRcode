@@ -93,8 +93,8 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         // versionCode = major*10000 + minor*100 + patch (0.90.0 -> 9000); it only ever grows (v0.80 was 80).
-        versionCode 9401
-        versionName "v0.94.1"
+        versionCode 9500
+        versionName "v0.95.0"
     }
     // play: the Google Play build (no downloaded executables). full: GitHub releases, adds the
     // loader and its tools. Shared code checks BuildConfig.LOADER through NativeBRCoreApp.capabilities().
@@ -155,6 +155,20 @@ android {
     }
 }
 
+// Google Play gets arm64 only: bash, git and node are built for no other ABI. A packaging exclude cannot do it (React
+// Native's pickFirsts win over it), and a flavor's abiFilters only add to the ones React Native puts in defaultConfig
+// (reactNativeArchitectures): so those move to full.
+androidComponents {
+    finalizeDsl { dsl ->
+        dsl.productFlavors.getByName("full").ndk.abiFilters.addAll(dsl.defaultConfig.ndk.abiFilters)
+        dsl.defaultConfig.ndk.abiFilters.clear()
+        dsl.productFlavors.getByName("play").ndk.abiFilters.add("arm64-v8a")
+    }
+    onVariants(selector().withFlavor(new kotlin.Pair("distribution", "play"))) { variant ->
+        variant.androidResources.ignoreAssetsPatterns.add("python-x86_64.zip")
+    }
+}
+
 repositories {
     // Termux terminal-view/terminal-emulator (Apache-2.0) are only published on JitPack.
     maven {
@@ -163,11 +177,24 @@ repositories {
     }
 }
 
+configurations { termuxEmulator }
+
+def termuxEmulatorClasses = tasks.register("termuxEmulatorClasses", Copy) {
+    from({ zipTree(configurations.termuxEmulator.singleFile) }) { include "classes.jar" }
+    into layout.buildDirectory.dir("termux")
+    rename { "terminal-emulator.jar" }
+}
+
 dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
     // Pinned: TermBridge.kt reaches into TerminalSession internals of this exact version.
-    implementation("com.github.termux.termux-app:terminal-view:v0.118.3")
+    implementation("com.github.termux.termux-app:terminal-view:v0.118.3") {
+        exclude group: "com.github.termux.termux-app", module: "terminal-emulator"
+    }
+    // terminal-emulator's classes without its libtermux.so, which src/main/jni/CMakeLists.txt builds.
+    termuxEmulator("com.github.termux.termux-app:terminal-emulator:v0.118.3@aar")
+    implementation(files(termuxEmulatorClasses.map { new File(it.destinationDir, "terminal-emulator.jar") }))
     // Same version react-native-webview uses; it declares it `implementation`, so the app needs its own line.
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.browser:browser:1.8.0")

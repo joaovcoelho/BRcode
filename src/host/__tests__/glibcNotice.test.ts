@@ -19,6 +19,8 @@ const mockRemove = jest.fn();
 const mockCaps = jest.fn();
 
 jest.mock('../extensions', () => ({listExtensions: () => mockList()}));
+const mockRefused = jest.fn();
+jest.mock('../nativeNotice', () => ({nativeRefused: (ext: unknown) => mockRefused(ext)}));
 jest.mock('../marketplace', () => ({muslBuildVersion: (id: string) => mockMuslVersion(id), installFromMarketplace: (id: string) => mockInstall(id)}));
 jest.mock('../messages', () => ({showMessage: (args: unknown) => mockShow(args)}));
 jest.mock('../glibcRuntime', () => ({getGlibcRuntimeState: () => mockState(), refreshGlibcRuntime: () => mockRefresh(), installGlibcRuntime: () => mockInstallRuntime()}));
@@ -97,6 +99,16 @@ describe('glibcProgramRequest', () => {
     mockInstallRuntime.mockResolvedValue(undefined);
     mockPick.mockReturnValue(0);
     mockRemove.mockResolvedValue(undefined);
+  });
+
+  test('in play, a refused start goes to the native warning, with nothing to install', async () => {
+    mockCaps.mockReturnValue({loader: false});
+    await glibcProgramRequest(args('pub.e11', {output: 'BRCODE_NATIVE_BLOCKED'}));
+    await glibcProgramRequest(args('pub.e9', {output: 'sh: ./x: Permission denied'}));
+    await glibcProgramRequest(args('pub.e8', {output: 'something else'}));
+    expect(mockRefused.mock.calls.map(c => c[0].id)).toEqual(['pub.e11', 'pub.e9']);
+    expect(mockShow).not.toHaveBeenCalled();
+    expect(mockMuslVersion).not.toHaveBeenCalled();
   });
 
   test('shows the notice once per extension with the actions in order', async () => {

@@ -37,7 +37,8 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
 
   private var pendingTree: Promise? = null
   private var pendingDoc: Pair<Promise, String>? = null
-  private val mirrorIo = Executors.newSingleThreadExecutor()
+  // A few at once: a replace copies files side by side. The app queues whole mirror runs itself.
+  private val mirrorIo = Executors.newFixedThreadPool(4)
   // KTD21: hot-exit backups must not queue behind a long mirror sync.
   private val posixIo = Executors.newSingleThreadExecutor()
 
@@ -285,8 +286,7 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
   override fun writeFile(treeUri: String, fileUri: String, contents: String, promise: Promise) {
     try {
       posixOf(fileUri)?.let { file ->
-        file.parentFile?.mkdirs()
-        file.writeText(contents, StandardCharsets.UTF_8)
+        replaceText(file, contents)
         promise.resolve(null)
         return
       }
@@ -846,6 +846,27 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
     return digest.digest().joinToString("") { "%02x".format(it) }
   }
 
+  /**
+   * A killed app leaves the old bytes or the new ones, never a part: a flushed temp file outside every
+   * workspace (same filesystem) takes the file's place in one rename, with its mode.
+   */
+  private fun replaceText(file: File, contents: String) {
+    if (file.exists() && !file.canWrite()) throw IOException("${file.name} is read-only")
+    file.parentFile?.mkdirs()
+    val tmpDir = File(reactApplicationContext.filesDir, "workspaces/.tmp").apply { mkdirs() }
+    val tmp = File.createTempFile("save", ".tmp", tmpDir)
+    try {
+      FileOutputStream(tmp).use { out ->
+        out.write(contents.toByteArray(StandardCharsets.UTF_8))
+        out.fd.sync()
+      }
+      if (file.exists()) Os.chmod(tmp.path, Os.stat(file.path).st_mode and PERMISSION_BITS)
+      if (!tmp.renameTo(file)) throw IOException("cannot replace ${file.name}")
+    } finally {
+      tmp.delete()
+    }
+  }
+
   /** filesDir/user holds the user settings; only the app's own configuration I/O (posixReadText, posixWriteTextAtomic) may reach it. */
   private fun posixOf(uri: String, allowUserData: Boolean = false): File? {
     val path =
@@ -904,6 +925,7 @@ class NativeBRCoreFSModule(reactContext: ReactApplicationContext) :
     private const val KEY_LAST_TREE = "last_tree_uri"
     private const val MIRROR_EXCLUDED = ".brcode/cache"
     private const val COPY_BUF = 64 * 1024
+    private const val PERMISSION_BITS = 4095 // 07777
     private val SAF_COLUMNS =
       arrayOf(
         DocumentsContract.Document.COLUMN_DOCUMENT_ID,

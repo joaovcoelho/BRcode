@@ -4,12 +4,12 @@
  * See LICENSE file in the project root for details.
  */
 
+import {expectHouse} from '../testing/expectHouse';
 import {StyleSheet, Text, TextInput} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import ReactTestRenderer from 'react-test-renderer';
-import {Palette} from '../overlays/Palette';
 import {Pressable} from '../Pressable';
-import {ConfirmDialog, NameDialog, QuickOpenDialog, SymbolDialog, VsixDialog, type NameKind} from '../shell/Dialogs';
+import {ConfirmDialog, NameDialog, VsixDialog, type NameKind} from '../shell/Dialogs';
 
 jest.mock('../LicensesView', () => ({LicensesView: () => null}));
 
@@ -29,6 +29,15 @@ const nameDialog = (kind: NameKind, onOk = jest.fn()) => (
   <NameDialog kind={kind} value="a" onValue={jest.fn()} onClose={jest.fn()} onOk={onOk} />
 );
 
+test.each([
+  [nameDialog('file'), ['Cancel', 'OK']],
+  [<ConfirmDialog request={{title: 't', message: 'm', onDelete: jest.fn()}} onClose={jest.fn()} />, ['Cancel', 'Delete']],
+  [<VsixDialog visible error="" path="" onPath={jest.fn()} onClose={jest.fn()} onInstall={jest.fn()} />, ['Cancel', 'Install']],
+])('US4-AC2: the dialog buttons are the house button (%#)', (el, buttons) => {
+  render(el);
+  buttons.forEach(label => expectHouse(tree, label));
+});
+
 test('Enter in the name dialog runs the same handler as OK', () => {
   const onOk = jest.fn();
   const input = render(nameDialog('file', onOk)).findByType(TextInput);
@@ -41,9 +50,7 @@ test.each([
   [nameDialog('file'), 'File name'],
   [nameDialog('folder'), 'Folder name'],
   [nameDialog('rename'), 'New name'],
-  [<QuickOpenDialog visible query="" onQuery={jest.fn()} files={[]} onClose={jest.fn()} onOpenFile={jest.fn()} />, 'Go to file'],
   [<VsixDialog visible error="" path="" onPath={jest.fn()} onClose={jest.fn()} onInstall={jest.fn()} />, 'VSIX path'],
-  [<SymbolDialog visible query="" onQuery={jest.fn()} hits={[]} onClose={jest.fn()} onPick={jest.fn()} />, 'Symbol'],
 ])('the dialog input is labelled (%#)', (el, label) => {
   expect(render(el).findByType(TextInput).props.accessibilityLabel).toBe(label);
 });
@@ -64,7 +71,6 @@ test.each([
 });
 
 test.each([
-  ['Type a command', <Palette visible query="" onQuery={jest.fn()} onClose={jest.fn()} onRun={jest.fn()} />],
   ['File name', nameDialog('file')],
 ])('US1-AC8: the "%s" field has the outline and hint colour of Dark 2026', (label, el) => {
   const field = render(el).findByType(TextInput);

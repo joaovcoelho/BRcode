@@ -277,3 +277,23 @@ test('the keyboard request restores a suppressed field without reporting a blur'
   expect(field.brcodeDown).toBeGreaterThan(0);
   expect(calls).toEqual(['stop focusout', 'blur', 'resume focusout', 'focus']);
 });
+
+test('a page whose state is kept finds it again, and its extension does not get it as a message', async () => {
+  const {invokeMainThread} = require('../../host/extHost') as {invokeMainThread: jest.Mock};
+  const mount = async () => {
+    let root!: ReactTestRenderer.ReactTestRenderer;
+    await ReactTestRenderer.act(() => {
+      root = ReactTestRenderer.create(<ExtHostWebView handle="h1" stateKey="0 doc.pdf" />);
+    });
+    return {root, web: root.root.findAll(n => n.props.testID === 'ext-webview-h1')[0]};
+  };
+  const first = await mount();
+  expect(first.web.props.injectedJavaScriptBeforeContentLoaded).toContain('window.brcodeKeptState={};');
+  invokeMainThread.mockClear();
+  ReactTestRenderer.act(() => first.web.props.onMessage({nativeEvent: {data: '{"brcodeState":{"location":"page=3"}}', url: WEBVIEW_ORIGIN}}));
+  expect(invokeMainThread).not.toHaveBeenCalled();
+  await ReactTestRenderer.act(() => first.root.unmount());
+  const again = await mount();
+  expect(again.web.props.injectedJavaScriptBeforeContentLoaded).toContain('window.brcodeKeptState={"v":{"location":"page=3"}};');
+  await ReactTestRenderer.act(() => again.root.unmount());
+});

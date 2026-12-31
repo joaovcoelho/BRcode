@@ -6,12 +6,15 @@
 
 import React, {useState} from 'react';
 import {StyleSheet, Text, View} from 'react-native';
+import {Button} from './Button';
 import {Pressable} from './Pressable';
 import type {MarketplaceDetail} from '../host/marketplace';
 import {MarkdownView} from './MarkdownView';
 import {ExtensionName} from './ExtensionName';
+import {needsNative} from '../host/extensions';
+import {NEEDS_NATIVE, PROBABLY_NATIVE} from '../host/nativeNotice';
 import {answerRequest, showRequest, usePanels, type ExtensionRequest} from '../services/panels';
-import {useStyles, type Chrome} from './shell/useChrome';
+import {useStyles, useThemeTokens, type Chrome} from './shell/useChrome';
 
 export const UNVERIFIED_LINE = 'Unverified publisher: the registry has not verified who publishes this extension.';
 export const COMPAT_NOTICE =
@@ -83,6 +86,7 @@ export function AttentionCard({
   answerInPlace?: boolean;
 }): React.JSX.Element | null {
   const styles = useStyles(makeStyles);
+  const tokens = useThemeTokens();
   const waiting = usePanels(s => s.waiting).filter(w => !extensionIds || extensionIds.some(id => hasRequests(id, [w])));
   if (waiting.length === 0) {
     return null;
@@ -99,24 +103,22 @@ export function AttentionCard({
           </Text>
           {answerInPlace && w.request.actions ? (
             w.request.actions.map((action, i) => (
-              <Pressable
+              <Button
                 key={i}
+                label={action.title}
                 testID={`answer-${w.id}-${i}`}
-                style={styles.respond}
-                accessibilityRole="button"
+                fill={tokens.primaryBg}
                 accessibilityLabel={`${action.title}, ${w.request.extensionName}`}
-                onPress={() => answerRequest(w.id, i)}>
-                <Text style={styles.actionText}>{action.title}</Text>
-              </Pressable>
+                onPress={() => answerRequest(w.id, i)}
+              />
             ))
           ) : (
-            <Pressable
-              style={styles.respond}
-              accessibilityRole="button"
+            <Button
+              label={w.request.kind === 'message' ? 'View' : 'Respond'}
+              fill={tokens.primaryBg}
               accessibilityLabel={`${w.request.kind === 'message' ? 'View' : 'Respond to'} ${w.request.extensionName}`}
-              onPress={() => showRequest(w.id)}>
-              <Text style={styles.actionText}>{w.request.kind === 'message' ? 'View' : 'Respond'}</Text>
-            </Pressable>
+              onPress={() => showRequest(w.id)}
+            />
           )}
         </View>
       ))}
@@ -138,8 +140,11 @@ export function ExtensionDetail(props: {
 }): React.JSX.Element {
   const {detail: d, installedVersion} = props;
   const styles = useStyles(makeStyles);
+  const tokens = useThemeTokens();
   const action = !installedVersion ? 'Install' : props.updateTo ? 'Update' : 'Uninstall';
   const busy = !!props.busy && action !== 'Uninstall';
+  // Once installed, the package has had the final word: no "Probably".
+  const native = needsNative(d.id) ? NEEDS_NATIVE : !installedVersion && d.platformOnly ? PROBABLY_NATIVE : undefined;
   return (
     <View testID={`extension-detail-${d.id}`}>
       <Pressable style={styles.back} accessibilityRole="button" accessibilityLabel="Back to results" onPress={props.onBack}>
@@ -167,19 +172,22 @@ export function ExtensionDetail(props: {
         </>
       )}
       {installedVersion ? <Text style={styles.muted}>Installed: {installedVersion}</Text> : null}
-      <Text style={styles.warn}>{COMPAT_NOTICE}</Text>
-      <Pressable
-        testID="extension-detail-action"
-        style={[styles.action, busy ? styles.busy : null]}
-        accessibilityRole="button"
-        accessibilityLabel={`${busy ? 'Installing' : action} ${d.id}`}
-        disabled={busy}
-        accessibilityState={{disabled: busy}}
-        onPress={action === 'Uninstall' ? props.onUninstall : props.onInstall}>
-        <Text style={styles.actionText}>
-          {busy ? 'Installing' : action !== 'Uninstall' && d.size ? `${action} (${formatSize(d.size)})` : action}
+      {native ? (
+        <Text testID="native-mark" style={styles.warn}>
+          {native}
         </Text>
-      </Pressable>
+      ) : null}
+      <Text style={styles.warn}>{COMPAT_NOTICE}</Text>
+      <Button
+        label={busy ? 'Installing' : action !== 'Uninstall' && d.size ? `${action} (${formatSize(d.size)})` : action}
+        testID="extension-detail-action"
+        style={styles.action}
+        fill={tokens.primaryBg}
+        accessibilityLabel={`${busy ? 'Installing' : action} ${d.id}`}
+        busy={busy}
+        disabled={busy}
+        onPress={action === 'Uninstall' ? props.onUninstall : props.onInstall}
+      />
       <Markdown text={d.readme} />
     </View>
   );
@@ -200,13 +208,10 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
       fontSize: z(14),
     },
     warn: {color: tokens.warn, fontSize: z(14), marginVertical: z(4)},
-    action: {minHeight: tap, justifyContent: 'center', alignItems: 'center', backgroundColor: tokens.primaryBg, marginVertical: z(8)},
-    busy: {opacity: 0.5},
+    action: {marginVertical: z(3)},
     attention: {backgroundColor: tokens.card, borderRadius: 6, padding: z(12), marginVertical: z(8)},
     attentionRow: {flexDirection: 'row', alignItems: 'center', gap: z(8)},
     attentionText: {color: tokens.fgSoft, fontSize: z(14), flex: 1},
-    respond: {minHeight: Math.max(48, tap), justifyContent: 'center', paddingHorizontal: z(16), backgroundColor: tokens.primaryBg},
-    actionText: {color: tokens.buttonFg, fontSize: z(15)},
     imgSlot: {
       minHeight: tap,
       justifyContent: 'center',

@@ -11,6 +11,7 @@ import NativeBRCoreApp from '../../specs/NativeBRCoreApp';
 import {openExternal} from '../host/app';
 import {
   getExtWebview,
+  markPageTouched,
   postToExtWebview,
   subscribeExtWebviews,
   subscribeWebviewMessages,
@@ -24,7 +25,7 @@ import {webviewKeyJs} from './keyboard/deliver';
 import {WEBVIEW_FOCUS_JS, parseWebviewFocus} from './monaco/protocol';
 import {useChrome, useStyles, type Chrome} from './shell/useChrome';
 import {WEBVIEW_SELECTION_JS} from './webviewSelection';
-import {PARSE_WITH_BYTES, STRINGIFY_WITH_BYTES} from './webviewBytes';
+import {DELIVER_WITH_BYTES, STRINGIFY_WITH_BYTES} from './webviewBytes';
 
 const AnyWebView = WebView as unknown as React.ComponentType<Record<string, unknown>>;
 
@@ -59,11 +60,11 @@ const markBody = ({id, label, type}: Theme) =>
 const applyThemeJs = (theme: Theme) =>
   `(function(){document.documentElement.style.cssText=${JSON.stringify(themeCss(theme))};var b=document.body;if(b){${markBody(theme)}}})();true;`;
 
-// The VS Code webview API; ponytail: getState/setState live only while the page lives.
+// The VS Code webview API; ponytail: getState/setState live only while the page lives, unless the caller keeps the state.
 const vscodeApi = (theme: Theme) =>
   'try{delete window.RTCPeerConnection;delete window.webkitRTCPeerConnection;window.RTCPeerConnection=undefined;window.webkitRTCPeerConnection=undefined;}catch(e){}' +
-  `(function(){var s;var stringify=${STRINGIFY_WITH_BYTES};` +
-  'window.acquireVsCodeApi=function(){return{postMessage:function(m){window.ReactNativeWebView.postMessage(stringify(m));},getState:function(){return s;},setState:function(v){s=v;return v;}};};' +
+  `(function(){var keep=window.brcodeKeptState,s=keep&&keep.v;var stringify=${STRINGIFY_WITH_BYTES};` +
+  'window.acquireVsCodeApi=function(){return{postMessage:function(m){window.ReactNativeWebView.postMessage(stringify(m));},getState:function(){return s;},setState:function(v){s=v;if(keep){window.ReactNativeWebView.postMessage(JSON.stringify({brcodeState:v}));}return v;}};};' +
   // At document start documentElement can still be null; then the vars go on at DOMContentLoaded.
   `var css=${JSON.stringify(themeCss(theme))};if(document.documentElement){document.documentElement.style.cssText=css;}else{document.addEventListener('DOMContentLoaded',function(){document.documentElement.style.cssText=css;});}` +
   `document.addEventListener('DOMContentLoaded',function(){var b=document.body;${markBody(theme)}` +
@@ -78,6 +79,9 @@ function startScript(theme: Theme): string {
   }
   return startScripts.get(theme.id)!;
 }
+
+/** What a custom editor's page saved with setState, so the page finds its place when its tab shows again. */
+const keptStates = new Map<string, unknown>();
 
 export const WEBVIEW_ORIGIN = 'http://localhost';
 
@@ -170,20 +174,23 @@ export function ExtWebView({dto}: Props) {
   );
 }
 
-export function ExtHostWebView({handle}: {handle: string}) {
+/** `stateKey` keeps the page's state after the webview is gone, as VS Code does for a hidden editor. */
+export function ExtHostWebView({handle, stateKey}: {handle: string; stateKey?: string}) {
   const styles = useStyles(makeStyles);
   const {themeId} = useChrome();
   const [dto, setDto] = useState(() => getExtWebview(handle));
   const ref = useRef<WebRef | null>(null);
   const keyboard = useWebviewKeyboard(ref);
 
+  // Read once: the start script of a running page does not change.
+  const [kept] = useState(() => (stateKey ? `window.brcodeKeptState=${JSON.stringify({v: keptStates.get(stateKey)})};` : ''));
   const loaded = useRef(false);
   const outbox = useRef<string[]>([]);
   // A real postMessage, as VS Code's host frame does: the event is trusted and carries the page's own
   // origin. Webviews drop anything else (Codex checks the origin; Kilo Code also requires isTrusted,
   // which a synthetic MessageEvent never has). The page is the top frame, so source === window.parent.
   const inject = (json: string) =>
-    ref.current?.injectJavaScript(`window.postMessage(${PARSE_WITH_BYTES}(${JSON.stringify(json)}), location.origin);true;`);
+    ref.current?.injectJavaScript(`${DELIVER_WITH_BYTES}(${JSON.stringify(json)});true;`);
 
   const [registered, setRegistered] = useState(false);
   // Bumped when the html changes after the first load: remounts the WebView so it fetches the new html.
@@ -253,15 +260,21 @@ export function ExtHostWebView({handle}: {handle: string}) {
       source={{uri: url}}
       onLoadStart={() => {
         loaded.current = false;
+        markPageTouched(handle, false);
         keyboard.blur(); // a reloaded page sends no focusout
       }}
+      onTouchStart={() => markPageTouched(handle)}
       onLoadEnd={() => {
+        // Else a hardware key still types in the editor behind a custom editor.
+        if (dto.kind === 'custom') {
+          ref.current?.requestFocus?.();
+        }
         loaded.current = true;
         const pending = outbox.current;
         outbox.current = [];
         pending.forEach(inject);
       }}
-      injectedJavaScriptBeforeContentLoaded={startScript(themeOf(themeId))}
+      injectedJavaScriptBeforeContentLoaded={kept + startScript(themeOf(themeId))}
       injectedJavaScriptBeforeContentLoadedForMainFrameOnly={false}
       setSupportMultipleWindows={false}
       onShouldStartLoadWithRequest={(req: {url: string; isTopFrame?: boolean}) => navigate(req)}
@@ -277,6 +290,10 @@ export function ExtHostWebView({handle}: {handle: string}) {
         try {
           m = JSON.parse(e.nativeEvent.data);
         } catch {}
+        if (stateKey && typeof m === 'object' && m !== null && 'brcodeState' in m) {
+          keptStates.set(stateKey, m.brcodeState);
+          return;
+        }
         postToExtWebview(handle, m).catch(() => {});
       }}
     />

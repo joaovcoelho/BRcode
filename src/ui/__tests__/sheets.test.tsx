@@ -8,7 +8,6 @@ import {Dimensions, StyleSheet} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import ReactTestRenderer from 'react-test-renderer';
 import {useExtensionPrompts} from '../../host/quickInput';
-import {Palette} from '../overlays/Palette';
 import {QuickInput} from '../overlays/QuickInput';
 import {WorkbenchMenu} from '../shell/WorkbenchMenu';
 
@@ -30,7 +29,6 @@ const style = (tree: ReactTestRenderer.ReactTestRenderer, label: string) =>
 
 const noop = jest.fn();
 const CAP = Dimensions.get('window').height * 0.7;
-const palette = () => <Palette visible query="" onQuery={noop} onClose={noop} onRun={noop} />;
 const pick = () => {
   ReactTestRenderer.act(() =>
     useExtensionPrompts.setState({
@@ -50,12 +48,6 @@ describe('agent mode hangs the overlay from the bottom edge', () => {
     mockMode = 'agent';
   });
 
-  test('palette card sits at the bottom and is capped', () => {
-    const tree = render(palette());
-    expect(style(tree, 'Dismiss command palette')).toMatchObject({justifyContent: 'flex-end', padding: 0});
-    expect(style(tree, 'Command palette')).toMatchObject({maxHeight: CAP, borderBottomLeftRadius: 0});
-  });
-
   test('quick pick card sits at the bottom and is capped', () => {
     const tree = render(pick());
     expect(style(tree, 'Dismiss Ext')).toMatchObject({justifyContent: 'flex-end', padding: 0});
@@ -66,12 +58,6 @@ describe('agent mode hangs the overlay from the bottom edge', () => {
 describe('code mode keeps today layout', () => {
   beforeEach(() => {
     mockMode = 'code';
-  });
-
-  test('palette stays a top card', () => {
-    const tree = render(palette());
-    expect(style(tree, 'Dismiss command palette')).toMatchObject({justifyContent: 'flex-start', padding: 16});
-    expect(style(tree, 'Command palette').maxHeight).toBe(CAP);
   });
 
   test('quick pick stays a top card', () => {

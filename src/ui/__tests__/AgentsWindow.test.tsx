@@ -66,7 +66,7 @@ test('US2-AC2: every action of the app bar is in More', async () => {
       debugStopped={false}
       commands={commands}
       press={() => ({onPress: noop})}
-      onPalette={noop}
+      onSearch={noop}
       onRun={noop}
       onContinueDebug={noop}
       onStopDebug={noop}
@@ -80,7 +80,8 @@ test('US2-AC2: every action of the app bar is in More', async () => {
   await press('agents-more');
   const rows = root.root.findAll(n => typeof n.props.title === 'string' && typeof n.props.onPress === 'function').map(n => n.props.title);
   expect(rows[0]).toBe('Close session');
-  expect(actions.filter(a => !rows.includes(a))).toEqual([]);
+  // The search box's job (the command list) is More's "Command palette".
+  expect(actions.filter(a => !rows.includes(a === 'Search ws' ? 'Command palette' : a))).toEqual([]);
 });
 
 test('the bar is one 56 dp row of 48 dp targets, and Changes says it counts the workspace', async () => {

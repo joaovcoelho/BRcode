@@ -4,6 +4,8 @@
  * See LICENSE file in the project root for details.
  */
 
+import {DeviceEventEmitter} from 'react-native';
+
 jest.mock('../pty', () => ({
   spawn: jest.fn(),
   write: jest.fn(),
@@ -30,6 +32,16 @@ jest.mock('../../../specs/NativeBRCoreApp', () => ({
 }));
 
 jest.mock('../messages', () => ({showMessage: jest.fn(() => Promise.resolve())}));
+
+// One extension file that vsix-unpack.js replaced by its marker.
+jest.mock('../../core/extHost', () => ({extHostDirs: () => ({extensionsDir: '/data/files/extensions'})}));
+jest.mock('../../../specs/NativeBRCoreFS', () => ({
+  __esModule: true,
+  default: {
+    mirrorStat: async (_root: string, rel: string) => (rel === 'a.b-1/bin/tool' ? {size: 22} : null),
+    posixReadText: async () => 'BRCODE_NATIVE_BLOCKED\n',
+  },
+}));
 
 import {capabilities} from '../app';
 import {openInBrowser} from '../browserLink';
@@ -223,22 +235,44 @@ test('full flavor runs a custom shellPath through bash', async () => {
   expect(spawn.mock.calls[0][0].shell).toBeUndefined();
 });
 
-test('play flavor drops a custom shellPath and its args, with one warning', async () => {
+test('play flavor drops a custom shellPath and its args, and says it once', async () => {
   (capabilities as jest.Mock).mockReturnValue({loader: false, abi: 'arm64-v8a'});
-  const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+  (showMessage as jest.Mock).mockClear();
   await createExtensionTerminal(request({shellPath: '/sdcard/zsh', shellArgs: '-l'}), true);
   await createExtensionTerminal(request({shellPath: '/sdcard/zsh'}), true);
   await createExtensionTerminal(request({shellPath: '/data/files/bin/bash'}), true);
   expect(spawn.mock.calls[0][0]).toMatchObject({args: []});
   expect(spawn.mock.calls[0][0].shell).toBeUndefined();
   expect(spawn.mock.calls[2][0]).toMatchObject({shell: '/data/files/bin/bash'});
-  expect(warn).toHaveBeenCalledTimes(1);
-  warn.mockRestore();
+  expect(showMessage).toHaveBeenCalledTimes(1);
+  expect(showMessage).toHaveBeenCalledWith(expect.objectContaining({message: expect.stringContaining('/sdcard/zsh')}));
+});
+
+test("play flavor runs Android's own shell with its args", async () => {
+  (capabilities as jest.Mock).mockReturnValue({loader: false, abi: 'arm64-v8a'});
+  await createExtensionTerminal(request({shellPath: '/system/bin/sh', shellArgs: ['-l']}), true);
+  expect(spawn.mock.calls[0][0]).toMatchObject({shell: '/system/bin/sh', args: ['-l'], strictShell: true});
+});
+
+test('play flavor refuses a terminal that would run the linker or a removed program', async () => {
+  (capabilities as jest.Mock).mockReturnValue({loader: false, abi: 'arm64-v8a'});
+  const marker = '/data/files/extensions/a.b-1/bin/tool';
+  for (const launch of [
+    {shellPath: '/system/bin/linker64', shellArgs: ['/data/files/x']},
+    {shellPath: '/system/bin/sh', shellArgs: ['-c', 'linker64 /data/files/x']},
+    {shellArgs: ['-c', 'exec /apex/com.android.runtime/bin/linker64 ./x']},
+    {shellPath: marker},
+    {shellPath: '/system/bin/sh', shellArgs: ['-c', `${marker} --help`]},
+  ]) {
+    await expect(createExtensionTerminal(request(launch), true)).resolves.toMatchObject({error: expect.stringContaining('BRCODE_NATIVE_BLOCKED')});
+  }
+  expect(spawn).not.toHaveBeenCalled();
+  await createExtensionTerminal(request({shellPath: '/system/bin/sh', shellArgs: ['-c', 'echo linker']}), true);
+  expect(spawn).toHaveBeenCalledTimes(1);
 });
 
 test('play flavor does not run a shellPath that leaves the bundled directories with ..', async () => {
   (capabilities as jest.Mock).mockReturnValue({loader: false, abi: 'arm64-v8a'});
-  const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
   for (const shellPath of ['/data/files/bin/../x/zsh', '/data/lib/../zsh']) {
     await createExtensionTerminal(request({shellPath, shellArgs: ['a.py']}), true);
   }
@@ -247,7 +281,6 @@ test('play flavor does not run a shellPath that leaves the bundled directories w
     expect(options.shell).toBeUndefined();
   }
   expect(spawn).toHaveBeenCalledTimes(2);
-  warn.mockRestore();
 });
 
 test('the 21st open extension terminal is refused, also while the others are still spawning', async () => {
@@ -328,4 +361,42 @@ test('Run types its line only after the prompt, so it shows once', async () => {
   await running;
   expect(nativeWrite).toHaveBeenCalledWith('p1', 'node app.js\n');
   setVisible(null);
+});
+
+test('output of a hidden terminal arrives on the native event, with no timer', async () => {
+  jest.useFakeTimers();
+  try {
+    const screenOf = await create({hidden: true});
+    const settle = async () => {
+      for (let i = 0; i < 20; i++) {
+        await Promise.resolve();
+      }
+    };
+    await settle(); // idle now
+    output.p1 = [{type: 'data', bytes: 'one\n'}];
+    DeviceEventEmitter.emit('brcodeOutput', 'p1');
+    await settle();
+    expect(screenOf.screen.lines).toEqual(['one']);
+
+    // An event between a read and its answer: no sleep, one more read.
+    let answer!: (event: pty.PtyEvent) => void;
+    read.mockImplementationOnce(() => new Promise(resolve => (answer = resolve)));
+    DeviceEventEmitter.emit('brcodeOutput', 'p1');
+    await settle();
+    output.p1 = [{type: 'data', bytes: 'two\n'}];
+    DeviceEventEmitter.emit('brcodeOutput', 'p1');
+    answer({type: 'data', bytes: ''});
+    await settle();
+    expect(screenOf.screen.lines).toEqual(['one', 'two']);
+
+    // A lone NUL, what an attached terminal view sends, is output that shows nothing.
+    events = [];
+    output.p1 = [{type: 'data', bytes: '\u0000'}];
+    DeviceEventEmitter.emit('brcodeOutput', 'p1');
+    await settle();
+    expect(events).toContainEqual({type: 'output', id: screenOf.id});
+    expect(screenOf.screen).toMatchObject({lines: ['one', 'two'], cur: ''});
+  } finally {
+    jest.useRealTimers();
+  }
 });

@@ -26,7 +26,7 @@ It connects to other services. The main cases:
 
 | When | Where | How to control it |
 |---|---|---|
-| Each start | GitHub, to look for a new release | No setting turns it off yet |
+| Each start (full edition) | GitHub, to look for a new release | Set **Update: Mode** to `manual` or `none` |
 | You use the Marketplace tab | Open VSX | BRcode asks first |
 | You open the Extensions view after you allowed it | Open VSX, to check for updates | **Marketplace: Stay Offline** in the command palette |
 | You install glibc support or a package | The package's servers | You start it |

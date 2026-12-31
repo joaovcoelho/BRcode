@@ -75,6 +75,7 @@ const VIEW_COMMANDS: Array<CommandDTO> = [
   {id: 'brcode.openLicenses', title: 'Open Source Licenses'},
   {id: 'workbench.action.openDocumentationUrl', title: 'Documentation'},
   {id: 'brcode.copyGuideForChat', title: 'BRcode: Copy Guide for Chat'},
+  {id: 'brcode.reportAiContent', title: 'Report AI Content...'},
   {id: 'imagePreview.zoomIn', title: 'Image Preview: Zoom In'},
   {id: 'imagePreview.zoomOut', title: 'Image Preview: Zoom Out'},
   {id: 'workbench.action.browser.openExternal', title: 'Open in External Browser'},
@@ -127,6 +128,17 @@ const APP_COMMANDS: Array<CommandDTO> = [
   {id: 'brcode.deviceCheck', title: 'Device Check'},
 ];
 
+/** Run by src/ui/remote/actions.ts; the VS Code and open-remote-ssh ids where there is one. */
+const SSH_COMMANDS: Array<CommandDTO> = [
+  {id: 'workbench.view.remote', title: 'Show Remote Explorer'},
+  {id: 'brcode.ssh.openTerminal', title: 'SSH: Open Terminal on Host...'},
+  {id: 'openremotessh.explorer.add', title: 'Remote-SSH: Add New SSH Host...'},
+  {id: 'openremotessh.openConfigFile', title: 'Remote-SSH: Open SSH Configuration File...'},
+  {id: 'brcode.ssh.createKey', title: 'SSH: Create New Key...'},
+  {id: 'brcode.ssh.importKey', title: 'SSH: Import Key...'},
+  {id: 'brcode.ssh.copyPublicKey', title: 'SSH: Copy Public Key'},
+];
+
 export function listCommands(): Array<CommandDTO> {
   const listed = listCoreCommands();
   const have = new Set(listed.map(cmd => cmd.id));
@@ -143,6 +155,7 @@ export function listCommands(): Array<CommandDTO> {
       ...TEST_COMMANDS,
       ...PREF_COMMANDS,
       ...APP_COMMANDS,
+      ...SSH_COMMANDS,
     ].filter(cmd => !have.has(cmd.id)),
   );
 }

@@ -36,6 +36,8 @@ const NO_OP = [
   'workbench.action.lockEditorGroup',
   'workbench.action.pinEditor',
   'workbench.action.focusFirstEditorGroup',
+  // The PDF preview asks for this before it moves to its page field; the app's web view keeps the focus itself.
+  'workbench.action.focusActiveEditorGroup',
   'workbench.action.openEditorAtIndex',
   'workbench.action.reopenClosedEditor',
   'workbench.action.files.saveAs',

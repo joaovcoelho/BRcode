@@ -9,11 +9,13 @@ import {getPublishedIdentity} from '../../core/workspace';
 import {invokeMainThread} from '../extHost';
 import {listExtensions} from '../extensions';
 import {
+  closeCustomEditor,
   disposeExtWebviewPanel,
   getExtWebview,
   handleWebviewEvent,
   listWebviewPanels,
   listWebviewViewProviders,
+  openCustomEditor,
   postToExtWebview,
   reportPanelStates,
   setWebviewOnScreen,
@@ -35,6 +37,29 @@ describe('U11 ext webviews', () => {
   beforeEach(() => {
     resetExtWebviews();
     jest.clearAllMocks();
+  });
+
+  test('a custom editor is a page that is no panel tab, and may load from its built-in folder', async () => {
+    handleWebviewEvent({type: 'webviewCustomEditorProvider', viewType: 'vscode.pdfPreview', extensionId: 'vscode.pdf-preview', location: '/app/eh/dist/extensions/pdf-preview'});
+    const handle = await openCustomEditor('vscode.pdfPreview', '/ws/doc.pdf', 'doc.pdf');
+    expect(invoke).toHaveBeenCalledWith('openCustomEditor', {viewType: 'vscode.pdfPreview', handle, path: '/ws/doc.pdf', title: 'doc.pdf'});
+    expect(listWebviewPanels()).toEqual([]);
+    expect(getExtWebview(handle)?.extensionId).toBe('vscode.pdf-preview');
+    const root = 'file:///app/eh/dist/extensions/pdf-preview/preview-out';
+    handleWebviewEvent({type: 'webviewOptions', handle, options: {localResourceRoots: [{scheme: 'file', path: '/app/eh/dist/extensions/pdf-preview/preview-out'}, {scheme: 'file', path: '/app/user'}]}});
+    expect(webviewRoots(getExtWebview(handle)!)).toEqual([root.slice('file://'.length)]);
+    closeCustomEditor(handle);
+    expect(invoke).toHaveBeenLastCalledWith('closeCustomEditor', {handle});
+    expect(getExtWebview(handle)).toBeUndefined();
+  });
+
+  test('a custom editor the host does not answer for leaves nothing behind', async () => {
+    invoke.mockResolvedValueOnce(undefined);
+    await expect(openCustomEditor('vscode.pdfPreview', '/ws/doc.pdf', 'doc.pdf')).rejects.toThrow('did not answer');
+    const {handle} = invoke.mock.calls[0][1] as {handle: string};
+    // A late answer: the sidecar is told to drop what it may still make.
+    expect(invoke).toHaveBeenLastCalledWith('closeCustomEditor', {handle});
+    expect(getExtWebview(handle)).toBeUndefined();
   });
 
   test('provider events add and remove a view provider', () => {
