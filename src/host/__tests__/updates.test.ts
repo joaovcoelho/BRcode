@@ -4,7 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
-jest.mock('../app', () => ({capabilities: jest.fn(), installUpdate: jest.fn()}));
+jest.mock('../app', () => ({capabilities: jest.fn(), installUpdate: jest.fn(), openExternal: jest.fn(async () => {})}));
 jest.mock('../../../specs/NativeBRCoreApp', () => ({
   __esModule: true,
   default: {appDirs: jest.fn(() => ({appRoot: '/app'}))},
@@ -18,7 +18,7 @@ const mockSettings: {[key: string]: string} = {};
 jest.mock('../configuration', () => ({getConfiguration: (key: string) => mockSettings[key]}));
 
 import releases from './fixtures/releases.json';
-import {capabilities} from '../app';
+import {capabilities, openExternal} from '../app';
 import {checkForUpdates, pickUpdate, useUpdateStore} from '../updates';
 
 const caps = capabilities as jest.Mock;
@@ -37,6 +37,17 @@ test('full flavor picks v0.95-FULL with its assets; tooling and drafts are ignor
   expect(useUpdateStore.getState().result).toBe(result);
   const update = (result as {update: {asset: {url: string}}}).update;
   expect(update.asset.url).toMatch(/BRcode-v0\.95-FULL-arm64-v8a\.apk$/);
+});
+
+test('the play build asks GitHub nothing; a manual check opens its store page', async () => {
+  caps.mockReturnValue({loader: false, abi: 'arm64-v8a'});
+  feed(200);
+  await checkForUpdates({manual: false});
+  expect(openExternal).not.toHaveBeenCalled();
+  await checkForUpdates({manual: true});
+  expect(openExternal).toHaveBeenCalledWith('https://play.google.com/store/apps/details?id=com.brcode.app');
+  expect(fetch).not.toHaveBeenCalled();
+  expect(useUpdateStore.getState().result).toBeNull();
 });
 
 test('play flavor picks v0.95-PLAY', () => {

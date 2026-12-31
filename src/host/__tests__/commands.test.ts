@@ -136,6 +136,7 @@ describe('G-CMD', () => {
       'brcode.openLicenses',
       'workbench.action.openDocumentationUrl',
       'brcode.copyGuideForChat',
+      'brcode.reportAiContent',
       'imagePreview.zoomIn',
       'imagePreview.zoomOut',
       'workbench.action.browser.openExternal',

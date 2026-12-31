@@ -27,6 +27,7 @@ import {
 import { getConfiguration, updateConfiguration, type Json } from '../../host/configuration';
 import { selectTheme } from './selectTheme';
 import { installExtension } from '../../host/extensions';
+import { reportAiContent } from '../../host/reportContent';
 import { RESET_BUILDS_COMMAND_ID, resetBuildOverrides } from '../../host/glibcBuilds';
 import { definitionAt, hoverAt, workspaceSymbols, type WorkspaceSymbolHit } from '../../host/languageFeatures';
 import { setMarketplaceConsent } from '../../host/marketplace';
@@ -445,6 +446,8 @@ export function useWorkbenchCommands(ctx: Context) {
       return ctx.openGuide();
     } else if (id === COPY_GUIDE_COMMAND_ID) {
       return copyGuideForChat().then(setStatus);
+    } else if (id === 'brcode.reportAiContent') {
+      return reportAiContent();
     } else if (id === 'imagePreview.zoomIn' || id === 'imagePreview.zoomOut') {
       if (!zoomPicture(id === 'imagePreview.zoomIn' ? 1 : -1)) {
         setStatus('Open an image first');

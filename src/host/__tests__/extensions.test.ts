@@ -37,6 +37,7 @@ import {
   registerExtensions,
   setEnablement,
   setVsixRunner,
+  nativeNeed,
   sweepStaging,
   uninstallExtension,
 } from '../extensions';
@@ -169,6 +170,12 @@ describe('G-EXT', () => {
   });
 
   afterAll(() => fs.rmSync(mockFiles, {recursive: true, force: true}));
+
+  test('nativeNeed answers from the package and from the list of extensions that download their program', () => {
+    expect(nativeNeed({id: 'Google.google-antigravity'})).toMatch(/agy/);
+    expect(nativeNeed({id: 'a.b', needsNative: true})).toMatch(/native program/);
+    expect(nativeNeed({id: 'a.b'})).toBeUndefined();
+  });
 
   test('sweepStaging removes leftovers of a killed install and keeps installed extensions', async () => {
     await installExtension(vsix(path.join(FIXTURES, 'brcode-noop'), 'noop.vsix'));

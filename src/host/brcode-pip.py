@@ -3,16 +3,13 @@
 # See LICENSE file for details.
 #
 # pip front end for the BRcode terminal (the `pip` shell function runs this with python).
-# Bootstraps pip from the bundled ensurepip wheel, blocks native wheels in the Play build,
-# and regenerates $PYTHONUSERBASE/brcode-pybin.sh: app storage cannot exec console scripts
+# Bootstraps pip from the bundled ensurepip wheel and regenerates $PYTHONUSERBASE/brcode-pybin.sh: app storage cannot exec console scripts
 # (W^X), so each one becomes a shell function that hands the script to python.
 import glob
-import json
 import os
 import re
 import subprocess
 import sys
-import tempfile
 
 VALID_NAME = re.compile(r'^[A-Za-z_][A-Za-z0-9_-]*$')
 
@@ -28,28 +25,6 @@ def ensure_pip():
     if res.returncode != 0:
         sys.stderr.write(res.stdout + res.stderr)
     return res.returncode
-
-
-def play_check(rest):
-    fd, report = tempfile.mkstemp(suffix='.json')
-    os.close(fd)
-    try:
-        res = run(['pip', 'install', '--dry-run', '--quiet', '--report', report] + rest, True)
-        if res.returncode != 0:
-            sys.stderr.write(res.stdout + res.stderr)
-            return res.returncode
-        with open(report) as f:
-            items = json.load(f).get('install', [])
-    finally:
-        os.unlink(report)
-    bad = [
-        i['metadata']['name']
-        for i in items
-        if not i['download_info']['url'].split('?')[0].split('#')[0].endswith('-none-any.whl')
-    ]
-    for name in bad:
-        sys.stderr.write(f'BRcode Play build: {name} has native code. Install it from a BRcode pack instead.\n')
-    return 1 if bad else 0
 
 
 def script_owners(base):
@@ -95,10 +70,6 @@ def main(argv):
     if rc != 0:
         return rc
     if argv[:1] == ['install']:
-        if os.environ.get('BRCODE_FLAVOR') == 'play':
-            rc = play_check(argv[1:])
-            if rc != 0:
-                return rc
         # Console scripts run as shell functions (write_pybin), so the "not on PATH" warning is wrong.
         argv = ['install', '--no-warn-script-location'] + argv[1:]
     rc = run(['pip'] + argv).returncode

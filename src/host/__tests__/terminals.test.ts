@@ -225,22 +225,27 @@ test('full flavor runs a custom shellPath through bash', async () => {
   expect(spawn.mock.calls[0][0].shell).toBeUndefined();
 });
 
-test('play flavor drops a custom shellPath and its args, with one warning', async () => {
+test('play flavor drops a custom shellPath and its args, and says it once', async () => {
   (capabilities as jest.Mock).mockReturnValue({loader: false, abi: 'arm64-v8a'});
-  const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+  (showMessage as jest.Mock).mockClear();
   await createExtensionTerminal(request({shellPath: '/sdcard/zsh', shellArgs: '-l'}), true);
   await createExtensionTerminal(request({shellPath: '/sdcard/zsh'}), true);
   await createExtensionTerminal(request({shellPath: '/data/files/bin/bash'}), true);
   expect(spawn.mock.calls[0][0]).toMatchObject({args: []});
   expect(spawn.mock.calls[0][0].shell).toBeUndefined();
   expect(spawn.mock.calls[2][0]).toMatchObject({shell: '/data/files/bin/bash'});
-  expect(warn).toHaveBeenCalledTimes(1);
-  warn.mockRestore();
+  expect(showMessage).toHaveBeenCalledTimes(1);
+  expect(showMessage).toHaveBeenCalledWith(expect.objectContaining({message: expect.stringContaining('/sdcard/zsh')}));
+});
+
+test("play flavor runs Android's own shell with its args", async () => {
+  (capabilities as jest.Mock).mockReturnValue({loader: false, abi: 'arm64-v8a'});
+  await createExtensionTerminal(request({shellPath: '/system/bin/sh', shellArgs: ['-l']}), true);
+  expect(spawn.mock.calls[0][0]).toMatchObject({shell: '/system/bin/sh', args: ['-l'], strictShell: true});
 });
 
 test('play flavor does not run a shellPath that leaves the bundled directories with ..', async () => {
   (capabilities as jest.Mock).mockReturnValue({loader: false, abi: 'arm64-v8a'});
-  const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
   for (const shellPath of ['/data/files/bin/../x/zsh', '/data/lib/../zsh']) {
     await createExtensionTerminal(request({shellPath, shellArgs: ['a.py']}), true);
   }
@@ -249,7 +254,6 @@ test('play flavor does not run a shellPath that leaves the bundled directories w
     expect(options.shell).toBeUndefined();
   }
   expect(spawn).toHaveBeenCalledTimes(2);
-  warn.mockRestore();
 });
 
 test('the 21st open extension terminal is refused, also while the others are still spawning', async () => {

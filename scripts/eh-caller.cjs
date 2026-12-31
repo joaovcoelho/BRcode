@@ -6,7 +6,7 @@
 
 // Extension host side: tag the title of every quick pick and input box (showX and createX) with the calling extension id,
 // because MainThreadQuickOpen carries no caller. The sidecar strips the tag (src/sidecar/quickInput.ts).
-// Also reports extension programs that exit 126 (watchPrograms).
+// Also reports extension programs that exit 126, or that the play edition blocked (watchPrograms).
 'use strict';
 
 const fs = require('fs');
@@ -227,8 +227,13 @@ function watchPrograms(extensionsDir) {
   ChildProcess.prototype.spawn = Object.assign(
     function () {
       const result = spawn.apply(this, arguments);
-      const extensionId = this.stderr && callerOf(extensionsDir);
-      if (extensionId) {
+      // Set by brcode-node-preload.cjs in the play edition: the program was never started.
+      const refused = this.brcodeBlocked;
+      const extensionId = (this.stderr || refused) && callerOf(extensionsDir);
+      if (extensionId && refused) {
+        const payload = {extensionId, exitCode: 126, output: 'BRCODE_NATIVE_BLOCKED', program: String(refused).slice(0, MAX_URL), urls: []};
+        process.stderr.write(`${REPORT}${JSON.stringify(payload)}\n`);
+      } else if (extensionId) {
         // Tee at push: a 'data' listener here would switch the stream to flowing and starve the extension's own reader.
         let tail = Buffer.alloc(0);
         const push = this.stderr.push;

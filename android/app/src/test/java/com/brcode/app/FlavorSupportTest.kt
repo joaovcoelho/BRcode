@@ -7,7 +7,6 @@ package com.brcode.app
 
 import java.io.File
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -24,8 +23,17 @@ class FlavorSupportTest {
     if (FlavorSupport.HAS_LOADER) {
       assertTrue("full rc defines brexec", rc.contains("brexec()"))
       assertTrue("full rc points at the loader symlink", rc.contains("/bin/brexec"))
-    } else {
-      assertFalse("play rc is empty", rc.isNotEmpty())
     }
+  }
+
+  @Test
+  fun playShellExplainsARefusedProgramOnce() {
+    if (FlavorSupport.HAS_LOADER) return
+    val rc = FlavorSupport.loaderRcLines(File("/unused"))
+    val script = rc + "(exit 126); __brcode_126; (exit 126); __brcode_126; echo code=${'$'}?"
+    val process = ProcessBuilder("bash", "--norc", "-c", script).redirectErrorStream(true).start()
+    val out = process.inputStream.bufferedReader().readText()
+    assertEquals(1, out.split("BRcode Play edition").size - 1)
+    assertTrue("the exit code is kept", out.contains("code=126"))
   }
 }

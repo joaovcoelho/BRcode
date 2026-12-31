@@ -13,6 +13,9 @@ let release: (() => void) | null = null;
 let mockGate: Promise<void> | null = null;
 let mockVersion: string | null = null;
 
+// What the full APK's glibc-unpack.js answers.
+const mockMirrors = () =>
+  require('child_process').execFileSync(process.execPath, [require('path').join(__dirname, '../glibc-unpack.js'), 'mirrors'], {encoding: 'utf8'});
 jest.mock('../app', () => ({capabilities: () => ({loader: mockLoader, abi: 'arm64-v8a'})}));
 jest.mock('../extensions', () => ({
   downloadVsix: jest.fn(async (url: string, name: string) => {
@@ -54,6 +57,9 @@ jest.mock('../../../specs/NativeBRCoreProc', () => ({
     which: jest.fn(async (n: string) => `/files/bin/${n}`),
     execFile: jest.fn(async (file: string, args: string[]) => {
       const base = (x: string) => x.slice(x.lastIndexOf('/') + 1);
+      if (args[1] === 'mirrors') {
+        return {stdout: mockMirrors(), stderr: '', exitCode: 0};
+      }
       mockCalls.push(file.endsWith('/brexec') ? `brexec ${args[0]} ${base(args[1])}` : `${base(args[0])} ${args[1]} ${args[2] ?? ''}`.trim());
       return {stdout: '', stderr: '', exitCode: 0};
     }),
@@ -113,6 +119,7 @@ it('a 404 on the first mirror falls back to the snapshot archive, same sha256 ch
 it('a patch failure fails the install and never writes VERSION', async () => {
   const proc = require('../../../specs/NativeBRCoreProc').default;
   proc.execFile.mockImplementationOnce(async () => ({stdout: '', stderr: '', exitCode: 0})); // discard
+  proc.execFile.mockImplementationOnce(async () => ({stdout: mockMirrors(), stderr: '', exitCode: 0})); // mirrors
   proc.execFile.mockImplementationOnce(async () => ({stdout: '', stderr: '', exitCode: 0})); // unpack libc6
   proc.execFile.mockImplementationOnce(async () => ({stdout: '', stderr: '', exitCode: 0})); // unpack libgcc
   proc.execFile.mockImplementationOnce(async () => ({stdout: '', stderr: '', exitCode: 0})); // unpack libstdc++

@@ -31,7 +31,8 @@ Read this before you install software, start services or debug an error that loo
 - Linux arm64 programs run, best when built for musl. Programs for x86 do not run.
 <!-- /full -->
 <!-- play -->
-- Programs that you download cannot run in this edition. That includes `apk` packages and the native parts of `npm` packages. Workaround: use what is listed above, or a pure JavaScript or pure Python package.
+- Programs that you download cannot run in this edition, and there is no `apk`. Workaround: use what is listed above, or a pure JavaScript or pure Python package.
+- Native code from packages and extensions never runs, however you start `npm` or `pip`: `npm` runs no install scripts and removes `*.node` files, `pip` installs no wheel that holds native code, and starting or loading such code fails with `BRCODE_NATIVE_BLOCKED`.
 <!-- /play -->
 
 ## What does not work

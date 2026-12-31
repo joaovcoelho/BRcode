@@ -10,6 +10,7 @@
 // Consent and the registry URL are read from the user layer only: a workspace .brcode/settings.json
 // (any repo the user opens) must not grant network access or swap the registry.
 
+import {capabilities} from './app';
 import {contributeCommand} from './commands';
 import {getConfiguration} from './configuration';
 import {
@@ -173,15 +174,20 @@ function platformsOf(raw: Raw): string[] {
   return [...out];
 }
 
+// Builds that run on any platform: the play edition takes these first, as it cannot run native code.
+const ANY_PLATFORM = ['universal', 'web'];
+
 /**
  * Which build to install, from the extension JSON of the default download: alpine-arm64 (musl), else
  * universal, never another platform. With neither, the default download stays and `platform`
  * names what it is (for example linux-arm64). `separate`: that platform needs its own metadata request.
+ * `play`: universal, else web, comes before alpine-arm64.
  */
-export function pickPlatform(raw: Raw): {platform: string; separate: boolean} {
+export function pickPlatform(raw: Raw, play = false): {platform: string; separate: boolean} {
   const have = platformsOf(raw);
   const current = typeof raw.targetPlatform === 'string' ? raw.targetPlatform : 'universal';
-  const platform = [MUSL_PLATFORM, 'universal'].find(p => have.includes(p)) ?? current;
+  const order = play ? [...ANY_PLATFORM, MUSL_PLATFORM] : [MUSL_PLATFORM, 'universal'];
+  const platform = order.find(p => have.includes(p)) ?? current;
   return {platform, separate: platform !== current};
 }
 
@@ -229,7 +235,8 @@ export async function checkUpdates(installed: ExtensionDTO[]): Promise<{[id: str
       try {
         const raw = await metadata(ext.id);
         const version = String(raw.version ?? '');
-        const losesMusl = ext.targetPlatform === MUSL_PLATFORM && pickPlatform(raw).platform !== MUSL_PLATFORM;
+        // play has no musl build to lose: it prefers the universal one.
+        const losesMusl = capabilities().loader && ext.targetPlatform === MUSL_PLATFORM && pickPlatform(raw).platform !== MUSL_PLATFORM;
         if (newer(version, ext.version) && !losesMusl) {
           out[ext.id] = version;
         }
@@ -255,7 +262,7 @@ export async function installFromMarketplace(
   onStep?: (step: InstallStep) => void,
 ): Promise<ExtensionDTO> {
   const first = await metadata(id);
-  const pick = pickPlatform(first);
+  const pick = pickPlatform(first, !capabilities().loader);
   const raw = pick.separate ? await metadata(id, pick.platform) : first;
   const verified = raw.verified === true;
   const files = (raw.files ?? {}) as Raw;

@@ -307,6 +307,15 @@ test('the About entries and the back control call their handlers', async () => {
   expect(handlers.onClose).toHaveBeenCalledTimes(3);
 });
 
+test('Privacy Policy opens the page of the documentation site', async () => {
+  withHost();
+  const open = jest.spyOn(require('../../host/app'), 'openExternal').mockResolvedValue(undefined);
+  const tree = await render();
+  await press(tree, 'Privacy Policy');
+  expect(open).toHaveBeenCalledWith('https://joaovcoelho.github.io/BRcode/help/privacy');
+  open.mockRestore();
+});
+
 test('every control has an accessibility label', async () => {
   withHost();
   const tree = await render();

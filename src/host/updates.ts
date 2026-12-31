@@ -5,11 +5,12 @@
  */
 
 import {create} from 'zustand';
-import {capabilities, installUpdate} from './app';
+import {capabilities, installUpdate, openExternal} from './app';
 import {getConfiguration} from './configuration';
 import {BRCODE_VERSION} from './version';
 
 export const UPDATE_REPO = 'joaovcoelho/BRcode';
+export const PLAY_URL = 'https://play.google.com/store/apps/details?id=com.brcode.app';
 
 const TIMEOUT_MS = 10_000;
 const MAX_BODY = 20_000;
@@ -113,6 +114,13 @@ export function pickUpdate(releases: Release[], flavor: 'FULL' | 'PLAY', abi: st
 
 /** Automatic: silent unless a newer version exists, and off with VS Code's update.mode. Manual: always shows a result. */
 export async function checkForUpdates({manual}: {manual: boolean}): Promise<UpdateResult> {
+  // Google Play updates the play edition: nothing is asked at the start, and a manual check opens the store page.
+  if (!capabilities().loader) {
+    if (manual) {
+      await openExternal(PLAY_URL).catch(() => useUpdateStore.setState({result: {kind: 'failed'}, manual}));
+    }
+    return {kind: 'current'};
+  }
   if (!manual && ['none', 'manual'].includes(getConfiguration('update.mode') as string)) {
     return {kind: 'current'};
   }
