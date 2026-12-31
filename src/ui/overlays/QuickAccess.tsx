@@ -66,7 +66,8 @@ const TYPING_DELAY_MS = 200;
 const SLICE = 500;
 /** The keyboard comes back once the dialog is gone. */
 const RESTORE_DELAY_MS = 100;
-const PLACEHOLDER = 'Search files by name (append : to go to line or @ to go to symbol)';
+/** Shorter than VS Code's, to be read whole on a 360 dp phone. */
+const PLACEHOLDER = 'Search files (: for line, @ for symbol)';
 
 /** The list of the title bar's search box: files, commands and what a first character asks for. */
 export function QuickAccess(props: QuickAccessProps) {
