@@ -526,3 +526,15 @@ test.each([
   expect(JSON.stringify(tree.toJSON())).toContain('has been identified as your keyboard. Keep?');
   act(() => tree.unmount());
 });
+
+test('US5-AC5: sideways the card is flat: the buttons stand beside the last line', async () => {
+  // What the keyboard leaves of 411 dp.
+  const tree = await welcome({width: 914, height: 148}, 1);
+  const text = tree.root.findAll(n => n.props.children === "No: the on-screen keyboard opens again. The device's keys still type.")[0];
+  let row = text.parent;
+  while (row && !StyleSheet.flatten(row.props.style as never)) {
+    row = row.parent;
+  }
+  expect(StyleSheet.flatten(row!.props.style as never)).toMatchObject({flexDirection: 'row'});
+  act(() => tree.unmount());
+});

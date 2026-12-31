@@ -22,6 +22,8 @@ const TRAVEL = 12;
 /** A lower free screen, or larger text, has no room for the drawing. */
 const DRAWING_SCREEN_DP = 400;
 const DRAWING_FONT = 1.3;
+/** A phone held sideways: the card is wide and flat, with its buttons beside the last line. */
+const FLAT_SCREEN_DP = 200;
 /** A card that moves to a dialog's window does not arrive again. */
 const welcomed = new WeakSet<Card>();
 
@@ -35,6 +37,7 @@ function CardView({card, leaving, onGone, still, area}: ViewProps) {
   const ask = card.kind === 'ask';
   const atTop = card.y > (height - keyboard) / 2;
   const drawn = ask && height - keyboard >= DRAWING_SCREEN_DP && fontScale <= DRAWING_FONT;
+  const flat = height - keyboard < FLAT_SCREEN_DP;
   const [fresh] = useState(() => ask && !welcomed.has(card));
   const [{arrive, wave, beat, away}] = useState(() => ({
     arrive: new Animated.Value(fresh ? 0 : 1),
@@ -95,7 +98,7 @@ function CardView({card, leaving, onGone, still, area}: ViewProps) {
     ],
   };
   const message = (
-    <Text style={[styles.text, !drawn && styles.beside]}>
+    <Text style={[styles.text, !drawn && styles.grow]}>
       {ask
         ? `A physical input device "${card.name}" (HID) has been identified as your keyboard. Keep?`
         : `Android does not let the on-screen keyboard open while "${card.name}" is connected. Turn on "Use on-screen keyboard" in Android's settings.`}
@@ -107,8 +110,8 @@ function CardView({card, leaving, onGone, still, area}: ViewProps) {
     </Pressable>
   );
   return (
-    <View pointerEvents={leaving ? 'none' : 'box-none'} style={[StyleSheet.absoluteFill, styles.layer, atTop ? styles.top : styles.bottom, area]}>
-      <Animated.View testID="keyboard-card" renderToHardwareTextureAndroid={ask} style={[styles.card, motion]} accessibilityLiveRegion="polite">
+    <View pointerEvents={leaving ? 'none' : 'box-none'} style={[StyleSheet.absoluteFill, styles.layer, flat && styles.flatLayer, atTop ? styles.top : styles.bottom, area]}>
+      <Animated.View testID="keyboard-card" renderToHardwareTextureAndroid={ask} style={[styles.card, flat && styles.flatCard, motion]} accessibilityLiveRegion="polite">
         {drawn ? (
           <>
             <View style={styles.welcome}>
@@ -123,22 +126,24 @@ function CardView({card, leaving, onGone, still, area}: ViewProps) {
             {close}
           </View>
         )}
-        {ask ? <Text style={styles.detail}>{"No: the on-screen keyboard opens again. The device's keys still type."}</Text> : null}
-        <View style={styles.buttons}>
-          {ask ? (
-            <>
-              <Button label="No" plain onPress={() => void answerKeyboard(false).catch(() => {})} />
-              <Button
-                label="Keep"
-                onPress={() => {
-                  kept.current = true;
-                  void answerKeyboard(true).catch(() => {});
-                }}
-              />
-            </>
-          ) : (
-            <Button label="Open Android settings" onPress={openKeyboardSettings} />
-          )}
+        <View style={flat && styles.beside}>
+          {ask ? <Text style={[styles.detail, flat && styles.grow]}>{"No: the on-screen keyboard opens again. The device's keys still type."}</Text> : null}
+          <View style={styles.buttons}>
+            {ask ? (
+              <>
+                <Button label="No" plain onPress={() => void answerKeyboard(false).catch(() => {})} />
+                <Button
+                  label="Keep"
+                  onPress={() => {
+                    kept.current = true;
+                    void answerKeyboard(true).catch(() => {});
+                  }}
+                />
+              </>
+            ) : (
+              <Button label="Open Android settings" onPress={openKeyboardSettings} />
+            )}
+          </View>
         </View>
       </Animated.View>
     </View>
@@ -177,13 +182,16 @@ const makeStyles = ({tokens, z}: Chrome) =>
       borderRadius: 20,
       backgroundColor: tokens.menuBg,
       borderWidth: 1,
-      borderColor: tokens.accent,
+      borderColor: tokens.contrastLine,
       elevation: 8,
     },
     row: {flexDirection: 'row', alignItems: 'flex-start', gap: 8},
     welcome: {flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 8},
     text: {color: tokens.fg, fontSize: z(14)},
-    beside: {flex: 1},
+    grow: {flex: 1},
+    beside: {flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8},
+    flatLayer: {padding: 4},
+    flatCard: {maxWidth: 600, paddingVertical: 6},
     detail: {color: tokens.fgDim, fontSize: z(12), marginTop: 6},
     close: {width: 48, height: 48, marginTop: -14, marginRight: -14, alignItems: 'center', justifyContent: 'center'},
     buttons: {flexDirection: 'row', justifyContent: 'flex-end', gap: 8},
