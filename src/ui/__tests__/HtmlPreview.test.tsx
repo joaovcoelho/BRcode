@@ -4,6 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
+import {expectHouse} from '../testing/expectHouse';
 import {Text} from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import {HtmlPreview, SCRIPT_NOTE, SCRIPT_WARNING} from '../HtmlPreview';
@@ -113,11 +114,13 @@ test('the same file in both groups keeps its page until the last one closes', as
 });
 
 test('US3-AC2, AC6, AC7: only "Allow" lets it run, and "Revoke" stops it', async () => {
-  const {page, texts, tap} = await render(CHART);
+  const {tree, page, texts, tap} = await render(CHART);
   await tap('Allow...');
   expect(texts()).toContain('Allow scripts in my report.html?');
   expect(texts()).toContain(SCRIPT_WARNING);
   expect(texts()).toContain(SCRIPT_NOTE);
+  expectHouse(tree, 'Cancel'); // US4-AC2
+  expectHouse(tree, 'Allow');
   await tap('Cancel');
   expect(mockStored).toBeNull();
   expect(page().javaScriptEnabled).toBe(false);

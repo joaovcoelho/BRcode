@@ -15,6 +15,7 @@ jest.mock('../agentWork', () => ({
 jest.mock('../keyboard/controller', () => ({hide: jest.fn()}));
 jest.mock('react-native/Libraries/Components/ToastAndroid/ToastAndroid', () => ({__esModule: true, default: {show: jest.fn(), LONG: 1}}));
 
+import {expectHouse} from '../testing/expectHouse';
 import {ActivityIndicator, Text, ToastAndroid} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import ReactTestRenderer from 'react-test-renderer';
@@ -107,6 +108,8 @@ test('changes 10 and 18, US3-AC2, AC5: Stop asks, spins, fails, retries, and say
     ]),
   );
   expect(stopAgentWork).not.toHaveBeenCalled();
+  expectHouse(tree, 'Cancel'); // US4-AC2
+  expectHouse(tree, 'Stop');
   await press('Stop');
   expect(texts()).toContain('Stopping');
   expect(tree.root.findAllByType(ActivityIndicator)).toHaveLength(1);
@@ -142,6 +145,8 @@ test('change 8: "Nothing is running" waits for the sessions to be known', async 
 test('change 18, US4: the message after a kill has Close and Device Check', async () => {
   await mount([SESSION], true);
   expect(texts()).toContain('Android stopped BRcode while an agent was working.');
+  expectHouse(tree, 'Close'); // US4-AC2
+  expectHouse(tree, 'Device Check');
   await press('Close');
   expect(calls.onKilledClose).toHaveBeenCalledTimes(1);
   expect(calls.onDeviceCheck).not.toHaveBeenCalled();

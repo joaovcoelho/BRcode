@@ -25,16 +25,7 @@ function makeShared({ tokens, z, tap }: Chrome) {
       borderRadius: 4,
       marginBottom: z(8),
     },
-    cardRow: { flexDirection: 'row', justifyContent: 'flex-end', gap: z(8), marginTop: z(12) },
-    cardBtn: { minHeight: tap, paddingHorizontal: z(16), justifyContent: 'center' },
-    cardOk: {
-      backgroundColor: tokens.buttonBg,
-      borderRadius: 4,
-      minHeight: tap,
-      paddingHorizontal: z(16),
-      justifyContent: 'center',
-    },
-    primaryLabel: { color: tokens.buttonFg, fontWeight: '700', fontSize: z(14) },
+    cardRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: z(8), marginTop: z(7) },
   });
 }
 

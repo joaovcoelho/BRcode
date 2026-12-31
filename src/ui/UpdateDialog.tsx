@@ -6,13 +6,13 @@
 
 import {useState} from 'react';
 import {ScrollView, StyleSheet, Text, useWindowDimensions, View} from 'react-native';
-import {Pressable} from './Pressable';
+import {Button} from './Button';
 import {openExternal} from '../host/app';
 import {BRCODE_VERSION} from '../host/version';
 import {PLAY_URL, startUpdate, useUpdateStore, type UpdateInfo} from '../host/updates';
 import {Markdown} from './ExtensionDetail';
 import {CardModal} from './overlays/CardModal';
-import {useStyles, type Chrome} from './shell/useChrome';
+import {useStyles, useThemeTokens, type Chrome} from './shell/useChrome';
 
 const ERRORS: Record<string, string> = {
   CHECKSUM: 'The download is damaged. Try again.',
@@ -26,6 +26,7 @@ const ERRORS: Record<string, string> = {
 
 function Available({update}: {update: UpdateInfo}) {
   const styles = useStyles(makeStyles);
+  const tokens = useThemeTokens();
   const [status, setStatus] = useState('');
   const [running, setRunning] = useState(false);
   const {height} = useWindowDimensions();
@@ -39,22 +40,22 @@ function Available({update}: {update: UpdateInfo}) {
   };
   const action =
     update.flavor === 'PLAY' ? (
-      <Pressable
+      <Button
+        label="Open Play Store"
         style={styles.btn}
+        fill={tokens.primaryBg}
         accessibilityRole="link"
-        accessibilityLabel="Open Play Store"
-        onPress={() => void openExternal(PLAY_URL).catch(() => {})}>
-        <Text style={styles.btnText}>Open Play Store</Text>
-      </Pressable>
+        onPress={() => void openExternal(PLAY_URL).catch(() => {})}
+      />
     ) : update.asset ? (
-      <Pressable
-        style={[styles.btn, running && styles.btnOff]}
-        accessibilityRole="button"
+      <Button
+        label="Update"
+        style={styles.btn}
+        fill={tokens.primaryBg}
         accessibilityLabel="Update BRcode"
         disabled={running}
-        onPress={install}>
-        <Text style={styles.btnText}>Update</Text>
-      </Pressable>
+        onPress={install}
+      />
     ) : null;
   return (
     <>
@@ -78,6 +79,7 @@ function Available({update}: {update: UpdateInfo}) {
 /** `autoReady` holds back the startup card until no other launch card is open. */
 export function UpdateDialog({autoReady}: {autoReady: boolean}) {
   const styles = useStyles(makeStyles);
+  const tokens = useThemeTokens();
   const {result, manual} = useUpdateStore();
   const close = () => useUpdateStore.setState({result: null});
   const visible = result !== null && (manual || autoReady);
@@ -91,9 +93,13 @@ export function UpdateDialog({autoReady}: {autoReady: boolean}) {
       {result?.kind === 'current' ? <Text style={styles.line}>{`BRcode is up to date (v${BRCODE_VERSION}).`}</Text> : null}
       {result?.kind === 'failed' ? <Text style={styles.line}>Could not check for updates. Try again later.</Text> : null}
       <View style={styles.row}>
-        <Pressable style={styles.later} accessibilityRole="button" accessibilityLabel="Later" onPress={close}>
-          <Text style={styles.laterText}>{result?.kind === 'available' ? 'Later' : 'Close'}</Text>
-        </Pressable>
+        <Button
+          label={result?.kind === 'available' ? 'Later' : 'Close'}
+          plain
+          ink={tokens.fgDim}
+          accessibilityLabel="Later"
+          onPress={close}
+        />
       </View>
     </CardModal>
   );
@@ -109,17 +115,6 @@ const makeStyles = ({tokens}: Chrome) =>
     notesBody: {padding: 12},
     section: {color: tokens.fg, fontWeight: '600', marginTop: 12},
     notes: {marginTop: 6, backgroundColor: tokens.bg, borderRadius: 6},
-    row: {flexDirection: 'row', justifyContent: 'flex-end', marginTop: 8},
-    btn: {
-      minHeight: 44,
-      paddingHorizontal: 20,
-      justifyContent: 'center',
-      backgroundColor: tokens.primaryBg,
-      borderRadius: 22,
-      marginLeft: 12,
-    },
-    btnOff: {opacity: 0.5},
-    btnText: {color: tokens.buttonFg, fontWeight: '600'},
-    later: {minHeight: 44, paddingHorizontal: 14, justifyContent: 'center'},
-    laterText: {color: tokens.fgDim},
+    row: {flexDirection: 'row', justifyContent: 'flex-end', marginTop: 3},
+    btn: {marginLeft: 12},
   });

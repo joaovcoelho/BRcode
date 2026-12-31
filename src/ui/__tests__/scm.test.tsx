@@ -4,6 +4,7 @@
  * See LICENSE file for details.
  */
 
+import {expectHouse} from '../testing/expectHouse';
 import ReactTestRenderer from 'react-test-renderer';
 import {Alert, StyleSheet, TextInput} from 'react-native';
 import {ScmView} from '../ScmView';
@@ -36,10 +37,15 @@ async function render(scm: typeof base & {code?: 'NO_REPO'}) {
 
 test('NO_REPO offers Initialize Repository, which runs git init', async () => {
   const tree = await render({...base, changes: [], code: 'NO_REPO'});
+  expectHouse(tree, 'Git: Initialize Repository'); // US4-AC2
   await ReactTestRenderer.act(async () => {
     tree.root.findByProps({accessibilityLabel: 'Git: Initialize Repository'}).props.onPress();
   });
   expect(host.initScm).toHaveBeenCalled();
+});
+
+test('US4-AC2: Retry after an error is the house button', async () => {
+  expectHouse(await render({...base, error: 'git failed'} as typeof base), 'Git: Refresh');
 });
 
 test('Discard asks first; Cancel resolves false', async () => {
@@ -57,6 +63,7 @@ test('Discard asks first; Cancel resolves false', async () => {
 test('Commit is disabled without a message, and the log shows the subject', async () => {
   const tree = await render(base);
   expect(tree.root.findByProps({testID: 'scm-commit'}).props.disabled).toBe(true);
+  expectHouse(tree, 'Commit'); // US4-AC2
   expect(tree.root.findByProps({testID: 'scm-log-abc1234'}).props.children[1]).toBe('docs');
 });
 

@@ -4,6 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
+import {expectHouse} from '../testing/expectHouse';
 import {StyleSheet, Text, TextInput} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import ReactTestRenderer from 'react-test-renderer';
@@ -27,6 +28,15 @@ function render(el: React.ReactElement) {
 const nameDialog = (kind: NameKind, onOk = jest.fn()) => (
   <NameDialog kind={kind} value="a" onValue={jest.fn()} onClose={jest.fn()} onOk={onOk} />
 );
+
+test.each([
+  [nameDialog('file'), ['Cancel', 'OK']],
+  [<ConfirmDialog request={{title: 't', message: 'm', onDelete: jest.fn()}} onClose={jest.fn()} />, ['Cancel', 'Delete']],
+  [<VsixDialog visible error="" path="" onPath={jest.fn()} onClose={jest.fn()} onInstall={jest.fn()} />, ['Cancel', 'Install']],
+])('US4-AC2: the dialog buttons are the house button (%#)', (el, buttons) => {
+  render(el);
+  buttons.forEach(label => expectHouse(tree, label));
+});
 
 test('Enter in the name dialog runs the same handler as OK', () => {
   const onOk = jest.fn();

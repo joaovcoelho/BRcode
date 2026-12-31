@@ -6,6 +6,7 @@
 
 import React, {useEffect, useRef, useState} from 'react';
 import {StyleSheet, Text, View, type HostInstance} from 'react-native';
+import {Button} from './Button';
 import {Pressable} from './Pressable';
 import {subscribeContext} from '../host/commands';
 import {contributedViews, listExtensions, needsNative, subscribeExtensions, type RowInfo} from '../host/extensions';
@@ -162,15 +163,14 @@ export function AgentPane(props: Props) {
           const groupOf = (s: AgentSession) => groups.find(g => g.extensionId === s.extensionId)!;
           return (
             <>
-              <Pressable
+              <Button
+                label="New session"
+                icon="add"
                 testID="new-session"
-                accessibilityRole="button"
-                accessibilityLabel="New session"
+                fill={tokens.primaryBg}
                 style={styles.newSession}
-                onPress={() => (groups.length === 1 ? start(groups[0]) : setPicking(true))}>
-                <Icon name="add" size={z(18)} color={tokens.buttonFg} />
-                <Text style={styles.newSessionText}>New session</Text>
-              </Pressable>
+                onPress={() => (groups.length === 1 ? start(groups[0]) : setPicking(true))}
+              />
               <AttentionCard extensionIds={groups.map(g => g.extensionId)} title="Needs input" testID="agent-needs-input" answerInPlace />
               <View testID="agent-sessions">
                 {/* In the header's own line: the rows under it do not move. */}
@@ -438,18 +438,8 @@ const AGENT_TARGET = 48;
 const makeStyles = ({tokens, z, tap: appTap}: Chrome) => {
   const tap = Math.max(AGENT_TARGET, appTap);
   return StyleSheet.create({
-    newSession: {
-      minHeight: tap,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: z(8),
-      margin: z(12),
-      marginBottom: 0,
-      borderRadius: 4,
-      backgroundColor: tokens.primaryBg,
-    },
-    newSessionText: {color: tokens.buttonFg, fontSize: z(15), fontWeight: '600'},
+    // The button's own box adds 5 dp above what it draws.
+    newSession: {marginHorizontal: z(12), marginTop: z(7)},
     section: {color: tokens.fgMuted, fontSize: z(12), fontWeight: '600', marginHorizontal: z(12), marginTop: z(16), marginBottom: z(4)},
     empty: {color: tokens.fgMuted, fontSize: z(13), marginHorizontal: z(12), marginVertical: z(8)},
     card: {marginHorizontal: z(12), marginTop: z(8), ...box(tokens), borderRadius: 4, backgroundColor: tokens.card},

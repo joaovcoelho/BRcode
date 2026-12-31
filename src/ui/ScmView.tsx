@@ -6,6 +6,7 @@
 
 import {useEffect, useReducer, useState} from 'react';
 import {ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {Button} from './Button';
 import {Pressable} from './Pressable';
 import {getPublishedIdentity} from '../core/workspace';
 import {
@@ -146,15 +147,12 @@ export function ScmView({
     return (
       <View testID="activity-scm" style={styles.box}>
         <Text style={styles.note}>The workspace folder is not a git repository.</Text>
-        <Pressable
+        <Button
+          label="Initialize Repository"
           onPress={() => void run(initScm)}
           disabled={busy}
-          style={styles.primary}
-          accessibilityRole="button"
           accessibilityLabel="Git: Initialize Repository"
-        >
-          <Text style={styles.primaryLabel}>Initialize Repository</Text>
-        </Pressable>
+        />
       </View>
     );
   }
@@ -162,14 +160,7 @@ export function ScmView({
     return (
       <View testID="activity-scm" style={styles.box}>
         <Text style={styles.err}>{scm.error}</Text>
-        <Pressable
-          onPress={() => void refreshScm()}
-          style={styles.primary}
-          accessibilityRole="button"
-          accessibilityLabel="Git: Refresh"
-        >
-          <Text style={styles.primaryLabel}>Retry</Text>
-        </Pressable>
+        <Button label="Retry" onPress={() => void refreshScm()} accessibilityLabel="Git: Refresh" />
       </View>
     );
   }
@@ -254,17 +245,13 @@ export function ScmView({
         placeholderTextColor={tokens.placeholder}
         style={styles.input}
       />
-      <Pressable
+      <Button
+        label="Commit"
+        icon="check"
         testID="scm-commit"
         onPress={() => void onCommit()}
         disabled={commitOff}
-        style={[styles.primary, commitOff && styles.disabled]}
-        accessibilityRole="button"
-        accessibilityLabel="Commit"
-      >
-        <Icon name="check" size={z(18)} color={tokens.buttonFg} />
-        <Text style={styles.primaryLabel}>Commit</Text>
-      </Pressable>
+      />
       {error ? <Text style={styles.err}>{error}</Text> : null}
       {staged.length ? <Text style={styles.group}>Staged Changes</Text> : null}
       {staged.map(c => row(c, [['remove', 'Unstage', () => unstage([c])]]))}
@@ -304,18 +291,6 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
       borderRadius: 4,
       marginBottom: z(8),
     },
-    primary: {
-      flexDirection: 'row',
-      gap: z(6),
-      backgroundColor: tokens.buttonBg,
-      borderRadius: 4,
-      minHeight: tap,
-      alignItems: 'center',
-      justifyContent: 'center',
-      marginVertical: z(4),
-    },
-    primaryLabel: {color: tokens.buttonFg, fontWeight: '700', fontSize: z(14)},
-    disabled: {opacity: 0.5},
     group: {color: tokens.fgMuted, fontSize: z(12), fontWeight: '700', marginTop: z(12), textTransform: 'uppercase'},
     row: {flexDirection: 'row', alignItems: 'center'},
     rowHit: {flex: 1, minHeight: tap, flexDirection: 'row', alignItems: 'center', gap: z(6)},

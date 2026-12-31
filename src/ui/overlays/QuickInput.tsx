@@ -6,6 +6,7 @@
 
 import {useEffect, useRef, useState} from 'react';
 import {ScrollView, StyleSheet, Text, useWindowDimensions, View} from 'react-native';
+import {Button} from '../Button';
 import {Pressable} from '../Pressable';
 import {dismissCard, useExtensionPrompts, type PickItem, type Prompt, type Separator} from '../../host/quickInput';
 import type {ChromeTokens} from '../../host/themes';
@@ -17,7 +18,7 @@ import {Icon} from '../Icon';
 import {useBarVisible} from '../keyboard/controller';
 import {ACTIVITY_BAR_SIZE, EXTRA_KEYS_HEIGHT, STATUS_BAR_HEIGHT, useKeyboardInset} from '../layout';
 import {useLayoutMode} from '../layout/policy';
-import {useChrome, useStyles, type Chrome} from '../shell/useChrome';
+import {useChrome, useStyles, useThemeTokens, type Chrome} from '../shell/useChrome';
 import {focusWithKeyboard, SafeModal} from './SafeModal';
 import {useSheet} from './sheet';
 import {TextInput} from '../TextInput';
@@ -89,16 +90,8 @@ function Status({prompt}: {prompt: Quick}) {
 
 function OkButton({onPress, enabled}: {onPress: () => void; enabled: boolean}) {
   const styles = useStyles(makeStyles);
-  return (
-    <Pressable
-      style={[styles.ok, !enabled && styles.okDisabled]}
-      onPress={enabled ? onPress : undefined}
-      accessibilityRole="button"
-      accessibilityState={{disabled: !enabled}}
-      accessibilityLabel="OK">
-      <Text style={styles.okLabel}>OK</Text>
-    </Pressable>
-  );
+  const tokens = useThemeTokens();
+  return <Button label="OK" style={styles.ok} fill={tokens.primaryBg} disabled={!enabled} onPress={enabled ? onPress : undefined} />;
 }
 
 function Row(props: {label: string; onPress: () => void; detail?: string; checked?: boolean}) {
@@ -394,9 +387,7 @@ const makeStyles = ({tokens, z, tap}: Chrome) =>
     header: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'},
     back: {minHeight: tap, minWidth: tap, justifyContent: 'center'},
     backLabel: {color: tokens.link, fontSize: z(16)},
-    ok: {minHeight: tap, justifyContent: 'center', alignItems: 'center', backgroundColor: tokens.primaryBg, marginTop: z(8)},
-    okDisabled: {opacity: 0.4},
-    okLabel: {color: tokens.buttonFg, fontWeight: '700', fontSize: z(16)},
+    ok: {marginTop: z(3)},
     validation: {fontSize: z(13), marginBottom: z(8)},
     busy: {height: 2, backgroundColor: tokens.primaryBg, marginBottom: z(8)},
     separator: {color: tokens.fgMuted, fontSize: z(11), letterSpacing: 1, paddingHorizontal: z(16), paddingTop: z(12), paddingBottom: z(4)},

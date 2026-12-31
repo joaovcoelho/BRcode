@@ -4,6 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
+import {expectHouse} from '../testing/expectHouse';
 import {Keyboard, Modal, StyleSheet, TextInput} from 'react-native';
 import {SafeAreaProvider} from 'react-native-safe-area-context';
 import ReactTestRenderer from 'react-test-renderer';
@@ -188,10 +189,13 @@ test.each([
   ReactTestRenderer.act(() => tree.unmount());
 });
 
+const face = (tree: ReactTestRenderer.ReactTestRenderer) => StyleSheet.flatten(tree.root.findAllByProps({testID: 'button-face'})[0].props.style);
+
 test('a password input hides the text and OK accepts', async () => {
   const tree = await open(() => inputBox({password: true}));
   expect(tree.root.findByType(TextInput).props.secureTextEntry).toBe(true);
-  expect(StyleSheet.flatten(tree.root.findByProps({accessibilityLabel: 'OK'}).props.style)).toMatchObject({backgroundColor: DARK.primaryBg, minHeight: 44});
+  expect(face(tree).backgroundColor).toBe(DARK.primaryBg);
+  expectHouse(tree, 'OK'); // US4-AC2
   press(tree, 'OK');
   expect(send).toHaveBeenCalledWith(shown().id, {event: 'accept'});
 });
@@ -201,7 +205,7 @@ test('a light theme paints the card and the OK button from the light tokens', as
   ReactTestRenderer.act(() => refreshChrome());
   try {
     const tree = await open(() => inputBox({}));
-    expect(StyleSheet.flatten(tree.root.findByProps({accessibilityLabel: 'OK'}).props.style).backgroundColor).toBe(LIGHT.primaryBg);
+    expect(face(tree).backgroundColor).toBe(LIGHT.primaryBg);
     expect(JSON.stringify(tree.toJSON())).not.toContain(DARK.card);
   } finally {
     mockTheme = 'Dark 2026';
@@ -282,6 +286,7 @@ test('the extension page lists a waiting request and Respond opens the prompt', 
   const text = JSON.stringify(page.toJSON());
   expect(text).toContain('Needs your attention');
   expect(text).toContain('Enter a password');
+  expectHouse(page, 'Respond to Ext'); // US4-AC2
   await ReactTestRenderer.act(async () => {
     page.root.findByProps({accessibilityLabel: 'Respond to Ext'}).props.onPress();
     await tick();
@@ -381,7 +386,8 @@ test('OK is greyed out and does nothing while the extension disables the input',
   usePanels.setState({open: 0, waiting: [], chipHidden: false, direct: {until: 0}});
   const tree = await open(() => inputBox({enabled: false}));
   const ok = tree.root.findAllByProps({accessibilityLabel: 'OK'})[0];
-  expect(StyleSheet.flatten(ok.props.style).opacity).toBe(0.4);
+  expect(face(tree).opacity).toBe(0.5);
+  expect(ok.props.disabled).toBe(true);
   expect(ok.props.onPress).toBeUndefined();
 });
 

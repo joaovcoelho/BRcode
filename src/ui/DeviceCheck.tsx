@@ -6,11 +6,11 @@
 
 import {useEffect, useState} from 'react';
 import {AppState, StyleSheet, Text, View} from 'react-native';
-import {Pressable} from './Pressable';
+import {Button} from './Button';
 import {KEEP_AWAKE_SETTING, deviceCheck, openDeviceSetting, type DeviceIssue} from '../host/app';
 import {storageGet, storageSet, updateConfiguration} from '../host/configuration';
 import {CardModal} from './overlays/CardModal';
-import {useStyles, type Chrome} from './shell/useChrome';
+import {useStyles, useThemeTokens, type Chrome} from './shell/useChrome';
 
 const HIDE_KEY = 'brcode.deviceCheck.hide';
 
@@ -34,6 +34,7 @@ export const keepAwakeOnBattery = () => updateConfiguration(KEEP_AWAKE_SETTING, 
 /** Opens on launch only for blocking issues, unless hidden; `forceOpen` comes from the palette. */
 export function DeviceCheck(props: {forceOpen: boolean; /** Another start card is up: do not open by itself yet. */ hold?: boolean; onClose: () => void}) {
   const styles = useStyles(makeStyles);
+  const tokens = useThemeTokens();
   const [issues, setIssues] = useState<DeviceIssue[]>(() => safeCheck());
   const [auto, setAuto] = useState(() => deviceCheckWillAutoOpen(issues));
   // Re-check when the user comes back from a settings screen.
@@ -60,47 +61,35 @@ export function DeviceCheck(props: {forceOpen: boolean; /** Another start card i
           <Text style={styles.title}>{issue.title}</Text>
           <Text style={styles.detail}>{issue.detail}</Text>
           {issue.fix ? (
-            <Pressable
+            <Button
+              label="Open settings"
               style={styles.btn}
-              accessibilityRole="button"
               accessibilityLabel={`Fix: ${issue.title}`}
               onPress={() => void openDeviceSetting(issue.fix!).catch(() => {})}
-            >
-              <Text style={styles.btnText}>Open settings</Text>
-            </Pressable>
+            />
           ) : null}
           {issue.action ? (
-            <Pressable
+            <Button
+              label="Keep awake on battery"
               style={styles.btn}
-              accessibilityRole="button"
-              accessibilityLabel="Keep awake on battery"
               onPress={() => void keepAwakeOnBattery().then(() => setIssues(safeCheck()), () => {})}
-            >
-              <Text style={styles.btnText}>Keep awake on battery</Text>
-            </Pressable>
+            />
           ) : null}
         </View>
       ))}
       <View style={styles.row}>
-        <Pressable
-          style={styles.btnPlain}
-          accessibilityRole="button"
+        <Button
+          label="Don't show again"
+          style={styles.btn}
+          plain
+          ink={tokens.fgDim}
           accessibilityLabel="Do not show Device Check again"
           onPress={() => {
             void storageSet(HIDE_KEY, true, 'app');
             close();
           }}
-        >
-          <Text style={styles.plainText}>Don't show again</Text>
-        </Pressable>
-        <Pressable
-          style={styles.btn}
-          accessibilityRole="button"
-          accessibilityLabel="Close Device Check"
-          onPress={close}
-        >
-          <Text style={styles.btnText}>Done</Text>
-        </Pressable>
+        />
+        <Button label="Done" style={styles.btn} accessibilityLabel="Close Device Check" onPress={close} />
       </View>
     </CardModal>
   );
@@ -111,17 +100,6 @@ const makeStyles = ({tokens}: Chrome) =>
     item: {marginBottom: 14},
     title: {color: tokens.fg, fontWeight: '600'},
     detail: {color: tokens.fgDim, marginTop: 4},
-    row: {flexDirection: 'row', justifyContent: 'flex-end', gap: 8},
-    btn: {
-      minHeight: 48,
-      paddingHorizontal: 14,
-      justifyContent: 'center',
-      backgroundColor: tokens.buttonBg,
-      borderRadius: 4,
-      alignSelf: 'flex-start',
-      marginTop: 8,
-    },
-    btnText: {color: tokens.buttonFg, fontWeight: '600'},
-    btnPlain: {minHeight: 48, paddingHorizontal: 14, justifyContent: 'center', marginTop: 8},
-    plainText: {color: tokens.fgDim},
+    row: {flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8},
+    btn: {alignSelf: 'flex-start', marginTop: 3},
   });

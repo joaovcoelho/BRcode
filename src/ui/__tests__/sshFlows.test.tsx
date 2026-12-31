@@ -4,6 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
+import {expectHouse} from '../testing/expectHouse';
 import {spawnSync} from 'child_process';
 import {chmodSync, existsSync, readFileSync, readdirSync, writeFileSync} from 'fs';
 import {Alert} from 'react-native';
@@ -230,6 +231,7 @@ test('US4-AC5: exit code 0 shows no bar, exit code 255 shows the bar, and Reconn
   ReactTestRenderer.act(() => left.tree.unmount());
   const lost = await run(255, '');
   const reconnect = lost.tree.root.findByProps({accessibilityLabel: 'Reconnect'});
+  expectHouse(lost.tree, 'Reconnect'); // US4-AC2
   expect(JSON.stringify(lost.tree.toJSON())).toContain('Connection to ');
   ReactTestRenderer.act(() => reconnect.props.onPress());
   expect(mockWrite).toHaveBeenCalledWith(7, '\n');

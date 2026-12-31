@@ -29,6 +29,7 @@ import {
 } from '../overlays/drawerGestures';
 import type { GroupId, Tab } from '../useEditorTabs';
 import { middleEllipsis } from './tabLabels';
+import { TAB_FONT, TAB_HEIGHT, TAB_SHAPE } from './tabShape';
 import { useTabInSight } from './useTabInSight';
 
 export const TAB_STRIP_HEIGHT = 44;
@@ -230,18 +231,9 @@ const styles = StyleSheet.create({
   stripScroll: { flex: 1, alignSelf: 'stretch', overflow: 'hidden' },
   stripRow: { alignItems: 'center', paddingHorizontal: 4 },
   closeGroup: { width: CLOSE_GROUP_WIDTH, minHeight: TAB_STRIP_HEIGHT, alignItems: 'center', justifyContent: 'center' },
-  tab: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: 36,
-    paddingLeft: 10,
-    marginRight: 4,
-    borderRadius: 4,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'transparent',
-  },
-  tabHit: { maxWidth: 162, minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 6 },
-  tabLabel: { fontSize: 13, flexShrink: 1 },
+  tab: { ...TAB_SHAPE, borderColor: 'transparent' },
+  tabHit: { maxWidth: 162, minHeight: TAB_HEIGHT, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  tabLabel: { fontSize: TAB_FONT, flexShrink: 1 },
   tabPinned: { fontWeight: '700' },
-  tabClose: { minWidth: 32, minHeight: 36, alignItems: 'center', justifyContent: 'center' },
+  tabClose: { minWidth: 32, minHeight: TAB_HEIGHT, alignItems: 'center', justifyContent: 'center' },
 });

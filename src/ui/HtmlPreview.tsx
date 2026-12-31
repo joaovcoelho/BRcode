@@ -14,6 +14,7 @@ import {onExtHostStatus, setWorkspaceTrust} from '../host/extHost';
 import {allowPageScripts, hasScripts, OUTSIDE_FOLDER, newPageAddress, onPageScripts, pageAddress, pageOf, pageScripts, revokePageScripts, type AllowedPage} from '../host/pageScripts';
 import {useLiveText} from './MarkdownPreview';
 import {CardModal} from './overlays/CardModal';
+import {Button} from './Button';
 import {Pressable} from './Pressable';
 import {useShared} from './shell/styles';
 import {useChrome} from './shell/useChrome';
@@ -245,22 +246,16 @@ export function ScriptQuestion({page, onClose, onAllowed}: {page: AllowedPage | 
     <CardModal visible={page !== null} onClose={onClose} title={page ? `Allow scripts in ${page.file.split('/').pop()}?` : undefined}>
       <Text style={shared.menuLabel}>{`${SCRIPT_WARNING}\n\n${SCRIPT_NOTE}`}</Text>
       <View style={shared.cardRow}>
-        <Pressable onPress={onClose} style={shared.cardBtn} accessibilityRole="button" accessibilityLabel="Cancel">
-          <Text style={shared.menuLabel}>Cancel</Text>
-        </Pressable>
-        <Pressable
+        <Button label="Cancel" plain onPress={onClose} />
+        <Button
+          label="Allow"
           onPress={() => {
             onClose();
             if (page) {
               void allowPageScripts(page).then(onAllowed);
             }
           }}
-          style={[shared.cardBtn, shared.cardOk]}
-          accessibilityRole="button"
-          accessibilityLabel="Allow"
-        >
-          <Text style={shared.primaryLabel}>Allow</Text>
-        </Pressable>
+        />
       </View>
     </CardModal>
   );

@@ -4,6 +4,7 @@
  * See LICENSE file in the project root for details.
  */
 
+import {expectHouse} from '../../testing/expectHouse';
 import ReactTestRenderer from 'react-test-renderer';
 import {AppState, FlatList, Text, View} from 'react-native';
 import type {FileMatches, TextSearchRequest} from '../../../core/searchTypes';
@@ -247,6 +248,7 @@ test('cut results, no folder, and a folder still being copied', async () => {
 
   const none = render(null);
   expect(none.texts()).toContain('Open a folder to search.');
+  expectHouse(none.tree, 'Open Folder'); // US4-AC2
   none.press('Open Folder');
   expect(openFolder).toHaveBeenCalled();
 
