@@ -458,3 +458,18 @@ test('5,000 files are matched in slices', () => {
   process.stdout.write(`quick access, 5000 files: longest slice ${longest.toFixed(0)} ms, sort ${(performance.now() - sort).toFixed(0)} ms\n`);
   expect(slices).toBe(10);
 });
+
+test('a list closed at once asks for no keyboard later', () => {
+  const visible = jest.spyOn(require('react-native').Keyboard, 'isVisible');
+  act(() => showQuickAccess(''));
+  act(() => {
+    tree = ReactTestRenderer.create(element());
+  });
+  act(() => tree.root.findByType(Modal).props.onShow());
+  act(() => tree.unmount());
+  visible.mockClear();
+  act(() => {
+    jest.advanceTimersByTime(1000);
+  });
+  expect(visible).not.toHaveBeenCalled();
+});
