@@ -525,7 +525,7 @@ const makeStyles = ({ tokens, z }: Chrome) => {
   const face = Math.min(40, z(24));
   return StyleSheet.create({
     page: { flex: 1 },
-    header: { paddingHorizontal: z(8), paddingTop: z(8), paddingBottom: z(4) },
+    header: { paddingHorizontal: z(8), paddingTop: z(4), paddingBottom: z(2) },
     line: { flexDirection: 'row', alignItems: 'center', gap: z(2), marginBottom: z(4) },
     space: { flex: 1 },
     titleButton: { minWidth: titleTouch, minHeight: titleTouch, alignItems: 'center', justifyContent: 'center' },
@@ -544,7 +544,7 @@ const makeStyles = ({ tokens, z }: Chrome) => {
     linkText: { color: tokens.link, fontSize: z(14) },
     // Over the page: it comes and goes with each search, and nothing may move.
     progress: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 1, height: 2, backgroundColor: tokens.accent },
-    note: { color: tokens.fgMuted, fontSize: z(13), marginBottom: z(4) },
+    note: { color: tokens.fgMuted, fontSize: z(13), marginBottom: z(2) },
     error: { color: tokens.error, fontSize: z(13), marginBottom: z(4) },
     name: { fontSize: z(14), flexShrink: 1 },
     folder: { color: tokens.fgMuted, fontSize: z(12), flex: 1 },
