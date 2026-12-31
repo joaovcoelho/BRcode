@@ -8,7 +8,7 @@
  * @jest-environment node
  */
 
-const {execFileSync} = require('child_process');
+const {execFileSync, spawnSync} = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -56,20 +56,46 @@ const SECRET = fs.readFileSync(path.join(__dirname, 'fixtures/secret.pdf'));
     expect(page.match(/CSS\.supports\("width","round\(down, 1px, 1px\)"\)\?`round\([^`]*`:`calc\(var\(--total-scale-factor\) \* \$\{\w+\}px\)`/g)).toHaveLength(2);
   });
 
+  test('a WebView older than 113 gets a message, and one at 113 runs on', () => {
+    const banner = read(file('preview-out/index.js')).split('\n')[0];
+    const run = version => {
+      const message = {textContent: ''};
+      try {
+        // eslint-disable-next-line no-new-func -- runs the banner as the page would
+        new Function('navigator', 'document', banner)({userAgent: `Mozilla/5.0 (Linux; Android 12; wv) Chrome/${version}.0.0.0 Mobile`}, {getElementById: () => message});
+      } catch (error) {
+        return [error.message, message.textContent];
+      }
+      return ['ran', message.textContent];
+    };
+    expect(run(112)).toEqual(['WebView too old', expect.stringContaining('113 or later. This phone has version 112.')]);
+    expect(run(113)).toEqual(['ran', '']);
+  });
+
   // Node plays the older WebView: the APIs Chromium 113 lacks are gone before the built worker loads.
   test('the built worker opens a PDF with a password on an engine without the new APIs', () => {
     const worker = require('url').pathToFileURL(file('preview-out/pdfjs/pdf.worker.min.mjs')).href;
     const lib = require('url').pathToFileURL(path.join(ROOT, 'scripts/pdf-deps/node_modules/pdfjs-dist/legacy/build/pdf.mjs')).href;
     const script = `
       delete Promise.withResolvers; delete Promise.try; delete URL.parse; delete AbortSignal.any; delete globalThis.Iterator;
-      globalThis.pdfjsWorker = await import(${JSON.stringify(worker)});
+      delete ArrayBuffer.prototype.transfer; delete ArrayBuffer.prototype.transferToFixedLength; delete ReadableStream.prototype[Symbol.asyncIterator];
       const {getDocument} = await import(${JSON.stringify(lib)});
+      // The library's own polyfills must not stand in for the worker's: on the device the two do not share them.
+      delete ArrayBuffer.prototype.transfer; delete ArrayBuffer.prototype.transferToFixedLength;
+      globalThis.pdfjsWorker = await import(${JSON.stringify(worker)});
       const data = () => new Uint8Array(Buffer.from('${SECRET.toString('base64')}', 'base64'));
       const refused = await getDocument({data: data(), password: 'abc'}).promise.then(() => 'opened', e => e.name);
       const doc = await getDocument({data: data(), password: 'brcode'}).promise;
-      const text = (await (await doc.getPage(1)).getTextContent()).items.map(i => i.str).join('');
-      console.log(JSON.stringify([refused, doc.numPages, text]));`;
-    const printed = execFileSync(process.execPath, ['--input-type=module', '-e', script], {encoding: 'utf8'});
-    expect(JSON.parse(printed.trim().split('\n').pop())).toEqual(['PasswordException', 1, 'BRcode secret page 1']);
+      const page = await doc.getPage(1);
+      const text = (await page.getTextContent()).items.map(i => i.str).join('');
+      // The drawing commands: an API the worker lacks empties them, and the page stays white.
+      // A page with embedded fonts, as most documents have.
+      const real = await getDocument({data: new Uint8Array((await import('fs')).readFileSync(${JSON.stringify(path.join(ROOT, 'TDD - BRcode.pdf'))}))}).promise;
+      const drawn = (await (await real.getPage(1)).getOperatorList()).fnArray.length;
+      console.log(JSON.stringify([refused, doc.numPages, text, drawn > 0]));`;
+    const {stdout, stderr} = spawnSync(process.execPath, ['--input-type=module', '-e', script], {encoding: 'utf8'});
+    // pdf.js only warns when it drops the rest of a page.
+    expect(stdout + stderr).not.toContain('ignoring errors');
+    expect(JSON.parse(stdout.trim().split('\n').pop())).toEqual(['PasswordException', 1, 'BRcode secret page 1', true]);
   }, 60000);
 });

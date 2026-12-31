@@ -27,6 +27,8 @@ export function customEditors(emit: (msg: Json) => void) {
   const documents = new Map<string, Document>();
   const disposing = new Map<string, Promise<unknown>>();
   const editors = new Map<string, Editor>();
+  // Handles whose extension is still starting; a close takes one out, and then nothing is made for it.
+  const starting = new Set<string>();
 
   const handlers: MainThreadHandlers = {
     'MainThreadCustomEditors.$registerCustomEditorProvider': (
@@ -43,7 +45,11 @@ export function customEditors(emit: (msg: Json) => void) {
   };
 
   async function open(rpc: RPCProtocol, {viewType, handle, path, title}: {viewType: string; handle: string; path: string; title: string}) {
+    starting.add(handle);
     await rpc.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent(`onCustomEditor:${viewType}`, 0 /* ActivationKind.Normal */);
+    if (!starting.delete(handle)) {
+      return;
+    }
     if (!providers.has(viewType)) {
       throw new Error(`no editor for ${viewType}: its extension did not start`);
     }
@@ -77,6 +83,7 @@ export function customEditors(emit: (msg: Json) => void) {
   }
 
   async function close(rpc: RPCProtocol, handle: string): Promise<void> {
+    starting.delete(handle);
     const editor = editors.get(handle);
     if (!editor) {
       return;

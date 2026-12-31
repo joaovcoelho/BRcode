@@ -65,6 +65,8 @@ const listeners = new Set<() => void>();
 const messageListeners = new Map<string, Set<(json: string) => void>>();
 const queued = new Map<string, string[]>();
 let seq = 0;
+// Never reset: a late close for an old host's editor must not name one of the new host's.
+let customSeq = 0;
 
 function notify(): void {
   for (const fn of listeners) {
@@ -229,7 +231,7 @@ export async function resolveWebviewView(viewType: string): Promise<string> {
 
 /** A file in an extension's custom editor (VS Code's custom_editor contribution); resolves to its page's handle. */
 export async function openCustomEditor(viewType: string, path: string, title: string): Promise<string> {
-  const handle = `custom-${++seq}`;
+  const handle = `custom-${++customSeq}`;
   // Before the call: the extension sets the page's options and html while it resolves.
   webviews.set(handle, {handle, kind: 'custom', viewType, title, html: ''});
   notify();
@@ -238,8 +240,8 @@ export async function openCustomEditor(viewType: string, path: string, title: st
       throw new Error('the editor did not open: the extension host did not answer');
     }
   } catch (error) {
-    webviews.delete(handle);
-    notify();
+    // The extension host may still be opening it: it must not stay behind.
+    closeCustomEditor(handle);
     throw error;
   }
   const row = webviews.get(handle);

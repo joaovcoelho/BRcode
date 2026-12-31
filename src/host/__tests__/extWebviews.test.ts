@@ -56,7 +56,10 @@ describe('U11 ext webviews', () => {
   test('a custom editor the host does not answer for leaves nothing behind', async () => {
     invoke.mockResolvedValueOnce(undefined);
     await expect(openCustomEditor('vscode.pdfPreview', '/ws/doc.pdf', 'doc.pdf')).rejects.toThrow('did not answer');
-    expect(getExtWebview('custom-1')).toBeUndefined();
+    const {handle} = invoke.mock.calls[0][1] as {handle: string};
+    // A late answer: the sidecar is told to drop what it may still make.
+    expect(invoke).toHaveBeenLastCalledWith('closeCustomEditor', {handle});
+    expect(getExtWebview(handle)).toBeUndefined();
   });
 
   test('provider events add and remove a view provider', () => {

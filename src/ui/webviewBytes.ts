@@ -20,9 +20,9 @@ function ref(b,view){var i=seen.indexOf(b),r={$$vscode_array_buffer_reference$$:
 return JSON.stringify(m,function(k,v){if(v instanceof ArrayBuffer){return ref(v);}
 if(ArrayBuffer.isView(v)){var t=T.indexOf(v.constructor.name);if(t>0){return ref(v.buffer,{type:t,byteLength:v.byteLength,byteOffset:v.byteOffset});}}return v;});})`;
 
-/** JS expression: (JSON text) => message. */
+/** JS expression: (JSON text) => message. The loop: Uint8Array.from over a long string costs some 30 bytes of memory per byte. */
 export const PARSE_WITH_BYTES = `(function(json){var T=${VIEW_TYPES},buffers={};
 return JSON.parse(json,function(k,v){if(!v||typeof v!=='object'||!v.$$vscode_array_buffer_reference$$){return v;}
-if(typeof v.data==='string'){buffers[v.index]=Uint8Array.from(atob(v.data),function(c){return c.charCodeAt(0);}).buffer;}
+if(typeof v.data==='string'){var s=atob(v.data),u=new Uint8Array(s.length);for(var i=0;i<s.length;i++){u[i]=s.charCodeAt(i);}buffers[v.index]=u.buffer;}
 var b=buffers[v.index];if(!v.view){return b;}
 var C=window[T[v.view.type]];return new C(b,v.view.byteOffset,v.view.byteLength/C.BYTES_PER_ELEMENT);});})`;
